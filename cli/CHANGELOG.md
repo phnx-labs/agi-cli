@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.62
+
+- **Reopen every dropped remote tab with one command (PHNX-4685).** `agents run --resume --dropped` lists the remote sessions whose tab died while the agent kept running (a laptop shutdown, a closed editor, a reconnect stopped with Ctrl-C), asks once, and reopens all of them as tabs; `--yes` skips the question and is required without a terminal. Each interactive remote attach now records its session under `~/.agents/remote-attach/` and forgets it on a clean exit, and the reconnect loop's give-up and Ctrl-C notices name this command instead of only the per-session one. Source: `cli/src/lib/hosts/session-index.ts`, `cli/src/commands/sessions-resume.ts`.
+
 ## 1.23.61
 
 - **Remote tabs wait out long outages and reattach by themselves (PHNX-4685).** A dropped `--device` or `ps focus` tab no longer gives up after 15 minutes: while the host does not answer it backs off for two minutes, then keeps one status line ("Unreachable 23m · next check 60s") and checks every minute, and waking the laptop or a VPN/Wi-Fi change checks at once. Only a link that drops again within 10 seconds, 10 times in a row, stops. The `ps focus`/picker hop now enters the loop when a session that ran past the connect timeout drops, even if the host is unreachable right after, and restores the local terminal afterwards, so stray `^[[I`/`^[[O` focus characters no longer land at the prompt. Source: `cli/src/lib/hosts/reconnect.ts`, `cli/src/lib/session/remote/remote-list.ts`, `cli/src/lib/ssh-exec.ts`.
