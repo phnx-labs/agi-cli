@@ -12921,6 +12921,15 @@
           "negate": false
         },
         {
+          "flags": "--dropped",
+          "description": "With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question.",
+          "long": "--dropped",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "--since <time>",
           "description": "With a bare --resume: only sessions newer than this (default 30d; e.g. 2h, 7d, 4w, or ISO date)",
           "long": "--since",
