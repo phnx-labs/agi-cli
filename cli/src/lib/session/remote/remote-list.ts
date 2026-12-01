@@ -255,9 +255,6 @@ export function quietLoginShell(inner: string): string {
   return `bash -c ${shellQuote(`${login}; ${inner}`)}`;
 }
 
-// A hop that ran past ssh's own connect timeout and then dropped had a session: an outage to
-// wait out even while the host is unreachable. One that ended sooner may never have connected
-// (a blackholed host times out at exactly ConnectTimeout), so it is reported right away.
 export function hopOutlastedConnect(heldMs: number): boolean {
   return heldMs >= SSH_CONNECT_TIMEOUT_MS + MIN_HOLD_MS;
 }
