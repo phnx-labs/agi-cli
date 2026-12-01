@@ -7,6 +7,7 @@ import {
   assertValidSshTarget,
   shellQuote,
   SSH_CONN_FAILURE_CODE,
+  SSH_CONNECT_TIMEOUT_MS,
   saveLocalTerminal,
   restoreLocalTerminal,
   REMOTE_STDOUT_MAX_BYTES,
@@ -254,6 +255,13 @@ export function quietLoginShell(inner: string): string {
   return `bash -c ${shellQuote(`${login}; ${inner}`)}`;
 }
 
+// A hop that ran past ssh's own connect timeout and then dropped had a session: an outage to
+// wait out even while the host is unreachable. One that ended sooner may never have connected
+// (a blackholed host times out at exactly ConnectTimeout), so it is reported right away.
+export function hopOutlastedConnect(heldMs: number): boolean {
+  return heldMs >= SSH_CONNECT_TIMEOUT_MS + MIN_HOLD_MS;
+}
+
 async function withRestoredTerminal(hop: () => Promise<number | null>): Promise<number | null> {
   const saved = saveLocalTerminal();
   const code = await hop();
@@ -302,10 +310,8 @@ export async function runOnPeer(
     process.stderr.write(chalk.red(`Failed to reach ${machine}: ssh failed to launch\n`));
     return 'unreachable';
   }
-  // A hop that ran a while and then dropped is an outage to wait out, even while the host is
-  // unreachable; one that failed at once to a host that does not answer is reported right away.
   if (code === SSH_CONN_FAILURE_CODE && opts.tty && opts.sessionId
-    && (hopHeldMs >= MIN_HOLD_MS || peerAnswers(peer.target))) {
+    && (hopOutlastedConnect(hopHeldMs) || peerAnswers(peer.target))) {
     const { reconnectInteractiveSession } = await import('../../hosts/reconnect.js');
     const rc = await reconnectInteractiveSession({
       hostName: machine,

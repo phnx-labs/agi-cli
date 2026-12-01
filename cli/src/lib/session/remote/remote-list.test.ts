@@ -16,6 +16,7 @@ import {
   peerHopOutcome,
   peerAnswers,
   quietLoginShell,
+  hopOutlastedConnect,
 } from './remote-list.js';
 import { SSH_CONN_FAILURE_CODE, RemoteUtf8Accumulator } from '../../ssh-exec.js';
 
@@ -318,5 +319,17 @@ describe.skipIf(process.platform === 'win32')('quietLoginShell — the peer\'s p
     const log = fs.readFileSync(path.join(home, '.agents', '.cache', 'logs', 'peer-login.log'), 'utf8');
     expect(log).toContain('.npmrc');
     expect(log).toContain('nvm-warning');
+  });
+});
+
+describe('hopOutlastedConnect — a dropped hop waits out the outage only if it had a session (PHNX-4685)', () => {
+  it('a hop to a blackholed host ends at the connect timeout and is not mistaken for a dropped session', () => {
+    expect(hopOutlastedConnect(10_400)).toBe(false);
+    expect(hopOutlastedConnect(19_999)).toBe(false);
+  });
+
+  it('a hop that ran past the connect timeout and the hold floor had a live session', () => {
+    expect(hopOutlastedConnect(20_000)).toBe(true);
+    expect(hopOutlastedConnect(45 * 60_000)).toBe(true);
   });
 });

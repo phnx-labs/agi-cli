@@ -76,8 +76,8 @@ describe('reconnectStep — the pure retry decision', () => {
     expect(reconnectStep(st(500, 72 * 3_600_000), unreachable())).toMatchObject({ action: 'retry', phase: 'waiting', waitMs: WAITING_CHECK_MS });
   });
 
-  test('an unreachable check never counts as a flap', () => {
-    expect(reconnectStep(st(3, 14_000, MAX_FLAPS - 1), unreachable())).toMatchObject({ action: 'retry', state: { flaps: MAX_FLAPS - 1 } });
+  test('an unreachable check never counts as a flap, and breaks a flap streak', () => {
+    expect(reconnectStep(st(3, 14_000, MAX_FLAPS - 1), unreachable())).toMatchObject({ action: 'retry', state: { flaps: 0 } });
   });
 
   test('agents-cli#1884: an attach that CONNECTED but died inside MIN_HOLD_MS does NOT refill, and MAX_FLAPS in a row stop', () => {
@@ -406,8 +406,9 @@ describe('notices — human readable', () => {
     const line = waitingStatus(23 * 60_000, WAITING_CHECK_MS);
     expect(line.startsWith('\r\x1b[2K')).toBe(true);
     expect(line).not.toContain('\n');
-    expect(line).toContain('Unreachable for 23m00s');
-    expect(line).toContain('next check in 60s, sooner on wake or a network change');
+    expect(line).toContain('Unreachable 23m00s');
+    expect(line).toContain('next check 60s (sooner on wake)');
+    expect(waitingStatus(99 * 3_600_000, WAITING_CHECK_MS).replace('\r\x1b[2K', '').length).toBeLessThan(80);
   });
 
   test('unstable notice says the link kept dropping, not that it could not reconnect', () => {
@@ -475,7 +476,7 @@ describe('reconnectInteractiveSession — the loop over the real state machine',
       wait: async () => 'elapsed',
       write: (s) => writes.push(s),
     });
-    const lastStatus = writes.map((w, i) => (w.includes('Unreachable for') ? i : -1)).filter((i) => i >= 0).pop()!;
+    const lastStatus = writes.map((w, i) => (w.includes('Unreachable ') ? i : -1)).filter((i) => i >= 0).pop()!;
     expect(lastStatus).toBeGreaterThan(-1);
     expect(writes[lastStatus + 1]).toBe('\r\x1b[2K');
   });
