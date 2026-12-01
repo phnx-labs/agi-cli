@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.63
+
+- **The dropped-tab hint names a command that runs (PHNX-4685).** The reconnect loop's give-up and Ctrl-C notices and `docs/hosts.md` now print `agents run auto --resume --dropped`; the bare `agents run --resume --dropped` they printed in 1.23.62 stops at "Missing required argument 'agent'". Source: `cli/src/lib/hosts/reconnect.ts`.
+
 ## 1.23.62
 
 - **Reopen every dropped remote tab with one command (PHNX-4685).** `agents run --resume --dropped` lists the remote sessions whose tab died while the agent kept running (a laptop shutdown, a closed editor, a reconnect stopped with Ctrl-C), asks once, and reopens all of them as tabs; `--yes` skips the question and is required without a terminal. Each interactive remote attach now records its session under `~/.agents/remote-attach/` and forgets it on a clean exit, and the reconnect loop's give-up and Ctrl-C notices name this command instead of only the per-session one. Source: `cli/src/lib/hosts/session-index.ts`, `cli/src/commands/sessions-resume.ts`.
