@@ -12,10 +12,6 @@ import { machineId } from './machine-id.js';
 
 const HOME = process.env.HOME ?? os.homedir();
 
-// A harness shim runs its agent with HOME set to a managed version or account home
-// under <real home>/.agents/.history/ and exports AGENTS_REAL_HOME. An `agents` call
-// inside that session (the session-start autosync hook, a skill) must still read and
-// write the real ~/.agents, not a stale private copy grown inside the harness home.
 function agentsHome(home: string, realHome: string | undefined): string {
   if (!realHome) return home;
   const managed = path.resolve(realHome, '.agents', '.history') + path.sep;
