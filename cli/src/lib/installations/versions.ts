@@ -50,7 +50,7 @@ import {
 export * from './store.js';
 import { INSTALLATION_RECORD_FILE } from './types.js';
 import { composeWin32CommandLine } from '../platform/index.js';
-import { listInstalledSubagents, transformSubagentForClaude, syncSubagentToOpenclaw } from '../subagents.js';
+import { listInstalledSubagents, transformSubagentForClaude, syncSubagentToOpenclaw, removeSubagentFromVersion } from '../subagents.js';
 import { listInstalledWorkflows } from '../workflows.js';
 import { parseHookManifest, registerHooksToSettings, selectHookManifest, pruneVersionHomeHookEntriesFromSettings, installSessionTrackerHookSync, installSessionTrackerHook, repairManagedHookRuntimeArtifacts } from '../hooks/install.js';
 import { supports, explainSkip, capableAgents } from '../capabilities.js';
@@ -2406,20 +2406,18 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
     if (r.paths) writtenTargets.push(...r.paths);
     result.subagents.push(...r.synced);
     if (r.errors?.length) result.declined.push(...r.errors.map((e) => `subagents: ${e}`));
+  }
 
-    if (!userPassedSelection && agent === 'claude') {
-      const claudeAgentsDir = path.join(agentDir, 'agents');
-      if (fs.existsSync(claudeAgentsDir)) {
-        const trustedSubagents = new Set(subagentsToSync);
-        for (const entry of fs.readdirSync(claudeAgentsDir, { withFileTypes: true })) {
-          if (!entry.isFile() || entry.name.startsWith('.')) continue;
-          if (!entry.name.endsWith('.md')) continue;
-          const name = entry.name.slice(0, -'.md'.length);
-          if (!trustedSubagents.has(name)) {
-            removePath(safeJoin(claudeAgentsDir, entry.name));
-          }
-        }
-      }
+  if (!userPassedSelection && agent === 'claude' && subagentsWriter && subagentsGate.ok) {
+    const claudeAgentsDir = path.join(agentDir, 'agents');
+    const trustedSubagents = new Set(subagentsToSync);
+    const writtenBySync = new Set((loadManifest(agent, version)?.writtenTargets ?? [])
+      .filter((p) => path.dirname(p) === claudeAgentsDir && p.endsWith('.md'))
+      .map((p) => path.basename(p, '.md')));
+    for (const name of writtenBySync) {
+      if (trustedSubagents.has(name) || !fs.existsSync(safeJoin(claudeAgentsDir, `${name}.md`))) continue;
+      const removed = removeSubagentFromVersion(agent, version, name);
+      if (!removed.success) throw new Error(`could not trash subagent '${name}' from ${agent}@${version}: ${removed.error}`);
     }
   }
 
