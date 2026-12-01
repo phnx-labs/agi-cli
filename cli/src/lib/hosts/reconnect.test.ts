@@ -576,6 +576,11 @@ describe('reconnectInteractiveSession — the loop over the real state machine',
     expect(notice).not.toContain('Gave up');
   });
 
+  test('the dropped-tab hint names an agent, since a bare `agents run` stops at a missing-agent error', () => {
+    expect(interruptedNotice(SESSION_TARGET, 'zion')).toContain('agents run auto --resume --dropped');
+    expect(unstableNotice(SESSION_TARGET, 'zion')).toContain('agents run auto --resume --dropped');
+  });
+
   test('interruptedNotice names the agent, the host, and the way back', () => {
     const s = interruptedNotice(SESSION_TARGET, 'yosemite-s0');
     expect(s).toContain('94c75686');

@@ -583,7 +583,7 @@ agents run <agent> ["<task>"] --device <device>
 > `agents ps focus <id>` (attach the live pane, or recover an ended one) or
 > `agents run auto --resume <id>` (continue an ended session).
 >
-> **`agents run --resume --dropped`** brings back every remote session whose tab died
+> **`agents run auto --resume --dropped`** brings back every remote session whose tab died
 > while its agent kept running: a laptop shutdown, a closed editor, a reconnect you
 > stopped with `Ctrl-C`. Each interactive remote attach (`--device`, `ps focus`, the
 > session picker) records the session, host and folder under `~/.agents/remote-attach/`

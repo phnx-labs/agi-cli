@@ -1,0 +1,1 @@
+- **The dropped-tab hint names a command that runs (PHNX-4685).** The reconnect loop's give-up and Ctrl-C notices and `docs/hosts.md` now print `agents run auto --resume --dropped`; the bare `agents run --resume --dropped` they printed in 1.23.62 stops at "Missing required argument 'agent'". Source: `cli/src/lib/hosts/reconnect.ts`.
