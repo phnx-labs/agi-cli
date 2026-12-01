@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.61
+
+- **Remote tabs wait out long outages and reattach by themselves (PHNX-4685).** A dropped `--device` or `ps focus` tab no longer gives up after 15 minutes: while the host does not answer it backs off for two minutes, then keeps one status line ("Unreachable 23m · next check 60s") and checks every minute, and waking the laptop or a VPN/Wi-Fi change checks at once. Only a link that drops again within 10 seconds, 10 times in a row, stops. The `ps focus`/picker hop now enters the loop when a session that ran past the connect timeout drops, even if the host is unreachable right after, and restores the local terminal afterwards, so stray `^[[I`/`^[[O` focus characters no longer land at the prompt. Source: `cli/src/lib/hosts/reconnect.ts`, `cli/src/lib/session/remote/remote-list.ts`, `cli/src/lib/ssh-exec.ts`.
+
 ## 1.23.60
 
 - **A full sync on Claude keeps subagents you wrote yourself.** `agents sync claude --yes` used to delete every `.md` file in a version's `.claude/agents/` folder that was not in the current sync set, including subagents written there by hand. It now trashes only a subagent the previous sync wrote and whose source is gone, and it does so even when the last subagent is removed from the source. Source: `cli/src/lib/installations/versions.ts`.
