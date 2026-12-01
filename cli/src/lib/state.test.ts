@@ -486,9 +486,11 @@ describe('a harness session with HOME on a managed home still uses the real ~/.a
     const other = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-other-home-'));
     try {
       process.env.AGENTS_REAL_HOME = REAL;
-      process.env.HOME = other;
-      const { getUserAgentsDir } = await freshState();
-      expect(getUserAgentsDir()).toBe(path.join(other, '.agents'));
+      for (const home of [other, path.join(REAL, '.agents', '.history-x', 'home')]) {
+        process.env.HOME = home;
+        const { getUserAgentsDir } = await freshState();
+        expect(getUserAgentsDir()).toBe(path.join(home, '.agents'));
+      }
     } finally {
       fs.rmSync(other, { recursive: true, force: true });
     }
