@@ -93,6 +93,7 @@ export const RUN_OPTION_FORWARDING: Record<string, RunOptionForwarding> = {
   concurrency: 'local-only',
   all: 'local-only',
   teams: 'local-only',
+  dropped: 'local-only',
   since: 'local-only',
   limit: 'local-only',
 };

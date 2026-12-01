@@ -2,7 +2,9 @@ import * as fs from 'fs';
 import chalk from 'chalk';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { discoverSessions } from '../lib/session/discover.js';
-import { filterTeamSessions } from '@phnx-labs/sessions-cli/reader';
+import { filterTeamSessions, isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
+import type { DroppedRemoteSession } from '../lib/hosts/session-index.js';
+import { deriveShortId } from '../lib/text/short-id.js';
 import { multiItemPicker, itemPicker } from '../lib/picker.js';
 import { buildPreview } from './sessions-picker.js';
 import { formatPickerLabel, pickerColumnsFor } from '../lib/session/presentation.js';
@@ -56,12 +58,19 @@ interface ResumeOptions {
   vscodium?: boolean;
   terminalApp?: boolean;
   splits?: boolean;
+  dropped?: boolean;
+  yes?: boolean;
   runArgs: string[];
 }
 
 export async function sessionsResumeAction(
   options: ResumeOptions,
 ): Promise<void> {
+  if (options.dropped) {
+    const chosen = await confirmDroppedSessions(options);
+    if (chosen) await openChosenSessions(chosen, { ...options, skipConfirm: true });
+    return;
+  }
   if (!isInteractiveTerminal()) {
     console.error(chalk.red('agents run --resume needs an interactive terminal to pick sessions; pass a session id instead.'));
     process.exitCode = 1;
@@ -121,7 +130,42 @@ export async function sessionsResumeAction(
     throw err;
   }
   if (!chosen || chosen.length === 0) return;
+  await openChosenSessions(chosen, options);
+}
 
+export function droppedSessionMetas(dropped: DroppedRemoteSession[], lookup: (id: string) => SessionMeta | null): SessionMeta[] {
+  return dropped.flatMap((d) => {
+    const indexed = lookup(d.sessionId);
+    if (indexed) return [{ ...indexed, machine: indexed.machine ?? d.host, cwd: indexed.cwd ?? d.cwd }];
+    if (!d.agent || !isSessionTrackedAgent(d.agent)) return [];
+    return [{
+      id: d.sessionId,
+      shortId: deriveShortId(d.sessionId),
+      agent: d.agent as SessionMeta['agent'],
+      timestamp: new Date(d.droppedSinceMs).toISOString(),
+      cwd: d.cwd,
+      filePath: '',
+      machine: d.host,
+    }];
+  });
+}
+
+async function confirmDroppedSessions(options: ResumeOptions): Promise<SessionMeta[] | null> {
+  const { droppedRemoteSessions } = await import('../lib/hosts/session-index.js');
+  const { getSessionById } = await import('../lib/session/db.js');
+  const sessions = droppedSessionMetas(droppedRemoteSessions(), getSessionById);
+  if (sessions.length === 0) {
+    console.log(chalk.gray('No dropped remote sessions: every remote session still has its tab, or ended cleanly.'));
+    return null;
+  }
+  console.log(`${sessions.length} remote session${sessions.length === 1 ? '' : 's'} lost ${sessions.length === 1 ? 'its' : 'their'} tab (the agents may still be running):`);
+  for (const s of sessions) console.log(`  ${sessionLabel(s)}`);
+  if (options.yes || !isInteractiveTerminal()) return sessions;
+  const proceed = await confirm({ message: `Reopen ${sessions.length === 1 ? 'it' : `all ${sessions.length}`}?`, default: true }).catch(() => false);
+  return proceed ? sessions : null;
+}
+
+async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions & { skipConfirm?: boolean }): Promise<void> {
   if (options.device) {
     const requestedHost = options.device;
     const mismatches = chosen
@@ -170,7 +214,7 @@ export async function sessionsResumeAction(
     if (items.length === 0) return;
   }
 
-  if (items.length > CONFIRM_THRESHOLD) {
+  if (items.length > CONFIRM_THRESHOLD && !options.skipConfirm) {
     const proceed = await confirm({
       message: `Open ${items.length} live sessions at once?`,
       default: false,
@@ -226,6 +270,7 @@ const RUN_RESUME_PICKER_SPECS: StripSpec[] = [
   { long: 'teams', takesValue: false },
   { long: 'since', takesValue: true },
   { long: 'limit', short: 'n', takesValue: true },
+  { long: 'dropped', takesValue: false },
 ];
 
 export function buildSelectedResumeArgs(id: string, options: ResumeOptions): string[] {

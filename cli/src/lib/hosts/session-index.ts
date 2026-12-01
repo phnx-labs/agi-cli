@@ -1,5 +1,9 @@
 
 import * as fs from 'fs';
+import * as path from 'path';
+import { getSystemAgentsDir } from '../state.js';
+import { isAlive, captureProcessStartTime } from '../platform/process.js';
+import { SSH_CONN_FAILURE_CODE } from '../ssh-exec.js';
 import { upsertSession } from '../session/db.js';
 import type { SessionMeta, SessionAgentId } from '@phnx-labs/sessions-cli/reader';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
@@ -82,4 +86,100 @@ export function registerInteractiveHostSession(ctx: InteractiveHostSessionContex
     );
   } catch {
   }
+}
+
+interface RemoteAttach {
+  sessionId: string;
+  host: string;
+  agent?: string;
+  cwd: string;
+  pid: number;
+  pidStartTime: string | null;
+  attachedAtMs: number;
+}
+
+const DROPPED_MAX_AGE_MS = 30 * 24 * 3_600_000;
+
+function remoteAttachDir(): string {
+  return path.join(getSystemAgentsDir(), 'remote-attach');
+}
+
+function remoteAttachPath(sessionId: string, pid: number): string {
+  return path.join(remoteAttachDir(), `${sessionId}.${pid}.json`);
+}
+
+export function recordRemoteAttach(ctx: { sessionId: string; host: string; agent?: string; cwd: string }): void {
+  const rec: RemoteAttach = {
+    ...ctx,
+    pid: process.pid,
+    pidStartTime: captureProcessStartTime(process.pid),
+    attachedAtMs: Date.now(),
+  };
+  try {
+    fs.mkdirSync(remoteAttachDir(), { recursive: true });
+    fs.writeFileSync(remoteAttachPath(ctx.sessionId, process.pid), JSON.stringify(rec));
+  } catch {
+  }
+}
+
+export function endRemoteAttach(sessionId: string, exitCode: number): void {
+  if (REMOTE_ATTACH_KEEP_CODES.has(exitCode)) return;
+  forgetRemoteAttach(sessionId, process.pid);
+}
+
+const REMOTE_ATTACH_KEEP_CODES = new Set([SSH_CONN_FAILURE_CODE, 254, 130]);
+
+export function forgetRemoteAttach(sessionId: string, pid?: number): void {
+  for (const rec of readRemoteAttaches()) {
+    if (rec.sessionId !== sessionId || (pid !== undefined && rec.pid !== pid)) continue;
+    try {
+      fs.rmSync(remoteAttachPath(rec.sessionId, rec.pid));
+    } catch {
+    }
+  }
+}
+
+function readRemoteAttaches(): RemoteAttach[] {
+  let names: string[];
+  try {
+    names = fs.readdirSync(remoteAttachDir());
+  } catch {
+    return [];
+  }
+  return names.flatMap((name) => {
+    try {
+      return [JSON.parse(fs.readFileSync(path.join(remoteAttachDir(), name), 'utf8')) as RemoteAttach];
+    } catch {
+      return [];
+    }
+  });
+}
+
+function attachProcessAlive(rec: RemoteAttach): boolean {
+  if (!isAlive(rec.pid)) return false;
+  if (rec.pidStartTime === null) return true;
+  const now = captureProcessStartTime(rec.pid, { fresh: true });
+  return now === null || now === rec.pidStartTime;
+}
+
+export interface DroppedRemoteSession {
+  sessionId: string;
+  host: string;
+  agent?: string;
+  cwd: string;
+  droppedSinceMs: number;
+}
+
+export function droppedRemoteSessions(nowMs = Date.now()): DroppedRemoteSession[] {
+  const recs = readRemoteAttaches().filter((r) => nowMs - r.attachedAtMs < DROPPED_MAX_AGE_MS);
+  const attachedNow = new Set(recs.filter(attachProcessAlive).map((r) => r.sessionId));
+  const latest = new Map<string, RemoteAttach>();
+  for (const r of recs) {
+    if (attachedNow.has(r.sessionId)) continue;
+    const prev = latest.get(r.sessionId);
+    if (!prev || r.attachedAtMs > prev.attachedAtMs) latest.set(r.sessionId, r);
+  }
+  return [...latest.values()]
+    .sort((a, b) => b.attachedAtMs - a.attachedAtMs)
+    .map((r) => ({ sessionId: r.sessionId, host: r.host, agent: r.agent, cwd: r.cwd, droppedSinceMs: r.attachedAtMs }));
 }

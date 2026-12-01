@@ -150,3 +150,52 @@ describe('captureRemoteSessionId', () => {
     expect(loadTask('feed0003')!.sessionId).toBeUndefined();
   });
 });
+
+describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)', async () => {
+  const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, droppedRemoteSessions } = await import('./session-index.js');
+  const { getSystemAgentsDir } = await import('../state.js');
+  const { spawnSync } = await import('child_process');
+  const dir = () => path.join(getSystemAgentsDir(), 'remote-attach');
+
+  function deadTab(sessionId: string, attachedAtMs = Date.now()): void {
+    const pid = spawnSync('true').pid!;
+    fs.mkdirSync(dir(), { recursive: true });
+    fs.writeFileSync(path.join(dir(), `${sessionId}.${pid}.json`), JSON.stringify({
+      sessionId, host: 'box', agent: 'claude', cwd: '/w', pid, pidStartTime: null, attachedAtMs,
+    }));
+  }
+  const ids = () => droppedRemoteSessions().map((d) => d.sessionId);
+
+  it('a tab whose process died (shutdown, closed editor) is dropped; the attaching process itself is not', () => {
+    deadTab('a0000000-0000-4000-8000-000000000001');
+    recordRemoteAttach({ sessionId: 'a0000000-0000-4000-8000-000000000002', host: 'box', agent: 'claude', cwd: '/w' });
+    expect(ids()).toContain('a0000000-0000-4000-8000-000000000001');
+    expect(ids()).not.toContain('a0000000-0000-4000-8000-000000000002');
+  });
+
+  it('a clean end forgets the attach; a drop, a remote-side end or Ctrl-C keeps it for --dropped', () => {
+    const id = 'a0000000-0000-4000-8000-000000000003';
+    for (const code of [255, 254, 130]) {
+      recordRemoteAttach({ sessionId: id, host: 'box', cwd: '/w' });
+      endRemoteAttach(id, code);
+      expect(fs.readdirSync(dir()).some((n) => n.startsWith(id))).toBe(true);
+    }
+    endRemoteAttach(id, 0);
+    expect(fs.readdirSync(dir()).some((n) => n.startsWith(id))).toBe(false);
+  });
+
+  it('a session reattached in another live tab is not offered again', () => {
+    const id = 'a0000000-0000-4000-8000-000000000004';
+    deadTab(id);
+    expect(ids()).toContain(id);
+    recordRemoteAttach({ sessionId: id, host: 'box', cwd: '/w' });
+    expect(ids()).not.toContain(id);
+    forgetRemoteAttach(id);
+    expect(ids()).not.toContain(id);
+  });
+
+  it('a month-old drop is not offered', () => {
+    deadTab('a0000000-0000-4000-8000-000000000005', Date.now() - 31 * 24 * 3_600_000);
+    expect(ids()).not.toContain('a0000000-0000-4000-8000-000000000005');
+  });
+});
