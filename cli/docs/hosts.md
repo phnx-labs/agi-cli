@@ -588,7 +588,8 @@ agents run <agent> ["<task>"] --device <device>
 > stopped with `Ctrl-C`. Each interactive remote attach (`--device`, `ps focus`, the
 > session picker) records the session, host and folder under `~/.agents/remote-attach/`
 > before it starts and forgets it on a clean exit, so a tab whose process is gone is
-> exactly a dropped session. The command lists them, asks once (`--yes` skips it), and
+> exactly a dropped session. The command lists them, asks once (`--yes` skips it, and is
+> required when there is no terminal to ask in), and
 > reopens each as a tab in your terminal or editor through the same path as the resume
 > picker (PHNX-4685).
 >

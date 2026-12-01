@@ -631,7 +631,7 @@ export function registerRunCommand(program: Command): void {
     .option('--resume [id]', 'Resume a conversation with its account on the origin device. Omit the id for the shared session picker; #account filters the history. Pair an id with a prompt to continue headlessly.')
     .option('--all', 'With a bare --resume: list sessions from every directory, not just this project (also lifts the 30d window)')
     .option('--teams', 'With a bare --resume: include team-spawned sessions')
-    .option('--dropped', 'With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question.')
+    .option('--dropped', 'With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question and is required without a terminal.')
     .option('--since <time>', 'With a bare --resume: only sessions newer than this (default 30d; e.g. 2h, 7d, 4w, or ISO date)')
     .option('-n, --limit <n>', 'With a bare --resume: maximum sessions loaded into the picker (default 200)')
     .option('--session-id <id>', 'Force a NEW conversation to use this exact session UUID (Claude only). This CREATES a session — to resume an existing one, use --resume.', parseExplicitSessionId)
@@ -1678,8 +1678,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               });
             }
             const isRaw = options.raw || options.tmux === false || options.disableTmux === true;
-            const { recordRemoteAttach, endRemoteAttach } = await import('../lib/hosts/session-index.js');
-            let attachedId = hostSessionId ?? resumeId;
+            const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach } = await import('../lib/hosts/session-index.js');
+            let attachedId = hostSessionId ?? resolvedResumeSource?.id ?? resumeId;
             if (attachedId && !isRaw) recordRemoteAttach({ sessionId: attachedId, host: host.name, agent: runAgent, cwd: process.cwd() });
             const { modeForRemoteDispatch } = await import('../lib/codex-policy.js');
             const forwardedMode = modeForRemoteDispatch(options.mode, command.getOptionValueSource('mode'));
@@ -1728,6 +1728,9 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               raw: isRaw,
               forceInteractive: options.interactive,
               copyCreds: hostCopyCreds,
+            }).catch((err: unknown) => {
+              if (attachedId) forgetRemoteAttach(attachedId, process.pid);
+              throw err;
             });
             let resolvedRemoteId: string | undefined;
             if (correlationLaunchId) {

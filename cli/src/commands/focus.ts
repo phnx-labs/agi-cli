@@ -524,7 +524,7 @@ export async function focusResolvedSession(
   }
   if (remote) {
     console.log(chalk.gray(`Recovering ${meta.shortId} on ${remote}…`));
-    const rc = await runOnPeer(sessionRecoveryRunArgs(meta), remote, { tty: true, sessionId: meta.id });
+    const rc = await runOnPeer(sessionRecoveryRunArgs(meta), remote, { tty: true, sessionId: meta.id, agent: meta.agent });
     if (rc === 'no-target') {
       console.error(chalk.red(`Cannot recover ${meta.shortId}: ${remote} is unreachable.`));
       process.exitCode = 1;

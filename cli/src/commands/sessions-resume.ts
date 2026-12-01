@@ -160,7 +160,12 @@ async function confirmDroppedSessions(options: ResumeOptions): Promise<SessionMe
   }
   console.log(`${sessions.length} remote session${sessions.length === 1 ? '' : 's'} lost ${sessions.length === 1 ? 'its' : 'their'} tab (the agents may still be running):`);
   for (const s of sessions) console.log(`  ${sessionLabel(s)}`);
-  if (options.yes || !isInteractiveTerminal()) return sessions;
+  if (options.yes) return sessions;
+  if (!isInteractiveTerminal()) {
+    console.error(chalk.red(`Not reopening ${sessions.length} tab${sessions.length === 1 ? '' : 's'} without a terminal to ask in. Pass --yes to open them.`));
+    process.exitCode = 1;
+    return null;
+  }
   const proceed = await confirm({ message: `Reopen ${sessions.length === 1 ? 'it' : `all ${sessions.length}`}?`, default: true }).catch(() => false);
   return proceed ? sessions : null;
 }
