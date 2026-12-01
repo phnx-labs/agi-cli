@@ -313,7 +313,7 @@ describe('partitionResumableSelections — the picker drops what recovery would 
   });
 });
 
-describe('agents run --resume --dropped (PHNX-4685)', () => {
+describe('agents run auto --resume --dropped (PHNX-4685)', () => {
   const SID = 'b0000000-0000-4000-8000-000000000001';
 
   it('each reopened tab runs the plain resume for its own session, without --dropped', () => {

@@ -121,7 +121,7 @@ function targetLabel(target: ReconnectTarget): string {
   return target.id.slice(0, 8);
 }
 
-export const DROPPED_HINT = '  Every dropped tab at once:  agents run --resume --dropped\n';
+export const DROPPED_HINT = '  Every dropped tab at once:  agents run auto --resume --dropped\n';
 
 export function recoveryHint(target: ReconnectTarget, host: string): string {
   if (target.kind === 'session') {
