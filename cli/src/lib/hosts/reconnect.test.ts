@@ -6,7 +6,10 @@ import {
   refillsBudget,
   backoffMs,
   reconnectNotice,
-  exhaustedNotice,
+  waitingNotice,
+  waitingStatus,
+  shouldCheckNow,
+  networkFingerprint,
   unstableNotice,
   remoteExitNotice,
   connectionEndedNotice,
@@ -21,7 +24,9 @@ import {
   wrapRemoteExitCode,
   initialReconnectState,
   SSH_CONN_FAILURE,
-  RECONNECT_WINDOW_MS,
+  FAST_PHASE_MS,
+  WAITING_CHECK_MS,
+  MAX_FLAPS,
   formatDuration,
   interruptedNotice,
   type ReconnectState,
@@ -40,7 +45,7 @@ const unreachable = (): ReconnectOutcome => ({ code: SSH_CONN_FAILURE, connected
 const flapped = (): ReconnectOutcome => ({ code: SSH_CONN_FAILURE, connected: true, heldMs: MIN_HOLD_MS - 1 });
 
 describe('reconnectStep — the pure retry decision', () => {
-  const st = (attempt: number, unproductiveMs = 0): ReconnectState => ({ attempt, unproductiveMs });
+  const st = (attempt: number, downMs = 0, flaps = 0): ReconnectState => ({ attempt, downMs, flaps });
 
   test('a clean detach (exit 0) stops and surfaces 0 — never reconnects', () => {
     expect(reconnectStep(initialReconnectState(), { code: 0, connected: true, heldMs: MIN_HOLD_MS })).toEqual({
@@ -54,54 +59,64 @@ describe('reconnectStep — the pure retry decision', () => {
     expect(reconnectStep(st(3), { code: 130, connected: false, heldMs: 0 })).toEqual({ action: 'stop', code: 130 });
   });
 
-  test('a 255 drop from an attempt that reconnected AND HELD retries with backoff and resets the streak', () => {
-    expect(reconnectStep(st(0), heldThenDropped())).toMatchObject({ action: 'retry', waitMs: 2_000, state: { attempt: 1, unproductiveMs: 2_000 } });
-    expect(reconnectStep(st(9, 10 * 60_000), heldThenDropped())).toMatchObject({ action: 'retry', waitMs: 2_000, state: { attempt: 1, unproductiveMs: 2_000 } });
+  test('a 255 drop from an attempt that reconnected AND HELD retries fast and resets the streak', () => {
+    expect(reconnectStep(st(0), heldThenDropped())).toMatchObject({ action: 'retry', phase: 'fast', waitMs: 2_000, state: { attempt: 1, downMs: 2_000, flaps: 0 } });
+    expect(reconnectStep(st(9, 3 * 3_600_000, 4), heldThenDropped())).toMatchObject({ action: 'retry', phase: 'fast', waitMs: 2_000, state: { attempt: 1, downMs: 2_000, flaps: 0 } });
   });
 
-  test('a 255 from a FAILED connect accumulates both the attempt and the elapsed streak', () => {
-    expect(reconnectStep(st(0), unreachable())).toMatchObject({ action: 'retry', waitMs: 2_000, state: { attempt: 1, unproductiveMs: 2_000 } });
-    expect(reconnectStep(st(1, 2_000), unreachable())).toMatchObject({ action: 'retry', waitMs: 4_000, state: { attempt: 2, unproductiveMs: 6_000 } });
-    expect(reconnectStep(st(3, 14_000), unreachable())).toMatchObject({ action: 'retry', waitMs: 16_000, state: { attempt: 4, unproductiveMs: 30_000 } });
+  test('an unreachable host backs off fast (2s doubling to 30s) for the first two minutes', () => {
+    expect(reconnectStep(st(0), unreachable())).toMatchObject({ phase: 'fast', waitMs: 2_000, state: { attempt: 1, downMs: 2_000 } });
+    expect(reconnectStep(st(1, 2_000), unreachable())).toMatchObject({ phase: 'fast', waitMs: 4_000, state: { attempt: 2, downMs: 6_000 } });
+    expect(reconnectStep(st(4, 30_000), unreachable())).toMatchObject({ phase: 'fast', waitMs: 30_000 });
+    expect(reconnectStep(st(7, FAST_PHASE_MS - 1), unreachable())).toMatchObject({ phase: 'fast' });
   });
 
-  test('the time each failed attach itself burned counts against the window, not just the waits', () => {
-    const slowFail: ReconnectOutcome = { code: SSH_CONN_FAILURE, connected: true, heldMs: 5_000 };
-    expect(reconnectStep(st(1, 10_000), slowFail)).toMatchObject({ state: { unproductiveMs: 10_000 + 5_000 + 4_000 } });
+  test('after two minutes it waits for the network, checking every minute, with no deadline', () => {
+    expect(reconnectStep(st(8, FAST_PHASE_MS), unreachable())).toMatchObject({ action: 'retry', phase: 'waiting', waitMs: WAITING_CHECK_MS });
+    expect(reconnectStep(st(500, 72 * 3_600_000), unreachable())).toMatchObject({ action: 'retry', phase: 'waiting', waitMs: WAITING_CHECK_MS });
   });
 
-  test('the streak is bounded by RECONNECT_WINDOW_MS, and that window outlasts a lid close', () => {
-    expect(reconnectStep(st(40, RECONNECT_WINDOW_MS), unreachable())).toEqual({ action: 'stop', code: SSH_CONN_FAILURE });
-    expect(reconnectStep(st(40, RECONNECT_WINDOW_MS - 1), unreachable())).toMatchObject({ action: 'retry' });
-    expect(RECONNECT_WINDOW_MS).toBeGreaterThan(10 * 60_000);
+  test('an unreachable check never counts as a flap', () => {
+    expect(reconnectStep(st(3, 14_000, MAX_FLAPS - 1), unreachable())).toMatchObject({ action: 'retry', state: { flaps: MAX_FLAPS - 1 } });
   });
 
-  test('a retry reports how much of the window is left, so the notice can count down', () => {
-    const d = reconnectStep(st(0), unreachable());
-    expect(d).toMatchObject({ action: 'retry' });
-    if (d.action !== 'retry') throw new Error('unreachable');
-    expect(d.remainingMs).toBe(RECONNECT_WINDOW_MS - 2_000);
-    expect(d.remainingMs + d.state.unproductiveMs).toBe(RECONNECT_WINDOW_MS);
-  });
-
-  test('a genuine reconnection refills even past the window — an all-day blinking session never gets stranded', () => {
-    expect(reconnectStep(st(40, RECONNECT_WINDOW_MS * 3), heldThenDropped())).toMatchObject({
-      action: 'retry',
-      waitMs: backoffMs(0),
-      state: { attempt: 1, unproductiveMs: 2_000 },
-    });
-  });
-
-  test('agents-cli#1884: an attach that CONNECTED but died inside MIN_HOLD_MS does NOT refill', () => {
+  test('agents-cli#1884: an attach that CONNECTED but died inside MIN_HOLD_MS does NOT refill, and MAX_FLAPS in a row stop', () => {
     expect(refillsBudget(flapped())).toBe(false);
-    expect(reconnectStep(st(1, 2_000), flapped())).toMatchObject({ action: 'retry', waitMs: 4_000, state: { attempt: 2 } });
-    expect(reconnectStep(st(40, RECONNECT_WINDOW_MS), flapped())).toEqual({ action: 'stop', code: SSH_CONN_FAILURE });
+    expect(reconnectStep(st(1, 2_000), flapped())).toMatchObject({ action: 'retry', waitMs: 4_000, state: { attempt: 2, flaps: 1 } });
+    expect(reconnectStep(st(1, 2_000, MAX_FLAPS - 2), flapped())).toMatchObject({ action: 'retry' });
+    expect(reconnectStep(st(1, 2_000, MAX_FLAPS - 1), flapped())).toEqual({ action: 'stop', code: SSH_CONN_FAILURE });
+  });
+
+  test('the time a failed attach itself burned counts toward the fast phase', () => {
+    const slowFail: ReconnectOutcome = { code: SSH_CONN_FAILURE, connected: true, heldMs: 5_000 };
+    expect(reconnectStep(st(1, 10_000), slowFail)).toMatchObject({ state: { downMs: 10_000 + 5_000 + 4_000 } });
   });
 
   test('MIN_HOLD_MS is the boundary: exactly at the floor refills, one ms under does not', () => {
     expect(refillsBudget({ code: SSH_CONN_FAILURE, connected: true, heldMs: MIN_HOLD_MS })).toBe(true);
     expect(refillsBudget({ code: SSH_CONN_FAILURE, connected: true, heldMs: MIN_HOLD_MS - 1 })).toBe(false);
     expect(refillsBudget({ code: SSH_CONN_FAILURE, connected: false, heldMs: MIN_HOLD_MS * 10 })).toBe(false);
+  });
+});
+
+describe('shouldCheckNow — a wake or a network change ends the wait early', () => {
+  test('a wall-clock jump past the poll interval means the machine slept and woke', () => {
+    expect(shouldCheckNow({ sinceLastTickMs: 2_000, fingerprintBefore: 'a', fingerprintNow: 'a' })).toBe(false);
+    expect(shouldCheckNow({ sinceLastTickMs: 9_000, fingerprintBefore: 'a', fingerprintNow: 'a' })).toBe(false);
+    expect(shouldCheckNow({ sinceLastTickMs: 8 * 3_600_000, fingerprintBefore: 'a', fingerprintNow: 'a' })).toBe(true);
+  });
+
+  test('a changed set of interface addresses (VPN up, new Wi-Fi) checks now', () => {
+    expect(shouldCheckNow({ sinceLastTickMs: 2_000, fingerprintBefore: 'en0/10.0.0.4', fingerprintNow: 'en0/10.0.0.4,utun4/100.64.0.2' })).toBe(true);
+  });
+
+  test('networkFingerprint ignores loopback and is order-independent', () => {
+    const v4 = (address: string, internal = false) => ({ address, internal, family: 'IPv4', netmask: '255.255.255.0', mac: '00:00:00:00:00:00', cidr: null }) as import('node:os').NetworkInterfaceInfo;
+    const a = networkFingerprint({ lo: [v4('127.0.0.1', true)], en0: [v4('10.0.0.4')], utun4: [v4('100.64.0.2')] });
+    const b = networkFingerprint({ utun4: [v4('100.64.0.2')], en0: [v4('10.0.0.4')] });
+    expect(a).toBe(b);
+    expect(a).not.toContain('127.0.0.1');
+    expect(networkFingerprint({ en0: [v4('10.0.0.4')] })).not.toBe(a);
   });
 });
 
@@ -112,6 +127,11 @@ describe('formatDuration — a waiting human reads this, not a machine', () => {
     expect(formatDuration(51_000)).toBe('51s');
     expect(formatDuration(0)).toBe('0s');
     expect(formatDuration(-5)).toBe('0s');
+  });
+
+  test('an outage of an hour or more reads in hours and minutes', () => {
+    expect(formatDuration(3_600_000)).toBe('1h00m');
+    expect(formatDuration(8 * 3_600_000 + 7 * 60_000 + 30_000)).toBe('8h07m');
   });
 });
 
@@ -372,31 +392,32 @@ describe('remoteExitNotice — human readable', () => {
 
 describe('notices — human readable', () => {
   test('reconnect notice names the host, the short id, the wait, and the attempt', () => {
-    const s = reconnectNotice(SESSION_TARGET, 'zion', 2, 4_000, 14 * 60_000 + 51_000);
+    const s = reconnectNotice(SESSION_TARGET, 'zion', 2, 4_000);
     expect(s).toContain('zion');
-    expect(s).toContain('94c75686');
+    expect(s).toContain('reconnecting to 94c75686');
     expect(s).toContain('in 4s');
     expect(s).toContain('attempt 2');
-    expect(s).toContain('14m51s left');
     expect(s).toContain('Ctrl-C to stop');
-    expect(s).toContain('reconnecting to 94c75686');
-    expect(s).not.toContain('still running there');
+    expect(s).not.toContain('left');
   });
 
-  test('exhausted notice hands back the manual reconnect command', () => {
-    expect(exhaustedNotice(SESSION_TARGET, 'zion')).toContain(`agents run auto --resume ${SID}`);
-    expect(exhaustedNotice(SESSION_TARGET, 'zion')).not.toContain('agents reconnect');
+  test('the waiting notice says the tab comes back by itself, and the status line rewrites in place', () => {
+    expect(waitingNotice(SESSION_TARGET, 'yosemite-s1')).toContain('yosemite-s1 is unreachable. Waiting for the network; this tab reattaches to 94c75686 on its own.');
+    const line = waitingStatus(23 * 60_000, WAITING_CHECK_MS);
+    expect(line.startsWith('\r\x1b[2K')).toBe(true);
+    expect(line).not.toContain('\n');
+    expect(line).toContain('Unreachable for 23m00s');
+    expect(line).toContain('next check in 60s, sooner on wake or a network change');
   });
 
   test('unstable notice says the link kept dropping, not that it could not reconnect', () => {
     const s = unstableNotice(SESSION_TARGET, 'zion');
     expect(s).toContain('zion');
-    expect(s).toContain('kept dropping again within');
-    expect(s).toContain(formatDuration(RECONNECT_WINDOW_MS));
+    expect(s).toContain('kept dropping again within 10 seconds');
+    expect(s).toContain(`${MAX_FLAPS} times in a row`);
     expect(s).toContain(`agents run auto --resume ${SID}`);
     expect(s).not.toContain('agents reconnect');
     expect(s).not.toContain("Couldn't reconnect");
-    expect(s).not.toMatch(/Reconnected to \w+ \d+ times/);
   });
 });
 
@@ -421,25 +442,42 @@ describe('reconnectInteractiveSession — the loop over the real state machine',
     expect(writes.some((w) => w.includes('Connection to zion closed.'))).toBe(true);
   });
 
-  test('a SUSTAINED outage (every reattach fails to connect) gives up after MAX_ATTEMPTS with the manual hint', async () => {
-    let calls = 0;
+  test('a three-day outage never gives up: fast backoff, then one check a minute, then reattaches', async () => {
+    const waits: number[] = [];
     const writes: string[] = [];
+    let calls = 0;
+    const outageChecks = 3 * 24 * 60;
     const rc = await reconnectInteractiveSession({
       hostName: HOST.name,
       target: SESSION_TARGET,
       initialExit: SSH_CONN_FAILURE,
-      reattach: () => {
-        calls++;
-        return unreachable();
-      },
-      wait: noWait,
+      reattach: () => (++calls <= outageChecks ? unreachable() : { code: 0, connected: true, heldMs: MIN_HOLD_MS }),
+      wait: async (ms) => { waits.push(ms); return 'elapsed'; },
       write: (s) => writes.push(s),
     });
-    expect(rc).toBe(SSH_CONN_FAILURE);
-    expect(calls).toBeGreaterThan(6);
-    expect(calls).toBeLessThan(100);
-    expect(writes.some((w) => w.includes("Couldn't reconnect"))).toBe(true);
-    expect(writes.some((w) => w.includes(`agents run auto --resume ${SID}`))).toBe(true);
+    expect(rc).toBe(0);
+    expect(calls).toBe(outageChecks + 1);
+    expect(waits.slice(0, 5)).toEqual([2_000, 4_000, 8_000, 16_000, 30_000]);
+    expect(waits.filter((w) => w === WAITING_CHECK_MS).length).toBeGreaterThan(outageChecks - 10);
+    expect(writes.filter((w) => w.includes('Waiting for the network')).length).toBe(1);
+    expect(writes.some((w) => w.includes('Gave up'))).toBe(false);
+    expect(writes.some((w) => w.includes("Couldn't reconnect"))).toBe(false);
+  });
+
+  test('the status line is cleared before each reattach, so the agent redraws on a clean line', async () => {
+    const writes: string[] = [];
+    let calls = 0;
+    await reconnectInteractiveSession({
+      hostName: HOST.name,
+      target: SESSION_TARGET,
+      initialExit: SSH_CONN_FAILURE,
+      reattach: () => (++calls <= 12 ? unreachable() : { code: 0, connected: true, heldMs: MIN_HOLD_MS }),
+      wait: async () => 'elapsed',
+      write: (s) => writes.push(s),
+    });
+    const lastStatus = writes.map((w, i) => (w.includes('Unreachable for') ? i : -1)).filter((i) => i >= 0).pop()!;
+    expect(lastStatus).toBeGreaterThan(-1);
+    expect(writes[lastStatus + 1]).toBe('\r\x1b[2K');
   });
 
   test('agents-cli#1884: a link that reconnects and drops straight back out ALSO terminates', async () => {
@@ -457,9 +495,7 @@ describe('reconnectInteractiveSession — the loop over the real state machine',
       write: (s) => writes.push(s),
     });
     expect(rc).toBe(SSH_CONN_FAILURE);
-    expect(calls).toBeGreaterThan(6);
-    expect(calls).toBeLessThan(100);
-    expect(writes.some((w) => w.includes('attempt 7'))).toBe(true);
+    expect(calls).toBe(MAX_FLAPS);
     expect(writes.some((w) => w.includes('kept dropping again within'))).toBe(true);
     expect(writes.some((w) => w.includes("Couldn't reconnect"))).toBe(false);
     expect(writes.some((w) => w.includes(`agents run auto --resume ${SID}`))).toBe(true);

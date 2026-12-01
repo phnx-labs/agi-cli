@@ -286,6 +286,11 @@ describe('local terminal restore after an interactive stream (RUSH-3125)', () =>
     expect(TERMINAL_MODE_RESET).toContain('\x1b[?25h');
   });
 
+  it('also turns off the keyboard protocols a dropped agent leaves on, so keys stop typing escape codes', () => {
+    expect(TERMINAL_MODE_RESET).toContain('\x1b[<99u');
+    expect(TERMINAL_MODE_RESET).toContain('\x1b[>4m');
+  });
+
   it('sets no mode it means to clear — every sequence is a reset but the cursor', () => {
     const set = TERMINAL_MODE_RESET.match(/\x1b\[\?\d+h/g) ?? [];
     expect(set).toEqual(['\x1b[?25h']);

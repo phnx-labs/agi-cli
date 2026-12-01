@@ -283,7 +283,8 @@ interface SshStreamOptions {
 
 export const TERMINAL_MODE_RESET =
   '\x1b[?1004l\x1b[?996l\x1b[?997l\x1b[?2004l\x1b[?1049l'
-  + '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h';
+  + '\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?25h'
+  + '\x1b[<99u\x1b[>4m';
 
 export function restoreLocalTerminal(saved: string | undefined, opts: { drainStdin: boolean }): void {
   // Drain only after abnormal SSH termination; draining a clean exit destroys user typeahead.
