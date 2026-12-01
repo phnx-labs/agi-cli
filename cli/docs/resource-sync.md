@@ -350,7 +350,10 @@ Pruning is **manifest-bounded**, so it never over-deletes:
   command-skill copy of a removed command is deleted with it. On Claude the same
   rule covers subagents: a full sync trashes a file in `.claude/agents/` only when
   the previous manifest's `writtenTargets` records sync writing it and its source
-  is gone, so a subagent you wrote there yourself is kept.
+  is gone, so a subagent you wrote there yourself is kept. Other harnesses'
+  subagent folders are never swept. A subagent installed only by a selection
+  sync (`--subagents <name>`) is not recorded, so a later full sync leaves it in
+  place rather than guess.
 - **No manifest → no deletion (fail loud).** With no sync manifest yet (no prior
   full sync established a baseline), the reconcile prints a one-line notice and
   prunes nothing rather than guessing. A later `agents sync <agent>` full sync
