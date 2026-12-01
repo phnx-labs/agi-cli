@@ -132,3 +132,23 @@ describe('agents sync --delete', () => {
     expect(fs.existsSync(commandFile('mine'))).toBe(true);
   });
 });
+
+describe('a full sync and Claude subagents', () => {
+  it('trashes a subagent it installed once the source drops it, and keeps one written by hand', () => {
+    const subagent = (name: string) => path.join(versionHome, '.claude', 'agents', `${name}.md`);
+    expect(fs.existsSync(subagent('helper'))).toBe(true);
+    fs.copyFileSync(path.join(FIXTURES, 'handmade', 'my-agent.md'), subagent('my-agent'));
+
+    const kept = run(['sync', 'claude@1.0.0', '--yes']);
+    expect(kept.status, kept.out).toBe(0);
+    expect(fs.existsSync(subagent('my-agent')), kept.out).toBe(true);
+    expect(fs.existsSync(subagent('helper'))).toBe(true);
+
+    fs.rmSync(path.join(agentsDir(), 'subagents', 'helper'), { recursive: true });
+    const dropped = run(['sync', 'claude@1.0.0', '--yes']);
+    expect(dropped.status, dropped.out).toBe(0);
+    expect(fs.existsSync(subagent('helper')), dropped.out).toBe(false);
+    expect(fs.readdirSync(trash('subagents', 'claude', '1.0.0', 'helper'))).toHaveLength(1);
+    expect(fs.existsSync(subagent('my-agent'))).toBe(true);
+  });
+});

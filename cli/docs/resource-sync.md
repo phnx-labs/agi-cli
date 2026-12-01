@@ -347,7 +347,10 @@ Pruning is **manifest-bounded**, so it never over-deletes:
   `writtenCommands` for commands), plus, on Claude, a flat copy of a current plugin
   skill left by the old layout. A skill or command you added to the home yourself
   is never removed. A removed skill or command goes to the trash; the generated
-  command-skill copy of a removed command is deleted with it.
+  command-skill copy of a removed command is deleted with it. On Claude the same
+  rule covers subagents: a full sync trashes a file in `.claude/agents/` only when
+  the previous manifest's `writtenTargets` records sync writing it and its source
+  is gone, so a subagent you wrote there yourself is kept.
 - **No manifest → no deletion (fail loud).** With no sync manifest yet (no prior
   full sync established a baseline), the reconcile prints a one-line notice and
   prunes nothing rather than guessing. A later `agents sync <agent>` full sync
