@@ -9,10 +9,6 @@ export const SSH_CONN_FAILURE = SSH_CONN_FAILURE_CODE;
 export const REMOTE_EXIT_255_REMAPPED = 254;
 
 
-// While the host does not answer, the loop never gives up: an outage is the user's VPN or
-// a closed laptop, and the agent keeps running remotely. It backs off fast for FAST_PHASE_MS,
-// then checks every WAITING_CHECK_MS, and a wake or network change checks at once.
-// Only a link that connects and drops again within MIN_HOLD_MS, MAX_FLAPS times in a row, stops.
 export const FAST_PHASE_MS = 2 * 60_000;
 export const WAITING_CHECK_MS = 60_000;
 
@@ -93,7 +89,6 @@ export function waitingNotice(target: ReconnectTarget, host: string): string {
   return `\n${host} is unreachable. Waiting for the network; this tab reattaches to ${targetLabel(target)} on its own.\n`;
 }
 
-// Rewritten in place: one line, not one per check, for an outage that lasts hours.
 export function waitingStatus(downForMs: number, waitMs: number): string {
   return `\r\x1b[2K  Unreachable ${formatDuration(downForMs)} · next check ${Math.round(waitMs / 1000)}s (sooner on wake) · Ctrl-C to stop`;
 }
@@ -223,8 +218,6 @@ export function networkFingerprint(ifaces: NodeJS.Dict<os.NetworkInterfaceInfo[]
 const WAKE_POLL_MS = 2_000;
 const WAKE_SKEW_MS = 10_000;
 
-// Monotonic timers stop while a laptop sleeps; the wall clock does not. A tick that sees the
-// wall clock jump past the poll interval means the machine just woke.
 export function shouldCheckNow(opts: { sinceLastTickMs: number; fingerprintBefore: string; fingerprintNow: string }): boolean {
   return opts.sinceLastTickMs > WAKE_POLL_MS + WAKE_SKEW_MS || opts.fingerprintBefore !== opts.fingerprintNow;
 }
