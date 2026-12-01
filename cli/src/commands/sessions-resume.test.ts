@@ -12,6 +12,7 @@ import {
   resumeHostMismatch,
   sessionsResumeAction,
   stillRunningNotice,
+  droppedSessionMetas,
 } from './sessions-resume.js';
 import { sessionMatchesQuery } from '../lib/session/selection.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
@@ -309,5 +310,27 @@ describe('partitionResumableSelections — the picker drops what recovery would 
       expect(resumable.map(s => s.shortId)).toEqual(['aaaaaaaa', 'cccccccc']);
       expect(skipped.map(s => s.shortId)).toEqual(['bbbbbbbb', 'dddddddd']);
     } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  });
+});
+
+describe('agents run --resume --dropped (PHNX-4685)', () => {
+  const SID = 'b0000000-0000-4000-8000-000000000001';
+
+  it('each reopened tab runs the plain resume for its own session, without --dropped', () => {
+    expect(buildSelectedResumeArgs(SID, { runArgs: ['run', '--resume', '--dropped', '--yes'] })).toEqual(['run', '--resume', SID, '--yes']);
+  });
+
+  it('uses the indexed session, filling the host and folder from the attach record', () => {
+    const indexed = { id: SID, shortId: 'b0000000', agent: 'claude', timestamp: '2026-12-01T00:00:00Z', filePath: '', label: 'fix flaky ws test' } as SessionMeta;
+    const [meta] = droppedSessionMetas([{ sessionId: SID, host: 'box', agent: 'claude', cwd: '/w', droppedSinceMs: 0 }], () => indexed);
+    expect(meta).toMatchObject({ id: SID, label: 'fix flaky ws test', machine: 'box', cwd: '/w' });
+  });
+
+  it('falls back to the attach record for a tracked agent, and skips one it cannot resume', () => {
+    const metas = droppedSessionMetas([
+      { sessionId: SID, host: 'box', agent: 'claude', cwd: '/w', droppedSinceMs: 0 },
+      { sessionId: 'b0000000-0000-4000-8000-000000000002', host: 'box', cwd: '/w', droppedSinceMs: 0 },
+    ], () => null);
+    expect(metas.map((m) => [m.id, m.machine, m.agent])).toEqual([[SID, 'box', 'claude']]);
   });
 });

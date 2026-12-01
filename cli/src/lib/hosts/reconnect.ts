@@ -97,15 +97,15 @@ export const CLEAR_STATUS_LINE = '\r\x1b[2K';
 
 export function unstableNotice(target: ReconnectTarget, host: string): string {
   const secs = Math.round(MIN_HOLD_MS / 1000);
-  return `\nGave up reconnecting to ${host}: it kept dropping again within ${secs} seconds of getting back in, ${MAX_FLAPS} times in a row. The agent may still be running there; reconnect once the link is stable:\n${recoveryHint(target, host)}`;
+  return `\nGave up reconnecting to ${host}: it kept dropping again within ${secs} seconds of getting back in, ${MAX_FLAPS} times in a row. The agent may still be running there; reconnect once the link is stable:\n${recoveryHint(target, host)}${DROPPED_HINT}`;
 }
 
 export function remoteExitNotice(target: ReconnectTarget, host: string): string {
-  return `\nReattach to ${targetLabel(target)} on ${host} ended (not a network drop) — get back in, or check whether it's still live:\n${recoveryHint(target, host)}`;
+  return `\nReattach to ${targetLabel(target)} on ${host} ended (not a network drop) — get back in, or check whether it's still live:\n${recoveryHint(target, host)}${DROPPED_HINT}`;
 }
 
 export function interruptedNotice(target: ReconnectTarget, host: string): string {
-  return `\nStopped reconnecting to ${targetLabel(target)} on ${host}. Recover it when the link is stable:\n${recoveryHint(target, host)}`;
+  return `\nStopped reconnecting to ${targetLabel(target)} on ${host}. Recover it when the link is stable:\n${recoveryHint(target, host)}${DROPPED_HINT}`;
 }
 
 export function wrapRemoteExitCode(cmd: string): string {
@@ -120,6 +120,8 @@ export type ReconnectTarget =
 function targetLabel(target: ReconnectTarget): string {
   return target.id.slice(0, 8);
 }
+
+export const DROPPED_HINT = '  Every dropped tab at once:  agents run --resume --dropped\n';
 
 export function recoveryHint(target: ReconnectTarget, host: string): string {
   if (target.kind === 'session') {

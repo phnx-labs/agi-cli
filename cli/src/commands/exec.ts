@@ -50,6 +50,7 @@ interface ExecCommandActionOptions {
   resume?: string | boolean;
   all?: boolean;
   teams?: boolean;
+  dropped?: boolean;
   since?: string;
   limit?: string;
   sessionId?: string;
@@ -630,6 +631,7 @@ export function registerRunCommand(program: Command): void {
     .option('--resume [id]', 'Resume a conversation with its account on the origin device. Omit the id for the shared session picker; #account filters the history. Pair an id with a prompt to continue headlessly.')
     .option('--all', 'With a bare --resume: list sessions from every directory, not just this project (also lifts the 30d window)')
     .option('--teams', 'With a bare --resume: include team-spawned sessions')
+    .option('--dropped', 'With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question.')
     .option('--since <time>', 'With a bare --resume: only sessions newer than this (default 30d; e.g. 2h, 7d, 4w, or ISO date)')
     .option('-n, --limit <n>', 'With a bare --resume: maximum sessions loaded into the picker (default 200)')
     .option('--session-id <id>', 'Force a NEW conversation to use this exact session UUID (Claude only). This CREATES a session — to resume an existing one, use --resume.', parseExplicitSessionId)
@@ -1067,6 +1069,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           teams: options.teams,
           since: options.since,
           limit: options.limit,
+          dropped: options.dropped,
+          yes: options.yes,
           runArgs: rawArgs.slice(2),
         });
         return;
@@ -1674,6 +1678,9 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               });
             }
             const isRaw = options.raw || options.tmux === false || options.disableTmux === true;
+            const { recordRemoteAttach, endRemoteAttach } = await import('../lib/hosts/session-index.js');
+            let attachedId = hostSessionId ?? resumeId;
+            if (attachedId && !isRaw) recordRemoteAttach({ sessionId: attachedId, host: host.name, agent: runAgent, cwd: process.cwd() });
             const { modeForRemoteDispatch } = await import('../lib/codex-policy.js');
             const forwardedMode = modeForRemoteDispatch(options.mode, command.getOptionValueSource('mode'));
             if (process.env.AGENTS_DISPATCH_DEBUG || options.verbose) {
@@ -1738,6 +1745,10 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                   sessionId: resolvedRemoteId,
                   name: options.name,
                 });
+                if (!attachedId && !isRaw) {
+                  attachedId = resolvedRemoteId;
+                  recordRemoteAttach({ sessionId: attachedId, host: host.name, agent: runAgent, cwd: process.cwd() });
+                }
               }
             }
             const { pickReconnectTarget, reconnectInteractiveSession, reattachRemoteSession, afterInteractiveRemoteExit, SSH_CONN_FAILURE } = await import('../lib/hosts/reconnect.js');
@@ -1754,18 +1765,17 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               exitCode,
               willReconnect: exitCode === SSH_CONN_FAILURE && !isRaw,
             });
-            if (next.reconnect && reconnectTarget) {
-              process.exit(
-                await reconnectInteractiveSession({
-                  hostName: host.name,
-                  target: reconnectTarget,
-                  initialExit: exitCode,
-                  reattach: () => reattachRemoteSession(host, reconnectTarget, runAgent),
-                }),
-              );
-            }
-            if (next.notice) process.stderr.write(next.notice);
-            process.exit(exitCode);
+            const finalCode = next.reconnect && reconnectTarget
+              ? await reconnectInteractiveSession({
+                hostName: host.name,
+                target: reconnectTarget,
+                initialExit: exitCode,
+                reattach: () => reattachRemoteSession(host, reconnectTarget, runAgent),
+              })
+              : exitCode;
+            if (!next.reconnect && next.notice) process.stderr.write(next.notice);
+            if (attachedId) endRemoteAttach(attachedId, finalCode);
+            process.exit(finalCode);
           }
 
           if (prompt === undefined) {

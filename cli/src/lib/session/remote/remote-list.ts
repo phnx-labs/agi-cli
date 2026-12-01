@@ -14,6 +14,7 @@ import {
   RemoteUtf8Accumulator,
 } from '../../ssh-exec.js';
 import { connectionEndedNotice, MIN_HOLD_MS } from '../../hosts/reconnect.js';
+import { recordRemoteAttach, endRemoteAttach } from '../../hosts/session-index.js';
 import { sshTargetFor } from '../../devices/connect.js';
 import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { loadDevices, type DeviceProfile } from '../../devices/registry.js';
@@ -300,6 +301,7 @@ export async function runOnPeer(
   sshArgs.push(peer.target, remoteCmd);
 
   if (opts.tty) markAgentStarted();
+  if (opts.tty && opts.sessionId) recordRemoteAttach({ sessionId: opts.sessionId, host: machine, cwd: process.cwd() });
   const hopStartedAt = Date.now();
   const code = opts.tty ? await withRestoredTerminal(() => spawnHop(sshArgs)) : await spawnHop(sshArgs);
   const hopHeldMs = Date.now() - hopStartedAt;
@@ -324,8 +326,10 @@ export async function runOnPeer(
         return { code: status, connected: true, heldMs: Date.now() - startedAt };
       },
     });
+    endRemoteAttach(opts.sessionId, rc);
     return rc === SSH_CONN_FAILURE_CODE && !peerAnswers(peer.target) ? 'unreachable' : 'ok';
   }
+  if (opts.tty && opts.sessionId) endRemoteAttach(opts.sessionId, code);
   const notice = peerHopCloseNotice(opts, machine, code);
   if (notice) process.stderr.write(notice);
   return peerHopOutcome(code, () => peerAnswers(peer.target), !opts.tty);
