@@ -124,7 +124,7 @@ export function recordRemoteAttach(ctx: { sessionId: string; host: string; agent
 
 export function endRemoteAttach(sessionId: string, exitCode: number): void {
   if (REMOTE_ATTACH_KEEP_CODES.has(exitCode)) return;
-  forgetRemoteAttach(sessionId, process.pid);
+  forgetRemoteAttach(sessionId);
 }
 
 const REMOTE_ATTACH_KEEP_CODES = new Set([SSH_CONN_FAILURE_CODE, 254, 130]);

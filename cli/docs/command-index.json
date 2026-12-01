@@ -12922,7 +12922,7 @@
         },
         {
           "flags": "--dropped",
-          "description": "With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question.",
+          "description": "With a bare --resume: reopen, as tabs, every remote session whose tab died while its agent kept running (a shutdown, a closed editor, a reconnect you stopped). Asks once; --yes skips the question and is required without a terminal.",
           "long": "--dropped",
           "required": false,
           "optional": false,

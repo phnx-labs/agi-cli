@@ -184,6 +184,15 @@ describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)
     expect(fs.readdirSync(dir()).some((n) => n.startsWith(id))).toBe(false);
   });
 
+  it('a clean exit in a later tab forgets the dead tab that dropped the same session', () => {
+    const id = 'a0000000-0000-4000-8000-000000000006';
+    deadTab(id);
+    recordRemoteAttach({ sessionId: id, host: 'box', cwd: '/w' });
+    endRemoteAttach(id, 0);
+    expect(ids()).not.toContain(id);
+    expect(fs.readdirSync(dir()).some((n) => n.startsWith(id))).toBe(false);
+  });
+
   it('a session reattached in another live tab is not offered again', () => {
     const id = 'a0000000-0000-4000-8000-000000000004';
     deadTab(id);

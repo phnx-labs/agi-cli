@@ -812,7 +812,7 @@ async function resumeOnOwnerIfRemote(session: SessionMeta): Promise<boolean> {
   const owner = sessionOwnerDevice(session);
   if (!owner) return false;
   console.log(chalk.gray(`Resuming ${session.shortId} on ${owner} over SSH...`));
-  const rc = await runOnPeer(sessionRecoveryRunArgs(session), owner, { tty: true, sessionId: session.id });
+  const rc = await runOnPeer(sessionRecoveryRunArgs(session), owner, { tty: true, sessionId: session.id, agent: session.agent });
   if (rc === 'no-target') warnNoPeerTarget(owner, session);
   return true;
 }

@@ -278,7 +278,7 @@ function spawnHop(sshArgs: string[]): Promise<number | null> {
 export async function runOnPeer(
   args: string[],
   machine: string,
-  opts: { tty?: boolean; env?: Record<string, string>; sessionId?: string } = {},
+  opts: { tty?: boolean; env?: Record<string, string>; sessionId?: string; agent?: string } = {},
 ): Promise<PeerHopOutcome | 'no-target'> {
   const peer = await resolvePeerTarget(machine);
   if (!peer) return 'no-target';
@@ -301,7 +301,7 @@ export async function runOnPeer(
   sshArgs.push(peer.target, remoteCmd);
 
   if (opts.tty) markAgentStarted();
-  if (opts.tty && opts.sessionId) recordRemoteAttach({ sessionId: opts.sessionId, host: machine, cwd: process.cwd() });
+  if (opts.tty && opts.sessionId) recordRemoteAttach({ sessionId: opts.sessionId, host: machine, agent: opts.agent, cwd: process.cwd() });
   const hopStartedAt = Date.now();
   const code = opts.tty ? await withRestoredTerminal(() => spawnHop(sshArgs)) : await spawnHop(sshArgs);
   const hopHeldMs = Date.now() - hopStartedAt;
