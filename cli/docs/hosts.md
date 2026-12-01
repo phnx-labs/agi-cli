@@ -574,7 +574,7 @@ agents run <agent> ["<task>"] --device <device>
 > reattach landing after the pane died recovers the agent instead of dead-ending at
 > a bare shell — RUSH-2085). While the host does not answer, the loop never gives
 > up: it backs off 2s→30s for two minutes, then shows one status line ("Unreachable
-> for 23m · next check in 60s") and checks once a minute. Waking the laptop or a
+> 23m · next check 60s") and checks once a minute. Waking the laptop or a
 > network change (VPN up, new Wi-Fi) checks at once, so a tab comes back within
 > seconds of the network (PHNX-4685). A clean detach (`Ctrl-b d`, exit 0) or a real
 > agent exit (any non-255 code) is left alone, and `--raw`/no-tmux runs are not
@@ -599,7 +599,7 @@ agents run <agent> ["<task>"] --device <device>
 > **A link that keeps dropping is bounded (#1884).** A reattach counts as live only
 > if it reached the host **and** held the pane for at least 10 seconds, timed on the
 > attach alone (the reachability probe has already returned by then). Ten attaches
-> in a row that connect and die inside that floor — a fast-flapping link, or an
+> in a row (an unreachable check breaks the streak) that connect and die inside that floor — a fast-flapping link, or an
 > attach that dies at TTY negotiation every time — stop the loop with a message that
 > names what happened ("kept dropping again within 10 seconds of getting back in").
 > An unreachable host never counts toward that limit: waiting out an outage is the
@@ -607,9 +607,10 @@ agents run <agent> ["<task>"] --device <device>
 >
 > **The `ps focus` and picker hop waits too.** A tab that reached its session
 > through a peer hop (`agents ps focus`, the session picker) reconnects through the
-> same loop. A hop that ran for at least 10 seconds and then dropped waits out the
-> outage even while the host is unreachable; only a hop that failed at once to a
-> host that does not answer is reported straight away. After every interactive hop
+> same loop. A hop that ran past ssh's 10-second connect timeout plus the 10-second hold
+> floor and then dropped waits out the outage even while the host is unreachable;
+> a shorter hop to a host that does not answer may never have connected, so it is
+> reported straight away. After every interactive hop
 > the local terminal is restored, so a dropped agent no longer leaves focus or
 > mouse reporting on and stray `^[[I` characters at the prompt.
 >

@@ -61,6 +61,8 @@ export function reconnectStep(state: ReconnectState, outcome: ReconnectOutcome):
     const flaps = state.flaps + 1;
     if (flaps >= MAX_FLAPS) return { action: 'stop', code: SSH_CONN_FAILURE };
     next = { ...state, flaps };
+  } else if (!outcome.connected) {
+    next = { ...next, flaps: 0 };
   }
   const phase: ReconnectPhase = next.downMs < FAST_PHASE_MS ? 'fast' : 'waiting';
   const waitMs = phase === 'fast' ? backoffMs(next.attempt) : WAITING_CHECK_MS;
@@ -93,7 +95,7 @@ export function waitingNotice(target: ReconnectTarget, host: string): string {
 
 // Rewritten in place: one line, not one per check, for an outage that lasts hours.
 export function waitingStatus(downForMs: number, waitMs: number): string {
-  return `\r\x1b[2K  Unreachable for ${formatDuration(downForMs)} · next check in ${Math.round(waitMs / 1000)}s, sooner on wake or a network change · Ctrl-C to stop`;
+  return `\r\x1b[2K  Unreachable ${formatDuration(downForMs)} · next check ${Math.round(waitMs / 1000)}s (sooner on wake) · Ctrl-C to stop`;
 }
 
 export const CLEAR_STATUS_LINE = '\r\x1b[2K';
