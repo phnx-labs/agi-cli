@@ -2849,13 +2849,16 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   (`resolveTmuxWrap`, `lib/exec.ts`, `platform === 'win32'` excluded
   outright — it returns `bare`, never `undurable`, so a Windows peer is
   not refused, it is simply unwrapped).
-- **EXEC-52 (MUST).** The reconnect loop MUST bound an unproductive streak by
-  wall clock (`RECONNECT_WINDOW_MS`, 15 minutes, `lib/hosts/reconnect.ts:10`), not by a
-  fixed attempt count, and a reattach that reconnects and holds MUST reset it.
-  *Given* a laptop lid closed for ten minutes; *When* it wakes; *Then* the loop
-  is still retrying. The prior 6-attempt budget expired in ~90s — shorter than
-  every ordinary outage it exists for — and suspended timers meant the whole
-  backoff fired at once on wake.
+- **EXEC-52 (MUST).** The reconnect loop MUST NOT give up while the host is
+  unreachable: it backs off 2s→30s for `FAST_PHASE_MS` (2 minutes), then checks every
+  `WAITING_CHECK_MS` (60s) with no deadline, and a wake (wall-clock jump) or a change
+  in the network interfaces ends the wait at once (`lib/hosts/reconnect.ts`). Only a
+  link that connects and drops again within `MIN_HOLD_MS`, `MAX_FLAPS` (10) times in a
+  row, stops it. A reattach that reconnects and holds MUST reset the streak.
+  *Given* a VPN that is off for 45 minutes, or a laptop closed overnight; *When* the
+  network returns; *Then* every tab reattaches with no keystroke. The prior 15-minute
+  window stranded 25+ tabs after any longer outage, each needing a typed resume command
+  (PHNX-4685).
 - **EXEC-53 (MUST).** `SIGINT` during a reconnect wait MUST end the loop
   cleanly with 130 and state where the agent is, never kill the process
   mid-notice. The agent is detached on the peer, so an interrupt loses nothing
@@ -2863,7 +2866,9 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
 - **EXEC-54 (MUST).** After an interactive (`tty`) remote stream exits, the
   local terminal MUST be restored — termios from a pre-spawn `stty -g`
   snapshot, the DEC private modes a full-screen TUI arms reset, and the tty
-  input buffer drained (`sshStream`, `lib/ssh-exec.ts`). ssh restores termios
+  input buffer drained (`sshStream`, `lib/ssh-exec.ts`; the peer hop and its reattach
+  in `runOnPeer`, `lib/session/remote/remote-list.ts`, PHNX-4685). The reset also pops
+  the kitty keyboard protocol and turns off modifyOtherKeys. ssh restores termios
   only on a clean exit; an abnormal one leaves the tty raw with the TUI's modes
   armed, and the terminal's answerback bytes stay queued and are delivered to
   the NEXT attach as if typed.

@@ -7,10 +7,12 @@ import {
   assertValidSshTarget,
   shellQuote,
   SSH_CONN_FAILURE_CODE,
+  saveLocalTerminal,
+  restoreLocalTerminal,
   REMOTE_STDOUT_MAX_BYTES,
   RemoteUtf8Accumulator,
 } from '../../ssh-exec.js';
-import { connectionEndedNotice } from '../../hosts/reconnect.js';
+import { connectionEndedNotice, MIN_HOLD_MS } from '../../hosts/reconnect.js';
 import { sshTargetFor } from '../../devices/connect.js';
 import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { loadDevices, type DeviceProfile } from '../../devices/registry.js';
@@ -252,6 +254,13 @@ export function quietLoginShell(inner: string): string {
   return `bash -c ${shellQuote(`${login}; ${inner}`)}`;
 }
 
+async function withRestoredTerminal(hop: () => Promise<number | null>): Promise<number | null> {
+  const saved = saveLocalTerminal();
+  const code = await hop();
+  restoreLocalTerminal(saved, { drainStdin: code === null || code === SSH_CONN_FAILURE_CODE });
+  return code;
+}
+
 function spawnHop(sshArgs: string[]): Promise<number | null> {
   return new Promise((resolve) => {
     const child = spawn('ssh', sshArgs, { stdio: 'inherit' });
@@ -286,12 +295,17 @@ export async function runOnPeer(
   sshArgs.push(peer.target, remoteCmd);
 
   if (opts.tty) markAgentStarted();
-  const code = await spawnHop(sshArgs);
+  const hopStartedAt = Date.now();
+  const code = opts.tty ? await withRestoredTerminal(() => spawnHop(sshArgs)) : await spawnHop(sshArgs);
+  const hopHeldMs = Date.now() - hopStartedAt;
   if (code === null) {
     process.stderr.write(chalk.red(`Failed to reach ${machine}: ssh failed to launch\n`));
     return 'unreachable';
   }
-  if (code === SSH_CONN_FAILURE_CODE && opts.tty && opts.sessionId && peerAnswers(peer.target)) {
+  // A hop that ran a while and then dropped is an outage to wait out, even while the host is
+  // unreachable; one that failed at once to a host that does not answer is reported right away.
+  if (code === SSH_CONN_FAILURE_CODE && opts.tty && opts.sessionId
+    && (hopHeldMs >= MIN_HOLD_MS || peerAnswers(peer.target))) {
     const { reconnectInteractiveSession } = await import('../../hosts/reconnect.js');
     const rc = await reconnectInteractiveSession({
       hostName: machine,
@@ -300,8 +314,11 @@ export async function runOnPeer(
       reattach: () => {
         if (!peerAnswers(peer.target)) return { code: SSH_CONN_FAILURE_CODE, connected: false, heldMs: 0 };
         const startedAt = Date.now();
+        const saved = saveLocalTerminal();
         const res = spawnSync('ssh', sshArgs, { stdio: 'inherit' });
-        return { code: res.status ?? SSH_CONN_FAILURE_CODE, connected: true, heldMs: Date.now() - startedAt };
+        const status = res.status ?? SSH_CONN_FAILURE_CODE;
+        restoreLocalTerminal(saved, { drainStdin: status === SSH_CONN_FAILURE_CODE });
+        return { code: status, connected: true, heldMs: Date.now() - startedAt };
       },
     });
     return rc === SSH_CONN_FAILURE_CODE && !peerAnswers(peer.target) ? 'unreachable' : 'ok';

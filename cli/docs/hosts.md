@@ -572,13 +572,15 @@ agents run <agent> ["<task>"] --device <device>
 > `agents ps focus <id> --local` over SSH, which JOINS the live pane when it
 > survived and RESUMES the session in place when the pane is already gone (so a
 > reattach landing after the pane died recovers the agent instead of dead-ending at
-> a bare shell — RUSH-2085), with bounded exponential backoff (2s→30s, up to 6
-> attempts; the budget refills after a genuinely live reconnection — one that
-> reached the host **and** held the pane for at least 10 seconds). A clean detach
-> (`Ctrl-b d`, exit 0) or a real agent exit (any non-255 code) is left alone, and
-> `--raw`/no-tmux runs are not retried (they don't survive a drop). If every attempt
-> fails the CLI prints the session id and a manual way back in once the link is back;
-> run `agents ps focus <id>` (attach the live pane, or recover an ended one) or
+> a bare shell — RUSH-2085). While the host does not answer, the loop never gives
+> up: it backs off 2s→30s for two minutes, then shows one status line ("Unreachable
+> for 23m · next check in 60s") and checks once a minute. Waking the laptop or a
+> network change (VPN up, new Wi-Fi) checks at once, so a tab comes back within
+> seconds of the network (PHNX-4685). A clean detach (`Ctrl-b d`, exit 0) or a real
+> agent exit (any non-255 code) is left alone, and `--raw`/no-tmux runs are not
+> retried (they don't survive a drop). After `Ctrl-C`, or a link that keeps dropping
+> (below), the CLI prints the session id and a manual way back in: run
+> `agents ps focus <id>` (attach the live pane, or recover an ended one) or
 > `agents run auto --resume <id>` (continue an ended session).
 >
 > **`agents ps focus <session-id>`** is the manual companion — one verb that always
@@ -594,18 +596,22 @@ agents run <agent> ["<task>"] --device <device>
 > This closes a channel-level flaw (any future remote-side 255 producer would
 > have been indistinguishable from a real drop) rather than a confirmed live bug.
 >
-> **A recurring *local* ssh failure is bounded too (#1884).** The retry budget
-> refills only on a reattach that reached the host **and** held the pane for at
-> least 10 seconds, timed on the attach alone (the reachability probe has already
-> returned by then). A fast-flapping link — or an attach that dies at TTY
-> negotiation on every reconnect — therefore drains the budget like an unreachable
-> host instead of refilling it forever, and the loop gives up with a message that
-> names what actually happened ("kept dropping again within 10 seconds of getting
-> back in"), not the unreachable-host "couldn't reconnect". The floor is
-> deliberately a *hold* requirement rather than a flat cap on total attempts: any
-> fixed total would eventually strand the all-day-blinking session this feature
-> exists for, while the hold floor only ever stops a loop that is failing to put
-> you back into the agent.
+> **A link that keeps dropping is bounded (#1884).** A reattach counts as live only
+> if it reached the host **and** held the pane for at least 10 seconds, timed on the
+> attach alone (the reachability probe has already returned by then). Ten attaches
+> in a row that connect and die inside that floor — a fast-flapping link, or an
+> attach that dies at TTY negotiation every time — stop the loop with a message that
+> names what happened ("kept dropping again within 10 seconds of getting back in").
+> An unreachable host never counts toward that limit: waiting out an outage is the
+> job, and only a loop that keeps failing to put you back into the agent stops.
+>
+> **The `ps focus` and picker hop waits too.** A tab that reached its session
+> through a peer hop (`agents ps focus`, the session picker) reconnects through the
+> same loop. A hop that ran for at least 10 seconds and then dropped waits out the
+> outage even while the host is unreachable; only a hop that failed at once to a
+> host that does not answer is reported straight away. After every interactive hop
+> the local terminal is restored, so a dropped agent no longer leaves focus or
+> mouse reporting on and stray `^[[I` characters at the prompt.
 >
 > Pass `--name <slug>` at dispatch to give the run a durable handle instead of an
 > opaque id: `agents devices ps` shows it under a **NAME** column, and
