@@ -231,6 +231,10 @@ function attachProcessAliveCached(rec: RemoteAttach, nowMs: number): boolean {
 
 export function remoteTabConnections(nowMs = Date.now()): Map<string, TabConnection> {
   const recs = readRemoteAttaches();
+  for (const r of recs) {
+    if (nowMs - r.attachedAtMs < DROPPED_MAX_AGE_MS || isAlive(r.pid)) continue;
+    try { fs.rmSync(remoteAttachPath(r.sessionId, r.pid)); } catch {}
+  }
   const alive = (rec: RemoteAttach) => attachProcessAliveCached(rec, nowMs);
   const out = new Map<string, TabConnection>();
   for (const r of droppedAttaches(recs, nowMs, alive)) {
@@ -243,6 +247,7 @@ export function remoteTabConnections(nowMs = Date.now()): Map<string, TabConnect
 }
 
 const TAB_SWEEP_MS = 5_000;
+const TAB_WATCH_SETTLE_MS = 250;
 
 export function watchRemoteTabConnections(signal: AbortSignal, onChange: (tabs: Map<string, TabConnection>) => void): void {
   let last = '';
@@ -254,15 +259,17 @@ export function watchRemoteTabConnections(signal: AbortSignal, onChange: (tabs: 
     onChange(tabs);
   };
   let watcher: fs.FSWatcher | undefined;
+  let pending: NodeJS.Timeout | undefined;
+  const soon = () => { pending ??= setTimeout(() => { pending = undefined; sweep(); }, TAB_WATCH_SETTLE_MS); };
   try {
     fs.mkdirSync(remoteAttachDir(), { recursive: true });
-    watcher = fs.watch(remoteAttachDir(), () => sweep());
+    watcher = fs.watch(remoteAttachDir(), soon);
     watcher.on('error', () => watcher?.close());
   } catch {
   }
   const timer = setInterval(sweep, TAB_SWEEP_MS);
   timer.unref?.();
-  signal.addEventListener('abort', () => { clearInterval(timer); watcher?.close(); }, { once: true });
+  signal.addEventListener('abort', () => { clearInterval(timer); clearTimeout(pending); watcher?.close(); }, { once: true });
   sweep();
 }
 

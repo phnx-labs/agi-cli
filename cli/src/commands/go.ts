@@ -326,7 +326,10 @@ export async function jumpTo(s: ActiveSession, self: string, fallback: Unreachab
         `exec tmux ${sock}attach-session -t "\${sess:-${p}}"`;
       const attachId = s.sessionId || shortId(s);
       console.log(chalk.gray(`Attaching ${attachId} on ${remote} over SSH — Ctrl-b d to detach.`));
+      const { recordRemoteAttach, endRemoteAttach } = await import('../lib/hosts/session-index.js');
+      if (s.sessionId) recordRemoteAttach({ sessionId: s.sessionId, host: remote, agent: s.kind, cwd: process.cwd() });
       const code = sshStream(remote, remoteCmd, { tty: true });
+      if (s.sessionId) endRemoteAttach(s.sessionId, code);
       const notice = remoteAttachEndedNotice(s.sessionId, remote, code);
       if (notice) process.stderr.write(notice);
       process.exit(code);
