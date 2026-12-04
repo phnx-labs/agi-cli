@@ -302,12 +302,12 @@ export function recordTouches(
   }
 }
 
-const SHARED_LINK_RE = /https:\/\/(?:share\.getrush\.ai\/[\w.-]+\/[\w.-]+|claude\.ai\/(?:code\/|public\/)?artifacts?\/[\w-]+)/gi;
+const SHARED_LINK_RE = /https:\/\/(?:share\.getrush\.ai\/[\w.-]+\/[\w.%-]+|claude\.ai\/(?:code\/|public\/)?artifacts?\/[\w-]+)/gi;
 
 export function sharedLinksFromText(text: string): string[] {
   const out: string[] = [];
   for (const m of text.matchAll(SHARED_LINK_RE)) {
-    const url = m[0].replace(/[.,]+$/, '');
+    const url = m[0].replace(/[._,-]+$/, '');
     if (!out.some(u => u.toLowerCase() === url.toLowerCase())) out.push(url);
   }
   return out;
@@ -316,6 +316,7 @@ export function sharedLinksFromText(text: string): string[] {
 export function recordSharedLinks(ledger: { sharedLinks: SharedLink[] }, text: string, atMs: number): void {
   for (const url of sharedLinksFromText(text).reverse()) {
     const key = url.toLowerCase();
-    ledger.sharedLinks = [{ url, atMs }, ...ledger.sharedLinks.filter(l => l.url.toLowerCase() !== key)].slice(0, TOUCHED_MAX);
+    ledger.sharedLinks = [{ url, atMs }, ...ledger.sharedLinks.filter(l => l.url.toLowerCase() !== key)];
   }
+  ledger.sharedLinks = ledger.sharedLinks.sort((a, b) => b.atMs - a.atMs).slice(0, TOUCHED_MAX);
 }
