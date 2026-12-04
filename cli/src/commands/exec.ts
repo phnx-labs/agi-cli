@@ -1678,7 +1678,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               });
             }
             const isRaw = options.raw || options.tmux === false || options.disableTmux === true;
-            const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach } = await import('../lib/hosts/session-index.js');
+            const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, markRemoteAttachReconnecting } = await import('../lib/hosts/session-index.js');
             let attachedId = hostSessionId ?? resolvedResumeSource?.id ?? resumeId;
             if (attachedId && !isRaw) recordRemoteAttach({ sessionId: attachedId, host: host.name, agent: runAgent, cwd: process.cwd() });
             const { modeForRemoteDispatch } = await import('../lib/codex-policy.js');
@@ -1773,7 +1773,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 hostName: host.name,
                 target: reconnectTarget,
                 initialExit: exitCode,
-                reattach: () => reattachRemoteSession(host, reconnectTarget, runAgent),
+                reattach: (onConnected) => reattachRemoteSession(host, reconnectTarget, runAgent, onConnected),
+                onReconnecting: (sinceMs) => { if (attachedId) markRemoteAttachReconnecting(attachedId, sinceMs); },
               })
               : exitCode;
             if (!next.reconnect && next.notice) process.stderr.write(next.notice);

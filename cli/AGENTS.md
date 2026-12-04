@@ -517,7 +517,11 @@ Fleet stream ownership is projected by `src/lib/session/projection.ts` for both
 harness and exact session id. Worker observations own lifecycle and content;
 `observerTerminals` carry observer-local terminal/viewing/reply metadata, plus the
 dispatching desktop's tab for a `--device` run (`originTerminal`, from the forwarded
-`AGENTS_ORIGIN_DEVICE` + `AGENTS_ORIGIN_TERMINAL_ID`, PHNX-4263). Peer loss
+`AGENTS_ORIGIN_DEVICE` + `AGENTS_ORIGIN_TERMINAL_ID`, PHNX-4263). The observing
+machine's own entry also carries `connection` (`reconnecting` or `dropped`) from its
+remote-attach ledger (`remoteTabConnections`, `hosts/session-index.ts`), swept on a
+ledger write and every 5 s by `watchRemoteTabConnections` and applied with
+`SessionProjection.setTabConnections` (PHNX-4685). Peer loss
 retains state until the next owner reset; an answered owner's absent row cannot
 be resurrected by a stale launcher or mirrored history.
 

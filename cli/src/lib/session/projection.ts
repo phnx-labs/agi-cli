@@ -1,9 +1,14 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { normalizeHost } from '../machine-id.js';
+import type { TabConnection } from '../hosts/session-index.js';
 import type { SessionWatchEnvelope, SessionWatchRow } from './watch.js';
+
+type ObserverTerminal = NonNullable<SessionWatchRow['observerTerminals']>[number];
 
 export class SessionProjection {
   private readonly observations = new Map<string, Map<string, SessionWatchRow>>();
+  private tabs = new Map<string, TabConnection>();
+  private tabsSelf = '';
   private projected = new Map<string, SessionWatchRow>();
   private selected = new Map<string, string>();
   private sequence = 0;
@@ -14,6 +19,18 @@ export class SessionProjection {
     return key ? this.projected.get(key) : undefined;
   }
 
+  /**
+   * This machine's tabs onto remote sessions that are reconnecting or gone,
+   * from its attach ledger (`remoteTabConnections`). They ride the owner's row
+   * as an `observerTerminals` entry for `self`, so a client can show the tab's
+   * state on the card it already draws.
+   */
+  setTabConnections(self: string, tabs: Map<string, TabConnection>, capturedAt = Date.now()): SessionWatchEnvelope[] {
+    this.tabsSelf = normalizeHost(self);
+    this.tabs = tabs;
+    return this.rebuild(undefined, capturedAt);
+  }
+
   apply(event: SessionWatchEnvelope): SessionWatchEnvelope[] {
     const scope = normalizeHost(event.scope);
     if (event.type === 'reset') this.observations.set(scope, new Map(event.rows.map(row => [row.rowKey, row])));
@@ -22,10 +39,25 @@ export class SessionProjection {
       this.observations.get(scope)!.set(event.rowKey, event.row);
     }
     if (event.type === 'remove') this.observations.get(scope)?.delete(event.rowKey);
-    const stamp = () => ({ version: 1 as const, streamId: this.streamId, sequence: ++this.sequence, capturedAt: event.capturedAt });
     if (event.type === 'scope' || event.type === 'heartbeat') {
-      return [{ ...event, ...stamp(), scope }];
+      return [{ ...event, version: 1, streamId: this.streamId, sequence: ++this.sequence, capturedAt: event.capturedAt, scope }];
     }
+    return this.rebuild(event, event.capturedAt);
+  }
+
+  private withTabConnection(owner: string, chosen: SessionWatchRow, terminals: ObserverTerminal[]): ObserverTerminal[] {
+    const self = this.tabsSelf;
+    const tab = self && self !== owner && chosen.sessionId ? this.tabs.get(chosen.sessionId) : undefined;
+    if (!tab || normalizeHost(tab.host) !== owner || chosen.previous) return terminals;
+    const connection = { state: tab.state, ...(tab.sinceMs !== undefined ? { sinceMs: tab.sinceMs } : {}) };
+    const mine = terminals.findIndex(item => item.device === self);
+    if (mine >= 0) return terminals.map((item, index) => (index === mine ? { ...item, connection } : item));
+    return [...terminals, { device: self, viewingIn: null, connection }];
+  }
+
+  private rebuild(event: SessionWatchEnvelope | undefined, capturedAt: number): SessionWatchEnvelope[] {
+    const scope = event ? normalizeHost(event.scope) : '';
+    const stamp = () => ({ version: 1 as const, streamId: this.streamId, sequence: ++this.sequence, capturedAt });
     const runsIt = new Map<string, string>();
     for (const [observer, rows] of this.observations) for (const row of rows.values()) {
       if (row.sessionId && row.sessionFile && normalizeHost(row.machine || row.sourceDevice || observer) === observer) runsIt.set(`${row.kind}\0${row.sessionId}`, observer);
@@ -80,18 +112,18 @@ export class SessionProjection {
       observerTerminals.sort((a, b) => a.device.localeCompare(b.device) || (a.terminalId ?? '').localeCompare(b.terminalId ?? ''));
       next.set(rowKey, {
         ...chosen, rowKey, sourceDevice: owner, machine: owner,
-        observerTerminals,
+        observerTerminals: this.withTabConnection(owner, chosen, observerTerminals),
         recovery: chosen.resumable && chosen.sessionId
           ? { command: 'agents', args: ['ps', 'focus', chosen.sessionId], ...(chosen.cwd ? { cwd: chosen.cwd } : {}) }
           : null,
       });
     }
     const result: SessionWatchEnvelope[] = [];
-    if (event.type === 'reset') result.push({ ...stamp(), type: 'reset', scope, rows: [...next.values()].filter(row => row.sourceDevice === scope) });
-    for (const [key, row] of this.projected) if (!next.has(key) && !(event.type === 'reset' && row.sourceDevice === scope)) {
+    if (event?.type === 'reset') result.push({ ...stamp(), type: 'reset', scope, rows: [...next.values()].filter(row => row.sourceDevice === scope) });
+    for (const [key, row] of this.projected) if (!next.has(key) && !(event?.type === 'reset' && row.sourceDevice === scope)) {
       result.push({ ...stamp(), type: 'remove', scope: row.sourceDevice, rowKey: key });
     }
-    for (const [key, row] of next) if (!(event.type === 'reset' && row.sourceDevice === scope) && JSON.stringify(this.projected.get(key)) !== JSON.stringify(row)) {
+    for (const [key, row] of next) if (!(event?.type === 'reset' && row.sourceDevice === scope) && JSON.stringify(this.projected.get(key)) !== JSON.stringify(row)) {
       result.push({ ...stamp(), type: 'upsert', scope: row.sourceDevice, rowKey: key, row });
     }
     this.projected = next;

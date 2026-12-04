@@ -16,6 +16,7 @@ import { readBlock, readResolution, blockIdForSession } from './feed.js';
 import { reconcileAttention, type AttentionItem } from './attention.js';
 import { cachedTicketPriority } from './ticket-priority.js';
 import { readTabDelivery, tabDeliveryDir } from './tab-delivery.js';
+import { watchRemoteTabConnections, type TabConnection } from '../hosts/session-index.js';
 import { leadDraftsDir, readLeadDraft } from '../lead/drafts.js';
 import { type ActivityEvent } from './activity.js';
 import { ActivityStream } from './activity-stream.js';
@@ -96,6 +97,15 @@ export class FeedSessionProjection {
       if (!next.has(key) && !resetScopes.has(previous.scope)) result.push(this.state.emit({ type: 'attention.remove', scope: previous.scope, rowKey: key }));
     }
     this.upsertChanged(next, resetScopes, result);
+    return result;
+  }
+
+  retab(self: string, tabs: Map<string, TabConnection>): FeedWatchEnvelope[] {
+    const result: FeedWatchEnvelope[] = [];
+    for (const e of this.sessions.setTabConnections(self, tabs)) {
+      if (e.type === 'upsert') result.push(this.state.emit({ type: 'agent.upsert', scope: e.scope, rowKey: e.rowKey, agent: e.row }));
+      if (e.type === 'remove') result.push(this.state.emit({ type: 'agent.remove', scope: e.scope, rowKey: e.rowKey }));
+    }
     return result;
   }
 
@@ -409,9 +419,12 @@ export async function watchFleetFeed(options: { signal: AbortSignal; emit: (even
     for (const projected of projection.redraft()) options.emit(projected);
   });
   options.signal.addEventListener('abort', stopDrafts, { once: true });
+  const self = machineId();
+  watchRemoteTabConnections(options.signal, (tabs) => {
+    for (const projected of projection.retab(self, tabs)) options.emit(projected);
+  });
   let devices: Awaited<ReturnType<typeof loadDevices>>;
   try { devices = await loadDevices(); } catch { await local; return; }
-  const self = machineId();
   const peers = Object.values(devices).map(resolveDeviceProfile).filter((device) => isDialableDevice(device) && normalizeHost(device.name) !== self && ['windows', 'linux', 'macos'].includes(device.platform));
   const tasks = peers.map((device) => {
     const scope = normalizeHost(device.name);

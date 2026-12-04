@@ -13,6 +13,7 @@ import {
   sessionsResumeAction,
   stillRunningNotice,
   droppedSessionMetas,
+  droppedTabCommand,
 } from './sessions-resume.js';
 import { sessionMatchesQuery } from '../lib/session/selection.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
@@ -316,8 +317,8 @@ describe('partitionResumableSelections — the picker drops what recovery would 
 describe('agents run auto --resume --dropped (PHNX-4685)', () => {
   const SID = 'b0000000-0000-4000-8000-000000000001';
 
-  it('each reopened tab runs the plain resume for its own session, without --dropped', () => {
-    expect(buildSelectedResumeArgs(SID, { runArgs: ['run', '--resume', '--dropped', '--yes'] })).toEqual(['run', '--resume', SID, '--yes']);
+  it('each reopened tab joins its still-running agent instead of resuming a second copy', () => {
+    expect(droppedTabCommand(SID)).toEqual(['agents', 'ps', 'focus', SID]);
   });
 
   it('uses the indexed session, filling the host and folder from the attach record', () => {

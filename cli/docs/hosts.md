@@ -590,8 +590,17 @@ agents run <agent> ["<task>"] --device <device>
 > before it starts and forgets it on a clean exit, so a tab whose process is gone is
 > exactly a dropped session. The command lists them, asks once (`--yes` skips it, and is
 > required when there is no terminal to ask in), and
-> reopens each as a tab in your terminal or editor through the same path as the resume
-> picker (PHNX-4685).
+> reopens each as a tab in your terminal or editor running `agents ps focus <id>`, which
+> joins the agent's still-running pane rather than starting a second copy of it
+> (PHNX-4685).
+>
+> The same ledger feeds the session stream on the machine you watch from. While a tab's
+> reconnect loop waits for the host it records when the link dropped, and `feed watch
+> --json` / `ps watch --json` put `connection: { state: "reconnecting", sinceMs }` on that
+> machine's `observerTerminals` entry for the session. A tab whose process died while its
+> agent kept running reads `connection: { state: "dropped" }` (with `sinceMs` when it ended
+> on a drop or Ctrl-C), on an entry with no `terminalId` if the tab left none. AGI EXT
+> draws both on the session card.
 >
 > **`agents ps focus <session-id>`** is the manual companion — one verb that always
 > tries hardest to put you back into a dropped agent terminal: attach the live pane

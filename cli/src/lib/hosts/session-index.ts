@@ -96,11 +96,13 @@ interface RemoteAttach {
   pid: number;
   pidStartTime: string | null;
   attachedAtMs: number;
+  reconnectingSinceMs?: number;
+  endedAtMs?: number;
 }
 
 const DROPPED_MAX_AGE_MS = 30 * 24 * 3_600_000;
 
-function remoteAttachDir(): string {
+export function remoteAttachDir(): string {
   return path.join(getSystemAgentsDir(), 'remote-attach');
 }
 
@@ -115,15 +117,33 @@ export function recordRemoteAttach(ctx: { sessionId: string; host: string; agent
     pidStartTime: captureProcessStartTime(process.pid),
     attachedAtMs: Date.now(),
   };
+  writeRemoteAttach(rec);
+}
+
+function writeRemoteAttach(rec: RemoteAttach): void {
+  const file = remoteAttachPath(rec.sessionId, rec.pid);
   try {
     fs.mkdirSync(remoteAttachDir(), { recursive: true });
-    fs.writeFileSync(remoteAttachPath(ctx.sessionId, process.pid), JSON.stringify(rec));
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(rec));
+    fs.renameSync(`${file}.tmp`, file);
   } catch {
   }
 }
 
+function updateOwnRemoteAttach(sessionId: string, patch: (rec: RemoteAttach) => RemoteAttach): void {
+  const rec = readRemoteAttaches().find((r) => r.sessionId === sessionId && r.pid === process.pid);
+  if (rec) writeRemoteAttach(patch(rec));
+}
+
+export function markRemoteAttachReconnecting(sessionId: string, sinceMs: number | null): void {
+  updateOwnRemoteAttach(sessionId, ({ reconnectingSinceMs: _was, ...rec }) => (sinceMs === null ? rec : { ...rec, reconnectingSinceMs: sinceMs }));
+}
+
 export function endRemoteAttach(sessionId: string, exitCode: number): void {
-  if (REMOTE_ATTACH_KEEP_CODES.has(exitCode)) return;
+  if (REMOTE_ATTACH_KEEP_CODES.has(exitCode)) {
+    updateOwnRemoteAttach(sessionId, ({ reconnectingSinceMs: _was, ...rec }) => ({ ...rec, endedAtMs: Date.now() }));
+    return;
+  }
   forgetRemoteAttach(sessionId);
 }
 
@@ -146,7 +166,7 @@ function readRemoteAttaches(): RemoteAttach[] {
   } catch {
     return [];
   }
-  return names.flatMap((name) => {
+  return names.filter((name) => name.endsWith('.json')).flatMap((name) => {
     try {
       return [JSON.parse(fs.readFileSync(path.join(remoteAttachDir(), name), 'utf8')) as RemoteAttach];
     } catch {
@@ -171,15 +191,91 @@ export interface DroppedRemoteSession {
 }
 
 export function droppedRemoteSessions(nowMs = Date.now()): DroppedRemoteSession[] {
-  const recs = readRemoteAttaches().filter((r) => nowMs - r.attachedAtMs < DROPPED_MAX_AGE_MS);
-  const attachedNow = new Set(recs.filter(attachProcessAlive).map((r) => r.sessionId));
+  return droppedAttaches(readRemoteAttaches(), nowMs, attachProcessAlive)
+    .map((r) => ({ sessionId: r.sessionId, host: r.host, agent: r.agent, cwd: r.cwd, droppedSinceMs: r.attachedAtMs }));
+}
+
+function droppedAttaches(all: RemoteAttach[], nowMs: number, alive: (rec: RemoteAttach) => boolean): RemoteAttach[] {
+  const recs = all.filter((r) => nowMs - r.attachedAtMs < DROPPED_MAX_AGE_MS);
+  const attachedNow = new Set(recs.filter(alive).map((r) => r.sessionId));
   const latest = new Map<string, RemoteAttach>();
   for (const r of recs) {
     if (attachedNow.has(r.sessionId)) continue;
     const prev = latest.get(r.sessionId);
     if (!prev || r.attachedAtMs > prev.attachedAtMs) latest.set(r.sessionId, r);
   }
-  return [...latest.values()]
-    .sort((a, b) => b.attachedAtMs - a.attachedAtMs)
-    .map((r) => ({ sessionId: r.sessionId, host: r.host, agent: r.agent, cwd: r.cwd, droppedSinceMs: r.attachedAtMs }));
+  return [...latest.values()].sort((a, b) => b.attachedAtMs - a.attachedAtMs);
 }
+
+/** How this machine's tab onto a remote session stands, when it is not simply attached. */
+export interface TabConnection {
+  state: 'reconnecting' | 'dropped';
+  host: string;
+  /** When the link dropped; absent for a tab that was killed without recording its end. */
+  sinceMs?: number;
+}
+
+const START_TIME_RECHECK_MS = 60_000;
+const startTimeCheckedAt = new Map<number, number>();
+
+/**
+ * The ledger read behind the session stream, so it runs on every sweep: a pid
+ * answering signal 0 is trusted for a minute before its start time is re-read,
+ * because that read spawns `ps` on macOS. A pid reused after a reboot is caught
+ * on its first sweep, when nothing has been checked yet.
+ */
+function attachProcessAliveCached(rec: RemoteAttach, nowMs: number): boolean {
+  if (!isAlive(rec.pid)) {
+    startTimeCheckedAt.delete(rec.pid);
+    return false;
+  }
+  if (rec.pidStartTime === null) return true;
+  const checked = startTimeCheckedAt.get(rec.pid);
+  const fresh = checked === undefined || nowMs - checked >= START_TIME_RECHECK_MS;
+  if (fresh) startTimeCheckedAt.set(rec.pid, nowMs);
+  const now = captureProcessStartTime(rec.pid, { fresh });
+  return now === null || now === rec.pidStartTime;
+}
+
+export function remoteTabConnections(nowMs = Date.now()): Map<string, TabConnection> {
+  const recs = readRemoteAttaches();
+  const alive = (rec: RemoteAttach) => attachProcessAliveCached(rec, nowMs);
+  const out = new Map<string, TabConnection>();
+  for (const r of droppedAttaches(recs, nowMs, alive)) {
+    out.set(r.sessionId, { state: 'dropped', host: r.host, ...(r.endedAtMs !== undefined ? { sinceMs: r.endedAtMs } : {}) });
+  }
+  for (const r of recs) {
+    if (r.reconnectingSinceMs !== undefined && alive(r)) out.set(r.sessionId, { state: 'reconnecting', host: r.host, sinceMs: r.reconnectingSinceMs });
+  }
+  return out;
+}
+
+const TAB_SWEEP_MS = 5_000;
+
+/**
+ * Reports this machine's reconnecting and dropped tabs whenever they change:
+ * on a ledger write, and on a 5 s sweep that notices a tab process that died
+ * without writing (a closed editor, a shutdown).
+ */
+export function watchRemoteTabConnections(signal: AbortSignal, onChange: (tabs: Map<string, TabConnection>) => void): void {
+  let last = '';
+  const sweep = () => {
+    const tabs = remoteTabConnections();
+    const key = JSON.stringify([...tabs].sort(([a], [b]) => a.localeCompare(b)));
+    if (key === last) return;
+    last = key;
+    onChange(tabs);
+  };
+  let watcher: fs.FSWatcher | undefined;
+  try {
+    fs.mkdirSync(remoteAttachDir(), { recursive: true });
+    watcher = fs.watch(remoteAttachDir(), () => sweep());
+    watcher.on('error', () => watcher?.close());
+  } catch {
+  }
+  const timer = setInterval(sweep, TAB_SWEEP_MS);
+  timer.unref?.();
+  signal.addEventListener('abort', () => { clearInterval(timer); watcher?.close(); }, { once: true });
+  sweep();
+}
+
