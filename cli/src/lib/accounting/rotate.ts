@@ -317,9 +317,6 @@ function preferVerified(
   narrowing: 'any-verified' | 'none' = 'any-verified',
 ): { picked: RotateCandidate; usageUnverified: boolean; noVerifiedUsage: boolean } {
 
-  // Balanced passes 'none': narrowing to verified accounts starves the rest,
-  // because only a picked account gets a fresh snapshot. Unverified accounts
-  // stay in the draw at UNVERIFIED_WEIGHT, a small probe share.
   const verified = pool.filter((c) => isUsageVerified(c, nowMs));
   const narrow = narrowing === 'any-verified' && verified.length > 0;
   const picked = choose(narrow ? verified : pool);
