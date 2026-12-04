@@ -203,9 +203,11 @@ describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)
     expect(ids()).not.toContain(id);
   });
 
-  it('a month-old drop is not offered', () => {
+  it('a month-old drop is not offered, and the stream\'s read deletes it', () => {
     deadTab('a0000000-0000-4000-8000-000000000005', Date.now() - 31 * 24 * 3_600_000);
     expect(ids()).not.toContain('a0000000-0000-4000-8000-000000000005');
+    remoteTabConnections();
+    expect(fs.readdirSync(dir()).some((n) => n.startsWith('a0000000-0000-4000-8000-000000000005'))).toBe(false);
   });
 
   it('the session stream reads each tab as reconnecting while its link is down, and gone once its process died', () => {
