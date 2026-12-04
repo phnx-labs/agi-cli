@@ -1,0 +1,7 @@
+{"type": "user", "timestamp": "2026-12-04T15:00:00.000Z", "cwd": "/work/acme", "message": {"role": "user", "content": "publish the plan and the report"}}
+{"type": "assistant", "timestamp": "2026-12-04T15:01:00.000Z", "cwd": "/work/acme", "message": {"id": "m-s1", "role": "assistant", "content": [{"type": "text", "text": "The plan is at https://share.getrush.ai/owner/acme-plan."}]}}
+{"type": "assistant", "timestamp": "2026-12-04T15:02:00.000Z", "cwd": "/work/acme", "message": {"id": "m-s2", "role": "assistant", "content": [{"type": "text", "text": "Report: [here](https://share.getrush.ai/owner/acme-report), diagram https://claude.ai/code/artifact/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab"}]}}
+{"type": "user", "timestamp": "2026-12-04T15:03:00.000Z", "cwd": "/work/acme", "message": {"role": "user", "content": "is https://share.getrush.ai/owner/user-pasted yours?"}}
+{"type": "assistant", "timestamp": "2026-12-04T15:04:00.000Z", "cwd": "/work/acme", "message": {"id": "m-s3", "role": "assistant", "content": [{"type": "text", "text": "Republished the plan: https://share.getrush.ai/owner/acme-plan"}]}}
+{"type": "assistant", "timestamp": "2026-12-04T15:05:00.000Z", "cwd": "/work/acme", "message": {"id": "m-s4", "role": "assistant", "content": [{"type": "tool_use", "id": "t9", "name": "Bash", "input": {"command": "true"}}]}}
+{"type": "assistant", "timestamp": "2026-12-04T15:05:30.000Z", "cwd": "/work/acme", "message": {"id": "m-s4", "role": "assistant", "content": [{"type": "text", "text": "Done; the report is still https://share.getrush.ai/owner/acme-report"}]}}

@@ -19,6 +19,13 @@ export interface TouchedTicket {
   action: string;
 }
 
+/** A shared page the session linked: a Rush artifact (share.getrush.ai) or a Claude artifact. */
+export interface SharedLink {
+  url: string;
+  /** When the session last linked it. */
+  atMs: number;
+}
+
 export interface CommandTouches {
   prs: Array<TouchedPr & { masked?: true }>;
   tickets: Array<TouchedTicket & { masked?: true }>;
@@ -294,5 +301,23 @@ export function recordTouches(
     if (masked) continue;
     if (createdTickets.has(ticket.id)) continue;
     ledger.touchedTickets = [ticket, ...ledger.touchedTickets.filter(t => t.id !== ticket.id)].slice(0, TOUCHED_MAX);
+  }
+}
+
+const SHARED_LINK_RE = /https:\/\/(?:share\.getrush\.ai\/[\w.-]+\/[\w.-]+|claude\.ai\/(?:code\/|public\/)?artifacts?\/[\w-]+)/gi;
+
+export function sharedLinksFromText(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(SHARED_LINK_RE)) {
+    const url = m[0].replace(/[.,]+$/, '');
+    if (!out.some(u => u.toLowerCase() === url.toLowerCase())) out.push(url);
+  }
+  return out;
+}
+
+export function recordSharedLinks(ledger: { sharedLinks: SharedLink[] }, text: string, atMs: number): void {
+  for (const url of sharedLinksFromText(text).reverse()) {
+    const key = url.toLowerCase();
+    ledger.sharedLinks = [{ url, atMs }, ...ledger.sharedLinks.filter(l => l.url.toLowerCase() !== key)].slice(0, TOUCHED_MAX);
   }
 }

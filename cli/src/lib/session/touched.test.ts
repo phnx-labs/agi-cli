@@ -115,3 +115,24 @@ describe('touchedTickets: Linear tickets a session updated', () => {
     ]);
   });
 });
+
+describe('sharedLinks: shared pages the session linked', () => {
+  const ms = (t: string) => Date.parse(`2026-12-04T${t}.000Z`);
+  const lines = fixtureLines('shared-links.jsonl');
+
+  it('Rush and Claude artifact links from its replies, newest link first, a later line of one reply included; a user-pasted link does not count', () => {
+    expect(scan(lines).sharedLinks).toEqual([
+      { url: 'https://share.getrush.ai/owner/acme-report', atMs: ms('15:05:30') },
+      { url: 'https://share.getrush.ai/owner/acme-plan', atMs: ms('15:04:00') },
+      { url: 'https://claude.ai/code/artifact/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab', atMs: ms('15:02:00') },
+    ]);
+  });
+
+  it('survives a resumed parse', () => {
+    const first = initClaudeParseState();
+    for (const line of lines.slice(0, 2)) applyClaudeLine(first, line);
+    const resumed = hydrateClaudeParseState(JSON.parse(JSON.stringify(serializeClaudeParserState(first, 0))));
+    for (const line of lines.slice(2)) applyClaudeLine(resumed, line);
+    expect(serializeClaudeParserState(resumed, 0).sharedLinks).toEqual(scan(lines).sharedLinks);
+  });
+});

@@ -58,7 +58,7 @@ import {
   type QueryOptions,
 } from './db.js';
 import { buildRunNameMap } from './run-names.js';
-import { recordTouches, touchesFromCommand, trackPendingTouches, type CommandTouches, type TouchedPr, type TouchedTicket } from './touched.js';
+import { recordSharedLinks, recordTouches, touchesFromCommand, trackPendingTouches, type CommandTouches, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
 import { claudeRecapFromLine, goalAskFromUserTurn, resolveSessionName, type LiveSessionName, type SessionNameSources, type SessionRecap } from './title.js';
 import { resolveLinearApiKey } from '../linear-cache.js';
 import {
@@ -2586,6 +2586,7 @@ interface ClaudeParseState {
   pendingTicketTools: Set<string>;
   touchedPrs: TouchedPr[];
   touchedTickets: TouchedTicket[];
+  sharedLinks: SharedLink[];
   pendingTouches: Map<string, CommandTouches>;
   spawnedTeam?: string;
   plan?: string;
@@ -2637,6 +2638,7 @@ export function initClaudeParseState(): ClaudeParseState {
     pendingTicketTools: new Set<string>(),
     touchedPrs: [],
     touchedTickets: [],
+    sharedLinks: [],
     pendingTouches: new Map<string, CommandTouches>(),
     spawnedTeam: undefined,
     plan: undefined,
@@ -2691,6 +2693,12 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
     state.entrypoint = parsed.entrypoint;
   }
 
+  if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
+    // Every line, before the message-id dedup below: one reply spans several lines.
+    const said = parsed.message.content.flatMap((b: any) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : [])).join('\n');
+    const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
+    if (said) recordSharedLinks(state, said, Number.isNaN(atMs) ? state.lastTsMs ?? 0 : atMs);
+  }
   if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
     for (const b of parsed.message.content) {
       if (b?.type !== 'tool_use') continue;
@@ -2932,7 +2940,7 @@ export async function scanClaudeSession(filePath: string): Promise<ClaudeSession
 }
 
 export interface ClaudeParserState {
-  v: 7;
+  v: 8;
   subAgents: number;
   backgroundShells: number | undefined;
   offset: number;
@@ -2972,6 +2980,7 @@ export interface ClaudeParserState {
   createdTickets: string[];
   touchedPrs: TouchedPr[];
   touchedTickets: TouchedTicket[];
+  sharedLinks: SharedLink[];
   pendingTouches: Array<[string, CommandTouches]>;
   spawnedTeam?: string;
   ticketId?: string;
@@ -2997,7 +3006,7 @@ export function serializeClaudeParserState(
     : allIds;
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 7,
+    v: 8,
     subAgents: state.subAgents,
     backgroundShells: state.backgroundShells,
     offset,
@@ -3037,6 +3046,7 @@ export function serializeClaudeParserState(
     createdTickets: [...state.createdTickets],
     touchedPrs: state.touchedPrs,
     touchedTickets: state.touchedTickets,
+    sharedLinks: state.sharedLinks,
     pendingTouches: [...state.pendingTouches],
     spawnedTeam: state.spawnedTeam,
     ticketId: ticket?.id,
@@ -3095,6 +3105,7 @@ export function hydrateClaudeParseState(prior: ClaudeParserState): ClaudeParseSt
     createdTickets: new Set<string>(prior.createdTickets),
     touchedPrs: prior.touchedPrs,
     touchedTickets: prior.touchedTickets,
+    sharedLinks: prior.sharedLinks,
     pendingTouches: new Map(prior.pendingTouches),
     pendingTicketTools: new Set<string>(prior.pendingTicketTools),
     spawnedTeam: prior.spawnedTeam,
@@ -3196,7 +3207,7 @@ function parsePriorClaudeState(row: { parserState: string | null } | undefined):
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as ClaudeParserState;
-    if (parsed?.v !== 7 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 8 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;

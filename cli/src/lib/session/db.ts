@@ -8,7 +8,7 @@ import { parseSession, sessionFilePathContainer } from '@phnx-labs/sessions-cli/
 import { extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
 import { getSessionsDir, getSessionsDbPath } from '../state.js';
 import type { SessionRecap } from './title.js';
-import type { TouchedPr, TouchedTicket } from './touched.js';
+import type { SharedLink, TouchedPr, TouchedTicket } from './touched.js';
 import { query as queryEvents, queryToolUsageForSessions } from '../feed/events.js';
 import { machineForSessionFile } from '../origin-machine.js';
 import { loadSessionActorIndex, readSessionActorRecord } from './actor-sidecar.js';
@@ -2324,6 +2324,7 @@ export interface IndexedSessionNames {
   recap?: SessionRecap;
   touchedPrs?: TouchedPr[];
   touchedTickets?: TouchedTicket[];
+  sharedLinks?: SharedLink[];
   workstream?: string;
 }
 
@@ -2357,15 +2358,16 @@ export function getIndexedSessionNames(
   for (let i = 0; i < keys.length; i += CHUNK) {
     const chunk = keys.slice(i, i + CHUNK);
     const fromState = db
-      .prepare(`SELECT file_path, json_extract(parser_state, '$.customTitle') AS custom_title, json_extract(parser_state, '$.recap') AS recap, json_extract(parser_state, '$.touchedPrs') AS touched_prs, json_extract(parser_state, '$.touchedTickets') AS touched_tickets FROM scan_ledger WHERE file_path IN (${chunk.map(() => '?').join(',')}) AND json_valid(parser_state)`)
-      .all(...chunk) as Array<{ file_path: string; custom_title: string | null; recap: string | null; touched_prs: string | null; touched_tickets: string | null }>;
+      .prepare(`SELECT file_path, json_extract(parser_state, '$.customTitle') AS custom_title, json_extract(parser_state, '$.recap') AS recap, json_extract(parser_state, '$.touchedPrs') AS touched_prs, json_extract(parser_state, '$.touchedTickets') AS touched_tickets, json_extract(parser_state, '$.sharedLinks') AS shared_links FROM scan_ledger WHERE file_path IN (${chunk.map(() => '?').join(',')}) AND json_valid(parser_state)`)
+      .all(...chunk) as Array<{ file_path: string; custom_title: string | null; recap: string | null; touched_prs: string | null; touched_tickets: string | null; shared_links: string | null }>;
     for (const row of fromState) {
       const id = idByLedgerKey.get(row.file_path)!;
       const customTitle = typeof row.custom_title === 'string' && row.custom_title ? row.custom_title : undefined;
       const recap = row.recap ? JSON.parse(row.recap) as SessionRecap : undefined;
       const touchedPrs = nonEmptyJsonArray<TouchedPr>(row.touched_prs);
       const touchedTickets = nonEmptyJsonArray<TouchedTicket>(row.touched_tickets);
-      if (customTitle || recap || touchedPrs || touchedTickets) out.set(id, { ...out.get(id), customTitle, recap, touchedPrs, touchedTickets });
+      const sharedLinks = nonEmptyJsonArray<SharedLink>(row.shared_links);
+      if (customTitle || recap || touchedPrs || touchedTickets || sharedLinks) out.set(id, { ...out.get(id), customTitle, recap, touchedPrs, touchedTickets, sharedLinks });
     }
   }
   return out;
