@@ -180,3 +180,22 @@ describe('applySessionNames — the PRs and tickets a session acted on ride the 
     expect(untouched[0].touchedPrs).toBeUndefined();
   });
 });
+
+describe('a session started with /goal is indexed with its ask, so the titler can name it', () => {
+  it('records the /goal args as the first message and topic, not the Stop-hook notice, and offers the row to the titler', async () => {
+    const { getSessionById, querySessionTitleCandidates } = await import('./db.js');
+    const { selectSessionsNeedingTitle } = await import('./title.js');
+    const id = '5e55a000-0000-4000-8000-00000000a001';
+    const projects = path.join(TEST_HOME, '.agents', '.history', 'versions', 'claude', '2.1.289', 'home', '.claude', 'projects', '-repo-goal');
+    fs.mkdirSync(projects, { recursive: true });
+    const started = fs.readFileSync(FIXTURE, 'utf-8').split('\n').filter(Boolean).slice(0, 5);
+    fs.writeFileSync(path.join(projects, `${id}.jsonl`), `${started.join('\n').replaceAll('5e55a000-0000-4000-8000-000000004387', id)}\n`);
+    await scanSessionsIncremental({ agent: 'claude' });
+
+    const indexed = getSessionById(id);
+    expect(indexed?.firstUserMessage).toBe('Build the artifacts CLI base -- then show it to me');
+    expect(indexed?.topic).toMatch(/^Build the artifacts CLI base/);
+    const { pending } = selectSessionsNeedingTitle(querySessionTitleCandidates(1, { id }), { limit: 1 });
+    expect(pending.map((p) => p.row.id)).toEqual([id]);
+  });
+});
