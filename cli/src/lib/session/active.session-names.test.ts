@@ -179,6 +179,26 @@ describe('applySessionNames — the PRs and tickets a session acted on ride the 
     applySessionNames(untouched);
     expect(untouched[0].touchedPrs).toBeUndefined();
   });
+
+  it('sharedLinks comes from the index scan, newest first; a row with none has no field', async () => {
+    const shareId = '5e55a000-0000-4000-8000-00000000ec03';
+    const shareFile = path.join(projects, `${shareId}.jsonl`);
+    const shareLines = fs.readFileSync(path.join(path.dirname(TOUCHED_FIXTURE), 'shared-links.jsonl'), 'utf-8').split('\n').filter(Boolean)
+      .map(l => JSON.stringify({ ...JSON.parse(l), sessionId: shareId }));
+    fs.mkdirSync(projects, { recursive: true });
+    fs.writeFileSync(shareFile, `${shareLines.join('\n')}\n`);
+    await scanSessionsIncremental({ agent: 'claude' });
+    const rows = [row(shareId, { sessionFile: shareFile })];
+    applySessionNames(rows);
+    expect(rows[0].sharedLinks?.map(l => l.url)).toEqual([
+      'https://share.getrush.ai/owner/acme-report',
+      'https://share.getrush.ai/owner/acme-plan',
+      'https://claude.ai/code/artifact/0b1c2d3e-aaaa-bbbb-cccc-1234567890ab',
+    ]);
+    const none = [row('5e55a000-0000-4000-8000-00000000ec01')];
+    applySessionNames(none);
+    expect(none[0].sharedLinks).toBeUndefined();
+  });
 });
 
 describe('a session started with /goal is indexed with its ask, so the titler can name it', () => {

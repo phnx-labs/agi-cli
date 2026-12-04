@@ -2694,11 +2694,9 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
   }
 
   if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
-    const said = parsed.message.content.flatMap((b: any) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : [])).join('\n');
+    const said = extractClaudeAssistantText(parsed);
     const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
-    if (said) recordSharedLinks(state, said, Number.isNaN(atMs) ? state.lastTsMs ?? 0 : atMs);
-  }
-  if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
+    if (said && atMs > 0) recordSharedLinks(state, said, atMs);
     for (const b of parsed.message.content) {
       if (b?.type !== 'tool_use') continue;
       state.toolCallCount++;

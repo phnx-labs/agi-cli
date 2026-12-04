@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { applyClaudeLine, hydrateClaudeParseState, initClaudeParseState, serializeClaudeParserState } from './discover.js';
+import { sharedLinksFromText } from './touched.js';
 
 const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata', 'touched');
 
@@ -134,5 +135,12 @@ describe('sharedLinks: shared pages the session linked', () => {
     const resumed = hydrateClaudeParseState(JSON.parse(JSON.stringify(serializeClaudeParserState(first, 0))));
     for (const line of lines.slice(2)) applyClaudeLine(resumed, line);
     expect(serializeClaudeParserState(resumed, 0).sharedLinks).toEqual(scan(lines).sharedLinks);
+  });
+});
+
+describe('sharedLinksFromText', () => {
+  it('drops trailing punctuation and keeps an escaped slug whole', () => {
+    expect(sharedLinksFromText('_https://share.getrush.ai/o/plan_ and https://share.getrush.ai/o/my%20plan- and https://share.getrush.ai/o/x.'))
+      .toEqual(['https://share.getrush.ai/o/plan', 'https://share.getrush.ai/o/my%20plan', 'https://share.getrush.ai/o/x']);
   });
 });

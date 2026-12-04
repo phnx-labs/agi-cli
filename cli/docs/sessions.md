@@ -335,8 +335,10 @@ touches the endpoint.
     artifact (`claude.ai/artifact/…`, `claude.ai/code/artifact/…`,
     `claude.ai/public/artifacts/…`). `atMs` is the reply that last linked it,
     so a republished page moves back to the front; links in one reply keep
-    their reading order. Only the agent's own replies count, not a link the
-    user pasted.
+    their reading order. Only the agent's own reply text is read, so a link the
+    user pasted counts only once the agent repeats it, and a link inside a code
+    block counts like any other. A trailing `.`, `,`, `_` or `-` is not part
+    of the link.
 
   A Bash call counts when its `tool_result` came back without `is_error`, and
   only for a command whose exit status is the call's: every operator after it
