@@ -38,7 +38,7 @@ describe('readTranscriptHead — startedAs (PHNX-4387)', () => {
   it('is the /goal ask, not the injected Stop-hook turn, and the topic skips that turn too', () => {
     const head = readTranscriptHead(FIXTURE);
     expect(head.startedAs).toBe('Build the artifacts CLI base -- then show it to me');
-    expect(head.topic).not.toMatch(/Stop hook/);
+    expect(head.topic).toMatch(/^Build the artifacts CLI base/);
   });
 });
 

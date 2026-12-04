@@ -24,7 +24,7 @@ import { readSessionActorRecord, writeSessionAliasRecord } from './actor-sidecar
 import { loadHookSessionIndex, resolveHookSessionRecord, readSessionVerdicts, type DoneVerdict, type TurnVerdict, type HookSessionIndex, type HookSessionRecord } from './hook-sessions.js';
 import { extractClaudeUserText, getAgentSessionDirs, readClaudeLiveNames } from './discover.js';
 import { buildRunNameMap } from './run-names.js';
-import { cleanDisplayTitle, isPlaceholderSessionName, resolveSessionName, startedAsFromUserTurn, type SessionRecap } from './title.js';
+import { cleanDisplayTitle, isPlaceholderSessionName, goalAskFromUserTurn, resolveSessionName, startedAsFromUserTurn, type SessionRecap } from './title.js';
 import type { TouchedPr, TouchedTicket } from './touched.js';
 import { forkSourceOf } from './fork.js';
 import { getIndexedSessionNames, latestSessionFileForCwd, indexedSessionIdForFile, findSessionsByShortIds, findSessionMachinesByIds, getSessionById } from './db.js';
@@ -913,7 +913,7 @@ export function readTranscriptHead(sessionFile: string): { topic?: string; start
           const text = extractClaudeUserText(parsed);
           if (text) {
             head.startedAs ??= startedAsFromUserTurn(text);
-            head.topic ??= extractSessionTopic(text);
+            head.topic ??= extractSessionTopic(goalAskFromUserTurn(text) ?? text);
             if (head.topic && head.startedAs) return head;
           }
         }
