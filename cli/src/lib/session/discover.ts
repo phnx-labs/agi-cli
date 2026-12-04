@@ -59,7 +59,7 @@ import {
 } from './db.js';
 import { buildRunNameMap } from './run-names.js';
 import { recordTouches, touchesFromCommand, trackPendingTouches, type CommandTouches, type TouchedPr, type TouchedTicket } from './touched.js';
-import { claudeRecapFromLine, resolveSessionName, type LiveSessionName, type SessionNameSources, type SessionRecap } from './title.js';
+import { claudeRecapFromLine, goalAskFromUserTurn, resolveSessionName, type LiveSessionName, type SessionNameSources, type SessionRecap } from './title.js';
 import { resolveLinearApiKey } from '../linear-cache.js';
 import {
   ToolCallCollector,
@@ -2792,10 +2792,11 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
   if (parsed.type === 'user') {
     const text = extractClaudeUserText(parsed);
     if (text) {
-      if (!state.firstUserMessage) state.firstUserMessage = cleanFirstUserMessage(text);
+      const ask = goalAskFromUserTurn(text) ?? text;
+      if (!state.firstUserMessage) state.firstUserMessage = cleanFirstUserMessage(ask);
       state.messageCount++;
       state.userTexts.push(text);
-      if (!state.topic) state.topic = extractSessionTopic(text);
+      if (!state.topic) state.topic = extractSessionTopic(ask);
       const slashCommand = extractSlashCommandName(text);
       if (slashCommand) {
         state.slashCommandEvents.push({
