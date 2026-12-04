@@ -12,6 +12,14 @@ import { machineId } from './machine-id.js';
 
 const HOME = process.env.HOME ?? os.homedir();
 
+function agentsHome(home: string, realHome: string | undefined): string {
+  if (!realHome) return home;
+  const managed = path.resolve(realHome, '.agents', '.history') + path.sep;
+  return path.resolve(home).startsWith(managed) ? realHome : home;
+}
+
+const AGENTS_HOME = agentsHome(HOME, process.env.AGENTS_REAL_HOME);
+
 function isSamePath(a: string, b: string): boolean {
   try {
     return fs.realpathSync.native(a) === fs.realpathSync.native(b);
@@ -23,11 +31,11 @@ function isSamePath(a: string, b: string): boolean {
 }
 
 
-const USER_AGENTS_DIR = path.join(HOME, '.agents');
+const USER_AGENTS_DIR = path.join(AGENTS_HOME, '.agents');
 
 const SYSTEM_AGENTS_DIR = path.join(USER_AGENTS_DIR, '.system');
 
-const LEGACY_SYSTEM_AGENTS_DIR = path.join(HOME, '.agents-system');
+const LEGACY_SYSTEM_AGENTS_DIR = path.join(AGENTS_HOME, '.agents-system');
 
 
 const META_FILE = path.join(USER_AGENTS_DIR, 'agents.yaml');
@@ -424,7 +432,7 @@ export function getTrashWorkflowsDir(): string { return path.join(TRASH_DIR, 'wo
 export function getTrashFilesDir(): string { return path.join(TRASH_DIR, 'files'); }
 
 export function getExtraRepoDir(alias: string): string {
-  return path.join(HOME, `.agents-${alias}`);
+  return path.join(AGENTS_HOME, `.agents-${alias}`);
 }
 
 export function resolveExtraRepoDir(alias: string, config?: { path?: string }): string {

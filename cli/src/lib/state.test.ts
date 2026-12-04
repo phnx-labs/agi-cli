@@ -455,3 +455,44 @@ describe('legacy meta.yaml migration: lock-safe, commit-free write (PHNX-3968)',
     expect(commitCount()).toBe('0');
   });
 });
+
+describe('a harness session with HOME on a managed home still uses the real ~/.agents', () => {
+  let REAL = '';
+  const saved = { HOME: process.env.HOME, AGENTS_REAL_HOME: process.env.AGENTS_REAL_HOME };
+  beforeEach(() => {
+    REAL = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-real-home-'));
+  });
+  afterEach(() => {
+    process.env.HOME = saved.HOME;
+    if (saved.AGENTS_REAL_HOME === undefined) delete process.env.AGENTS_REAL_HOME;
+    else process.env.AGENTS_REAL_HOME = saved.AGENTS_REAL_HOME;
+    try { fs.rmSync(REAL, { recursive: true, force: true }); } catch {  }
+  });
+
+  it('resolves ~/.agents under AGENTS_REAL_HOME when HOME is a version or account home', async () => {
+    process.env.AGENTS_REAL_HOME = REAL;
+    for (const home of [
+      path.join(REAL, '.agents', '.history', 'versions', 'cursor', '2026.08.04', 'home'),
+      path.join(REAL, '.agents', '.history', 'accounts', 'codex', 'acct-1'),
+    ]) {
+      process.env.HOME = home;
+      const { getUserAgentsDir, getAgentsDir } = await freshState();
+      expect(getUserAgentsDir()).toBe(path.join(REAL, '.agents'));
+      expect(getAgentsDir()).toBe(path.join(REAL, '.agents', '.system'));
+    }
+  });
+
+  it('keeps HOME when it is not a managed home (tests and sandboxes that point HOME elsewhere)', async () => {
+    const other = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-other-home-'));
+    try {
+      process.env.AGENTS_REAL_HOME = REAL;
+      for (const home of [other, path.join(REAL, '.agents', '.history-x', 'home')]) {
+        process.env.HOME = home;
+        const { getUserAgentsDir } = await freshState();
+        expect(getUserAgentsDir()).toBe(path.join(home, '.agents'));
+      }
+    } finally {
+      fs.rmSync(other, { recursive: true, force: true });
+    }
+  });
+});
