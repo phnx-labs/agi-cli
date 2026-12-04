@@ -14,7 +14,7 @@ import {
   RemoteUtf8Accumulator,
 } from '../../ssh-exec.js';
 import { connectionEndedNotice, MIN_HOLD_MS } from '../../hosts/reconnect.js';
-import { recordRemoteAttach, endRemoteAttach } from '../../hosts/session-index.js';
+import { recordRemoteAttach, endRemoteAttach, markRemoteAttachReconnecting } from '../../hosts/session-index.js';
 import { sshTargetFor } from '../../devices/connect.js';
 import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { loadDevices, type DeviceProfile } from '../../devices/registry.js';
@@ -316,8 +316,10 @@ export async function runOnPeer(
       hostName: machine,
       target: { kind: 'session', id: opts.sessionId },
       initialExit: code,
-      reattach: () => {
+      onReconnecting: (sinceMs) => markRemoteAttachReconnecting(opts.sessionId!, sinceMs),
+      reattach: (onConnected) => {
         if (!peerAnswers(peer.target)) return { code: SSH_CONN_FAILURE_CODE, connected: false, heldMs: 0 };
+        onConnected();
         const startedAt = Date.now();
         const saved = saveLocalTerminal();
         const res = spawnSync('ssh', sshArgs, { stdio: 'inherit' });

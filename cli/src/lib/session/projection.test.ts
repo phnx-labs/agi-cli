@@ -8,14 +8,19 @@ const update = (scope: string, r: SessionWatchRow): SessionWatchEnvelope => ({ .
 function client() {
   const projection = new SessionProjection();
   const rows = new Map<string, SessionWatchRow>();
-  return { rows, apply(event: SessionWatchEnvelope) {
-    for (const e of projection.apply(event)) {
+  const take = (events: SessionWatchEnvelope[]) => {
+    for (const e of events) {
       if (e.type === 'reset') { for (const [key, r] of rows) if (r.sourceDevice === e.scope) rows.delete(key); for (const r of e.rows) rows.set(r.rowKey, r); }
       if (e.type === 'upsert') rows.set(e.rowKey, e.row);
       if (e.type === 'remove') rows.delete(e.rowKey);
     }
     return [...rows.values()];
-  } };
+  };
+  return {
+    rows,
+    apply: (event: SessionWatchEnvelope) => take(projection.apply(event)),
+    tabs: (self: string, tabs: Parameters<SessionProjection['setTabConnections']>[1]) => take(projection.setTabConnections(self, tabs, 2)),
+  };
 }
 
 describe('execution-owned session projection', () => {
@@ -96,5 +101,34 @@ describe('execution-owned session projection', () => {
     const c = client();
     expect(c.apply(reset('worker', [row('worker'), row('worker', { rowKey: 'two', sessionId: 'exact-id-2' }), row('worker', { rowKey: 'three', kind: 'claude' })]))).toHaveLength(3);
     expect(c.apply(reset('peer', [row('peer', { machine: 'peer' })]))).toHaveLength(4);
+  });
+
+  describe("this machine's tab onto a remote session (PHNX-4685)", () => {
+    it('a reconnecting tab marks the desktop entry on the worker row, and clears when the link is back', () => {
+      const c = client();
+      c.apply(reset('worker', [row('worker')]));
+      c.apply(reset('desktop', [row('desktop', { terminalId: 'tab', viewingIn: 'VSCodium' })]));
+      const down = c.tabs('desktop', new Map([['exact-id', { state: 'reconnecting', host: 'worker', sinceMs: 1_000 }]]));
+      expect(down[0].observerTerminals).toEqual([expect.objectContaining({ device: 'desktop', terminalId: 'tab', connection: { state: 'reconnecting', sinceMs: 1_000 } })]);
+      const back = c.tabs('desktop', new Map());
+      expect(back[0].observerTerminals?.[0].connection).toBeUndefined();
+    });
+
+    it('a dead tab whose agent still runs gets a desktop entry with no terminal, so the card can offer to reopen it', () => {
+      const c = client();
+      const rows = c.apply(reset('worker', [row('worker')]));
+      expect(rows[0].observerTerminals).toEqual([]);
+      const gone = c.tabs('desktop', new Map([['exact-id', { state: 'dropped', host: 'worker' }]]));
+      expect(gone[0].observerTerminals).toEqual([{ device: 'desktop', viewingIn: null, connection: { state: 'dropped' } }]);
+    });
+
+    it('says nothing for an ended session, or when the ledger names a different machine than the one running it', () => {
+      const c = client();
+      c.apply(reset('worker', [row('worker', { previous: true })]));
+      expect(c.tabs('desktop', new Map([['exact-id', { state: 'dropped', host: 'worker' }]]))[0].observerTerminals).toEqual([]);
+      const d = client();
+      d.apply(reset('worker', [row('worker')]));
+      expect(d.tabs('desktop', new Map([['exact-id', { state: 'dropped', host: 'other-box' }]]))[0].observerTerminals).toEqual([]);
+    });
   });
 });

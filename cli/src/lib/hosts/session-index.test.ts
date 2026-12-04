@@ -152,7 +152,7 @@ describe('captureRemoteSessionId', () => {
 });
 
 describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)', async () => {
-  const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, droppedRemoteSessions } = await import('./session-index.js');
+  const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, droppedRemoteSessions, markRemoteAttachReconnecting, remoteTabConnections } = await import('./session-index.js');
   const { getSystemAgentsDir } = await import('../state.js');
   const { spawnSync } = await import('child_process');
   const dir = () => path.join(getSystemAgentsDir(), 'remote-attach');
@@ -206,5 +206,31 @@ describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)
   it('a month-old drop is not offered', () => {
     deadTab('a0000000-0000-4000-8000-000000000005', Date.now() - 31 * 24 * 3_600_000);
     expect(ids()).not.toContain('a0000000-0000-4000-8000-000000000005');
+  });
+
+  it('the session stream reads each tab as reconnecting while its link is down, and gone once its process died', () => {
+    const live = 'a0000000-0000-4000-8000-000000000007';
+    const gone = 'a0000000-0000-4000-8000-000000000008';
+    recordRemoteAttach({ sessionId: live, host: 'yosemite-s1', cwd: '/w' });
+    expect(remoteTabConnections().has(live)).toBe(false);
+    markRemoteAttachReconnecting(live, 1_000);
+    expect(remoteTabConnections().get(live)).toEqual({ state: 'reconnecting', host: 'yosemite-s1', sinceMs: 1_000 });
+    markRemoteAttachReconnecting(live, null);
+    expect(remoteTabConnections().has(live)).toBe(false);
+    deadTab(gone);
+    expect(remoteTabConnections().get(gone)).toEqual({ state: 'dropped', host: 'box' });
+    forgetRemoteAttach(live);
+  });
+
+  it('a tab that ended on a drop records when, so the card can say how long ago', () => {
+    const id = 'a0000000-0000-4000-8000-000000000009';
+    recordRemoteAttach({ sessionId: id, host: 'box', cwd: '/w' });
+    markRemoteAttachReconnecting(id, 1_000);
+    const before = Date.now();
+    endRemoteAttach(id, 255);
+    const rec = JSON.parse(fs.readFileSync(path.join(dir(), `${id}.${process.pid}.json`), 'utf8'));
+    expect(rec.endedAtMs).toBeGreaterThanOrEqual(before);
+    expect(rec.reconnectingSinceMs).toBeUndefined();
+    forgetRemoteAttach(id);
   });
 });

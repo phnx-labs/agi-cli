@@ -68,7 +68,7 @@ export async function sessionsResumeAction(
 ): Promise<void> {
   if (options.dropped) {
     const chosen = await confirmDroppedSessions(options);
-    if (chosen) await openChosenSessions(chosen, { ...options, skipConfirm: true });
+    if (chosen) await openChosenSessions(chosen, { ...options, skipConfirm: true, rejoin: true });
     return;
   }
   if (!isInteractiveTerminal()) {
@@ -170,7 +170,17 @@ async function confirmDroppedSessions(options: ResumeOptions): Promise<SessionMe
   return proceed ? sessions : null;
 }
 
-async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions & { skipConfirm?: boolean }): Promise<void> {
+/**
+ * The command a reopened dropped tab runs. Its agent is still running, so the tab
+ * joins that pane (`ps focus`); `run --resume` would start a second copy of the
+ * agent on the same conversation. `ps focus` still recovers a session whose pane
+ * has since died.
+ */
+export function droppedTabCommand(sessionId: string): string[] {
+  return ['agents', ...buildSessionLifecycleArgs(sessionId)];
+}
+
+async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions & { skipConfirm?: boolean; rejoin?: boolean }): Promise<void> {
   if (options.device) {
     const requestedHost = options.device;
     const mismatches = chosen
@@ -192,7 +202,10 @@ async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions 
     process.exitCode = 1;
     return;
   }
-  let items = resumable.map((session) => buildSelectedResumeSurface(session, options));
+  let items = resumable.map((session) => {
+    const surface = buildSelectedResumeSurface(session, options);
+    return options.rejoin ? { ...surface, command: droppedTabCommand(session.id).map(shellQuote) } : surface;
+  });
 
   const ctx = currentContext();
   const backend = await resolveBackend(options, ctx, items.length);
@@ -212,7 +225,7 @@ async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions 
         process.exitCode = 1;
         continue;
       }
-      await reportLiveProcesses(it.session);
+      if (!options.rejoin) await reportLiveProcesses(it.session);
       pending.push(it);
     }
     items = pending;
@@ -231,7 +244,10 @@ async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions 
     if (items.length > 1) {
       console.log(chalk.gray(`Resuming ${items.length} sessions one at a time (no tab-capable terminal detected).`));
     }
-    for (const it of items) await spawnCliInPlace(buildSelectedResumeArgs(it.session.id, options));
+    for (const it of items) {
+      if (options.rejoin) await dispatchSessionLifecycleInPlace(it.session.id);
+      else await spawnCliInPlace(buildSelectedResumeArgs(it.session.id, options));
+    }
     return;
   }
 
@@ -254,7 +270,7 @@ async function openChosenSessions(chosen: SessionMeta[], options: ResumeOptions 
 
   results.forEach((r, i) => {
     const s = items[i].session;
-    const line = describeLaunch(r, { verb: 'Resumed', label: sessionLabel(s) });
+    const line = describeLaunch(r, { verb: options.rejoin ? 'Reopened' : 'Resumed', label: sessionLabel(s) });
     if (r.ok) {
       console.log(line);
       return;

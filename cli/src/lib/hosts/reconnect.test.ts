@@ -443,6 +443,29 @@ describe('reconnectInteractiveSession — the loop over the real state machine',
     expect(writes.some((w) => w.includes('Connection to zion closed.'))).toBe(true);
   });
 
+  test('the attach ledger hears "down since" once per outage and "back" once the host answers', async () => {
+    const published: (number | null)[] = [];
+    let clock = 5_000;
+    let calls = 0;
+    const rc = await reconnectInteractiveSession({
+      hostName: HOST.name,
+      target: SESSION_TARGET,
+      initialExit: SSH_CONN_FAILURE,
+      reattach: (onConnected) => {
+        clock += 60_000;
+        if (++calls < 4) return unreachable();
+        onConnected();
+        return { code: 0, connected: true, heldMs: MIN_HOLD_MS };
+      },
+      onReconnecting: (since) => published.push(since),
+      wait: noWait,
+      write: () => {},
+      now: () => clock,
+    });
+    expect(rc).toBe(0);
+    expect(published).toEqual([5_000, null]);
+  });
+
   test('a three-day outage never gives up: fast backoff, then one check a minute, then reattaches', async () => {
     const waits: number[] = [];
     const writes: string[] = [];

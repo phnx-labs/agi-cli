@@ -9,6 +9,7 @@ import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { machineId, normalizeHost } from '../../machine-id.js';
 import { shellQuote } from '../../ssh-exec.js';
 import { streamFromPeer } from './peer-stream.js';
+import { watchRemoteTabConnections } from '../../hosts/session-index.js';
 import { buildWindowsAgentsCommand, remoteShellFor } from '../../hosts/remote-cmd.js';
 import { artifactKind, deriveImportantMessage, deriveSessionRecap, isReapableOrphan, prsFromUrls, sessionAccountLabel, type ActiveSession } from '../active.js';
 import { loadSessionPreviewDigest, readCachedPreviewDigest } from '../preview-digest.js';
@@ -43,7 +44,11 @@ export type SessionWatchEnvelope =
 
 export interface SessionWatchRow extends Omit<ActiveSession, 'viewingIn' | 'context'> {
   context: ActiveSession['context'] | 'recent';
-  observerTerminals?: { device: string; terminalId?: string; launchId?: string; viewingIn: string | null; workspaceDir?: string; provenance?: ActiveSession['provenance'] }[];
+  observerTerminals?: {
+    device: string; terminalId?: string; launchId?: string; viewingIn: string | null; workspaceDir?: string; provenance?: ActiveSession['provenance'];
+    /** Set only on the observing machine's own entry while its tab is reconnecting, or after the tab died with the agent still running. */
+    connection?: { state: 'reconnecting' | 'dropped'; sinceMs?: number };
+  }[];
   branch?: string;
   rowKey: string;
   sourceDevice: string;
@@ -522,6 +527,9 @@ export async function watchFleetSessions(options: WatchFleetOptions): Promise<vo
   const projection = new SessionProjection();
   const emit = (event: SessionWatchEnvelope) => { for (const projected of projection.apply(event)) options.emit(projected); };
   const local = watchLocalSessions({ scope: machineId(), signal: options.signal, emit });
+  watchRemoteTabConnections(options.signal, (tabs) => {
+    for (const projected of projection.setTabConnections(machineId(), tabs)) options.emit(projected);
+  });
   let devices: Awaited<ReturnType<typeof loadDevices>>;
   try { devices = await loadDevices(); }
   catch { await local; return; }

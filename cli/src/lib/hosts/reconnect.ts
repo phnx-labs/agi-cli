@@ -200,11 +200,12 @@ export function reattachRemoteCommand(target: ReconnectTarget, agent: string): s
   return wrapRemoteExitCode(`${remoteRunShellPrelude(agent)}${inner}`);
 }
 
-export function reattachRemoteSession(host: Host, target: ReconnectTarget, agent: string): ReconnectOutcome {
+export function reattachRemoteSession(host: Host, target: ReconnectTarget, agent: string, onConnected: () => void = () => {}): ReconnectOutcome {
   const sshTarget = sshTargetFor(host);
   const extraSshArgs = hostIdentityArgs(host);
   const probe = sshExec(sshTarget, 'true', { multiplex: false, extraSshArgs });
   if (probe.code !== 0) return { code: SSH_CONN_FAILURE, connected: false, heldMs: 0 };
+  onConnected();
   const startedAt = Date.now();
   const code = sshStream(sshTarget, reattachRemoteCommand(target, agent), { tty: true, extraSshArgs });
   return { code, connected: true, heldMs: Date.now() - startedAt };
@@ -254,7 +255,10 @@ interface ReconnectLoopOpts {
   hostName: string;
   target: ReconnectTarget;
   initialExit: number;
-  reattach: () => ReconnectOutcome;
+  /** Runs one reattach; calls `onConnected` once the host answers, before the session streams. */
+  reattach: (onConnected: () => void) => ReconnectOutcome;
+  /** The link has been down since `sinceMs`, or `null` once it is back. Published to the attach ledger. */
+  onReconnecting?: (sinceMs: number | null) => void;
   wait?: (ms: number) => Promise<'elapsed' | 'interrupted'>;
   write?: (s: string) => void;
   now?: () => number;
@@ -270,6 +274,12 @@ export async function reconnectInteractiveSession(opts: ReconnectLoopOpts): Prom
   let droppedAt = now();
   let waitingShown = false;
   let statusPending = false;
+  let publishedSince: number | null = null;
+  const publish = (sinceMs: number | null) => {
+    if (sinceMs === publishedSince) return;
+    publishedSince = sinceMs;
+    opts.onReconnecting?.(sinceMs);
+  };
   const clearStatus = () => {
     if (statusPending) write(CLEAR_STATUS_LINE);
     statusPending = false;
@@ -291,6 +301,7 @@ export async function reconnectInteractiveSession(opts: ReconnectLoopOpts): Prom
       }
       return decision.code;
     }
+    publish(droppedAt);
     if (decision.phase === 'fast') {
       write(reconnectNotice(opts.target, opts.hostName, decision.state.attempt, decision.waitMs));
     } else {
@@ -306,6 +317,6 @@ export async function reconnectInteractiveSession(opts: ReconnectLoopOpts): Prom
     }
     clearStatus();
     state = decision.state;
-    outcome = opts.reattach();
+    outcome = opts.reattach(() => publish(null));
   }
 }
