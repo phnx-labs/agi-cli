@@ -223,8 +223,6 @@ export const STARTED_AS_MAX_CHARS = 280;
 
 const COMMAND_RE = /<command-name>\s*(\/[^<\s]+)\s*<\/command-name>[\s\S]*?(?:<command-args>([\s\S]*?)<\/command-args>|$)/;
 
-/** The ask a `/goal <condition>` turn carries. Claude records a session started this way
- *  as the command alone, so its args are the user's first request. */
 export function goalAskFromUserTurn(text: string): string | undefined {
   const command = COMMAND_RE.exec(text);
   return command?.[1] === '/goal' ? command[2]?.trim() || undefined : undefined;
