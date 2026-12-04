@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.23.65
+
+- **A session started with `/goal` gets a real title.** Claude records such a session as the `/goal` command followed by a harness notice ("A session-scoped Stop hook is now active..."), so the index had no first message for it, the background titler skipped it, and the card and tab fell back to that notice. The indexer now takes the `/goal` arguments as the session's first message and topic, so the titler names it; `CONTENT_INDEX_VERSION` moves to 9 so sessions already indexed are re-read. Source: `cli/src/lib/session/discover.ts`, `cli/src/lib/session/title.ts`.
+- **A harness notice is never a session's request.** `@phnx-labs/sessions-cli` moves to 0.8.12, whose reader skips `isMeta` user turns (like the Stop-hook notice `/goal` writes) when picking the request, first and latest message, so the card falls back to the `/goal` words instead of the notice even before the titler runs.
+
 ## 1.23.64
 
 - **Session rows say when your tab onto a remote session is reconnecting or gone (PHNX-4685).** On the machine you watch from, `feed watch --json` and `ps watch --json` add `connection` to that machine's `observerTerminals` entry: `{ "state": "reconnecting", "sinceMs": … }` while the reconnect loop waits for the host, and `{ "state": "dropped" }` once the tab's process died with the agent still running (with `sinceMs` when the tab ended on a drop or Ctrl-C). A dropped tab with no entry of its own gets one with no `terminalId`. The reconnect loop records the drop in the attach ledger under `~/.agents/remote-attach/` and clears it once the host answers; the stream reads the ledger on change and every 5 seconds. These are the tabs `agents run auto --resume --dropped` reopens, so a client's count and that command agree. Source: `cli/src/lib/hosts/session-index.ts`, `cli/src/lib/hosts/reconnect.ts`, `cli/src/lib/session/projection.ts`.
