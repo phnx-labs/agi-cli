@@ -19,10 +19,8 @@ export interface TouchedTicket {
   action: string;
 }
 
-/** A shared page the session linked: a Rush artifact (share.getrush.ai) or a Claude artifact. */
 export interface SharedLink {
   url: string;
-  /** When the session last linked it. */
   atMs: number;
 }
 
