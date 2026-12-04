@@ -170,12 +170,6 @@ async function confirmDroppedSessions(options: ResumeOptions): Promise<SessionMe
   return proceed ? sessions : null;
 }
 
-/**
- * The command a reopened dropped tab runs. Its agent is still running, so the tab
- * joins that pane (`ps focus`); `run --resume` would start a second copy of the
- * agent on the same conversation. `ps focus` still recovers a session whose pane
- * has since died.
- */
 export function droppedTabCommand(sessionId: string): string[] {
   return ['agents', ...buildSessionLifecycleArgs(sessionId)];
 }

@@ -46,7 +46,6 @@ export interface SessionWatchRow extends Omit<ActiveSession, 'viewingIn' | 'cont
   context: ActiveSession['context'] | 'recent';
   observerTerminals?: {
     device: string; terminalId?: string; launchId?: string; viewingIn: string | null; workspaceDir?: string; provenance?: ActiveSession['provenance'];
-    /** Set only on the observing machine's own entry while its tab is reconnecting, or after the tab died with the agent still running. */
     connection?: { state: 'reconnecting' | 'dropped'; sinceMs?: number };
   }[];
   branch?: string;

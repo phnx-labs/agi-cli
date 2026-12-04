@@ -207,23 +207,15 @@ function droppedAttaches(all: RemoteAttach[], nowMs: number, alive: (rec: Remote
   return [...latest.values()].sort((a, b) => b.attachedAtMs - a.attachedAtMs);
 }
 
-/** How this machine's tab onto a remote session stands, when it is not simply attached. */
 export interface TabConnection {
   state: 'reconnecting' | 'dropped';
   host: string;
-  /** When the link dropped; absent for a tab that was killed without recording its end. */
   sinceMs?: number;
 }
 
 const START_TIME_RECHECK_MS = 60_000;
 const startTimeCheckedAt = new Map<number, number>();
 
-/**
- * The ledger read behind the session stream, so it runs on every sweep: a pid
- * answering signal 0 is trusted for a minute before its start time is re-read,
- * because that read spawns `ps` on macOS. A pid reused after a reboot is caught
- * on its first sweep, when nothing has been checked yet.
- */
 function attachProcessAliveCached(rec: RemoteAttach, nowMs: number): boolean {
   if (!isAlive(rec.pid)) {
     startTimeCheckedAt.delete(rec.pid);
@@ -252,11 +244,6 @@ export function remoteTabConnections(nowMs = Date.now()): Map<string, TabConnect
 
 const TAB_SWEEP_MS = 5_000;
 
-/**
- * Reports this machine's reconnecting and dropped tabs whenever they change:
- * on a ledger write, and on a 5 s sweep that notices a tab process that died
- * without writing (a closed editor, a shutdown).
- */
 export function watchRemoteTabConnections(signal: AbortSignal, onChange: (tabs: Map<string, TabConnection>) => void): void {
   let last = '';
   const sweep = () => {
