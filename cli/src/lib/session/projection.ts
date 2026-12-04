@@ -19,12 +19,6 @@ export class SessionProjection {
     return key ? this.projected.get(key) : undefined;
   }
 
-  /**
-   * This machine's tabs onto remote sessions that are reconnecting or gone,
-   * from its attach ledger (`remoteTabConnections`). They ride the owner's row
-   * as an `observerTerminals` entry for `self`, so a client can show the tab's
-   * state on the card it already draws.
-   */
   setTabConnections(self: string, tabs: Map<string, TabConnection>, capturedAt = Date.now()): SessionWatchEnvelope[] {
     this.tabsSelf = normalizeHost(self);
     this.tabs = tabs;

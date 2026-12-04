@@ -255,9 +255,7 @@ interface ReconnectLoopOpts {
   hostName: string;
   target: ReconnectTarget;
   initialExit: number;
-  /** Runs one reattach; calls `onConnected` once the host answers, before the session streams. */
   reattach: (onConnected: () => void) => ReconnectOutcome;
-  /** The link has been down since `sinceMs`, or `null` once it is back. Published to the attach ledger. */
   onReconnecting?: (sinceMs: number | null) => void;
   wait?: (ms: number) => Promise<'elapsed' | 'interrupted'>;
   write?: (s: string) => void;
