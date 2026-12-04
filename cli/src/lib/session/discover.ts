@@ -2694,7 +2694,6 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
   }
 
   if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
-    // Every line, before the message-id dedup below: one reply spans several lines.
     const said = parsed.message.content.flatMap((b: any) => (b?.type === 'text' && typeof b.text === 'string' ? [b.text] : [])).join('\n');
     const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
     if (said) recordSharedLinks(state, said, Number.isNaN(atMs) ? state.lastTsMs ?? 0 : atMs);
