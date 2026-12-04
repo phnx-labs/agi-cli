@@ -330,6 +330,13 @@ touches the endpoint.
     `done` (`--done`), `started` (`--pickup`), `moved to Todo` (`--todo`),
     `moved to <state>` (`--status`), else `commented` (`--comment`/`--proof`),
     else `updated`. `linear tasks <ID>` is a read and does not count.
+  - **`sharedLinks`**, `[{ url, atMs }]`, the shared pages its replies link:
+    a Rush artifact (`https://share.getrush.ai/<owner>/<slug>`) or a Claude
+    artifact (`claude.ai/artifact/…`, `claude.ai/code/artifact/…`,
+    `claude.ai/public/artifacts/…`). `atMs` is the reply that last linked it,
+    so a republished page moves back to the front; links in one reply keep
+    their reading order. Only the agent's own replies count, not a link the
+    user pasted.
 
   A Bash call counts when its `tool_result` came back without `is_error`, and
   only for a command whose exit status is the call's: every operator after it

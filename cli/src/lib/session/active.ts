@@ -25,7 +25,7 @@ import { loadHookSessionIndex, resolveHookSessionRecord, readSessionVerdicts, ty
 import { extractClaudeUserText, getAgentSessionDirs, readClaudeLiveNames } from './discover.js';
 import { buildRunNameMap } from './run-names.js';
 import { cleanDisplayTitle, isPlaceholderSessionName, goalAskFromUserTurn, resolveSessionName, startedAsFromUserTurn, type SessionRecap } from './title.js';
-import type { TouchedPr, TouchedTicket } from './touched.js';
+import type { SharedLink, TouchedPr, TouchedTicket } from './touched.js';
 import { forkSourceOf } from './fork.js';
 import { getIndexedSessionNames, latestSessionFileForCwd, indexedSessionIdForFile, findSessionsByShortIds, findSessionMachinesByIds, getSessionById } from './db.js';
 import { extractSessionTopic, classifyUserPrompt, tidyRequest, type UserPromptKind } from '@phnx-labs/sessions-cli/reader';
@@ -185,6 +185,7 @@ export function applySessionNames(sessions: ActiveSession[]): void {
     if (stored?.recap) s.recap = stored.recap;
     if (stored?.touchedPrs) s.touchedPrs = stored.touchedPrs;
     if (stored?.touchedTickets) s.touchedTickets = stored.touchedTickets;
+    if (stored?.sharedLinks) s.sharedLinks = stored.sharedLinks;
     if (stored?.workstream) s.workstream = stored.workstream;
   }
 }
@@ -368,6 +369,7 @@ export interface ActiveSession {
   createdTickets?: string[];
   touchedPrs?: TouchedPr[];
   touchedTickets?: TouchedTicket[];
+  sharedLinks?: SharedLink[];
   spawnedTeam?: string;
   attachments?: SessionAttachment[];
   request?: SessionRequest;
