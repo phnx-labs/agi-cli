@@ -334,8 +334,6 @@ FAIL_CLOSED=${failClosed ? 1 : 0}
 
 [ -d "$CACHE_DIR" ] && [ -d "$LOGS_DIR" ] && [ -d "$PERF_DIR" ] || mkdir -p "$CACHE_DIR" "$LOGS_DIR" "$PERF_DIR"
 
-# Every hook fire runs this shim, so its own path starts no interpreter:
-# Python is resolved only by the branches that need it (matches, cache keys).
 PY=""
 need_py() {
   [ -n "$PY" ] && return 0
@@ -348,34 +346,38 @@ need_py() {
 }
 
 now_ns() {
-  _ns=$(date +%s%N 2>/dev/null)
-  case "$_ns" in ''|*[!0-9]*) _ns=0 ;; esac
-  printf '%s' "$_ns"
+  to_ns "$(date +%s%N 2>/dev/null)"
+}
+
+to_ns() {
+  case "$1" in
+    *[!0-9]*N|N|'') ;;
+    *N) printf '%s' "$(( \${1%N} * 1000000000 ))"; return ;;
+    *[!0-9]*) ;;
+    *) printf '%s' "$1"; return ;;
+  esac
+  printf 0
 }
 
 STDIN_PAYLOAD="$(cat || true)"
 
-# A top-level string field without escapes; an escaped value is omitted, not guessed.
-json_str() {
+json_plain_str() {
   _re='"'"$1"'"[[:space:]]*:[[:space:]]*"([^"\\\\[:cntrl:]]*)"'
   [[ $STDIN_PAYLOAD =~ $_re ]] && printf '%s' "\${BASH_REMATCH[1]}"
 }
 HOOK_EXTRA_JSON=""
-_v=$(json_str cwd); [ -n "$_v" ] && HOOK_EXTRA_JSON="$HOOK_EXTRA_JSON,\\"cwd\\":\\"$_v\\""
-_v=$(json_str session_id); [ -z "$_v" ] && _v=$(json_str sessionId)
+_v=$(json_plain_str cwd); [ -n "$_v" ] && HOOK_EXTRA_JSON="$HOOK_EXTRA_JSON,\\"cwd\\":\\"$_v\\""
+_v=$(json_plain_str session_id); [ -z "$_v" ] && _v=$(json_plain_str sessionId)
 [ -n "$_v" ] && HOOK_EXTRA_JSON="$HOOK_EXTRA_JSON,\\"session_id\\":\\"$_v\\""
 
 START_NS=0
-# $1 cache status, $2 exit code. One events line and one perf-spool line.
 log_fire() {
   _now=$(date -u '+%s%N %Y-%m-%dT%H:%M:%SZ' 2>/dev/null)
-  _end=\${_now%% *}; _ts=\${_now#* }
-  case "$_end" in ''|*[!0-9]*) _end=0 ;; esac
+  _end=$(to_ns "\${_now%% *}"); _ts=\${_now#* }
   _ms=0
   [ "$START_NS" -gt 0 ] && [ "$_end" -gt 0 ] && _ms=$(( (_end - START_NS) / 1000000 ))
   printf '{"ts":"%s","event":"hook.fire","hook":"%s","ms":%d,"cache":"%s","exit":%d}\\n' \\
     "$_ts" "$HOOK_NAME" "$_ms" "$1" "$2" >>"$LOGS_DIR/events-\${_ts%%T*}.jsonl" 2>/dev/null || true
-  # Disposable perf spool → drained into perf.db (see lib/perf/db.ts). Soft keys only.
   printf '{"ts_ms":%s,"kind":"hook.fire","label":"%s","duration_ms":%d,"cache":"%s","exit_code":%d,"hostname":"%s"%s}\\n' \\
     "$(( _end / 1000000 ))" "$HOOK_NAME" "$_ms" "$1" "$2" "\${HOSTNAME:-unknown}" "$HOOK_EXTRA_JSON" >>"$PERF_SPOOL" 2>/dev/null || true
 }
@@ -459,9 +461,7 @@ CACHE_AGE=-1
 EXIT=0
 
 if [ -f "$CACHE_FILE" ]; then
-  # $PY gives portable mtime
-  # without the macOS-vs-Linux \`stat\` flag divergence (-f %m vs -c %Y) that
-  # blew up under \`set -u\` when the wrong flag produced literal "%m".
+  # $PY gives portable mtime; \`stat\` differs (-f %m vs -c %Y) and broke under \`set -u\`.
   mtime=$("$PY" -c 'import os,sys; print(int(os.path.getmtime(sys.argv[1])))' "$CACHE_FILE" 2>/dev/null)
   mtime=\${mtime:-0}
   now_s=$(date +%s)
