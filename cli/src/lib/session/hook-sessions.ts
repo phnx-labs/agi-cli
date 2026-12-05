@@ -4,10 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { atomicWriteFileSync } from '../fs-atomic.js';
 import { hostProcessView } from './process-view.js';
 import path from 'path';
-import { getTerminalsDir } from '../state.js';
+import { getRuntimeStateDir, getTerminalsDir } from '../state.js';
 import {
   listPidSessionEntries, parseSessionRecord, pidSessionEntryMatchesLiveProcess, readLivePidSessionEntry, readPidSessionEntry,
-  readStateSessionRecord, RECORD_SKEW_MS, stateSessionRecordPath, type PidSessionEntry, type SessionStartRecord,
+  readStateSessionRecord, stateSessionRecordPath, type PidSessionEntry, type SessionStartRecord,
 } from './pid-registry.js';
 
 export interface HookSessionRecord extends SessionStartRecord {
@@ -44,15 +44,28 @@ function hookSessionsDir(): string {
   return path.join(getTerminalsDir(), 'sessions');
 }
 
-export function readSessionVerdicts(
-  pid: number,
-  sessionId: string,
-  processStartedAtMs?: number,
-): { done?: DoneVerdict; turn?: TurnVerdict } {
-  const rec = readStateSessionRecord(pid, processStartedAtMs);
-  if (!rec || rec.pid !== pid || rec.session_id !== sessionId) return {};
-  const current = (at: unknown): at is number =>
-    typeof at === 'number' && Number.isFinite(at) && (processStartedAtMs === undefined || at >= processStartedAtMs - RECORD_SKEW_MS);
+/** A harness session id as a file name: no separators, no dot-segments (the hooks' rule). */
+const SESSION_FILE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+/** The Stop hooks' turn record: their verdicts on the session's last turn, keyed on the
+ *  session id (`session_record.merge_turn` in the hooks), so a verdict outlives the process. */
+export function turnRecordPath(sessionId: string): string {
+  return path.join(getRuntimeStateDir(), 'turns', `${sessionId}.json`);
+}
+
+/** The done-check's and the stop judge's verdicts on this session's last turn. Each stop
+ *  replaces them, so the record always judges the latest turn; it stands across a resume,
+ *  reload or crash, and stops counting once the owner writes after it (a new turn has begun). */
+export function readSessionVerdicts(sessionId: string, lastOwnerTurnAtMs = 0): { done?: DoneVerdict; turn?: TurnVerdict } {
+  if (!SESSION_FILE_ID.test(sessionId) || sessionId.includes('..')) return {};
+  let rec: { session_id?: unknown; verdict?: unknown; turnVerdict?: unknown };
+  try {
+    rec = JSON.parse(fs.readFileSync(turnRecordPath(sessionId), 'utf8'));
+  } catch {
+    return {};
+  }
+  if (!rec || typeof rec !== 'object' || rec.session_id !== sessionId) return {};
+  const current = (at: unknown): at is number => typeof at === 'number' && Number.isFinite(at) && at >= lastOwnerTurnAtMs;
   const out: { done?: DoneVerdict; turn?: TurnVerdict } = {};
   const v = rec.verdict as { state?: unknown; gaps?: unknown; at?: unknown } | undefined;
   if (v && typeof v === 'object' && typeof v.state === 'string' && VERDICT_STATES.has(v.state) && current(v.at)) {
@@ -69,10 +82,6 @@ export function readSessionVerdicts(
     };
   }
   return out;
-}
-
-export function readDoneVerdict(pid: number, sessionId: string, processStartedAtMs?: number): DoneVerdict | undefined {
-  return readSessionVerdicts(pid, sessionId, processStartedAtMs).done;
 }
 
 function keepNewest(map: Map<string | number, HookSessionRecord>, key: string | number, rec: HookSessionRecord): void {
