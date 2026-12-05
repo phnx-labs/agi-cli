@@ -107,15 +107,13 @@ describe('perf/db', () => {
   });
 
   it('drainSpool reads a spool past one chunk and takes over a dead drain\'s claim', () => {
-    // Multi-byte labels make chunk boundaries fall inside characters; a whole-file
-    // read of a spool this way past ~512 MB threw and the drain never ran again.
     const line = (i: number) => JSON.stringify({ ts_ms: Date.now(), label: `hook-é—${i % 7}`, duration_ms: i % 50 });
     const total = 150_000;
     const lines: string[] = [];
     for (let i = 0; i < total; i++) lines.push(line(i));
     fs.writeFileSync(spoolPath, lines.join('\n') + '\n');
     expect(fs.statSync(spoolPath).size).toBeGreaterThan(8 * 1024 * 1024);
-    const deadClaim = `${spoolPath}.4194304.draining`;
+    const deadClaim = `${spoolPath}.4194304.1.draining`;
     fs.writeFileSync(deadClaim, line(1) + '\n' + line(2));
 
     expect(drainSpool()).toBe(total + 2);
@@ -124,6 +122,17 @@ describe('perf/db', () => {
     const rows = aggregateSamples({ days: 1, kinds: ['hook.fire'] });
     expect(rows.reduce((sum, r) => sum + r.n, 0)).toBe(total + 2);
     expect(rows.map((r) => r.label).sort()).toEqual([0, 1, 2, 3, 4, 5, 6].map((k) => `hook-é—${k}`));
+  });
+
+  it('drainSpool retries a claim this process left behind instead of overwriting it', () => {
+    const line = (label: string) => JSON.stringify({ ts_ms: Date.now(), label, duration_ms: 5 });
+    const ownClaim = `${spoolPath}.${process.pid}.1.draining`;
+    fs.writeFileSync(ownClaim, line('left-a') + '\n' + line('left-b') + '\n');
+    fs.writeFileSync(spoolPath, line('fresh') + '\n');
+
+    expect(drainSpool()).toBe(3);
+    expect(fs.existsSync(ownClaim)).toBe(false);
+    expect(aggregateSamples({ days: 1, kinds: ['hook.fire'] }).map((r) => r.label).sort()).toEqual(['fresh', 'left-a', 'left-b']);
   });
 
   it('AGENTS_DISABLE_PERF silences writes', () => {
