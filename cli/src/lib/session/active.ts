@@ -1825,7 +1825,7 @@ export function derivePhase(status: ActiveStatus | undefined): SessionPhase {
 export function foldDoneVerdict(rows: ActiveSession[]): void {
   for (const s of rows) {
     const { done, turn } = s.sessionId && s.pidAlive !== false
-      ? readSessionVerdicts(s.sessionId, Math.max(0, ...(s.userTurns ?? []).map((u) => u.atMs)))
+      ? readSessionVerdicts(s.sessionId, (s.userTurns ?? []).reduce((last, u) => Math.max(last, u.atMs), 0))
       : {};
     if (done) s.doneVerdict = done;
     else delete s.doneVerdict;
