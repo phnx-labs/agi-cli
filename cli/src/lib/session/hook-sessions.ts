@@ -44,18 +44,12 @@ function hookSessionsDir(): string {
   return path.join(getTerminalsDir(), 'sessions');
 }
 
-/** A harness session id as a file name: no separators, no dot-segments (the hooks' rule). */
 const SESSION_FILE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
-/** The Stop hooks' turn record: their verdicts on the session's last turn, keyed on the
- *  session id (`session_record.merge_turn` in the hooks), so a verdict outlives the process. */
 export function turnRecordPath(sessionId: string): string {
   return path.join(getRuntimeStateDir(), 'turns', `${sessionId}.json`);
 }
 
-/** The done-check's and the stop judge's verdicts on this session's last turn. Each stop
- *  replaces them, so the record always judges the latest turn; it stands across a resume,
- *  reload or crash, and stops counting once the owner writes after it (a new turn has begun). */
 export function readSessionVerdicts(sessionId: string, lastOwnerTurnAtMs = 0): { done?: DoneVerdict; turn?: TurnVerdict } {
   if (!SESSION_FILE_ID.test(sessionId) || sessionId.includes('..')) return {};
   let rec: { session_id?: unknown; verdict?: unknown; turnVerdict?: unknown };
