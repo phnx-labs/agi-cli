@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.66
+
+- **A live Claude row lists the shared pages its replies link.** `sharedLinks`
+  (`[{ url, atMs }]`, newest first) carries every share.getrush.ai and Claude
+  artifact link the agent gave, so a panel can put the latest one first instead of
+  only finding links in the last reply. The resumable parse state moves to v8 and
+  the content index to v10, so every transcript is read again once and links an
+  agent already shared show up without waiting for its next line. Source: `cli/src/lib/session/touched.ts`.
+
 ## 1.23.65
 
 - **A session started with `/goal` gets a real title.** Claude records such a session as the `/goal` command followed by a harness notice ("A session-scoped Stop hook is now active..."), so the index had no first message for it, the background titler skipped it, and the card and tab fell back to that notice. The indexer now takes the `/goal` arguments as the session's first message and topic, so the titler names it; `CONTENT_INDEX_VERSION` moves to 9 so sessions already indexed are re-read. Source: `cli/src/lib/session/discover.ts`, `cli/src/lib/session/title.ts`.
