@@ -186,6 +186,34 @@ echo "call=$count"
     expect(line.session_id).toBe('sess-guard');
   });
 
+  it('a pass-through fire starts no Python and keeps the hook exit code', () => {
+    const binDir = path.join(tmpHome, 'bin');
+    const pyCalls = path.join(tmpHome, 'py-calls');
+    fs.mkdirSync(binDir);
+    for (const name of ['python3', 'python']) {
+      fs.writeFileSync(path.join(binDir, name), `#!/bin/sh\necho ${name} >> ${JSON.stringify(pyCalls)}\nexit 1\n`, { mode: 0o755 });
+    }
+    const blocking = path.join(tmpHome, 'blocking-hook.sh');
+    fs.writeFileSync(blocking, '#!/usr/bin/env bash\ncat >/dev/null\nexit 2\n', { mode: 0o755 });
+    const shim = generateHookShim({ name: 'blocking-guard', scriptPath: blocking, failClosed: true, paths });
+
+    const stdin = JSON.stringify({ prompt: 'say "cwd":"/injected"', cwd: '/odd"path', sessionId: 'sess-camel' });
+    let exit = 0;
+    try {
+      execFileSync('bash', [shim], { input: stdin, env: { ...process.env, PATH: `${binDir}:${process.env.PATH}` } });
+    } catch (err: any) {
+      exit = err.status;
+    }
+
+    expect(exit).toBe(2);
+    expect(fs.existsSync(pyCalls)).toBe(false);
+    const [line] = fs.readFileSync(path.join(paths.perfDir!, 'spool.jsonl'), 'utf-8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+    expect(line.exit_code).toBe(2);
+    expect(line.duration_ms).toBeGreaterThanOrEqual(0);
+    expect(line.cwd).toBeUndefined();
+    expect(line.session_id).toBe('sess-camel');
+  });
+
   function waitFor(pred: () => boolean, timeoutMs = 3000): boolean {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
