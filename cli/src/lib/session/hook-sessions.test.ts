@@ -309,10 +309,8 @@ describe('readSessionVerdicts (the Stop hooks\' turn record, state/turns/<sessio
   it('foldDoneVerdict keeps a resumed session\'s verdict and drops it once the owner has written since', () => {
     write();
     const rows = [
-      // The process restarted after the verdict and nobody has written since: the ask stands.
       { context: 'terminal', kind: 'claude', status: 'idle', pid: 99_001, sessionId: SID, pidAlive: true, processStartedAtMs: 1792390000_000,
         userTurns: [{ atMs: 1792385000_000, text: 'ship it?', images: 0 }] },
-      // The owner wrote after the verdict: a new turn is running, the old verdict no longer applies.
       { context: 'terminal', kind: 'claude', status: 'working', pid: 99_002, sessionId: SID, pidAlive: true,
         userTurns: [{ atMs: 1792386200_000, text: 'B', images: 0 }] },
       { context: 'terminal', kind: 'claude', status: 'idle', pid: 99_003, sessionId: 'other', pidAlive: true, doneVerdict: { state: 'done', gaps: [], at: 'x' } },
