@@ -4,7 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { getTerminalsDir, getRuntimeStateDir } from '../state.js';
-import { loadHookSessionIndex, resolveHookSessionId, resolveHookSessionRecord, readDoneVerdict, readSessionVerdicts } from './hook-sessions.js';
+import { loadHookSessionIndex, resolveHookSessionId, resolveHookSessionRecord, readSessionVerdicts, turnRecordPath } from './hook-sessions.js';
 import { foldDoneVerdict, type ActiveSession } from './active.js';
 import { readStateSessionRecord, writePidSessionEntry } from './pid-registry.js';
 import { hostProcessView } from './process-view.js';
@@ -270,55 +270,61 @@ it.skipIf(process.platform !== 'linux')('recovers the surviving live hook launch
   }
 });
 
-describe('readDoneVerdict (the Stop hook verdict merged into state/sessions/<pid>.json)', () => {
-  const fixture = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata', 'state-record-verdict.json'), 'utf8'));
+describe('readSessionVerdicts (the Stop hooks\' turn record, state/turns/<session_id>.json)', () => {
+  const fixture = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata', 'turn-record-verdict.json'), 'utf8'));
   const SID = fixture.session_id as string;
-  const write = (overrides: Record<string, unknown> = {}) => writeStateRecord(SP, { ...fixture, pid: SP, ...overrides });
+  const write = (overrides: Record<string, unknown> = {}, id = SID) => {
+    fs.mkdirSync(path.dirname(turnRecordPath(id)), { recursive: true });
+    fs.writeFileSync(turnRecordPath(id), JSON.stringify({ ...fixture, ...overrides }));
+  };
 
   afterEach(() => {
-    try { fs.unlinkSync(path.join(STATE_SESSIONS_DIR, `${SP}.json`)); } catch {  }
+    for (const id of [SID, 'another-session']) fs.rmSync(turnRecordPath(id), { force: true });
   });
 
-  it('carries state, gaps and an ISO time for the session the record belongs to', () => {
+  it('carries the done verdict and the turn verdict of the session the record names', () => {
     write();
-    expect(readDoneVerdict(SP, SID, 1792384940_000)).toEqual({ state: 'open', gaps: ['open-pr', 'delivery'], at: '2026-10-19T05:02:01.000Z' });
+    expect(readSessionVerdicts(SID)).toEqual({
+      done: { state: 'open', gaps: ['open-pr', 'delivery'], at: '2026-10-19T05:02:01.000Z' },
+      turn: { kind: 'asks', quote: 'Which one ships?', choices: ['A', 'B'], atMs: 1792386121000 },
+    });
   });
 
-  it('refuses a record for another session, another pid, or an earlier process', () => {
+  it('keeps a verdict until the owner writes again, whatever process now runs the session', () => {
     write();
-    expect(readDoneVerdict(SP, 'another-session')).toBeUndefined();
-    write({ pid: SP + 1 });
-    expect(readDoneVerdict(SP, SID)).toBeUndefined();
+    expect(readSessionVerdicts(SID, 1792386121000).turn?.kind).toBe('asks');
+    expect(readSessionVerdicts(SID, 1792386121001)).toEqual({});
+  });
+
+  it('refuses a record naming another session, an unsafe id, or a verdict of unknown shape', () => {
+    write({}, 'another-session');
+    expect(readSessionVerdicts('another-session')).toEqual({});
+    expect(readSessionVerdicts('../sessions/4242')).toEqual({});
+    write({ verdict: { state: 'maybe', gaps: [], at: 1792386121000 }, turnVerdict: { kind: 'maybe', quote: '', choices: [], at: 1792386121000 } });
+    expect(readSessionVerdicts(SID)).toEqual({});
+    write({ verdict: { state: 'done', gaps: [], at: '2026-10-18' }, turnVerdict: undefined });
+    expect(readSessionVerdicts(SID)).toEqual({});
+  });
+
+  it('foldDoneVerdict keeps a resumed session\'s verdict and drops it once the owner has written since', () => {
     write();
-    expect(readDoneVerdict(SP, SID, 1792390000_000)).toBeUndefined();
-  });
-
-  it('carries the turn verdict beside it, under the same checks, and refuses an unknown kind', () => {
-    write({ turnVerdict: { kind: 'asks', quote: 'Which one ships?', choices: ['A', '', 7, 'B'], at: 1792386121000, sha256: 'x' } });
-    expect(readSessionVerdicts(SP, SID, 1792384940_000).turn).toEqual({ kind: 'asks', quote: 'Which one ships?', choices: ['A', 'B'], atMs: 1792386121000 });
-    expect(readSessionVerdicts(SP, 'another-session').turn).toBeUndefined();
-    write({ turnVerdict: { kind: 'maybe', quote: '', choices: [], at: 1792386121000 } });
-    expect(readSessionVerdicts(SP, SID).turn).toBeUndefined();
-  });
-
-  it('refuses a verdict written before this process started, or one of an unknown shape', () => {
-    write({ ts: 1792390000, verdict: { ...fixture.verdict, at: 1792380000_000 } });
-    expect(readDoneVerdict(SP, SID, 1792390000_000)).toBeUndefined();
-    write({ verdict: { state: 'maybe', gaps: [], at: 1792386121000 } });
-    expect(readDoneVerdict(SP, SID)).toBeUndefined();
-    write({ verdict: { state: 'done', gaps: [], at: '2026-10-18' } });
-    expect(readDoneVerdict(SP, SID)).toBeUndefined();
-  });
-
-  it('foldDoneVerdict sets the verdict on its live row and clears a stale one elsewhere', () => {
-    write({ verdict: { state: 'done', gaps: [], at: 1792386121000 } });
     const rows = [
-      { context: 'terminal', kind: 'claude', status: 'idle', pid: SP, sessionId: SID, pidAlive: true, processStartedAtMs: 1792384940_000 },
-      { context: 'terminal', kind: 'claude', status: 'idle', pid: SP, sessionId: 'other', pidAlive: true, doneVerdict: { state: 'done', gaps: [], at: 'x' } },
+      // The process restarted after the verdict and nobody has written since: the ask stands.
+      { context: 'terminal', kind: 'claude', status: 'idle', pid: 99_001, sessionId: SID, pidAlive: true, processStartedAtMs: 1792390000_000,
+        userTurns: [{ atMs: 1792385000_000, text: 'ship it?', images: 0 }] },
+      // The owner wrote after the verdict: a new turn is running, the old verdict no longer applies.
+      { context: 'terminal', kind: 'claude', status: 'working', pid: 99_002, sessionId: SID, pidAlive: true,
+        userTurns: [{ atMs: 1792386200_000, text: 'B', images: 0 }] },
+      { context: 'terminal', kind: 'claude', status: 'idle', pid: 99_003, sessionId: 'other', pidAlive: true, doneVerdict: { state: 'done', gaps: [], at: 'x' } },
+      { context: 'terminal', kind: 'claude', status: 'idle', sessionId: SID, pidAlive: false },
     ] as ActiveSession[];
     foldDoneVerdict(rows);
-    expect(rows[0]!.doneVerdict).toEqual({ state: 'done', gaps: [], at: '2026-10-19T05:02:01.000Z' });
+    expect(rows[0]!.turnVerdict?.kind).toBe('asks');
+    expect(rows[0]!.doneVerdict?.state).toBe('open');
+    expect(rows[1]!.turnVerdict).toBeUndefined();
     expect(rows[1]!.doneVerdict).toBeUndefined();
+    expect(rows[2]!.doneVerdict).toBeUndefined();
+    expect(rows[3]!.turnVerdict).toBeUndefined();
   });
 });
 

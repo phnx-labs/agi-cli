@@ -295,16 +295,18 @@ touches the endpoint.
   judged the session's last turn: `state` is `done`, `open` or `unchecked`, `gaps`
   the hook's reasons it is not done (`open-pr`, `keep-moving`, `delivery`,
   `live-team`, `self-audit`), `at` an ISO time. The hook merges it as
-  `verdict: { state, gaps, at: <epoch ms> }` into the per-process record
-  `~/.agents/.cache/state/sessions/<pid>.json`; the row takes it only when that
-  record names the row's pid and session id and neither the record nor the verdict
-  predates the process (`readSessionVerdicts`, `src/lib/session/hook-sessions.ts`). It
-  rides `agents ps --json`, `agents ps watch --json`, `agents feed watch --json`
-  and remote rows; no field when there is no verdict.
+  `verdict: { state, gaps, at: <epoch ms> }` into the session's turn record
+  `~/.agents/.cache/state/turns/<session_id>.json` (`session_record.merge_turn` in the
+  companion `.agents` repo), keyed on the session id, so it outlives the process: a
+  resume, reload or crash keeps it. Each stop replaces it, and the row takes it while no
+  message of yours is newer than its `at` (`readSessionVerdicts`,
+  `src/lib/session/hook-sessions.ts`); once you write, a new turn has begun. It rides
+  `agents ps --json`, `agents ps watch --json`, `agents feed watch --json` and remote
+  rows; no field when there is no verdict.
 - A live Claude row carries **`turnVerdict`**, `{ kind, quote, choices, atMs }`: whose
   move it is after the last turn, from the Stop hook's model judge
-  (`stop/08-stop-judge.py` in the companion `.agents` repo), read from the same record
-  under the same checks. `kind` is `asks`, `not_done`, `waiting`, `done` or `unjudged`.
+  (`stop/08-stop-judge.py` in the companion `.agents` repo), read from the same turn
+  record under the same rule. `kind` is `asks`, `not_done`, `waiting`, `done` or `unjudged`.
   While nothing has happened since `atMs` and the agent is not working, `asks` and
   `not_done` open a `question` attention item keyed `v<atMs>` (`not_done` headed
   "Not done"), with the agent's sentence and offered choices; it closes on the next
