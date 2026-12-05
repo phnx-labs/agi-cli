@@ -1,4 +1,5 @@
 
+import { StringDecoder } from 'node:string_decoder';
 import * as fs from 'fs';
 import * as path from 'path';
 import Database from '../sqlite.js';
@@ -109,7 +110,6 @@ function openDb(): Database.Database | null {
     }
     _db = db;
     _dbPath = dbPath;
-    drainSpool(db);
     maybeRetain(db);
     return db;
   } catch {
@@ -118,22 +118,36 @@ function openDb(): Database.Database | null {
   }
 }
 
+const SPOOL_CHUNK_BYTES = 8 * 1024 * 1024;
+
+// Claim the spool by renaming it, so hooks appending meanwhile start a new file
+// instead of being truncated away. A claim whose process is gone (a drain that
+// failed or died) is taken over, so its samples are retried rather than stranded.
+function claimSpools(spool: string): string[] {
+  const dir = path.dirname(spool);
+  const prefix = `${path.basename(spool)}.`;
+  const claims: string[] = [];
+  for (const f of fs.readdirSync(dir)) {
+    if (!f.startsWith(prefix) || !f.endsWith('.draining')) continue;
+    const pid = Number(f.slice(prefix.length, -'.draining'.length));
+    if (Number.isInteger(pid) && pid !== process.pid && !processAlive(pid)) claims.push(path.join(dir, f));
+  }
+  const own = `${spool}.${process.pid}.draining`;
+  try { fs.renameSync(spool, own); claims.push(own); } catch { /* no spool, or another drain claimed it */ }
+  return claims;
+}
+
+function processAlive(pid: number): boolean {
+  try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+
 export function drainSpool(db?: Database.Database): number {
   const spool = resolveSpoolPath();
-  if (!fs.existsSync(spool)) return 0;
-  let raw: string;
-  try {
-    raw = fs.readFileSync(spool, 'utf-8');
-  } catch {
-    return 0;
-  }
-  if (!raw.trim()) {
-    try { fs.writeFileSync(spool, ''); } catch {  }
-    return 0;
-  }
+  if (!fs.existsSync(path.dirname(spool))) return 0;
+  const claims = claimSpools(spool);
+  if (claims.length === 0) return 0;
   const target = db ?? openDb();
   if (!target) return 0;
-
   let n = 0;
   const insert = target.prepare(`
     INSERT INTO samples (
@@ -175,11 +189,28 @@ export function drainSpool(db?: Database.Database): number {
       n++;
     }
   });
-  try {
-    txn(raw.split('\n'));
-    fs.writeFileSync(spool, '');
-  } catch {
-    return 0;
+  // Read in chunks: one readFileSync of a spool past ~512 MB throws
+  // ERR_STRING_TOO_LONG, and the drain then never succeeded again.
+  const buf = Buffer.alloc(SPOOL_CHUNK_BYTES);
+  for (const claimed of claims) {
+    const decoder = new StringDecoder('utf8');
+    let carry = '';
+    let fd: number | undefined;
+    try {
+      fd = fs.openSync(claimed, 'r');
+      for (let read; (read = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) {
+        const text = carry + decoder.write(buf.subarray(0, read));
+        const cut = text.lastIndexOf('\n');
+        carry = cut === -1 ? text : text.slice(cut + 1);
+        if (cut !== -1) txn(text.slice(0, cut).split('\n'));
+      }
+      txn([carry + decoder.end()]);
+      fs.closeSync(fd);
+      fd = undefined;
+      fs.unlinkSync(claimed);
+    } catch {
+      if (fd !== undefined) fs.closeSync(fd);
+    }
   }
   return n;
 }
