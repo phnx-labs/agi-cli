@@ -120,20 +120,17 @@ function openDb(): Database.Database | null {
 
 const SPOOL_CHUNK_BYTES = 8 * 1024 * 1024;
 
-// Claim the spool by renaming it, so hooks appending meanwhile start a new file
-// instead of being truncated away. A claim whose process is gone (a drain that
-// failed or died) is taken over, so its samples are retried rather than stranded.
 function claimSpools(spool: string): string[] {
   const dir = path.dirname(spool);
   const prefix = `${path.basename(spool)}.`;
   const claims: string[] = [];
   for (const f of fs.readdirSync(dir)) {
     if (!f.startsWith(prefix) || !f.endsWith('.draining')) continue;
-    const pid = Number(f.slice(prefix.length, -'.draining'.length));
-    if (Number.isInteger(pid) && pid !== process.pid && !processAlive(pid)) claims.push(path.join(dir, f));
+    const pid = Number(f.slice(prefix.length).split('.')[0]);
+    if (Number.isInteger(pid) && (pid === process.pid || !processAlive(pid))) claims.push(path.join(dir, f));
   }
-  const own = `${spool}.${process.pid}.draining`;
-  try { fs.renameSync(spool, own); claims.push(own); } catch { /* no spool, or another drain claimed it */ }
+  const own = `${spool}.${process.pid}.${Date.now()}.draining`;
+  try { fs.renameSync(spool, own); claims.push(own); } catch {  }
   return claims;
 }
 
@@ -158,6 +155,7 @@ export function drainSpool(db?: Database.Database): number {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const txn = target.transaction((lines: string[]) => {
+    let k = 0;
     for (const line of lines) {
       if (!line.trim()) continue;
       let o: Record<string, unknown>;
@@ -186,11 +184,10 @@ export function drainSpool(db?: Database.Database): number {
         o.status != null ? String(o.status) : null,
         o.meta_json != null ? String(o.meta_json) : null,
       );
-      n++;
+      k++;
     }
+    return k;
   });
-  // Read in chunks: one readFileSync of a spool past ~512 MB throws
-  // ERR_STRING_TOO_LONG, and the drain then never succeeded again.
   const buf = Buffer.alloc(SPOOL_CHUNK_BYTES);
   for (const claimed of claims) {
     const decoder = new StringDecoder('utf8');
@@ -202,9 +199,9 @@ export function drainSpool(db?: Database.Database): number {
         const text = carry + decoder.write(buf.subarray(0, read));
         const cut = text.lastIndexOf('\n');
         carry = cut === -1 ? text : text.slice(cut + 1);
-        if (cut !== -1) txn(text.slice(0, cut).split('\n'));
+        if (cut !== -1) n += txn(text.slice(0, cut).split('\n'));
       }
-      txn([carry + decoder.end()]);
+      n += txn([carry + decoder.end()]);
       fs.closeSync(fd);
       fd = undefined;
       fs.unlinkSync(claimed);
