@@ -188,7 +188,7 @@ A shim embeds one `SOURCE=` path, the script inside the canonical version
 home. If that file is not on disk when the hook fires (the version was pruned,
 or sync is rewriting the hooks dir), a shim generated for a `PreToolUse` hook
 exits 2 with `<hook>: hook source is missing (...); refusing the tool call
-unchecked (fail-closed). Run: agents hooks sync` and logs
+unchecked (fail-closed). Run: agents sync <agent> --hook <hook>` and logs
 `cache: missing-source`. Claude Code, Codex and Droid share the exit-2 deny
 contract and read any other exit code as "allow", which is how a missing guard
 script used to wave tool calls through silently (exit 127); on a harness

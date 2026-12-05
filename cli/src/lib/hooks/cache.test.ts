@@ -324,7 +324,7 @@ describe('generated shim — missing source', () => {
     const res = run(shim);
     expect(res.status).toBe(2);
     expect(res.stderr).toContain('gone-guard: hook source is missing');
-    expect(res.stderr).toContain('agents hooks sync');
+    expect(res.stderr).toContain('agents sync <agent> --hook gone-guard');
     expect(loggedExit()).toBe(2);
   });
 

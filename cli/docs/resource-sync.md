@@ -235,8 +235,8 @@ installed version (`claude@all`) rather than exiting with an error.
 
 `agents hooks sync`, `agents skills sync`, and `agents commands sync` were
 deprecated stubs. They have been removed; calling them now returns commander's
-unknown-command error. Use `agents sync claude --hooks` (or `--skills`,
-`--commands`) instead.
+unknown-command error. Use `agents sync claude --hook` (or `--skill`,
+`--command`) instead.
 
 ### Repo sync split
 
