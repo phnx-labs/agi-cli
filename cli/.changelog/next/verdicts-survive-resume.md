@@ -5,5 +5,7 @@
   started a new process and the row dropped every verdict older than it, so a session that
   ended on a question showed no ask until its next turn: on 2026-12-04 at 8:45 PM, 29 of 54
   live sessions had no turn verdict, 22 of them with no turn since their restart. Needs the
-  `.agents` hooks that write the turn record (phnx-labs/.agents#574). Source:
+  `.agents` hooks that write the turn record (phnx-labs/.agents#574), synced before this
+  release; a session already idle on an ask at the upgrade shows it again after its next
+  stop. Source:
   `cli/src/lib/session/hook-sessions.ts`, `cli/src/lib/session/active.ts`.
