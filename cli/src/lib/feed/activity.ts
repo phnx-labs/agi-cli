@@ -96,6 +96,7 @@ export interface ActivityEvent {
   tool?: string;
   detail?: string;
   title?: string;
+  level?: 'milestone' | 'important';
   url?: string;
   pid?: number;
   launchId?: string;
@@ -179,6 +180,7 @@ export function parseActivityLine(line: string): ActivityEvent | undefined {
       tool: parsed.tool,
       detail: parsed.detail,
       title: typeof parsed.title === 'string' ? parsed.title : undefined,
+      level: parsed.level === 'milestone' || parsed.level === 'important' ? parsed.level : undefined,
       url: parsed.url,
       pid: typeof parsed.pid === 'number' ? parsed.pid : undefined,
       launchId: parsed.launchId,

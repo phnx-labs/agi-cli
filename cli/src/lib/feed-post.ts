@@ -9,6 +9,7 @@ import {
 } from './feed/activity.js';
 import { resolveProjectNameForCwd, listProjectDefs } from './projects.js';
 import { getHistoryDir } from './state.js';
+import type { FeedPostLevel } from './feed-broadcast.js';
 import { machineId } from './machine-id.js';
 import { isValidMailboxId } from './mailbox.js';
 import {
@@ -26,6 +27,7 @@ interface FeedPostInput {
   sessionId?: string;
   attach?: string[];
   blocked?: boolean;
+  level?: FeedPostLevel;
   activityRoot?: string;
   attachmentsRoot?: string;
   env?: NodeJS.ProcessEnv;
@@ -327,7 +329,6 @@ export function postFeedStatus(input: FeedPostInput): FeedPostResult {
 
   const event: Omit<ActivityEvent, 'v' | 'tier'> = {
     ts,
-
     event: input.blocked ? 'status.blocked' : 'status.posted',
     sessionId: identity.sessionId,
     mailboxId: identity.mailboxId,
@@ -338,6 +339,7 @@ export function postFeedStatus(input: FeedPostInput): FeedPostResult {
     tool: 'feed.post',
     title,
     detail,
+    ...(input.blocked ? {} : { level: input.level ?? 'milestone' }),
     ...(project ? { project } : {}),
     ...(identity.pid !== undefined ? { pid: identity.pid } : {}),
     ...(identity.launchId ? { launchId: identity.launchId } : {}),

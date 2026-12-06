@@ -21,6 +21,7 @@ import {
   type PidSessionEntry,
 } from './pid-registry.js';
 import { readSessionActorRecord, writeSessionAliasRecord } from './actor-sidecar.js';
+import { readSessionActivity, type ActivityEvent } from '../feed/activity.js';
 import { loadHookSessionIndex, resolveHookSessionRecord, readSessionVerdicts, type DoneVerdict, type TurnVerdict, type HookSessionIndex, type HookSessionRecord } from './hook-sessions.js';
 import { extractClaudeUserText, getAgentSessionDirs, readClaudeLiveNames } from './discover.js';
 import { buildRunNameMap } from './run-names.js';
@@ -430,6 +431,14 @@ export interface ActiveSession {
   summaryState?: import('@phnx-labs/sessions-cli/reader').SummaryState;
   doneVerdict?: DoneVerdict;
   turnVerdict?: TurnVerdict;
+  latestUpdate?: SessionLatestUpdate;
+}
+
+export interface SessionLatestUpdate {
+  title: string;
+  detail: string;
+  atMs: number;
+  level: 'milestone' | 'important' | 'blocked';
 }
 
 export function activeStatusFromCloudStatus(status: CloudTaskStatus): ActiveStatus {
@@ -1596,6 +1605,7 @@ export async function getActiveSessions(opts: ActiveQueryOptions = {}): Promise<
     foldRecap(merged);
     foldPhase(merged);
     foldDoneVerdict(merged);
+    foldLatestUpdate(merged);
     markLeadSessions(merged);
   }, count(merged));
   return merged;
@@ -1832,6 +1842,27 @@ export function foldDoneVerdict(rows: ActiveSession[]): void {
     if (turn) s.turnVerdict = turn;
     else delete s.turnVerdict;
   }
+}
+
+// Only the activity tail (ACTIVITY_TAIL_BYTES) is read, the same cached read the feed uses.
+export function foldLatestUpdate(rows: ActiveSession[], root?: string): void {
+  for (const s of rows) {
+    const update = s.sessionId ? latestStatusPost(readSessionActivity(s.sessionId, root)) : undefined;
+    if (update) s.latestUpdate = update;
+    else delete s.latestUpdate;
+  }
+}
+
+function latestStatusPost(events: ActivityEvent[]): SessionLatestUpdate | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.event !== 'status.posted' && e.event !== 'status.blocked') continue;
+    const atMs = Date.parse(e.ts);
+    if (!e.title || !Number.isFinite(atMs)) continue;
+    const level = e.event === 'status.blocked' ? 'blocked' : e.level ?? 'milestone';
+    return { title: e.title, detail: e.detail ?? '', atMs, level };
+  }
+  return undefined;
 }
 
 export function foldPhase(rows: ActiveSession[]): void {
