@@ -338,6 +338,16 @@ export function readSessionActivity(sessionId: string, root?: string, maxBytes =
   return structuredClone(readActivityTail(activityPath(dir, sessionId), maxBytes).events ?? []);
 }
 
+/** The session's newest status post (`agents feed post`) in its cached tail, cloning only that event. */
+export function latestSessionPost(sessionId: string, root?: string): ActivityEvent | undefined {
+  const events = readActivityTail(activityPath(root ?? getActivityDir(), sessionId), ACTIVITY_TAIL_BYTES).events ?? [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if ((e.event === 'status.posted' || e.event === 'status.blocked') && e.title && Number.isFinite(Date.parse(e.ts))) return structuredClone(e);
+  }
+  return undefined;
+}
+
 function listActivitySessions(root?: string): string[] {
   const dir = root ?? getActivityDir();
   try {
