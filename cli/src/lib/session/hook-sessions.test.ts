@@ -307,9 +307,9 @@ describe('readSessionVerdicts (the Stop hooks\' turn record, state/turns/<sessio
   });
 
   it('carries the judge\'s goal read on the turn verdict, and drops a goal of unknown shape', () => {
-    const turnVerdict = { ...fixture.turnVerdict, goal: { state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041', '', 3], proof: ['CI green'], src: 'abc' } };
+    const turnVerdict = { ...fixture.turnVerdict, goal: { state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041', '', 3], proof: ['CI green', 'b', 'c', 'd'], src: 'abc' } };
     write({ turnVerdict });
-    expect(readSessionVerdicts(SID).turn?.goal).toEqual({ state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041'], proof: ['CI green'] });
+    expect(readSessionVerdicts(SID).turn?.goal).toEqual({ state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041'], proof: ['CI green', 'b', 'c'] });
     write({ turnVerdict: { ...turnVerdict, goal: { state: 'met', statement: 'x', left: ['stale'], proof: [] } } });
     expect(readSessionVerdicts(SID).turn?.goal?.left).toEqual([]);
     write({ turnVerdict: { ...turnVerdict, goal: { state: 'finished', left: [] } } });
