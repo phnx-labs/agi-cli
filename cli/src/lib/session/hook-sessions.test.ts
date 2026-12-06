@@ -306,6 +306,16 @@ describe('readSessionVerdicts (the Stop hooks\' turn record, state/turns/<sessio
     expect(readSessionVerdicts(SID)).toEqual({});
   });
 
+  it('carries the judge\'s goal read on the turn verdict, and drops a goal of unknown shape', () => {
+    const turnVerdict = { ...fixture.turnVerdict, goal: { state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041', '', 3], proof: ['CI green'], src: 'abc' } };
+    write({ turnVerdict });
+    expect(readSessionVerdicts(SID).turn?.goal).toEqual({ state: 'partly', statement: 'Fix the dashboards', left: ['merge #7041'], proof: ['CI green'] });
+    write({ turnVerdict: { ...turnVerdict, goal: { state: 'met', statement: 'x', left: ['stale'], proof: [] } } });
+    expect(readSessionVerdicts(SID).turn?.goal?.left).toEqual([]);
+    write({ turnVerdict: { ...turnVerdict, goal: { state: 'finished', left: [] } } });
+    expect(readSessionVerdicts(SID).turn).toEqual({ kind: 'asks', quote: 'Which one ships?', choices: ['A', 'B'], atMs: 1792386121000 });
+  });
+
   it('foldDoneVerdict keeps a resumed session\'s verdict and drops it once the owner has written since', () => {
     write();
     const rows = [

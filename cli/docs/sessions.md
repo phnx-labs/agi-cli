@@ -321,6 +321,11 @@ touches the endpoint.
   event, never on a clock. Once a session has a `turnVerdict`, its prose question is
   not read from the transcript's last line; a session without one (another harness, or a
   machine whose hook does not judge yet) keeps that reading.
+- `turnVerdict.goal`, when present, is the same judge's read of the session's goal (the
+  latest `/goal` condition, else the first request): `{ state, statement, left, proof }`,
+  `state` one of `met`, `partly`, `not_met` or `unclear`, with at most three items each in
+  `left` (empty when met) and `proof`. The hook carries the statement and proof from stop to
+  stop, so an unjudged stop keeps the last read. A goal of unknown shape is dropped.
 - A live row carries **`delivery`**, `{ id, sessionId, text, enter, at }`, while text
   waits for the AGI EXT window that binds the session's editor tab to type it
   (`src/lib/feed/tab-delivery.ts`). `agents feed answer` and `agents send --channel
