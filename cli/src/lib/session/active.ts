@@ -1844,7 +1844,6 @@ export function foldDoneVerdict(rows: ActiveSession[]): void {
   }
 }
 
-// Only the activity tail (ACTIVITY_TAIL_BYTES) is read, the same cached read the feed uses.
 export function foldLatestUpdate(rows: ActiveSession[], root?: string): void {
   for (const s of rows) {
     const e = s.sessionId ? latestSessionPost(s.sessionId, root) : undefined;
