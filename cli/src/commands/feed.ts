@@ -515,6 +515,7 @@ export function registerFeedCommand(program: Command): void {
           sessionId: flags.session,
           attach: flags.attach,
           blocked: flags.blocked,
+          level,
         });
 
         let outcomes: SinkOutcome[];

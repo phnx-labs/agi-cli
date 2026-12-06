@@ -303,6 +303,14 @@ touches the endpoint.
   `src/lib/session/hook-sessions.ts`); once you write, a new turn has begun. It rides
   `agents ps --json`, `agents ps watch --json`, `agents feed watch --json` and remote
   rows; no field when there is no verdict.
+- A live row carries **`latestUpdate`**, `{ title, detail, atMs, level }`: the newest
+  `agents feed post` the session made, read from the tail of its activity log
+  (`ACTIVITY_TAIL_BYTES`, the same cached read the feed uses; `foldLatestUpdate`,
+  `src/lib/session/active.ts`). `level` is the post's broadcast level, `milestone` or
+  `important`, or `blocked` for `--blocked`. A post written before this field existed
+  reads as `milestone`. It rides `agents ps --json`, `agents ps watch --json`,
+  `agents feed watch --json` and remote rows; no field when the session has posted
+  nothing in that tail.
 - A live Claude row carries **`turnVerdict`**, `{ kind, quote, choices, atMs }`: whose
   move it is after the last turn, from the Stop hook's model judge
   (`stop/08-stop-judge.py` in the companion `.agents` repo), read from the same turn
