@@ -30,7 +30,18 @@ export interface TurnVerdict {
   quote: string;
   choices: string[];
   atMs: number;
+  goal?: TurnGoal;
 }
+
+/** The stop judge's read of the session's goal: the latest /goal condition, else the first request. */
+export interface TurnGoal {
+  state: 'met' | 'partly' | 'not_met' | 'unclear';
+  statement: string;
+  left: string[];
+  proof: string[];
+}
+
+const GOAL_STATES = new Set(['met', 'partly', 'not_met', 'unclear']);
 
 const TURN_KINDS = new Set(['asks', 'waiting', 'not_done', 'done', 'unjudged']);
 
@@ -66,7 +77,7 @@ export function readSessionVerdicts(sessionId: string, lastOwnerTurnAtMs = 0): {
     const gaps = Array.isArray(v.gaps) ? v.gaps.filter((g): g is string => typeof g === 'string' && g.length > 0) : [];
     out.done = { state: v.state as DoneVerdict['state'], gaps, at: new Date(v.at).toISOString() };
   }
-  const t = rec.turnVerdict as { kind?: unknown; quote?: unknown; choices?: unknown; at?: unknown } | undefined;
+  const t = rec.turnVerdict as { kind?: unknown; quote?: unknown; choices?: unknown; at?: unknown; goal?: unknown } | undefined;
   if (t && typeof t === 'object' && typeof t.kind === 'string' && TURN_KINDS.has(t.kind) && current(t.at)) {
     out.turn = {
       kind: t.kind as TurnVerdict['kind'],
@@ -74,8 +85,23 @@ export function readSessionVerdicts(sessionId: string, lastOwnerTurnAtMs = 0): {
       choices: Array.isArray(t.choices) ? t.choices.filter((c): c is string => typeof c === 'string' && c.trim().length > 0) : [],
       atMs: t.at,
     };
+    const goal = parseTurnGoal(t.goal);
+    if (goal) out.turn.goal = goal;
   }
   return out;
+}
+
+function parseTurnGoal(raw: unknown): TurnGoal | undefined {
+  const g = raw as { state?: unknown; statement?: unknown; left?: unknown; proof?: unknown } | undefined;
+  if (!g || typeof g !== 'object' || typeof g.state !== 'string' || !GOAL_STATES.has(g.state)) return undefined;
+  const strings = (xs: unknown): string[] =>
+    Array.isArray(xs) ? xs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+  return {
+    state: g.state as TurnGoal['state'],
+    statement: typeof g.statement === 'string' ? g.statement : '',
+    left: g.state === 'met' ? [] : strings(g.left),
+    proof: strings(g.proof),
+  };
 }
 
 function keepNewest(map: Map<string | number, HookSessionRecord>, key: string | number, rec: HookSessionRecord): void {
