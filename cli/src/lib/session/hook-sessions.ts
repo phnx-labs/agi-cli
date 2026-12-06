@@ -33,7 +33,6 @@ export interface TurnVerdict {
   goal?: TurnGoal;
 }
 
-/** The stop judge's read of the session's goal: the latest /goal condition, else the first request. */
 export interface TurnGoal {
   state: 'met' | 'partly' | 'not_met' | 'unclear';
   statement: string;
