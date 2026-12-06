@@ -94,10 +94,10 @@ function parseTurnGoal(raw: unknown): TurnGoal | undefined {
   const g = raw as { state?: unknown; statement?: unknown; left?: unknown; proof?: unknown } | undefined;
   if (!g || typeof g !== 'object' || typeof g.state !== 'string' || !GOAL_STATES.has(g.state)) return undefined;
   const strings = (xs: unknown): string[] =>
-    Array.isArray(xs) ? xs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+    Array.isArray(xs) ? xs.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).slice(0, 3).map((x) => x.slice(0, 160)) : [];
   return {
     state: g.state as TurnGoal['state'],
-    statement: typeof g.statement === 'string' ? g.statement : '',
+    statement: typeof g.statement === 'string' ? g.statement.slice(0, 300) : '',
     left: g.state === 'met' ? [] : strings(g.left),
     proof: strings(g.proof),
   };
