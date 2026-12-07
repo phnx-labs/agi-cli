@@ -81,11 +81,13 @@ describe('agy conversation store', () => {
       cwd: '/tmp/agyprobe-tUi8is',
       messageCount: 4,
     });
-    expect(toolEvidenceSourcePath(result.meta.filePath, 'antigravity')).toBe(antigravityTranscriptForDb(result.meta.filePath));
+    expect(toolEvidenceSourcePath(result.meta.filePath, 'antigravity')).toBe(path.join(root, 'brain', PROBE, '.system_generated', 'logs', 'transcript_full.jsonl'));
+    expect(antigravityTranscriptForDb(result.meta.filePath)).toBe(conversation.transcriptPath);
   });
 
   it('keeps the request when transcript.jsonl truncated its closing tag', () => {
     expect(antigravityUserRequest('<USER_REQUEST>\n/plan You are helping the founder')).toBe('/plan You are helping the founder');
+    expect(antigravityUserRequest('<USER_REQUEST>\n/plan Research question M\n<truncated 2667 bytes>\nn strategies</PLAN>\n</ADDITIONAL_METADATA>')).toBe('/plan Research question M');
   });
 
   it('reads the protobuf-text title annotation', () => {

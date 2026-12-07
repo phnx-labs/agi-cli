@@ -43,12 +43,15 @@ export interface AntigravityTranscript {
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function transcriptPathFor(root: string, id: string): string {
-  return path.join(root, 'brain', id, '.system_generated', 'logs', 'transcript.jsonl');
+// transcript.jsonl clips long steps (`<truncated N bytes>`); transcript_full.jsonl,
+// the file agy hands hooks as transcriptPath, keeps them whole.
+function transcriptPathFor(root: string, id: string): string | undefined {
+  const logs = path.join(root, 'brain', id, '.system_generated', 'logs');
+  return ['transcript_full.jsonl', 'transcript.jsonl'].map((f) => path.join(logs, f)).find((p) => fs.existsSync(p));
 }
 
 // Tool calls are indexed from the readable transcript beside a conversations/<id>.db.
-export function antigravityTranscriptForDb(dbPath: string): string {
+export function antigravityTranscriptForDb(dbPath: string): string | undefined {
   return transcriptPathFor(path.dirname(path.dirname(dbPath)), path.basename(dbPath, '.db'));
 }
 
@@ -74,7 +77,7 @@ export function listAntigravityConversations(root: string): AntigravityConversat
   for (const id of readdirSafe(path.join(root, 'brain'))) {
     if (!CONVERSATION_ID.test(id)) continue;
     const transcript = transcriptPathFor(root, id);
-    if (fs.existsSync(transcript)) entry(id).transcriptPath = transcript;
+    if (transcript) entry(id).transcriptPath = transcript;
   }
   for (const c of byId.values()) {
     const annotation = path.join(root, 'annotations', `${c.id}.pbtxt`);
@@ -147,12 +150,12 @@ export function readAntigravitySummaries(root: string): Map<string, AntigravityS
 }
 
 // A user turn arrives wrapped: <USER_REQUEST>…</USER_REQUEST> followed by metadata blocks.
-// transcript.jsonl truncates a long turn, which can drop the closing tag.
+// A clipped transcript.jsonl turn can lose its closing tag mid-request.
 export function antigravityUserRequest(content: string): string {
   const open = content.indexOf('<USER_REQUEST>');
   if (open < 0) return content.trim();
   const body = content.slice(open + '<USER_REQUEST>'.length);
-  const end = [body.indexOf('</USER_REQUEST>'), body.indexOf('<ADDITIONAL_METADATA>')]
+  const end = [body.indexOf('</USER_REQUEST>'), body.indexOf('<ADDITIONAL_METADATA>'), body.indexOf('\n<truncated ')]
     .filter((i) => i >= 0)
     .reduce((a, b) => Math.min(a, b), body.length);
   return body.slice(0, end).trim();
