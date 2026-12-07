@@ -21,7 +21,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as TOML from 'smol-toml';
 
-import type { AgentId } from './types.js';
+import { isRecord, type AgentId } from './types.js';
 import { atomicWriteFileSync } from './fs-atomic.js';
 import { getBackupsDir } from './state.js';
 
@@ -60,10 +60,6 @@ interface CarryForwardResult {
   backupDir?: string;
 }
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 export function fillGaps(
   target: Record<string, unknown>,
   source: Record<string, unknown>
@@ -76,7 +72,7 @@ export function fillGaps(
       continue;
     }
     const targetValue = out[key];
-    if (isPlainObject(targetValue) && isPlainObject(sourceValue)) {
+    if (isRecord(targetValue) && isRecord(sourceValue)) {
       out[key] = fillGaps(targetValue, sourceValue);
     }
   }
@@ -85,9 +81,9 @@ export function fillGaps(
 
 function trustedClaudeProjects(source: Record<string, unknown>): string[] {
   // Only true is portable trust; false is Claude's stamped default, not a persisted decline.
-  const projects = isPlainObject(source.projects) ? source.projects : {};
+  const projects = isRecord(source.projects) ? source.projects : {};
   return Object.entries(projects)
-    .filter(([, project]) => isPlainObject(project) && project.hasTrustDialogAccepted === true)
+    .filter(([, project]) => isRecord(project) && project.hasTrustDialogAccepted === true)
     .map(([projectPath]) => projectPath);
 }
 
@@ -161,13 +157,13 @@ export function carryForwardSettings(
           const parsedTarget: unknown = targetExists
             ? JSON.parse(fs.readFileSync(targetPath, 'utf-8'))
             : {};
-          if (!isPlainObject(parsedTarget)) break;
+          if (!isRecord(parsedTarget)) break;
           const targetObj = parsedTarget;
-          if ('projects' in targetObj && !isPlainObject(targetObj.projects)) break;
-          const targetProjects = isPlainObject(targetObj.projects) ? { ...targetObj.projects } : {};
+          if ('projects' in targetObj && !isRecord(targetObj.projects)) break;
+          const targetProjects = isRecord(targetObj.projects) ? { ...targetObj.projects } : {};
           let changed = false;
           for (const projectPath of trusted) {
-            const existing = isPlainObject(targetProjects[projectPath])
+            const existing = isRecord(targetProjects[projectPath])
               ? targetProjects[projectPath] as Record<string, unknown>
               : {};
             if (existing.hasTrustDialogAccepted === true) continue;

@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
 import { getUserAgentsDir } from './state.js';
+import { isRecord } from './types.js';
 
 export interface Reminder {
   short: string;
@@ -19,10 +20,6 @@ export function setRemindersFilePathForTest(filePath: string | null): string | n
 
 function remindersFilePath(): string {
   return remindersFilePathOverride ?? path.join(getUserAgentsDir(), 'reminders', 'reminders.yaml');
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export function loadReminders(filePath = remindersFilePath()): Reminder[] {

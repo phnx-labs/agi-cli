@@ -1,9 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+import { isRecord } from './types.js';
 
 export function readGeminiSettings(settingsPath: string): Record<string, unknown> {
   if (!fs.existsSync(settingsPath)) {

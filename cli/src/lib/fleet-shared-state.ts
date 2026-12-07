@@ -6,7 +6,7 @@ import { assertValidDeviceName } from './devices/registry.js';
 import { atomicWriteFileSync, ensureLockTarget, withFileLock, withFileLockAsync } from './fs-atomic.js';
 import { getUserAgentsDir } from './state.js';
 import type { CachedUsageSnapshot } from './accounting/usage.js';
-import type { NativeAccountRecord } from './types.js';
+import { isRecord, type NativeAccountRecord } from './types.js';
 import type { UsagePeak } from './accounting/usage-history.js';
 
 export const FLEET_SHARED_STATE_VERSION = 1;
@@ -87,10 +87,6 @@ export function fleetSharedStatePath(
 ): string {
   assertValidDeviceName(device);
   return path.join(userAgentsDir, 'devices', device, FLEET_SHARED_STATE_FILE);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function parseFleetSharedDeviceStateEnvelope(parsed: unknown, owner?: string): FleetSharedDeviceState {
