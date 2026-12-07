@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.79
+
+- **Prompt hooks now run in Antigravity.** agy 1.5.25 never fires the `UserPromptSubmit` hook key that `agents sync` registered, so every prompt-time hook (auto-goal, the investigate-first reminder and the rest) silently did nothing in agy. They now register under agy's `PreInvocation` event and run once per turn, on its first model call, with the prompt from `lastUserInput`. Run `agents sync antigravity` to rewrite `~/.gemini/config/hooks.json`. Source: `cli/src/lib/hooks/antigravity.ts`.
+
 ## 1.23.78
 
 - **An ask an agent posted with `agents feed post --blocked` closes once you reply in its terminal (PHNX-4439).** Before, only `agents feed answer` closed it, so after you typed an answer straight into the agent's terminal and it went back to work, its card stayed red and kept showing the old question. Now any message you send in that session after the ask closes it. The agent's own activity never does: an agent that posts `--blocked` and keeps running tools is still waiting on you. Source: `cli/src/lib/feed/attention.ts`.
