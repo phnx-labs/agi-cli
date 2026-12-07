@@ -1989,7 +1989,7 @@ export function filterActiveSessionsByHostScope(
 }
 
 export async function gatherActiveSessions(
-  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean } = {},
+  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean; maxAgeMs?: number } = {},
 ): Promise<{
   sessions: ActiveSession[];
   remoteDeviceCount: number;
@@ -2003,7 +2003,7 @@ export async function gatherActiveSessions(
 
   if (opts.local && !scoped) {
     const { loadLocalActiveSessions } = await import('./session-cache.js');
-    const loaded = await loadLocalActiveSessions({ forceRefresh });
+    const loaded = await loadLocalActiveSessions({ forceRefresh, maxAgeMs: opts.maxAgeMs });
 
     const self = machineId();
     for (const s of loaded.sessions) if (!s.machine) s.machine = self;
@@ -2014,6 +2014,7 @@ export async function gatherActiveSessions(
     const { loadFleetActiveSessions } = await import('./session-cache.js');
     const loaded = await loadFleetActiveSessions({
       forceRefresh,
+      maxAgeMs: opts.maxAgeMs,
       gather: () => gatherActiveSessionsLive({ local: false }),
     });
     return {

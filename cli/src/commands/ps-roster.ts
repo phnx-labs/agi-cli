@@ -413,6 +413,7 @@ export async function renderActiveSessions(
     bookmarksOnly?: boolean;
     statuses?: LiveStatusFilter[];
     includeLead?: boolean;
+    maxAgeMs?: number;
   } = {},
 ): Promise<void> {
   const self = machineId();
@@ -519,6 +520,7 @@ export interface LiveRosterOptions extends LiveStatusFlags {
   project?: string;
   includeLead?: boolean;
   sort?: string;
+  maxAgeMs?: number;
 }
 
 export async function runLiveRoster(options: LiveRosterOptions): Promise<void> {
@@ -555,5 +557,6 @@ export async function runLiveRoster(options: LiveRosterOptions): Promise<void> {
     bookmarksOnly: options.bookmarks === true,
     statuses: liveStatuses,
     includeLead: options.includeLead === true,
+    maxAgeMs: options.maxAgeMs,
   });
 }
