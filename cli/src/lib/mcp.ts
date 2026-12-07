@@ -7,7 +7,8 @@ import { execFileSync } from 'child_process';
 import type { AgentId } from './types.js';
 import { getMcpDir, getUserMcpDir, getProjectAgentsDir, getVersionsDir, getUserAgentsDir } from './state.js';
 import { IS_WINDOWS, execFileShellSpec } from './platform/index.js';
-import { AGENTS, getMcpConfigPathForHome, getProjectMcpConfigPath, parseMcpConfig, stripJsonComments } from './agents.js';
+import { AGENTS, getMcpConfigPathForHome, getProjectMcpConfigPath, parseMcpConfig } from './agents.js';
+import { stripJsonComments } from './permissions-registry.js';
 import { MCP_TARGETS, mcpWriteUnsupportedReason } from './mcp-registry.js';
 import { isCapable } from './capabilities.js';
 

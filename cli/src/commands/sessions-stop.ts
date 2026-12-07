@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { gatherLiveTargets } from './go.js';
 import { resolveDetachTarget, resolveOne } from './detach-core.js';
 import { stopInteractive } from './detach.js';
-import { runOnPeer } from '../lib/session/remote-list.js';
+import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { setHelpSections } from '../lib/help.js';
 
 export function registerSessionsStopCommand(program: Command): void {

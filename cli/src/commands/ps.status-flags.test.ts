@@ -4,8 +4,39 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { matchesLiveStatus, requestedLiveStatuses } from './ps-roster.js';
+import { maxAgeMs } from './ps.js';
+import { gatherActiveSessions } from '../lib/session/active.js';
+import { clearActiveSnapshotMemoryForTest, setActiveSessionsSnapshotPathForTest, writeActiveSessionsCache } from '../lib/session/session-cache.js';
 import { isRunningLiveSession, type ActiveSession } from '../lib/session/active.js';
 import { describeLive, writeUpdateCache, writeClaudeSession, runAgents } from './sessions.test-fixture.js';
+
+describe('ps --max-age', () => {
+  it('takes whole seconds and refuses anything else', () => {
+    expect(maxAgeMs(undefined)).toBeUndefined();
+    expect(maxAgeMs('120')).toBe(120_000);
+    for (const bad of ['', '-1', '1.5', '2m', 'x']) expect(() => maxAgeMs(bad)).toThrow('--max-age');
+  });
+
+  it('serves a roster inside the limit and gathers a new one past it', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-max-age-'));
+    const prev = setActiveSessionsSnapshotPathForTest(path.join(dir, 'snap.json'));
+    const stored = async (opts: { maxAgeMs?: number }) => {
+      clearActiveSnapshotMemoryForTest();
+      writeActiveSessionsCache('local', [{ context: 'terminal', kind: 'claude', status: 'running', sessionId: 'stored-row' } as ActiveSession], { capturedAt: Date.now() - 60_000 });
+      const { sessions } = await gatherActiveSessions({ local: true, ...opts });
+      return sessions.some((s) => s.sessionId === 'stored-row');
+    };
+    try {
+      expect(await stored({ maxAgeMs: 120_000 })).toBe(true);
+      expect(await stored({ maxAgeMs: 30_000 })).toBe(false);
+      expect(await stored({})).toBe(false);
+    } finally {
+      setActiveSessionsSnapshotPathForTest(prev);
+      clearActiveSnapshotMemoryForTest();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 describeLive('live session status flags', () => {
   const row = (over: Partial<ActiveSession>): ActiveSession => ({

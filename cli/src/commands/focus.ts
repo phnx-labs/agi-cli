@@ -14,7 +14,7 @@ import { buildSessionRecoveryCommand, resumeSessionInPlace } from '../lib/sessio
 import { filterSessionsByQuery, resolveSessionMetadataValue, resolveSessionAgentName } from '../lib/session/selection.js';
 import { requestedLiveStatuses, type LiveStatusFilter } from './ps-roster.js';
 import { resolveBackend, CONFIRM_THRESHOLD } from './sessions-resume.js';
-import { runOnPeer } from '../lib/session/remote-list.js';
+import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { discoverSessions, resolveIndexedSessionById } from '../lib/session/discover.js';
 import { machineId } from '../lib/session/sync/config.js';
 import { collectSessionCandidates, normalizeDeviceSeed } from './sessions-browser.js';

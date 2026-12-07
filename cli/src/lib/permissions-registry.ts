@@ -94,7 +94,7 @@ function permissionSet(allow: string[], deny: string[], ask: string[] = []): Per
 
 
 export function stripJsonComments(content: string): string {
-
+  // Strip comments only outside strings so schema and MCP URLs survive JSONC parsing.
   let result = '';
   let inString = false;
   let escape = false;

@@ -1,5 +1,5 @@
 import { normalizeHost } from '../machine-id.js';
-import { localMachineId } from '../session/origin-machine.js';
+import { localMachineId } from '../origin-machine.js';
 import { loadDevicesSync } from './registry.js';
 import { autoLaunchPreferredSet, isAutoPoolMember } from './pool.js';
 import { blocksPlacement } from './health.js';

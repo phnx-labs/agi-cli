@@ -10,7 +10,7 @@ import type { ActiveSession } from '../lib/session/active.js';
 import { isBookmarked } from '../lib/session/bookmarks.js';
 import { discoverSessions, isCompleteSessionId } from '../lib/session/discover.js';
 import { buildSessionDetailBlock, formatLiveStatusHeadline, notFoundByIdMessage, sessionTranscriptStamp } from '../lib/session/presentation.js';
-import { fetchPeerPreviewEnvelope, runOnPeer, shouldIncludeLocal } from '../lib/session/remote-list.js';
+import { fetchPeerPreviewEnvelope, runOnPeer, shouldIncludeLocal } from '../lib/session/remote/remote-list.js';
 import { applyScopeFilters, computeLocalMetadataMatches, metadataResolveOutcome, resolveSessionMetadataValue, resolveSessionQuery, selectorAllowsEarlyExit, serializeResolvedSessionsJson } from '../lib/session/selection.js';
 import { NO_FANOUT_ENV } from '../lib/session/remote-active.js';
 import { loadLocalActiveSessions } from '../lib/session/session-cache.js';
@@ -42,6 +42,13 @@ interface PsOptions {
   interactive?: boolean;
   bookmarks?: boolean;
   includeLead?: boolean;
+  maxAge?: string;
+}
+
+export function maxAgeMs(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new Error(`--max-age takes whole seconds, got '${value}'`);
+  return Number(value) * 1000;
 }
 
 export function statusFlags(values: string[] | undefined): LiveStatusFlags {
@@ -74,7 +81,8 @@ export function registerPsCommand(program: Command): void {
     .option('--status <state...>', `Only these live states: ${PS_STATUSES.join(', ')} (repeatable or comma-separated)`)
     .option('--bookmarks', 'Only bookmarked sessions (bookmark one with `sessions bookmark <id>`)')
     .option('--no-interactive', 'Print the roster instead of opening the picker on a TTY')
-    .option('--include-lead', 'Also list project Lead sessions (agents lead), which are hidden by default');
+    .option('--include-lead', 'Also list project Lead sessions (agents lead), which are hidden by default')
+    .option('--max-age <seconds>', 'Accept a stored roster up to this old, each status included (default: 15; not used with -D or the picker)');
 
   setHelpSections(ps, {
     examples: `
@@ -118,8 +126,10 @@ export function registerPsCommand(program: Command): void {
 
   ps.action(async (opts: PsOptions) => {
     let flags: LiveStatusFlags;
+    let maxAge: number | undefined;
     try {
       flags = statusFlags(opts.status);
+      maxAge = maxAgeMs(opts.maxAge);
     } catch (err) {
       console.error(chalk.red((err as Error).message));
       process.exitCode = 2;
@@ -133,6 +143,7 @@ export function registerPsCommand(program: Command): void {
       interactive: opts.interactive,
       bookmarks: opts.bookmarks,
       includeLead: opts.includeLead,
+      maxAgeMs: maxAge,
     });
   });
 

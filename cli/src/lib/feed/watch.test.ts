@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ActiveSession } from '../session/active.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
-import { SessionWatchState, canonicalizePeerSessionEnvelope, toSessionWatchRow } from '../session/watch.js';
+import { SessionWatchState, canonicalizePeerSessionEnvelope, toSessionWatchRow } from '../session/remote/watch.js';
 import { readLeadDraft, writeLeadDraft } from '../lead/drafts.js';
 import { FeedSessionProjection, FeedWatchState, normalizePeerEnvelope, projectSessionEnvelope, type FeedWatchEnvelope } from './watch.js';
 
@@ -243,7 +243,7 @@ describe('feed watch PR status on the row', () => {
       ...session('pr-row', { cwd: '/repo/pr-row', pr }),
       rowKey: 'k-pr-row', sourceDevice: 'worker-a', confirmedProject: null,
       previous: false, resumable: true, unwatched: false, viewingIn: null, recovery: null,
-    } as import('../session/watch.js').SessionWatchRow;
+    } as import('../session/remote/watch.js').SessionWatchRow;
     const gh = async () => JSON.stringify({
       number: 41, title: 'feat: row checks', headRefOid: 'feedface41', state: 'OPEN', isDraft: false,
       reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE',

@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import { withAliases } from '../lib/verbs.js';
 import chalk from 'chalk';
 import ora from 'ora';
-import { terminalWidth, truncateToWidth, stringWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth } from '../lib/text/width.js';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';

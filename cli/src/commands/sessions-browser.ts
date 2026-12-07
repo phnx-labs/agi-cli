@@ -6,7 +6,7 @@ import { dynamicPicker } from '../lib/picker.js';
 import { isSessionTrackedAgent, type SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import type { ActiveSession } from '../lib/session/active.js';
 import { discoverSessions } from '../lib/session/discover.js';
-import { gatherRemoteList, remoteHostsToDial, shouldIncludeLocal } from '../lib/session/remote-list.js';
+import { gatherRemoteList, remoteHostsToDial, shouldIncludeLocal } from '../lib/session/remote/remote-list.js';
 import { resolveVersionAliasLoose } from '../lib/installations/versions.js';
 import { AGENTS } from '../lib/agents.js';
 import type { AgentId } from '../lib/types.js';

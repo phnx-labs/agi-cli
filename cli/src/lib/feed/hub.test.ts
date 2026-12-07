@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FeedHub, FeedHubState } from './hub.js';
 import { FeedWatchState, type FeedWatchEnvelope } from './envelope.js';
-import type { SessionWatchRow } from '../session/watch.js';
+import type { SessionWatchRow } from '../session/remote/watch.js';
 import type { ToolSetupRow } from '../setup-tool-status.js';
 import type { AttentionItem } from './attention.js';
 import type { ToolRow } from './tools.js';

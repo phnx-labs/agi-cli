@@ -11,7 +11,7 @@ import { getAgentsInvocation } from '../lib/daemon/daemon.js';
 import { captureProcessStartTime } from '../lib/platform/process.js';
 import { clearDetachRecord, writeDetachRecord } from '../lib/session/detached.js';
 import { getLogsDir } from '../lib/state.js';
-import { runOnPeer } from '../lib/session/remote-list.js';
+import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { buildBackgroundArgv, resolveDetachTarget, resolveOne } from './detach-core.js';
 import { setHelpSections } from '../lib/help.js';
 

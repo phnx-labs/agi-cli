@@ -18,7 +18,7 @@ import {
   MEMBERS_LINE_LIMIT,
   type ProjectMember,
 } from './project-status.js';
-import { stripAnsi } from './session/width.js';
+import { stripAnsi } from './text/width.js';
 import type { ProjectDef } from './projects.js';
 import type { ActiveSession } from './session/active.js';
 

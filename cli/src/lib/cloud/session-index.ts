@@ -2,7 +2,7 @@
 import { upsertSession } from '../session/db.js';
 import type { SessionAgentId } from '@phnx-labs/sessions-cli/reader';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
-import { deriveShortId } from '../session/short-id.js';
+import { deriveShortId } from '../text/short-id.js';
 import type { CloudTask } from './types.js';
 
 const EXECUTION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;

@@ -10,7 +10,7 @@ import {
   shortVersion,
   type FleetHealthRow,
 } from './health-report.js';
-import { stripAnsi } from '../session/width.js';
+import { stripAnsi } from '../text/width.js';
 
 function row(overrides: Partial<FleetHealthRow> & { name: string }): FleetHealthRow {
   return {

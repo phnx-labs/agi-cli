@@ -10,7 +10,7 @@ import { FeedWatchState, type FeedWatchEnvelope } from '../feed/envelope.js';
 import { blockIdForSession, publishBlock } from '../feed/feed.js';
 import type { AttentionItem } from '../feed/attention.js';
 import type { ActiveSession } from '../session/active.js';
-import type { SessionWatchRow } from '../session/watch.js';
+import type { SessionWatchRow } from '../session/remote/watch.js';
 import type { DaemonContext } from './service.js';
 import type { DesktopNotification } from '../menubar/notify-desktop.js';
 

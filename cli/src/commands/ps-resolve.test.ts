@@ -9,7 +9,7 @@ import {
   metadataResolveForwardedArgs,
   fleetCandidatesByQuery,
 } from '../lib/session/selection.js';
-import { parseRemoteListPayload } from '../lib/session/remote-list.js';
+import { parseRemoteListPayload } from '../lib/session/remote/remote-list.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { repoRoot, writeUpdateCache, writeClaudeSession, runAgents, indexSessions } from './sessions.test-fixture.js';
 

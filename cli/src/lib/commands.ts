@@ -25,6 +25,7 @@ import {
   gooseCommandMatches,
   removeGooseCommandFromVersion,
 } from './goose-commands.js';
+import { normalizeResourceContent } from './resource-content-diff.js';
 
 type CommandScope = 'user' | 'project';
 
@@ -267,9 +268,9 @@ function versionCommandMatches(agent: AgentId, version: string, commandName: str
 
     if (agentConfig.format === 'toml') {
       const convertedSource = markdownToToml(commandName, sourceContent);
-      return normalizeContent(installedContent) === normalizeContent(convertedSource);
+      return normalizeResourceContent(installedContent) === normalizeResourceContent(convertedSource);
     }
-    return normalizeContent(installedContent) === normalizeContent(sourceContent);
+    return normalizeResourceContent(installedContent) === normalizeResourceContent(sourceContent);
   } catch {
     return false;
   }
@@ -404,10 +405,6 @@ export function uninstallCommand(agentId: AgentId, commandName: string): boolean
     return true;
   }
   return false;
-}
-
-function normalizeContent(content: string): string {
-  return content.replace(/\r\n/g, '\n').trim();
 }
 
 function getProjectCommandsDirs(agentId: AgentId, cwd: string = process.cwd()): string[] {

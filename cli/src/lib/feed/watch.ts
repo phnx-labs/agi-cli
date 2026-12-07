@@ -11,7 +11,7 @@ import { buildWindowsAgentsCommand, remoteShellFor } from '../hosts/remote-cmd.j
 import { getFeedDir } from '../state.js';
 import { listProjectDefsCached } from '../projects.js';
 import { streamFromPeer } from '../session/remote/peer-stream.js';
-import { watchLocalSessions, withCanonicalProject, type SessionWatchEnvelope, type SessionWatchRow, type SessionWatchScopeStatus, type WatchLocalOptions } from '../session/watch.js';
+import { watchLocalSessions, withCanonicalProject, type SessionWatchEnvelope, type SessionWatchRow, type SessionWatchScopeStatus, type WatchLocalOptions } from '../session/remote/watch.js';
 import { readBlock, readResolution, blockIdForSession } from './feed.js';
 import { reconcileAttention, type AttentionItem } from './attention.js';
 import { cachedTicketPriority } from './ticket-priority.js';

@@ -105,7 +105,7 @@ describe('resolveIndexedSessionById', () => {
   });
 
   it('never dials the fleet — zero SSH fan-out on an indexed resolve', async () => {
-    const remote = await import('./remote-list.js');
+    const remote = await import('./remote/remote-list.js');
     const fanOut = vi.spyOn(remote, 'gatherRemoteList');
     const peerHop = vi.spyOn(remote, 'runOnPeer');
     seed(IDS[2]);

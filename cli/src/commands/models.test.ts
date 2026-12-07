@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { formatModelAliasLines, formatModelSourceLine, formatModelSummaryLine } from './models.js';
-import { stringWidth, stripAnsi } from '../lib/session/width.js';
+import { stringWidth, stripAnsi } from '../lib/text/width.js';
 
 describe('models responsive formatting', () => {
   it('truncates the source path to the requested width', () => {

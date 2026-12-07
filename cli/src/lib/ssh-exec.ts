@@ -66,6 +66,10 @@ export function controlPathBytes(dir: string): number {
   return Buffer.byteLength(path.join(dir, 'cm-'.padEnd(43, '0')));
 }
 
+export function identityFileArgs(identityFile: string | null | undefined): string[] {
+  return identityFile ? ['-i', identityFile, '-o', 'IdentitiesOnly=yes'] : [];
+}
+
 export function controlOpts(): string[] {
   if (process.platform === 'win32') return [];
   const dir = path.join(getCacheDir(), 'ssh');

@@ -11,7 +11,7 @@ import {
 } from '../lib/session/db.js';
 import { formatUsd, PRICING_VERSION } from '../lib/pricing/index.js';
 import { formatDuration } from '@phnx-labs/sessions-cli/reader';
-import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import { sessionHeadline } from '../lib/session/title.js';
 
 interface CostOptions {
