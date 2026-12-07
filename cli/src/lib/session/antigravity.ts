@@ -147,9 +147,15 @@ export function readAntigravitySummaries(root: string): Map<string, AntigravityS
 }
 
 // A user turn arrives wrapped: <USER_REQUEST>…</USER_REQUEST> followed by metadata blocks.
+// transcript.jsonl truncates a long turn, which can drop the closing tag.
 export function antigravityUserRequest(content: string): string {
-  const m = content.match(/<USER_REQUEST>\n?([\s\S]*?)\n?<\/USER_REQUEST>/);
-  return (m ? m[1] : content).trim();
+  const open = content.indexOf('<USER_REQUEST>');
+  if (open < 0) return content.trim();
+  const body = content.slice(open + '<USER_REQUEST>'.length);
+  const end = [body.indexOf('</USER_REQUEST>'), body.indexOf('<ADDITIONAL_METADATA>')]
+    .filter((i) => i >= 0)
+    .reduce((a, b) => Math.min(a, b), body.length);
+  return body.slice(0, end).trim();
 }
 
 // transcript.jsonl encodes each tool argument as a JSON string literal ("\"/path\"").
