@@ -82,7 +82,7 @@ export function registerPsCommand(program: Command): void {
     .option('--bookmarks', 'Only bookmarked sessions (bookmark one with `sessions bookmark <id>`)')
     .option('--no-interactive', 'Print the roster instead of opening the picker on a TTY')
     .option('--include-lead', 'Also list project Lead sessions (agents lead), which are hidden by default')
-    .option('--max-age <seconds>', 'Accept a roster gathered up to this long ago instead of gathering one (default: 15)');
+    .option('--max-age <seconds>', 'Accept a stored roster up to this old, each status included (default: 15; not used with -D or the picker)');
 
   setHelpSections(ps, {
     examples: `

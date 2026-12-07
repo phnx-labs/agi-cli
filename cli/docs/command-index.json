@@ -11108,7 +11108,7 @@
         },
         {
           "flags": "--max-age <seconds>",
-          "description": "Accept a roster gathered up to this long ago instead of gathering one (default: 15)",
+          "description": "Accept a stored roster up to this old, each status included (default: 15; not used with -D or the picker)",
           "long": "--max-age",
           "required": true,
           "optional": false,
