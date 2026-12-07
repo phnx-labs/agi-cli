@@ -47,10 +47,10 @@ import { redactSecrets, sanitizeForTerminal } from '../redact.js';
 import type { ActiveSession } from './active.js';
 import { listBookmarks } from './bookmarks.js';
 import { readArchivedSessionPreview, readSessionContent, readSessionTimelineAny } from './db.js';
-import { formatCompactAge, formatRelativeTime, sessionAgeParts, type SessionAgeParts } from './relative-time.js';
+import { formatCompactAge, formatRelativeTime, sessionAgeParts, type SessionAgeParts } from '../text/relative-time.js';
 import { ticketLabel } from './selection.js';
 import { sessionHeadline } from './title.js';
-import { padToWidth, stringWidth, terminalWidth, truncateToWidth } from './width.js';
+import { padToWidth, stringWidth, terminalWidth, truncateToWidth } from '../text/width.js';
 
 export function signalBadges(s: Pick<ActiveSession, 'awaitingReason' | 'pr' | 'worktree' | 'ticket'>): string {
   const parts: string[] = [];

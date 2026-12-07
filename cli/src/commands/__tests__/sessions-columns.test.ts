@@ -14,7 +14,7 @@ import {
   linkCwdCell,
 } from '../../lib/session/presentation.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
-import { stringWidth } from '../../lib/session/width.js';
+import { stringWidth } from '../../lib/text/width.js';
 
 const strip = (s: string) => s.replace(/\[[0-9;]*m/g, '');
 

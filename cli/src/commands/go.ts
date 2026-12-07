@@ -6,7 +6,7 @@ import { applySessionNames, dedupeByMachineSession, getActiveSessions, findSessi
 import { isSessionIdShape } from '../lib/session/pid-registry.js';
 import { gatherRemoteActive } from '../lib/session/remote-active.js';
 import { discoverSessions } from '../lib/session/discover.js';
-import { deriveShortId } from '../lib/session/short-id.js';
+import { deriveShortId } from '../lib/text/short-id.js';
 import type { SessionMeta, SessionAgentId } from '@phnx-labs/sessions-cli/reader';
 import { formatPickerLabel, pickerColumnsFor } from '../lib/session/presentation.js';
 import { mergeLocalFirst, filterSessionsByQuery, isUniqueEnoughSelector } from '../lib/session/selection.js';

@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { gatherLiveTargets } from './go.js';
 import { resolveOne } from './detach-core.js';
 import { sessionProcessHost } from '../lib/session/active.js';
-import { runOnPeer } from '../lib/session/remote-list.js';
+import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { setSessionWorkstreamByUser } from '../lib/session/db.js';
 import { sanitizeWorkstream, SESSION_WORKSTREAM_MAX_CHARS, SESSION_WORKSTREAM_MAX_WORDS } from '../lib/session/title.js';
 import { setHelpSections } from '../lib/help.js';

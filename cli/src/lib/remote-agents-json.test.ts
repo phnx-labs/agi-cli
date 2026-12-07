@@ -12,7 +12,7 @@ import {
   type SshCaptureFn,
 } from './remote-agents-json.js';
 import { REMOTE_STDOUT_MAX_BYTES } from './ssh-exec.js';
-import { parseRemoteListPayload } from './session/remote-list.js';
+import { parseRemoteListPayload } from './session/remote/remote-list.js';
 import { decodeRenderedPowershell } from './hosts/remote-cmd.test-fixture.js';
 
 class FakeChild extends EventEmitter implements CapturableChild {

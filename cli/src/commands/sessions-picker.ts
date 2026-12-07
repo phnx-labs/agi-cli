@@ -4,7 +4,7 @@ import chalk from 'chalk';
 import { truncate, humanDuration } from '../lib/format.js';
 import type { SessionEvent, SessionMeta, TodoItem, TodoProgress } from '@phnx-labs/sessions-cli/reader';
 import { sessionDisplayAgent } from '@phnx-labs/sessions-cli/reader';
-import { fetchPeerPreviewDigest, resolvePeerTarget, runOnPeer } from '../lib/session/remote-list.js';
+import { fetchPeerPreviewDigest, resolvePeerTarget, runOnPeer } from '../lib/session/remote/remote-list.js';
 import { sanitizeForTerminal } from '@phnx-labs/sessions-cli/reader';
 import { safeTeamText } from '@phnx-labs/sessions-cli/reader';
 import { cleanSessionPrompt, extractSessionTopic, isSyntheticUserMessage } from '@phnx-labs/sessions-cli/reader';
@@ -12,7 +12,7 @@ import { linkPath, linkUrl, relativeToCwd, shortenModel } from '@phnx-labs/sessi
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { renderMarkdown } from '../lib/markdown.js';
 import { wrapToWidth } from '../lib/wrap.js';
-import { terminalWidth, stringWidth } from '../lib/session/width.js';
+import { terminalWidth, stringWidth } from '../lib/text/width.js';
 import { itemPicker } from '../lib/picker.js';
 import { createMemoryCache } from '../lib/memory-cache.js';
 import type { FileChange, FileOp } from '@phnx-labs/sessions-cli/reader';

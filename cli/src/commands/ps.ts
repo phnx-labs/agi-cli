@@ -10,7 +10,7 @@ import type { ActiveSession } from '../lib/session/active.js';
 import { isBookmarked } from '../lib/session/bookmarks.js';
 import { discoverSessions, isCompleteSessionId } from '../lib/session/discover.js';
 import { buildSessionDetailBlock, formatLiveStatusHeadline, notFoundByIdMessage, sessionTranscriptStamp } from '../lib/session/presentation.js';
-import { fetchPeerPreviewEnvelope, runOnPeer, shouldIncludeLocal } from '../lib/session/remote-list.js';
+import { fetchPeerPreviewEnvelope, runOnPeer, shouldIncludeLocal } from '../lib/session/remote/remote-list.js';
 import { applyScopeFilters, computeLocalMetadataMatches, metadataResolveOutcome, resolveSessionMetadataValue, resolveSessionQuery, selectorAllowsEarlyExit, serializeResolvedSessionsJson } from '../lib/session/selection.js';
 import { NO_FANOUT_ENV } from '../lib/session/remote-active.js';
 import { loadLocalActiveSessions } from '../lib/session/session-cache.js';

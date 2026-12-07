@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import { machineId } from '../lib/machine-id.js';
 import { setHelpSections } from '../lib/help.js';
-import { watchFleetSessions, watchLocalSessions } from '../lib/session/watch.js';
+import { watchFleetSessions, watchLocalSessions } from '../lib/session/remote/watch.js';
 import { hideLeadInSessionEnvelope, leadSessionIds } from '../lib/lead/visibility.js';
 
 export function registerSessionsWatchCommand(parent: Command): void {
