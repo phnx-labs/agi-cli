@@ -116,6 +116,24 @@ describe('SessionStart hook launch metadata', () => {
     })]);
   });
 
+  it('keys the record on the agent, not the `sh -c` shell agy runs the hook through', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
+    dirs.push(root);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
+    const payload = fs.readFileSync(path.join(pkgRoot, 'tests', 'testdata', 'agy-session-start.json'), 'utf8');
+    // The trailing `; true` keeps any sh from exec-ing the hook in place, as agy's does.
+    const result = spawnSync('sh', ['-c', `${hookPath} antigravity; true`], {
+      input: payload,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const dir = path.join(home, '.agents', '.cache', 'terminals', 'sessions');
+    expect(fs.readdirSync(dir)).toEqual([`${process.pid}.json`]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, `${process.pid}.json`), 'utf8')).pid).toBe(process.pid);
+  });
+
   it('falls back to ANTIGRAVITY_CONVERSATION_ID when agy sends no payload', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
     dirs.push(root);

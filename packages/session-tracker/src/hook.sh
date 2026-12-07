@@ -85,14 +85,28 @@ esac
 
 [ -z "$CWD" ] && CWD="$PWD"
 
+# State is keyed by the agent pid. A harness that runs the hook through `sh -c`
+# (agy always; Claude and others under dash, which forks the command) leaves that
+# shell as $PPID, so step past it to the agent.
+AGENT_PID="$PPID"
+if [ -r "/proc/$AGENT_PID/cmdline" ]; then
+  SHELL_ARGV="$(tr '\0' ' ' < "/proc/$AGENT_PID/cmdline" | cut -d' ' -f1,2)"
+  case "$SHELL_ARGV" in
+    sh\ -c|dash\ -c|bash\ -c|*/sh\ -c|*/dash\ -c|*/bash\ -c)
+      PARENT="$(ps -o ppid= -p "$AGENT_PID" 2>/dev/null | tr -d ' ')"
+      [ -n "$PARENT" ] && [ "$PARENT" -gt 1 ] && AGENT_PID="$PARENT"
+      ;;
+  esac
+fi
+
 STATE_DIR="$HOME/.agents/.cache/terminals/sessions"
 mkdir -p "$STATE_DIR"
 
 TID="${AGENT_TERMINAL_ID:-}"
 LID="${AGENT_LAUNCH_ID:-}"
 
-TMP="$(mktemp "$STATE_DIR/.${PPID}.XXXXXX")"
-python3 - "$SID" "$CWD" "$PPID" "$AGENT" "$TID" "$LID" "$METHOD" > "$TMP" <<'PY'
+TMP="$(mktemp "$STATE_DIR/.${AGENT_PID}.XXXXXX")"
+python3 - "$SID" "$CWD" "$AGENT_PID" "$AGENT" "$TID" "$LID" "$METHOD" > "$TMP" <<'PY'
 import json, sys, time
 sid, cwd, pid, agent, tid, lid, method = sys.argv[1:8]
 out = {
@@ -110,7 +124,7 @@ if lid:
 json.dump(out, sys.stdout)
 PY
 
-mv -f "$TMP" "$STATE_DIR/$PPID.json"
+mv -f "$TMP" "$STATE_DIR/$AGENT_PID.json"
 
 PRUNE_SCRIPT="$SCRIPT_DIR/../dist/prune-state.js"
 if [ -f "$PRUNE_SCRIPT" ]; then
