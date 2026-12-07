@@ -64,7 +64,6 @@ case "$AGENT" in
     CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspace_roots')"
     ;;
   antigravity)
-    # agy hook payloads are camelCase protojson; the conversation id is also in the env.
     SID="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'conversationId')"
     [ -z "$SID" ] && SID="${ANTIGRAVITY_CONVERSATION_ID:-}"
     CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspacePaths')"
@@ -85,9 +84,6 @@ esac
 
 [ -z "$CWD" ] && CWD="$PWD"
 
-# State is keyed by the agent pid. A harness that runs the hook through `sh -c`
-# (agy always; Claude and others under dash, which forks the command) leaves that
-# shell as $PPID, so step past it to the agent.
 AGENT_PID="$PPID"
 if [ -r "/proc/$AGENT_PID/cmdline" ]; then
   SHELL_ARGV="$(tr '\0' ' ' < "/proc/$AGENT_PID/cmdline" | cut -d' ' -f1,2)"
