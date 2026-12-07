@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentId } from '../../types.js';
-import { AGENTS, agentConfigDirName } from '../../agents.js';
+import { AGENTS, agentResourceDirName } from '../../agents.js';
 import { capableAgents } from '../../capabilities.js';
 import { safeJoin } from '../../paths.js';
 import { listCommandSkillsInVersion } from '../../command-skills.js';
@@ -40,7 +40,7 @@ function buildSkillsWriter(agent: AgentId): ResourceWriter<string[]> {
     kind: 'skills',
     agent,
     write({ versionHome, selection }: WriteArgs<string[]>): WriteResult {
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       const skillsTarget = path.join(agentDir, 'skills');
       try {
         if (fs.lstatSync(skillsTarget).isSymbolicLink()) {
@@ -63,7 +63,7 @@ function buildSkillsWriter(agent: AgentId): ResourceWriter<string[]> {
       return { synced, paths };
     },
     remove({ versionHome, name }: RemoveArgs): RemoveResult {
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       if (listCommandSkillsInVersion(agentDir).includes(name)) {
         return { removed: false };
       }

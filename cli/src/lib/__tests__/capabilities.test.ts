@@ -134,13 +134,13 @@ describe('mcpHttp / mcpHeaders capability gates', () => {
     expect(supports('copilot', 'mcpHttp').ok).toBe(false);
     expect(supports('amp', 'mcpHttp').ok).toBe(false);
     expect(supports('goose', 'mcpHttp').ok).toBe(false);
-    expect(supports('antigravity', 'mcpHttp').ok).toBe(false);
+    expect(supports('antigravity', 'mcpHttp').ok).toBe(true);
     expect(supports('grok', 'mcpHttp').ok).toBe(false);
     expect(supports('kimi', 'mcpHttp').ok).toBe(false);
     expect(supports('droid', 'mcpHttp').ok).toBe(false);
   });
 
-  it('mcpHeaders: claude, muse and warp', () => {
+  it('mcpHeaders: claude, muse, warp and antigravity', () => {
     expect(supports('claude', 'mcpHeaders').ok).toBe(true);
     expect(supports('codex', 'mcpHeaders').ok).toBe(false);
     expect(supports('gemini', 'mcpHeaders').ok).toBe(false);
@@ -150,7 +150,7 @@ describe('mcpHttp / mcpHeaders capability gates', () => {
     expect(supports('copilot', 'mcpHeaders').ok).toBe(false);
     expect(supports('amp', 'mcpHeaders').ok).toBe(false);
     expect(supports('goose', 'mcpHeaders').ok).toBe(false);
-    expect(supports('antigravity', 'mcpHeaders').ok).toBe(false);
+    expect(supports('antigravity', 'mcpHeaders').ok).toBe(true);
     expect(supports('grok', 'mcpHeaders').ok).toBe(false);
     expect(supports('kimi', 'mcpHeaders').ok).toBe(false);
     expect(supports('droid', 'mcpHeaders').ok).toBe(false);
@@ -160,6 +160,7 @@ describe('mcpHttp / mcpHeaders capability gates', () => {
 
   it('capableAgents(mcpHttp) matches direct HTTP MCP config writers', () => {
     expect(capableAgents('mcpHttp').sort()).toEqual([
+      'antigravity',
       'claude',
       'codex',
       'hermes',
@@ -168,8 +169,8 @@ describe('mcpHttp / mcpHeaders capability gates', () => {
     ]);
   });
 
-  it('capableAgents(mcpHeaders) is claude, muse, and warp (the header-honoring writers)', () => {
-    expect(capableAgents('mcpHeaders').sort()).toEqual(['claude', 'muse', 'warp']);
+  it('capableAgents(mcpHeaders) is the header-honoring writers', () => {
+    expect(capableAgents('mcpHeaders').sort()).toEqual(['antigravity', 'claude', 'muse', 'warp']);
   });
 });
 

@@ -25,6 +25,7 @@ import { cleanFirstUserMessage, extractSessionTopic, extractSlashCommandName, ex
 import { isBackgroundShellStart, isSkillInvocation, extractSkills, extractSlashCommands, isSubAgentTool } from '@phnx-labs/sessions-cli/reader';
 import { claudeSubagentFiles, resolvedSubAgentCount } from './glance-files.js';
 import { parseAntigravity, parseCursor, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
+import { listAntigravityConversations, parseAntigravityTranscript, readAntigravitySummaries, readAntigravityTitle, type AntigravityConversation, type AntigravitySummary } from './antigravity.js';
 import { extractPrUrl, detectWorktree, detectTicket, isPrCreateCommand, detectSpawnedTeam, isTicketCreateTool, extractCreatedTicket, extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
 import { costOfUsage, costOfUsageNoCache } from '../pricing/index.js';
 import { machineId } from './sync/config.js';
@@ -1456,38 +1457,51 @@ function pickLatestCodexTimestamp(metaTimestamp: string | undefined, filePath: s
 async function scanAntigravityIncremental(onProgress?: (p: ScanProgress) => void): Promise<void> {
   const currentVersion = await getCurrentAgentVersion('antigravity');
 
-  const filePaths: string[] = [];
-  const seenPaths = new Set<string>();
-  for (const conversationsDir of getAgentSessionDirs('antigravity', 'conversations')) {
-    let files: string[];
-    try {
-      files = fs.readdirSync(conversationsDir).filter(f => f.endsWith('.db'));
-    } catch {
-      continue;
-    }
-    for (const file of files) {
-      const fp = path.join(conversationsDir, file);
-      if (seenPaths.has(fp)) continue;
-      seenPaths.add(fp);
-      filePaths.push(fp);
+  const roots = new Set<string>();
+  for (const subdir of ['conversations', 'brain']) {
+    for (const dir of getAgentSessionDirs('antigravity', subdir)) roots.add(path.dirname(dir));
+  }
+
+  const byKey = new Map<string, { root: string; conversation: AntigravityConversation }>();
+  const stamps: PreStatEntry[] = [];
+  for (const root of roots) {
+    for (const conversation of listAntigravityConversations(root)) {
+      const key = conversation.dbPath ?? conversation.transcriptPath;
+      if (!key || byKey.has(key)) continue;
+      let fileMtimeMs = 0;
+      let fileSize = 0;
+      for (const p of [conversation.dbPath, conversation.transcriptPath, conversation.annotationPath]) {
+        const stat = p ? safeStatSync(p) : undefined;
+        if (!stat) continue;
+        fileMtimeMs = Math.max(fileMtimeMs, stat.mtimeMs);
+        fileSize += stat.size;
+      }
+      if (!fileMtimeMs) continue;
+      byKey.set(key, { root, conversation });
+      stamps.push({ filePath: key, fileMtimeMs, fileSize });
     }
   }
 
-  const changed = filterChangedFiles(filePaths);
+  const changed = filterChangedEntries(stamps);
   if (changed.length === 0) return;
 
   onProgress?.({ agent: 'antigravity', parsed: 0, total: changed.length });
 
+  const summariesByRoot = new Map<string, Map<string, AntigravitySummary> | undefined>();
   const entries: ScanEntry[] = [];
   const touched: Array<{ filePath: string; scan: ScanStamp }> = [];
   const seen = new Set<string>();
   let parsed = 0;
   for (const { filePath, scan } of changed) {
+    const { root, conversation } = byKey.get(filePath)!;
+    if (!summariesByRoot.has(root)) summariesByRoot.set(root, readAntigravitySummaries(root));
+    const summaries = summariesByRoot.get(root);
+    if (!summaries) continue;
     try {
-      const result = readAntigravityMeta(filePath, currentVersion);
+      const result = readAntigravityMeta(conversation, summaries.get(conversation.id), currentVersion);
       if (result && !seen.has(result.meta.id)) {
         seen.add(result.meta.id);
-        entries.push({ meta: result.meta, content: result.content, scan, events: result.events });
+        entries.push({ meta: result.meta, content: result.content, assistantContent: result.assistantContent, scan, events: result.events });
       } else {
         touched.push({ filePath, scan });
       }
@@ -1502,39 +1516,67 @@ async function scanAntigravityIncremental(onProgress?: (p: ScanProgress) => void
   recordScans(touched);
 }
 
-function readAntigravityMeta(
-  filePath: string,
+export function readAntigravityMeta(
+  conversation: AntigravityConversation,
+  summary: AntigravitySummary | undefined,
   currentVersion?: string,
-): { meta: SessionMeta; content: string; events: SessionEvent[] } | null {
-  const sessionId = path.basename(filePath).replace(/\.db$/, '');
-  if (!sessionId) return null;
+): { meta: SessionMeta; content: string; assistantContent: string; events: SessionEvent[] } | null {
+  const filePath = conversation.dbPath ?? conversation.transcriptPath;
+  if (!filePath) return null;
+  const transcript = conversation.transcriptPath ? parseAntigravityTranscript(conversation.transcriptPath) : null;
+  const dbEvents = conversation.dbPath && !transcript ? parseAntigravity(conversation.dbPath) : [];
+  const events = transcript?.events ?? dbEvents;
 
-  const events = parseAntigravity(filePath);
-
-  let cwd: string | undefined;
-  const contentParts: string[] = [];
-  for (const e of events) {
-    if (!cwd && typeof e.args?.Cwd === 'string' && e.args.Cwd) cwd = e.args.Cwd;
-    if (e.content) contentParts.push(e.content);
+  let cwd = summary?.cwd;
+  if (!cwd) {
+    for (const e of events) {
+      if (typeof e.args?.Cwd === 'string' && e.args.Cwd) { cwd = e.args.Cwd; break; }
+    }
   }
   const normalizedCwd = cwd ? normalizeCwd(cwd) : undefined;
 
-  const topic = events.find(e => e.content)?.content;
+  const title = (conversation.annotationPath ? readAntigravityTitle(conversation.annotationPath) : undefined) ?? summary?.title;
+  const firstUserMessage = transcript?.firstUserMessage;
+  const topic = firstUserMessage ?? summary?.preview ?? events.find(e => e.content)?.content;
 
   const stat = safeStatSync(filePath);
+  const lastModified = summary?.lastModifiedMs ? new Date(summary.lastModifiedMs).toISOString() : undefined;
+  const lastActivity = [transcript?.lastAt, lastModified]
+    .filter((v): v is string => !!v)
+    .reduce<string | undefined>((best, cur) => (!best || cur > best ? cur : best), undefined)
+    ?? stat?.mtime.toISOString();
+  const timestamp = transcript?.firstAt ?? lastActivity ?? new Date().toISOString();
+  const tokenCount = transcript ? transcript.inputTokens + transcript.outputTokens : 0;
+  const durationMs = transcript?.firstAt && transcript.lastAt
+    ? Date.parse(transcript.lastAt) - Date.parse(transcript.firstAt)
+    : undefined;
+
   const meta: SessionMeta = {
-    id: sessionId,
-    shortId: deriveShortId(sessionId),
+    id: conversation.id,
+    shortId: deriveShortId(conversation.id),
     agent: 'antigravity',
-    timestamp: stat ? stat.mtime.toISOString() : new Date().toISOString(),
+    timestamp,
+    lastActivity,
     project: normalizedCwd ? path.basename(normalizedCwd) : undefined,
     cwd: normalizedCwd,
     filePath,
     version: resolveSessionVersion('antigravity', filePath, undefined, currentVersion),
+    label: title,
     topic: topic ? topic.slice(0, 120) : undefined,
-    messageCount: events.length,
+    firstUserMessage,
+    lastUserMessage: transcript?.lastUserMessage,
+    model: transcript?.model,
+    messageCount: transcript ? transcript.messageCount : events.length,
+    tokenCount: tokenCount > 0 ? tokenCount : undefined,
+    inputTokens: transcript && transcript.inputTokens > 0 ? transcript.inputTokens : undefined,
+    outputTokens: transcript && transcript.outputTokens > 0 ? transcript.outputTokens : undefined,
+    cacheReadTokens: transcript && transcript.cacheReadTokens > 0 ? transcript.cacheReadTokens : undefined,
+    durationMs: durationMs !== undefined && durationMs >= 0 ? durationMs : undefined,
   };
-  return { meta, content: contentParts.join('\n'), events };
+  const content = transcript
+    ? transcript.userContent
+    : events.map(e => e.content).filter((c): c is string => !!c).join('\n');
+  return { meta, content, assistantContent: transcript?.assistantContent ?? '', events };
 }
 
 

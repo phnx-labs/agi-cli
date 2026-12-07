@@ -91,6 +91,24 @@ describe('session tracker hook installation', () => {
     }
   });
 
+  it('writes its own named entry into agy hooks.json and keeps every other entry', async () => {
+    const root = tmpHome();
+    const file = path.join(root, '.gemini', 'config', 'hooks.json');
+    const orca = { SessionStart: [{ type: 'command', command: 'orca-status', timeout: 5 }] };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ 'orca-status': orca }));
+    for (let pass = 0; pass < 2; pass++) {
+      const result = await installHookFor('antigravity', { home: root, hookPathOverride: '/installed/session-tracker/dist/hook.sh' });
+      expect(result.installed, result.error).toBe(true);
+    }
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({
+      'orca-status': orca,
+      'agents-session-tracker': {
+        SessionStart: [{ type: 'command', command: '/installed/session-tracker/dist/hook.sh antigravity', timeout: 5 }],
+      },
+    });
+  });
+
   it('every AgentId is either installable or carries a specific unsupported reason', async () => {
     const root = tmpHome();
     const prevHome = process.env.HOME;

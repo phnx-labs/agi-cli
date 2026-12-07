@@ -61,8 +61,8 @@ const CODE_EXTENSIONS = new Map<string, string>([
   ['.zsh', 'shell'],
 ]);
 const IGNORED_EXTENSIONS = new Set([
-  '.after', '.b64', '.before', '.err', '.gif', '.jpg', '.jpeg', '.json', '.jsonl',
-  '.lock', '.log', '.md', '.mp3', '.mp4', '.ndjson', '.pdf', '.png', '.provisionprofile',
+  '.after', '.b64', '.before', '.db', '.err', '.gif', '.jpg', '.jpeg', '.json', '.jsonl',
+  '.lock', '.log', '.md', '.pbtxt', '.mp3', '.mp4', '.ndjson', '.pdf', '.png', '.provisionprofile',
   '.stderr', '.stdout', '.svg', '.tsv', '.txt', '.webp',
 ]);
 const IGNORED_BASENAMES = new Set([
