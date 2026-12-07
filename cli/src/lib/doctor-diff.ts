@@ -740,7 +740,6 @@ export function describePluginDrift(central: DiscoveredPlugin, mirrorDir: string
   return parts.length ? parts.join(', ') : null;
 }
 
-// agy's layout: plugin.json at the root and each command as a `<plugin>-cmd-<command>` skill.
 export function describeAntigravityPluginDrift(central: DiscoveredPlugin, installDir: string): string | null {
   if (!fs.existsSync(installDir)) return 'mirror missing';
   const parts: string[] = [];

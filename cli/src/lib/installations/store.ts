@@ -169,9 +169,6 @@ export function recordRelease(installation: Installation, releaseVersion: string
   return next;
 }
 
-// A self-updating binary moves on without us; capability gates read releaseVersion, so a
-// record left at the install-time release under-reports what the binary can do. The probe
-// runs only when the binary changed after the record did.
 export function refreshSelfUpdatedRelease(agent: AgentId, label: string): void {
   if (!isSelfUpdatingAgent(agent)) return;
   const installation = readInstallation(agent, label);

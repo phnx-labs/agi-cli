@@ -40,12 +40,6 @@ function removeLegacyResources(agent: AgentId, home: string): void {
   fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + '\n', { mode: 0o600 });
 }
 
-/**
- * A harness whose resourceDir is machine-wide (agy reads only the real
- * ~/.gemini/config) gets that directory linked into every managed home, so
- * the per-home writers land where the harness actually reads. Anything an
- * older agents-cli wrote into configDir instead is removed.
- */
 export function ensureSharedResourceDir(agent: AgentId, home: string): void {
   if (!AGENTS[agent].resourceDir) return;
   const rel = agentResourceDirName(agent);
@@ -54,8 +48,6 @@ export function ensureSharedResourceDir(agent: AgentId, home: string): void {
   if (path.resolve(local) === path.resolve(shared)) return;
 
   fs.mkdirSync(shared, { recursive: true });
-  // A home whose .gemini already resolves into the real one reaches the shared dir as is;
-  // treating it as a stale copy would delete the real config.
   if (fs.existsSync(local) && fs.realpathSync(local) === fs.realpathSync(shared)) {
     if (!fs.lstatSync(local).isSymbolicLink()) return;
   }

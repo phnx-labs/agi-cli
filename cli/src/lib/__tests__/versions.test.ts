@@ -230,7 +230,6 @@ describe('syncResourcesToVersion respects version-gated subagent capabilities', 
           ['---','name: verifier','description: Verifies work','---','','Check the installed artifact.'].join('\n')
         );
 
-        // agy reads subagents from the machine-wide ~/.gemini/config, which every version home links to.
         const sharedPath = path.join(home, '.gemini', 'config', 'agents', 'verifier', 'agent.md');
         const exists = {};
         for (const version of ['1.0.15', '1.0.16']) {
