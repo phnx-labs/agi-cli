@@ -7,7 +7,9 @@ import { cachedViewer, fetchViewerProfile } from './viewer.js';
 import { repoPathClaims, type ProjectDef } from '../projects.js';
 import { getCacheDir } from '../state.js';
 import { atomicWriteFileSync } from '../fs-atomic.js';
+import { mapBounded } from '../concurrency.js';
 import { npmView as defaultNpmView, readLatestTag, withMergesSince, type NpmView, type RepoRelease, type TagRead } from './release-drift.js';
+import { isRecord } from '../types.js';
 
 export interface ProjectPrAuthor {
   login: string;
@@ -353,8 +355,6 @@ export interface CachedRollup {
   readAt: number;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-
 const isFileList = (v: unknown): v is string[] => Array.isArray(v) && v.every((f) => typeof f === 'string');
 
 export const isCachedRollup = (v: unknown): v is CachedRollup =>
@@ -603,19 +603,6 @@ class PrFilesCache extends KeyedCache<string[]> {
   }
 }
 
-export async function mapBounded<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i]);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return results;
-}
-
 export async function fetchViewer(gh: GhExec = ghExec): Promise<string | null> {
   return (await fetchViewerProfile(gh))?.login ?? null;
 }
@@ -717,8 +704,8 @@ export async function buildProjectPrs(
           const scopeOf = async (pr: { number: number; headSha: string }) =>
             scopeForFiles(await filesCache.files(slug, pr, gh), own, peer.prefixes);
           const [openScopes, mergedScopes] = await Promise.all([
-            mapBounded(pullRequests, 8, scopeOf),
-            mapBounded(merged, 8, (m) => scopeOf({ number: m.pr.number, headSha: m.headSha })),
+            mapBounded(pullRequests, scopeOf, { concurrency: 8 }),
+            mapBounded(merged, (m) => scopeOf({ number: m.pr.number, headSha: m.headSha }), { concurrency: 8 }),
           ]);
           pullRequests = pullRequests
             .map((pr, i) => ({ ...pr, scope: openScopes[i] }))
@@ -732,13 +719,13 @@ export async function buildProjectPrs(
           ? withMergesSince(tag, mergedListed ? merged.map((m) => m.pr) : null, { sinceMs, truncated: mergedRead?.truncated ?? false, base: defaultBranch?.name ?? null })
           : null;
         merged = merged.slice(0, MERGED_LIMIT);
-        const recentlyMerged = await mapBounded(merged, 8, async (m): Promise<MergedPr> => {
+        const recentlyMerged = await mapBounded(merged, async (m): Promise<MergedPr> => {
           const [detail, mergeCi] = await Promise.all([
             readMergedDetail(slug, m.pr.number, gh, details, errors),
             readCi(ci, m.pr.mergeCommitSha),
           ]);
           return { ...m.pr, ...(detail ?? {}), ...mergeCi };
-        });
+        }, { concurrency: 8 });
         const { merge, error: mergeError } = await mergeRead;
         if (mergeError !== null) errors.record(mergeError);
         if (mergedListed) {
