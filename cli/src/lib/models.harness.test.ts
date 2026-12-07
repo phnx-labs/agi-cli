@@ -9,6 +9,13 @@ const VERSION = '1.0.0';
 const CLI_NAMES = ['claude', 'codex', 'opencode', 'openclaw', 'agy', 'kimi', 'cursor-agent', 'muse', 'droid', 'copilot', 'amp', 'goose', 'hermes', 'warp', 'grok'];
 const LEVELS = ['auto', 'AUTO', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 
+const CURRENT_TRIPLE: Record<string, string> = {
+  'darwin-arm64': 'aarch64-apple-darwin',
+  'darwin-x64': 'x86_64-apple-darwin',
+  'linux-x64': 'x86_64-unknown-linux-musl',
+  'linux-arm64': 'aarch64-unknown-linux-musl',
+};
+
 let TMP: string;
 const saved: Record<string, string | undefined> = {};
 
@@ -17,8 +24,9 @@ async function freshModels() {
   return import('./models.js');
 }
 
-function fakeCli(name: string): string {
-  return `#!/bin/sh\nf="${FIXTURES}/${name} $*.txt"\n[ -f "$f" ] || exit 1\nwhile IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$f"\nexit 0\n`;
+function fakeCli(name: string, expectGrokHome?: string): string {
+  const grokHomeProbe = expectGrokHome ? `[ "$GROK_HOME" = "${expectGrokHome}" ] && echo grok-home-forwarded\n` : '';
+  return `#!/bin/sh\nf="${FIXTURES}/${name} $*.txt"\n[ -f "$f" ] || exit 1\nwhile IFS= read -r line || [ -n "$line" ]; do printf '%s\\n' "$line"; done < "$f"\n${grokHomeProbe}exit 0\n`;
 }
 
 function writeExec(file: string, body: string): void {
@@ -42,7 +50,7 @@ function installEverySource(agent: AgentId, opts: { grokBytes?: number } = {}): 
   fs.copyFileSync(path.join(FIXTURES, 'codex-binary.txt'), codexBin);
   for (const name of CLI_NAMES) writeExec(path.join(dir, 'node_modules', '.bin', name), fakeCli(name));
   const grokBin = path.join(versionHome(agent), '.grok', 'downloads', `grok-${VERSION}`);
-  writeExec(grokBin, fakeCli('grok') + '#'.repeat(opts.grokBytes ?? 1_100_000) + '\n');
+  writeExec(grokBin, fakeCli('grok', path.join(versionHome(agent), '.grok')) + '#'.repeat(opts.grokBytes ?? 1_100_000) + '\n');
 }
 
 function installPathBins(): void {
@@ -309,6 +317,15 @@ describe('models.ts per-harness behavior (pinned for every AgentId)', () => {
     expect(locateModelSource('grok', VERSION)).toBeNull();
   });
 
+  it('locateModelSource prefers the codex binary for the current platform triple', async () => {
+    const triple = CURRENT_TRIPLE[`${process.platform}-${process.arch}`];
+    if (!triple) return;
+    const vendor = path.join(versionDir('codex'), 'node_modules', '@openai', 'codex', 'vendor');
+    for (const t of ['aarch64-pc-windows-msvc', triple]) writeExec(path.join(vendor, t, 'codex', 'codex'), 'binary');
+    const { locateModelSource } = await freshModels();
+    expect(locateModelSource('codex', VERSION)).toEqual({ kind: 'binary', path: path.join(vendor, triple, 'codex', 'codex') });
+  });
+
   it('getModelCatalog extracts each harness catalog from its source', async () => {
     for (const agent of AGENT_IDS) installEverySource(agent);
     installPathBins();
@@ -461,6 +478,10 @@ describe('models.ts per-harness behavior (pinned for every AgentId)', () => {
             },
             {
               "id": "grok-code-fast-1",
+              "isDefault": false,
+            },
+            {
+              "id": "grok-home-forwarded",
               "isDefault": false,
             },
           ],

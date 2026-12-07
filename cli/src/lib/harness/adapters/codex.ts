@@ -67,7 +67,6 @@ exec "$BINARY"${launchArgs} "$@"`;
     return codexPolicyArgs(ctx.resolvedMode, writableRoots);
   },
 
-
   models: {
     catalog: {
       locate: ({ versionDir }) => locateCodexBinary(versionDir),

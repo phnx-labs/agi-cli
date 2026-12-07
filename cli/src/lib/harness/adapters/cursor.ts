@@ -23,7 +23,6 @@ export const cursorAdapter: HarnessAdapter = {
     return ctx.resolvedMode === 'plan' && !ctx.interactive ? ['--mode', 'ask'] : undefined;
   },
 
-
   models: {
     catalog: {
       locate: () => locateOnPath('cursor-agent'),

@@ -28,7 +28,6 @@ ${slotAwareConfigEnvBash([{ env: 'XDG_CONFIG_HOME', rel: '.config' }, { env: 'XD
 `;
   },
 
-
   models: {
     catalog: {
       locate: () => locateOnPath('muse'),

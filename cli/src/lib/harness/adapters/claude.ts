@@ -54,9 +54,6 @@ fi
 `;
   },
 
-
-
-
   models: {
     catalog: {
       locate: ({ versionDir }) => {
