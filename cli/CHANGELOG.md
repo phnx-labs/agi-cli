@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.76
+
+- **`agents ps --max-age <seconds>` accepts a roster the daemon gathered a moment ago.** Without it, a roster older than 15 seconds is gathered again, which takes 3 to 4 seconds on a busy machine; the daemon refreshes it every minute or two. A caller that can live with a slightly older answer, such as a session-start hook, gets it in well under a second. Each row's status is as old as the roster, so a session that just ended can still show as working.
+
 ## 1.23.75
 
 - **Antigravity (`agy`) sessions are indexed with their titles.** agy 1.5 keeps a
