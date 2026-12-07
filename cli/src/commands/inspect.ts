@@ -43,7 +43,7 @@ import { isInteractiveTerminal } from './utils.js';
 import { countSessionsInScope } from '../lib/session/discover.js';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
 import { damerauLevenshtein } from '../lib/fuzzy.js';
-import { terminalWidth, truncateToWidth, stringWidth, stripAnsi } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth, stripAnsi } from '../lib/text/width.js';
 const DRILLABLE_KINDS = [
   'commands',
   'skills',

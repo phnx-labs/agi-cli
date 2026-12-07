@@ -15,7 +15,7 @@ import { getModelCatalog, locateModelSource } from '../lib/models.js';
 import { resolveTierMap, MODEL_TIERS } from '../lib/model-tiers.js';
 import { setTierOverride, clearTierOverride, listTierOverrides } from '../lib/model-tier-overrides.js';
 import { getModelPricing } from '../lib/pricing/index.js';
-import { terminalWidth, truncateToWidth, stringWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth } from '../lib/text/width.js';
 import { wrapJoined } from './inspect.js';
 import { setHelpSections } from '../lib/help.js';
 import {

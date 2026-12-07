@@ -15,8 +15,8 @@ import { enumerateGhosttyTabs, assignGhosttyTabs, type GhosttySurface } from '..
 import { mapPanesToTargets, listClients } from '../lib/tmux/session.js';
 import { resolveViewingIn, viewingInLabel } from '../lib/session/viewing-in.js';
 import { machineId, normalizeHost } from '../lib/session/sync/config.js';
-import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/session/width.js';
-import { formatCompactAge } from '../lib/session/relative-time.js';
+import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/text/width.js';
+import { formatCompactAge } from '../lib/text/relative-time.js';
 import { colorAgent } from '../lib/agents.js';
 import { listBookmarks } from '../lib/session/bookmarks.js';
 import { cleanPreview, formatTodoCompact, isAwaitingUser, shortCwd, signalBadges, statusColor } from '../lib/session/presentation.js';

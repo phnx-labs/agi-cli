@@ -47,7 +47,7 @@ import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { viewingInLabel } from './viewing-in.js';
 import { claudeProjectDirName, realCwd } from '../project-key.js';
 import { gatherRemoteActive, NO_FANOUT_ENV } from './remote-active.js';
-import { hostToken, remoteHostsToDial, shouldIncludeLocal } from './remote-list.js';
+import { hostToken, remoteHostsToDial, shouldIncludeLocal } from './remote/remote-list.js';
 
 const execFileAsync = promisify(execFile);
 

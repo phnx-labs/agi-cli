@@ -8,7 +8,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import Database from '../sqlite.js';
 import { getAgentsDir, getUserAgentsDir, getHistoryDir, getRunsDir } from '../state.js';
-import { parseTimeFilter } from './relative-time.js';
+import { parseTimeFilter } from '../text/relative-time.js';
 
 const execFileAsync = promisify(execFile);
 import type { SessionAgentId, SessionEvent, SessionMeta, TodoProgress } from '@phnx-labs/sessions-cli/reader';
@@ -19,7 +19,7 @@ import { hasCommand } from '../cli-resources.js';
 import { execFileShellSpec } from '../platform/exec.js';
 import { getConfigSymlinkVersion } from '../installations/shims.js';
 import { SESSION_AGENTS } from '@phnx-labs/sessions-cli/reader';
-import { deriveShortId } from './short-id.js';
+import { deriveShortId } from '../text/short-id.js';
 import { buildClaudeAccountIndex, resolveClaudeAccount, type ClaudeAccountIndex } from './claude-accounts.js';
 import { cleanFirstUserMessage, extractSessionTopic, extractSlashCommandName, extractSlashCommandFromToolInput, cleanGeneratedSessionLabel } from '@phnx-labs/sessions-cli/reader';
 import { isBackgroundShellStart, isSkillInvocation, extractSkills, extractSlashCommands, isSubAgentTool } from '@phnx-labs/sessions-cli/reader';
@@ -30,8 +30,8 @@ import { costOfUsage, costOfUsageNoCache } from '../pricing/index.js';
 import { machineId } from './sync/config.js';
 import { isSelfHost } from '../devices/self-host.js';
 import { readSessionActorRecord } from './actor-sidecar.js';
-import { machineForSessionFile } from './origin-machine.js';
-export { machineForSessionFile } from './origin-machine.js';
+import { machineForSessionFile } from '../origin-machine.js';
+export { machineForSessionFile } from '../origin-machine.js';
 import { mapBounded } from '../concurrency.js';
 import {
   getDB,
@@ -4392,4 +4392,4 @@ export function readGrokMeta(
   return { meta, content: topic || '' };
 }
 
-export { parseTimeFilter } from './relative-time.js';
+export { parseTimeFilter } from '../text/relative-time.js';

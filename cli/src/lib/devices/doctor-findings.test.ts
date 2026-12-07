@@ -19,7 +19,7 @@ import { fileURLToPath } from 'url';
 import { ALL_AGENT_IDS, supportsAccountInspection } from '../agents.js';
 import type { VersionResourceReport } from '../doctor-diff.js';
 import type { FleetHookRuntimeState, FleetVersionSignIn, FleetDivergence } from './fleet-divergence.js';
-import { stringWidth } from '../session/width.js';
+import { stringWidth } from '../text/width.js';
 
 const stripAnsi = (s: string): string => s.replace(/\[[0-9;]*m/g, '');
 

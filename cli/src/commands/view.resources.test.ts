@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
 import { descriptionForPrefix, parseResourceSections, summarizeDescription } from './view.js';
-import { stringWidth } from '../lib/session/width.js';
+import { stringWidth } from '../lib/text/width.js';
 
 
 const ALL = ['commands', 'skills', 'mcp', 'memory', 'hooks', 'workflows', 'plugins'].sort();

@@ -101,7 +101,7 @@ import { buildRemoteAgentsInvocation } from '../lib/hosts/remote-cmd.js';
 import { listTasks, resolveTaskRef } from '../lib/hosts/tasks.js';
 import { reconcileRunningTasks } from '../lib/hosts/reconcile.js';
 import { stopDispatchedTask } from '../lib/hosts/dispatch.js';
-import { stringWidth, stripAnsi, terminalWidth, truncateToWidth } from '../lib/session/width.js';
+import { stringWidth, stripAnsi, terminalWidth, truncateToWidth } from '../lib/text/width.js';
 import { sshExec, sshExecAsync, SSH_OPTS } from '../lib/ssh-exec.js';
 import { ALL_AGENT_IDS } from '../lib/agents.js';
 import type { AgentId } from '../lib/types.js';

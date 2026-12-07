@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { SessionWatchRow, SessionWatchScopeStatus } from '../session/watch.js';
+import type { SessionWatchRow, SessionWatchScopeStatus } from '../session/remote/watch.js';
 import type { ToolSetupRow } from '../setup-tool-status.js';
 import type { AttentionItem } from './attention.js';
 import type { ActivityEvent } from './activity.js';

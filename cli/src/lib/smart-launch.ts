@@ -1,6 +1,6 @@
 
 import { queryAffinityRollup, type AffinityRow } from './session/db.js';
-import { localMachineId } from './session/origin-machine.js';
+import { localMachineId } from './origin-machine.js';
 import { loadDevicesSync } from './devices/registry.js';
 import { blocksPlacement } from './devices/health.js';
 import { autoLaunchPreferredSet, describeAutoPool, filterAutoPool, isAutoPoolMember } from './devices/pool.js';

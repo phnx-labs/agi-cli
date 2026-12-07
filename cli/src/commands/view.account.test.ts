@@ -28,7 +28,7 @@ import {
   type UsageInfo,
   type UsageSnapshot,
 } from '../lib/accounting/usage.js';
-import { padToWidth, stringWidth } from '../lib/session/width.js';
+import { padToWidth, stringWidth } from '../lib/text/width.js';
 
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 

@@ -5,7 +5,7 @@ import type { AgentId } from '../lib/types.js';
 import { agentLabel } from '../lib/agents.js';
 import { itemPicker } from '../lib/picker.js';
 import { isInteractiveTerminal, isPromptCancelled, printWithPager } from './utils.js';
-import { terminalWidth, truncateToWidth, padToWidth, stringWidth, stripAnsi } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, padToWidth, stringWidth, stripAnsi } from '../lib/text/width.js';
 
 export type SyncStatus = 'synced' | 'stale' | 'missing';
 

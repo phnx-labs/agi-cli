@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { masthead } from './comms-render.js';
-import { stringWidth, stripAnsi } from './session/width.js';
+import { stringWidth, stripAnsi } from './text/width.js';
 
 describe('masthead', () => {
   it('aligns the right-hand value to the terminal edge', () => {

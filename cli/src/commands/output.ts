@@ -10,7 +10,7 @@ import { discoverSessions, parseTimeFilter } from '../lib/session/discover.js';
 import { queryUsageRollup, type UsageRollupGroup, type QueryOptions } from '../lib/session/db.js';
 import { formatUsd, PRICING_VERSION } from '../lib/pricing/index.js';
 import { formatDuration } from '@phnx-labs/sessions-cli/reader';
-import { terminalWidth, truncateToWidth, padToWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, padToWidth } from '../lib/text/width.js';
 import { collectGitOutput } from '../lib/output/git-output.js';
 import { loadDevices } from '../lib/devices/registry.js';
 import { machineId } from '../lib/session/sync/config.js';
