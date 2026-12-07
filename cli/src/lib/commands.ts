@@ -4,7 +4,7 @@ import { compareVersions } from './agent-spec/primitives.js';
 import { installedReleaseFor } from './installations/store.js';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import { AGENTS, agentConfigDirName, resolveAgentName } from './agents.js';
+import { AGENTS, agentResourceDirName, resolveAgentName } from './agents.js';
 import { capableAgents, isCapable, supports } from './capabilities.js';
 import { isDirectoryDoc } from './resources.js';
 import { normalizeAliases } from './resource-aliases.js';
@@ -222,12 +222,12 @@ export function resolveCommandSource(
 
 export function getVersionCommandsDir(agent: AgentId, version: string): string {
   const home = getVersionHomePath(agent, version);
-  return path.join(home, agentConfigDirName(agent), AGENTS[agent].commandsSubdir);
+  return path.join(home, agentResourceDirName(agent), AGENTS[agent].commandsSubdir);
 }
 
 export function listCommandsInVersionHome(agent: AgentId, version: string): string[] {
   const versionHome = getVersionHomePath(agent, version);
-  const agentDir = path.join(versionHome, agentConfigDirName(agent));
+  const agentDir = path.join(versionHome, agentResourceDirName(agent));
   if (shouldInstallCommandAsSkill(agent, version)) {
     return listCommandSkillsInVersion(agentDir);
   }
@@ -249,7 +249,7 @@ function versionCommandMatches(agent: AgentId, version: string, commandName: str
   if (!fs.existsSync(sourcePath)) return false;
 
   const versionHome = getVersionHomePath(agent, version);
-  const agentDir = path.join(versionHome, agentConfigDirName(agent));
+  const agentDir = path.join(versionHome, agentResourceDirName(agent));
   if (shouldInstallCommandAsSkill(agent, version)) {
     return commandSkillMatches(agentDir, commandName, sourcePath);
   }
@@ -350,7 +350,7 @@ export function removeCommandFromVersion(
   commandName: string
 ): { success: boolean; error?: string } {
   const versionHome = getVersionHomePath(agent, version);
-  const agentDir = path.join(versionHome, agentConfigDirName(agent));
+  const agentDir = path.join(versionHome, agentResourceDirName(agent));
   if (shouldInstallCommandAsSkill(agent, version)) {
     return removeCommandSkillFromVersion(agentDir, commandName);
   }
@@ -396,7 +396,7 @@ export function iterCommandsCapableVersions(filter?: { agent?: AgentId; version?
 export function uninstallCommand(agentId: AgentId, commandName: string): boolean {
   const agent = AGENTS[agentId];
   const home = getEffectiveHome(agentId);
-  const commandsDir = path.join(home, agentConfigDirName(agentId), agent.commandsSubdir);
+  const commandsDir = path.join(home, agentResourceDirName(agentId), agent.commandsSubdir);
   const ext = agent.format === 'toml' ? '.toml' : '.md';
   const targetPath = path.join(commandsDir, `${commandName}${ext}`);
 
@@ -464,7 +464,7 @@ export function listInstalledCommandsWithScope(
   }
 
   const home = options?.home || getEffectiveHome(agentId);
-  const userCommandsDir = path.join(home, agentConfigDirName(agentId), agent.commandsSubdir);
+  const userCommandsDir = path.join(home, agentResourceDirName(agentId), agent.commandsSubdir);
   const userExts = [ext];
   const userCommands = listCommandsFromDir(userCommandsDir, userExts);
   for (const name of userCommands) {

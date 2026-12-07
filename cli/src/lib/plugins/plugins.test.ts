@@ -2168,3 +2168,62 @@ describePlugins('cleanOrphanedPluginSkills across marketplaces (PHNX-2618 shadow
     });
   });
 });
+
+describePlugins('syncPluginToVersion (antigravity plugin layout)', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-test-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it('installs the layout `agy plugin install` produces, with commands as skills', async () => {
+    const root = makePluginRoot(tmpDir, { name: 'code', version: '2.0.0', description: 'Code' });
+    fs.mkdirSync(path.join(root, 'commands'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'commands', 'review.md'), '---\ndescription: Review a diff\n---\nReview it.\n');
+    fs.mkdirSync(path.join(root, 'skills', 'health'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'skills', 'health', 'SKILL.md'), '---\nname: health\ndescription: h\n---\nbody\n');
+    const plugin = makeDiscoveredPlugin(root, { name: 'code', version: '2.0.0', description: 'Code', author: { name: 'Phoenix' } });
+    plugin.commands = ['review'];
+    plugin.skills = ['health'];
+    const versionHome = path.join(tmpDir, 'home');
+
+    const { syncPluginToVersion, isPluginSynced, removePluginFromVersion } = await import('./plugins.js');
+    expect(syncPluginToVersion(plugin, 'antigravity', versionHome).success).toBe(true);
+
+    const dest = path.join(versionHome, '.gemini', 'config', 'plugins', 'code');
+    expect(JSON.parse(fs.readFileSync(path.join(dest, 'plugin.json'), 'utf-8'))).toEqual({
+      name: 'code', version: '2.0.0', description: 'Code', author: 'Phoenix',
+    });
+    expect(fs.existsSync(path.join(dest, 'skills', 'health', 'SKILL.md'))).toBe(true);
+    expect(fs.readFileSync(path.join(dest, 'skills', 'code-cmd-review', 'SKILL.md'), 'utf-8')).toContain('Review it.');
+    expect(fs.existsSync(path.join(dest, 'commands'))).toBe(false);
+    expect(isPluginSynced(plugin, 'antigravity', versionHome)).toBe(true);
+
+    const { describeAntigravityPluginDrift } = await import('../doctor-diff.js');
+    expect(describeAntigravityPluginDrift(plugin, dest)).toBeNull();
+    fs.writeFileSync(path.join(root, 'commands', 'review.md'), '---\ndescription: Review a diff\n---\nReview it twice.\n');
+    expect(describeAntigravityPluginDrift(plugin, dest)).toBe('stale skill: code-cmd-review');
+
+    removePluginFromVersion('code', root, 'antigravity', versionHome);
+    expect(fs.existsSync(dest)).toBe(false);
+  });
+
+  it('leaves a plugin the user installed with agy alone', async () => {
+    const versionHome = path.join(tmpDir, 'home');
+    const own = path.join(versionHome, '.gemini', 'config', 'plugins', 'mine');
+    fs.mkdirSync(own, { recursive: true });
+    fs.writeFileSync(path.join(own, 'plugin.json'), '{"name":"mine"}');
+    const { removePluginFromVersion, syncPluginToVersion } = await import('./plugins.js');
+    removePluginFromVersion('mine', own, 'antigravity', versionHome);
+    expect(fs.existsSync(path.join(own, 'plugin.json'))).toBe(true);
+
+    const root = makePluginRoot(tmpDir, { name: 'mine', version: '9.0.0', description: 'central' });
+    const plugin = makeDiscoveredPlugin(root, { name: 'mine', version: '9.0.0', description: 'central' });
+    expect(syncPluginToVersion(plugin, 'antigravity', versionHome).success).toBe(false);
+    expect(fs.readFileSync(path.join(own, 'plugin.json'), 'utf-8')).toBe('{"name":"mine"}');
+  });
+});

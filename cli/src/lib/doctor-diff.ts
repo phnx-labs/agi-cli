@@ -1,7 +1,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { AGENTS, agentConfigDirName, getMcpConfigPathForHome } from './agents.js';
+import { AGENTS, agentResourceDirName, getMcpConfigPathForHome } from './agents.js';
 import type { AgentId } from './types.js';
 import {
   getProjectAgentsDir,
@@ -28,12 +28,12 @@ import {
   compareVersions,
   declinedResources,
 } from './installations/versions.js';
-import { discoverPlugins, marketplaceSpecForName } from './plugins/plugins.js';
+import { antigravityPluginsDir, discoverPlugins, marketplaceSpecForName } from './plugins/plugins.js';
 import type { DiscoveredPlugin } from './types.js';
 import { pluginInstallDir, repairableManifestFields } from './plugins/plugin-marketplace.js';
 import { markdownToToml } from './convert.js';
 import { listCommandsInVersionHome, getVersionCommandsDir, listPluginCommandNames } from './commands.js';
-import { shouldInstallCommandAsSkill, commandSkillMatches, commandSkillName, skillSourceExists, readSkillSourceCommandMarker } from './command-skills.js';
+import { shouldInstallCommandAsSkill, commandSkillMatches, commandSkillName, skillSourceExists, readSkillSourceCommandMarker, buildCommandSkillContent } from './command-skills.js';
 import { trustedSkillRoots } from './staleness/writers/sources.js';
 import { gooseCommandMatches, gooseCommandsDir } from './goose-commands.js';
 import { supports } from './capabilities.js';
@@ -200,7 +200,7 @@ function diffCommands(agent: AgentId, version: string, cwd: string, excludeProje
   const homeDir = getVersionCommandsDir(agent, version);
   const asSkill = shouldInstallCommandAsSkill(agent, version);
   if (!asSkill && !supports(agent, 'commands', version).ok) return [];
-  const agentDir = path.join(getVersionHomePath(agent, version), agentConfigDirName(agent));
+  const agentDir = path.join(getVersionHomePath(agent, version), agentResourceDirName(agent));
   const installed = new Set(listCommandsInVersionHome(agent, version));
   const layerBases = buildLayerBases(cwd, 'commands', { excludeProject });
 
@@ -445,7 +445,7 @@ function expectedRuleContent(agent: AgentId, name: string, version: string, sour
 function diffRules(agent: AgentId, version: string, cwd: string, excludeProject = false): ResourceDiff[] {
   const agentConfig = AGENTS[agent];
   const versionHome = getVersionHomePath(agent, version);
-  const configDir = path.join(versionHome, agentConfigDirName(agent));
+  const configDir = path.join(versionHome, agentResourceDirName(agent));
   const sourcesByName = listRulesNames(cwd, excludeProject);
 
   const homeFiles = new Set<string>();
@@ -736,6 +736,43 @@ export function describePluginDrift(central: DiscoveredPlugin, mirrorDir: string
   return parts.length ? parts.join(', ') : null;
 }
 
+export function describeAntigravityPluginDrift(central: DiscoveredPlugin, installDir: string): string | null {
+  if (!fs.existsSync(installDir)) return 'mirror missing';
+  const parts: string[] = [];
+  let installedVersion: unknown;
+  try {
+    installedVersion = JSON.parse(fs.readFileSync(path.join(installDir, 'plugin.json'), 'utf-8')).version;
+  } catch {
+    parts.push('invalid manifest');
+  }
+  const cVer = central.manifest.version;
+  if (typeof installedVersion === 'string' && cVer && compareVersions(cVer, installedVersion) > 0) parts.push(`${installedVersion}→${cVer}`);
+
+  const installed = new Set(listPluginSkillDirs(installDir));
+  const centralSkills = listPluginSkillDirs(central.root);
+  const commandSkills = listPluginCommandFiles(central.root).map((c) => ({ command: c, skill: `${central.name}-cmd-${c}` }));
+  const missing = [...centralSkills, ...commandSkills.map((c) => c.skill)].filter((s) => !installed.has(s)).sort();
+  if (missing.length) parts.push(`missing skill${missing.length > 1 ? 's' : ''}: ${missing.join(', ')}`);
+
+  const stale = [
+    ...centralSkills
+      .filter((s) => installed.has(s) && !dirsContentMatch(path.join(central.root, 'skills', s), path.join(installDir, 'skills', s))),
+    ...commandSkills
+      .filter(({ skill }) => installed.has(skill))
+      .filter(({ command, skill }) => {
+        try {
+          const expected = buildCommandSkillContent(skill, path.join(central.root, 'commands', `${command}.md`));
+          return fs.readFileSync(path.join(installDir, 'skills', skill, 'SKILL.md'), 'utf-8') !== expected;
+        } catch {
+          return true;
+        }
+      })
+      .map(({ skill }) => skill),
+  ].sort();
+  if (stale.length) parts.push(`stale skill${stale.length > 1 ? 's' : ''}: ${stale.join(', ')}`);
+  return parts.length ? parts.join(', ') : null;
+}
+
 function diffPlugins(agent: AgentId, version: string, cwd: string): ResourceDiff[] {
   const versionHome = getVersionHomePath(agent, version);
   const synced = new Set(getActuallySyncedResources(agent, version, { cwd }).plugins);
@@ -749,8 +786,10 @@ function diffPlugins(agent: AgentId, version: string, cwd: string): ResourceDiff
       rows.push({ kind: 'plugins', name: p.name, status: 'missing', sourcePath: p.root });
       continue;
     }
-    const mirror = pluginInstallDir(p, marketplaceSpecForName(p.marketplace), agent, versionHome);
-    const detail = describePluginDrift(p, mirror);
+    const mirror = agent === 'antigravity'
+      ? path.join(antigravityPluginsDir(versionHome), p.name)
+      : pluginInstallDir(p, marketplaceSpecForName(p.marketplace), agent, versionHome);
+    const detail = agent === 'antigravity' ? describeAntigravityPluginDrift(p, mirror) : describePluginDrift(p, mirror);
     rows.push({
       kind: 'plugins',
       name: p.name,

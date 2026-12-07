@@ -205,6 +205,21 @@ async function installHermes(opts: InstallOptions): Promise<InstallResult> {
   return { agent: 'hermes', installed: true, configPath };
 }
 
+const ANTIGRAVITY_HOOK_NAME = 'agents-session-tracker';
+
+async function installAntigravity(opts: InstallOptions): Promise<InstallResult> {
+  const configPath = path.join(opts.home ?? os.homedir(), '.gemini', 'config', 'hooks.json');
+  const command = hookCommand('antigravity', opts);
+  if (opts.dryRun) return { agent: 'antigravity', installed: false, configPath };
+  const cfg = await readJson(configPath);
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) {
+    throw new Error(`${configPath} is not a JSON object of named hooks`);
+  }
+  cfg[ANTIGRAVITY_HOOK_NAME] = { SessionStart: [{ type: 'command', command, timeout: 5 }] };
+  await writeJsonAtomic(configPath, cfg);
+  return { agent: 'antigravity', installed: true, configPath };
+}
+
 type HookSupport =
   | { install: (opts: InstallOptions) => Promise<InstallResult> }
   | { unsupported: string };
@@ -218,7 +233,7 @@ const HOOK_SUPPORT: Record<AgentId, HookSupport> = {
   kimi: { install: installKimi },
   hermes: { install: installHermes },
   gemini: { unsupported: 'gemini is hard-deprecated (kept only for parsing old sessions)' },
-  antigravity: { unsupported: 'antigravity has no SessionStart hook event' },
+  antigravity: { install: installAntigravity },
   opencode: { unsupported: 'opencode SessionStart is a generated plugin, not a shell-command hook' },
 };
 
