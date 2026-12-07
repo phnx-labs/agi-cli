@@ -8,7 +8,7 @@ import { getPluginsDir, getTrashPluginsDir, getExtraPluginsDir, getProjectPlugin
 import { IS_WINDOWS, isWindowsAbsolutePath, homeDir } from '../platform/index.js';
 import { assertSafeGitTransport, resolveSnapshotSha } from '../git.js';
 import { listInstalledVersions, getVersionHomePath } from '../installations/store.js';
-import { AGENTS, agentConfigDirName } from '../agents.js';
+import { AGENTS, agentConfigDirName, agentResourceDirName } from '../agents.js';
 import { capableAgents, isCapable } from '../capabilities.js';
 import { shouldInstallCommandAsSkill, installCommandSkillToVersion } from '../command-skills.js';
 import {
@@ -517,6 +517,15 @@ export function syncPluginToVersion(
     return result;
   }
 
+  if (agent === 'antigravity') {
+    const enablePlugin = options.allowExecSurfaces === true || !hasPluginExecSurfaces(inspectPluginCapabilities(plugin.root));
+    if (!enablePlugin) return result;
+    const ok = installAntigravityPlugin(plugin, versionHome);
+    result.success = ok;
+    if (ok) result.skills.push(plugin.name);
+    return result;
+  }
+
   if (agent === 'hermes') {
     const enablePlugin = options.allowExecSurfaces === true || !hasPluginExecSurfaces(inspectPluginCapabilities(plugin.root));
     const ok = installHermesPlugin(plugin, versionHome, enablePlugin);
@@ -577,7 +586,7 @@ export function syncPluginToVersion(
   }
 
   if (options.version && shouldInstallCommandAsSkill(agent, options.version) && plugin.commands.length > 0) {
-    const agentDir = path.join(versionHome, agentConfigDirName(agent));
+    const agentDir = path.join(versionHome, agentResourceDirName(agent));
     const skillSourceDirs = [path.join(agentDir, 'skills')];
     for (const cmd of plugin.commands) {
       const srcPath = path.join(plugin.root, 'commands', `${cmd}.md`);
@@ -657,7 +666,7 @@ function migrateLegacyFlatLayout(
   versionHome: string
 ): void {
   const prefix = `${plugin.name}--`;
-  const agentRoot = path.join(versionHome, agentConfigDirName(agent));
+  const agentRoot = path.join(versionHome, agentResourceDirName(agent));
 
   const skillsDir = path.join(agentRoot, 'skills');
   if (fs.existsSync(skillsDir)) {
@@ -951,6 +960,47 @@ export function removeGoosePlugin(pluginName: string, versionHome: string): bool
 }
 
 
+export function antigravityPluginsDir(versionHome: string): string {
+  return path.join(versionHome, agentResourceDirName('antigravity'), 'plugins');
+}
+
+// agy loads <resourceDir>/plugins/<name> with plugin.json at the root and its
+// commands as skills, the layout `agy plugin install` produces from a Claude plugin.
+export function installAntigravityPlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
+  const destRoot = path.join(antigravityPluginsDir(versionHome), plugin.name);
+  try {
+    fs.rmSync(destRoot, { recursive: true, force: true });
+    fs.cpSync(plugin.root, destRoot, { recursive: true });
+    stripEscapingSymlinks(destRoot, plugin.root);
+    const { name, version, description, author } = plugin.manifest;
+    fs.writeFileSync(
+      path.join(destRoot, PLUGIN_MANIFEST_FILE),
+      JSON.stringify({ name, version, description, ...(author ? { author: typeof author === 'string' ? author : author.name } : {}) }, null, 2) + '\n',
+      'utf-8'
+    );
+    const skillsDir = path.join(destRoot, 'skills');
+    for (const cmd of plugin.commands) {
+      const result = installCommandSkillToVersion(destRoot, `${plugin.name}-cmd-${cmd}`, path.join(plugin.root, 'commands', `${cmd}.md`), [skillsDir]);
+      if (!result.success) return false;
+    }
+    fs.rmSync(path.join(destRoot, 'commands'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(destRoot, '.agents-cli-managed'), `plugin=${plugin.name}\n`, 'utf-8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function isAntigravityPluginInstalled(pluginName: string, versionHome: string): boolean {
+  return fs.existsSync(path.join(antigravityPluginsDir(versionHome), pluginName, '.agents-cli-managed'));
+}
+
+export function removeAntigravityPlugin(pluginName: string, versionHome: string): boolean {
+  if (!isAntigravityPluginInstalled(pluginName, versionHome)) return false;
+  fs.rmSync(path.join(antigravityPluginsDir(versionHome), pluginName), { recursive: true, force: true });
+  return true;
+}
+
 export function hermesPluginsDir(versionHome: string): string {
   return path.join(versionHome, '.hermes', 'plugins');
 }
@@ -1054,6 +1104,9 @@ export function isPluginSynced(
   if (agent === 'goose') {
     return isGoosePluginInstalled(plugin.name, versionHome);
   }
+  if (agent === 'antigravity') {
+    return isAntigravityPluginInstalled(plugin.name, versionHome);
+  }
   if (agent === 'hermes') {
     return isHermesPluginInstalled(plugin.name, versionHome);
   }
@@ -1104,6 +1157,13 @@ export function removePluginFromVersion(
     return result;
   }
 
+  if (agent === 'antigravity') {
+    if (removeAntigravityPlugin(pluginName, versionHome)) {
+      result.skills.push(pluginName);
+    }
+    return result;
+  }
+
   if (agent === 'hermes') {
     if (removeHermesPlugin(pluginName, versionHome)) {
       result.skills.push(pluginName);
@@ -1149,7 +1209,7 @@ function cleanLegacyFlatLayout(
   result: { skills: string[]; commands: string[]; agentDefs: string[]; bin: string[]; hooks: string[]; permissions: number; mcp: number }
 ): void {
   const prefix = `${pluginName}--`;
-  const agentRoot = path.join(versionHome, agentConfigDirName(agent));
+  const agentRoot = path.join(versionHome, agentResourceDirName(agent));
 
   const skillsDir = path.join(agentRoot, 'skills');
   if (fs.existsSync(skillsDir)) {
@@ -1382,7 +1442,7 @@ export function cleanOrphanedPluginSkills(
     }
   }
 
-  const skillsDir = path.join(versionHome, agentConfigDirName(agent), 'skills');
+  const skillsDir = path.join(versionHome, agentResourceDirName(agent), 'skills');
   if (fs.existsSync(skillsDir)) {
     for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -1435,7 +1495,7 @@ export function diffVersionPlugins(agent: AgentId, version: string): VersionPlug
     }
   }
 
-  const skillsDir = path.join(versionHome, agentConfigDirName(agent), 'skills');
+  const skillsDir = path.join(versionHome, agentResourceDirName(agent), 'skills');
   if (fs.existsSync(skillsDir)) {
     for (const entry of fs.readdirSync(skillsDir, { withFileTypes: true })) {
       if (!entry.isDirectory()) continue;
@@ -1471,7 +1531,7 @@ export function removePluginSkillFromVersion(
   skillName: string
 ): { success: boolean; error?: string } {
   const versionHome = getVersionHomePath(agent, version);
-  const skillPath = path.join(versionHome, agentConfigDirName(agent), 'skills', skillName);
+  const skillPath = path.join(versionHome, agentResourceDirName(agent), 'skills', skillName);
 
   if (!fs.existsSync(skillPath)) {
     return { success: true };

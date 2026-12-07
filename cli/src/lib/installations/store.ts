@@ -1,7 +1,7 @@
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
+import { execFile, execFileSync } from 'child_process';
 import { promisify } from 'util';
 import * as yaml from 'yaml';
 import { atomicWriteFileSync, withFileLock } from '../fs-atomic.js';
@@ -9,7 +9,7 @@ import { installationLockTarget, INSTALLATION_LOCK_OPTIONS } from './installatio
 import { getHomeDir, getUserAgentsDir, getVersionsDir, readMeta } from '../state.js';
 import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
 import type { AgentId } from '../types.js';
-import { AGENTS, findInPath } from '../agents.js';
+import { AGENTS, findInPath, isSelfUpdatingAgent } from '../agents.js';
 import { IS_WINDOWS } from '../platform/index.js';
 import { getConfigSymlinkVersion } from './shims.js';
 import { INSTALLATION_RECORD_FILE, INSTALLATION_SCHEMA, type Installation } from './types.js';
@@ -167,6 +167,36 @@ export function recordRelease(installation: Installation, releaseVersion: string
   };
   writeInstallation(next);
   return next;
+}
+
+// A self-updating binary moves on without us; capability gates read releaseVersion, so a
+// record left at the install-time release under-reports what the binary can do. The probe
+// runs only when the binary changed after the record did.
+export function refreshSelfUpdatedRelease(agent: AgentId, label: string): void {
+  if (!isSelfUpdatingAgent(agent)) return;
+  const installation = readInstallation(agent, label);
+  if (!installation) return;
+  const binary = getBinaryPath(agent, label);
+  let binaryMtime: number;
+  try {
+    binaryMtime = fs.statSync(binary).mtimeMs;
+  } catch {
+    return;
+  }
+  if (binaryMtime <= Date.parse(installation.updatedAt)) return;
+  let release: string | undefined;
+  try {
+    const stdout = execFileSync(binary, ['--version'], { timeout: 5000, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
+    release = stdout.match(/(\d+\.\d+\.\d+)/)?.[1];
+  } catch {
+    return;
+  }
+  if (!release) return;
+  if (release === installation.releaseVersion) {
+    writeInstallation({ ...installation, updatedAt: nowIso() });
+  } else {
+    recordRelease(installation, release);
+  }
 }
 
 export function listInstallationLabels(agent: AgentId): string[] {
