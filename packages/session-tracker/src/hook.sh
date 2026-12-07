@@ -85,8 +85,8 @@ esac
 [ -z "$CWD" ] && CWD="$PWD"
 
 AGENT_PID="$PPID"
-if [ -r "/proc/$AGENT_PID/cmdline" ]; then
-  SHELL_ARGV="$(tr '\0' ' ' < "/proc/$AGENT_PID/cmdline" | cut -d' ' -f1,2)"
+if [ "$AGENT" = antigravity ]; then
+  SHELL_ARGV="$(ps -o args= -p "$AGENT_PID" 2>/dev/null | awk '{print $1, $2}')"
   case "$SHELL_ARGV" in
     sh\ -c|dash\ -c|bash\ -c|*/sh\ -c|*/dash\ -c|*/bash\ -c)
       PARENT="$(ps -o ppid= -p "$AGENT_PID" 2>/dev/null | tr -d ' ')"

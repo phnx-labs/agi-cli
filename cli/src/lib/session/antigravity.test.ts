@@ -38,7 +38,7 @@ describe('agy conversation store', () => {
     expect(conversation.dbPath).toBeUndefined();
     expect(conversation.transcriptPath).toContain(`brain/${HEALTH}/.system_generated/logs/transcript.jsonl`);
 
-    const result = readAntigravityMeta(conversation, readAntigravitySummaries(FIXTURE).get(HEALTH))!;
+    const result = readAntigravityMeta(conversation, readAntigravitySummaries(FIXTURE)!.get(HEALTH))!;
     expect(result.meta).toMatchObject({
       id: HEALTH,
       agent: 'antigravity',
@@ -72,7 +72,7 @@ describe('agy conversation store', () => {
     const root = fixtureCopyWithDb(PROBE);
     const conversation = listAntigravityConversations(root).find((c) => c.id === PROBE)!;
     expect(conversation.annotationPath).toBeUndefined();
-    const result = readAntigravityMeta(conversation, readAntigravitySummaries(root).get(PROBE))!;
+    const result = readAntigravityMeta(conversation, readAntigravitySummaries(root)!.get(PROBE))!;
     expect(result.meta).toMatchObject({
       filePath: path.join(root, 'conversations', `${PROBE}.db`),
       label: undefined,
@@ -88,6 +88,13 @@ describe('agy conversation store', () => {
   it('keeps the request when transcript.jsonl truncated its closing tag', () => {
     expect(antigravityUserRequest('<USER_REQUEST>\n/plan You are helping the founder')).toBe('/plan You are helping the founder');
     expect(antigravityUserRequest('<USER_REQUEST>\n/plan Research question M\n<truncated 2667 bytes>\nn strategies</PLAN>\n</ADDITIONAL_METADATA>')).toBe('/plan Research question M');
+  });
+
+  it('reports an unreadable summaries db as unknown, so the scan retries instead of stamping the row final', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-root-'));
+    roots.push(root);
+    fs.writeFileSync(path.join(root, 'conversation_summaries.db'), 'not a sqlite file');
+    expect(readAntigravitySummaries(root)).toBeUndefined();
   });
 
   it('reads the protobuf-text title annotation', () => {
