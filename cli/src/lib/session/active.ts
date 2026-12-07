@@ -1494,7 +1494,7 @@ export async function listTmuxAgentSessions(): Promise<ActiveSession[]> {
   const liveByPane = new Map<string, PidSessionEntry>();
   for (const recorded of listPidSessionEntries()) {
     const e = readPidSessionEntry(recorded.pid);
-    if (!e?.tmuxPane) continue;
+    if (!e?.tmuxPane || e.tmuxSocket !== socket) continue;
     const prev = liveByPane.get(e.tmuxPane);
     if (!prev || e.startedAtMs > prev.startedAtMs) liveByPane.set(e.tmuxPane, e);
   }

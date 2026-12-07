@@ -25,6 +25,7 @@ import { writeSessionActorRecord, writeSessionAliasRecord } from './session/acto
 import { loadHookSessionIndex, resolveHookSessionId } from './session/hook-sessions.js';
 import { sessionIdMarkerLine } from './hosts/session-marker.js';
 import { recordRunName } from './session/run-names.js';
+import { tmuxSocketFromEnv } from './session/provenance.js';
 import { mailboxDir, isValidMailboxId } from './mailbox.js';
 import { composeWin32CommandLine } from './platform/index.js';
 import { isTmuxInstalled } from './tmux/binary.js';
@@ -1174,6 +1175,7 @@ async function runInTmux(options: ExecOptions, executable: string, args: string[
       terminalId: launchIdentityEnv().AGENT_TERMINAL_ID,
       originTerminal: launchOrigin(),
       tmuxPane: pane,
+      tmuxSocket: socket,
       startedAtMs: Date.now(),
     });
     paneLaunchBinding = captureLaunchBinding(panePid, options.env?.AGENT_LAUNCH_ID ?? '');
@@ -1493,6 +1495,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       terminalId: launchIdentityEnv().AGENT_TERMINAL_ID,
       originTerminal: launchOrigin(),
       tmuxPane: process.env.TMUX_PANE,
+      tmuxSocket: tmuxSocketFromEnv(process.env.TMUX),
       startedAtMs: Date.now(),
     });
     const launchBinding = captureLaunchBinding(child.pid, launchId);
