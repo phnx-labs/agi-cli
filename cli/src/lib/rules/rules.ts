@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { AGENTS, ALL_AGENT_IDS, agentConfigDirName } from '../agents.js';
+import { AGENTS, ALL_AGENT_IDS, agentResourceDirName } from '../agents.js';
 import { getResolvedRulesDir, getUserRulesDir, getProjectAgentsDir } from '../state.js';
 import { getEffectiveHome } from '../installations/store.js';
 import type { AgentId } from '../types.js';
@@ -65,7 +65,7 @@ export function getCentralRulesFileName(agentId: AgentId): string {
 
 function getUserConfigDir(agentId: AgentId): string {
   const home = getEffectiveHome(agentId);
-  return path.join(home, agentConfigDirName(agentId));
+  return path.join(home, agentResourceDirName(agentId));
 }
 
 export function getInstructionsPath(agentId: AgentId, scope: InstructionsScope, cwd: string = process.cwd()): string {
@@ -164,7 +164,7 @@ export function listInstalledInstructionsWithScope(
   const agent = AGENTS[agentId];
 
   const home = options?.home || getEffectiveHome(agentId);
-  const userConfigDir = path.join(home, agentConfigDirName(agentId));
+  const userConfigDir = path.join(home, agentResourceDirName(agentId));
   const userPath = path.join(userConfigDir, agent.instructionsFile);
   results.push({
     agentId,

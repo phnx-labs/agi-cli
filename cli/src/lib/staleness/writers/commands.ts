@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentId } from '../../types.js';
-import { AGENTS, MANAGED_AGENT_IDS, agentConfigDirName } from '../../agents.js';
+import { AGENTS, MANAGED_AGENT_IDS, agentResourceDirName } from '../../agents.js';
 import { supports } from '../../capabilities.js';
 import { safeJoin } from '../../paths.js';
 import { markdownToToml } from '../../convert.js';
@@ -29,7 +29,7 @@ function buildCommandsWriter(agent: AgentId): ResourceWriter<string[]> {
     agent,
     write({ version, versionHome, selection }: WriteArgs<string[]>): WriteResult {
       const agentConfig = AGENTS[agent];
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       const commandsAsSkills = shouldInstallCommandAsSkill(agent, version);
       const commandsAlsoAsSkills = shouldAlsoInstallCommandAsSkill(agent, version);
       const supportsCommands = supports(agent, 'commands', version).ok;
@@ -81,7 +81,7 @@ function buildCommandsWriter(agent: AgentId): ResourceWriter<string[]> {
     },
     remove({ versionHome, name }: RemoveArgs): RemoveResult {
       const agentConfig = AGENTS[agent];
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       let removed = false;
 
       if (agentConfig.commandsSubdir) {

@@ -30,11 +30,13 @@ Central `AGENTS.md` maps to agent-specific filenames:
 ```
 ~/.agents/rules/AGENTS.md  ───▶  ~/.claude/CLAUDE.md
                             ───▶  ~/.codex/AGENTS.md
-                            ───▶  ~/.gemini/antigravity-cli/AGENTS.md
+                            ───▶  ~/.gemini/config/AGENTS.md
                             ───▶  ~/.cursor/.cursorrules
                             ───▶  ~/.opencode/AGENTS.md
                             ───▶  ~/.grok/AGENTS.md
 ```
+
+Antigravity has no per-home config: agy reads rules, skills, plugins, hooks and MCP only from the real `~/.gemini/config/`. Each managed antigravity home gets `.gemini/config` linked to that directory, so every sync writes where agy reads, and switching versions or accounts changes nothing there.
 
 Symlinks in `~/.agents/rules/`:
 ```
