@@ -35,7 +35,6 @@ ${slotAwareConfigEnvBash([{ env: 'KIMI_CODE_HOME', rel: ctx.configDirName }], '$
     return [];
   },
 
-
   models: {
     catalog: {
       locate: ({ versionDir }) => locateNodeBinOrPath(versionDir, 'kimi', true),

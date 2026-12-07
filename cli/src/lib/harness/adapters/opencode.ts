@@ -29,7 +29,6 @@ ${slotAwareConfigEnvBash([{ env: 'OPENCODE_CONFIG_DIR', rel: '.config/opencode' 
 `;
   },
 
-
   models: {
     catalog: {
       locate: ({ versionDir }) => locateNodeBinOrPath(versionDir, 'opencode', false),

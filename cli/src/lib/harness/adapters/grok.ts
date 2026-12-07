@@ -27,7 +27,6 @@ ${slotAwareConfigEnvBash([{ env: 'GROK_HOME', rel: '.grok' }], '$VERSION_DIR/hom
 `;
   },
 
-
   models: {
     catalog: {
       locate: ({ version }) => locateGrokBinary(version),
