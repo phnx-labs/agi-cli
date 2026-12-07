@@ -1,0 +1,13 @@
+opencode/big-pickle
+{
+  "id": "big-pickle",
+  "name": "Big Pickle",
+  "status": "active"
+}
+anthropic/claude-sonnet-4-5
+{
+  "id": "claude-sonnet-4-5",
+  "name": "Claude Sonnet 4.5",
+  "status": "deprecated"
+}
+not a model line

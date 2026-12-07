@@ -1,0 +1,2 @@
+[{"slug": "gpt-5.1-codex", "display_name": "GPT-5.1 Codex", "description": "Optimized for coding", "default_reasoning_level": "medium", "supported_reasoning_levels": [{"effort": "low", "description": "Fast"}, {"effort": "medium"}, {"effort": "high", "description": "Deep"}]}]
+padding-between-models{"slug": "gpt-5.1-codex-mini", "display_name": "Codex Mini"}

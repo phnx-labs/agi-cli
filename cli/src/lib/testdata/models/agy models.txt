@@ -1,0 +1,4 @@
+[32mGemini 3 Pro (High)[0m
+Claude Sonnet 4.5 (Thinking)
+not-a-model
+Gemini 3 Pro (High)
