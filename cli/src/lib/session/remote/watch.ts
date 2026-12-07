@@ -52,6 +52,7 @@ export interface SessionWatchRow extends Omit<ActiveSession, 'viewingIn' | 'cont
   rowKey: string;
   sourceDevice: string;
   delivery?: import('../../feed/tab-delivery.js').TabDelivery;
+  prFacts?: import('../../feed/pr-facts.js').PrFact[];
   confirmedProject: string | null;
   previous: boolean;
   resumable: boolean;

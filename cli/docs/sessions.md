@@ -379,6 +379,26 @@ touches the endpoint.
   next change) and `applySessionNames` puts them on the row beside `recap`.
   Codex sessions do not carry them yet: their newer rollouts run commands
   inside `exec` scripts the index scan does not read.
+- On `agents feed watch --json`, a row carries **`prFacts`**, one fact per PR it
+  opened (`pr`, `prs`) or touched (`touchedPrs`), opened first, deduplicated by
+  URL, at most 50, and no field until one is read (`src/lib/feed/pr-facts.ts`):
+  `{ url, number, repo, title, state, isDraft, commits, updatedAtMs, mergedAtMs?,
+  author, headSha?, checks?, checkItems?, mergeable?, reviewDecision?, created }`.
+  `state` is `open | merged | closed`; `commits` is the PR's total commit count;
+  `author` is the GitHub login (`[bot]` appended for a bot). `checks`,
+  `checkItems`, `mergeable` and `reviewDecision` have the same values as the row's
+  `pr` fields. `url` and `repo` are the ones the session recorded, so a PR in a
+  renamed repository keeps its recorded name. `created` is true only for a PR the
+  session's own record says it opened. It is never inferred from `author`, since
+  every agent shares one GitHub identity. The facts are read off the stream: rows go
+  out first, and an `agent.upsert` follows once facts arrive. One GraphQL query
+  reads up to 10 PRs, aliased across repositories (`PR_NODE_FIELDS` plus `mergedAt`,
+  `reviewDecision` and the commit count), sharing the 12-query limit of
+  `agents projects prs`. Facts are cached by lowercased URL: an open PR for
+  `PR_STATUS_TTL_MS` (45 s), a merged or closed one for 6 hours. A PR GitHub cannot
+  resolve (missing, or a repository this token cannot read) has no fact while the
+  rest of its query still lands. A query that fails outright (rate limit, network)
+  keeps the last facts until the next read.
 - A row's **`title` is its one display name**, drawn verbatim by AGI EXT. It is
   never Claude's `<folder>-<n>` placeholder ("agents-92", "agents-1f", matched
   against the row's own cwd so "RUSH-2058" stays) nor the `[host/<device>]`
