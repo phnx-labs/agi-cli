@@ -85,7 +85,7 @@ import { getByokUsageForHarness, hasByokProvider, renderByokBar, type ByokUsageR
 import { renderHarnessDetail } from './harness.js';
 import { confirm } from '@inquirer/prompts';
 import { formatPath, isInteractiveTerminal, isPromptCancelled } from './utils.js';
-import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 
 export const accountColumnLabel = accountDisplayLabel;
 

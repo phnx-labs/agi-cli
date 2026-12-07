@@ -2,16 +2,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as yaml from 'yaml';
 import { getUserAgentsDir } from '../state.js';
-import type { HostEntry } from '../types.js';
+import { isRecord, type HostEntry } from '../types.js';
 import type { IgnoredDeviceEntry } from '../fleet/types.js';
 
 export interface DeviceDoc {
   device: string;
   doc: Record<string, unknown>;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
 export function readAllDeviceDocs(): DeviceDoc[] {

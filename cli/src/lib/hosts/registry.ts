@@ -18,7 +18,7 @@ import {
   resolveInteractiveDevice,
   interactiveUnsetError,
 } from '../devices/interactive-host.js';
-import { localMachineId } from '../session/origin-machine.js';
+import { localMachineId } from '../origin-machine.js';
 
 export { DeviceOffloadUnsupportedError };
 

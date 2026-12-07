@@ -94,6 +94,7 @@ import { teamSpawners, type TeamSpawner } from '../lib/session/db.js';
 import { itemPicker } from '../lib/picker.js';
 import type { AgentProcess } from '../lib/teams/agents.js';
 import { profileExists, readProfile } from '../lib/profiles.js';
+import { identityFileArgs } from '../lib/ssh-exec.js';
 import {
   isPromptCancelled,
   isInteractiveTerminal,
@@ -1641,7 +1642,7 @@ export function registerTeamsCommands(program: Command): void {
         if (!effectiveRepo && (await isGitRepo(process.cwd()))) {
           effectiveRepo = (await getRemoteUrl(process.cwd())) ?? '';
         }
-        hostExtraSshArgs = host.identityFile ? ['-i', host.identityFile, '-o', 'IdentitiesOnly=yes'] : [];
+        hostExtraSshArgs = identityFileArgs(host.identityFile);
         try {
           hostRepoPath = ensureRemoteRepo(hostTarget!, effectiveRepo, team, {
             extraSshArgs: hostExtraSshArgs,
@@ -2302,7 +2303,7 @@ export function registerTeamsCommands(program: Command): void {
       if (agent?.worktreeName && agent?.worktreePath) {
         try {
           if (agent.hostName && agent.hostTarget && agent.repoPath) {
-            const ssh = { extraSshArgs: agent.hostIdentityFile ? ['-i', agent.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [] };
+            const ssh = { extraSshArgs: identityFileArgs(agent.hostIdentityFile) };
             if (remoteWorktreeDirty(agent.hostTarget, agent.worktreePath, ssh)) {
               worktreeKept = true;
             } else {
@@ -2520,7 +2521,7 @@ export function registerTeamsCommands(program: Command): void {
         if (agent?.worktreeName && agent?.worktreePath) {
           try {
             if (agent.hostName && agent.hostTarget && agent.repoPath) {
-              const ssh = { extraSshArgs: agent.hostIdentityFile ? ['-i', agent.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [] };
+              const ssh = { extraSshArgs: identityFileArgs(agent.hostIdentityFile) };
               if (remoteWorktreeDirty(agent.hostTarget, agent.worktreePath, ssh)) {
                 keptWorktrees.push(agent.worktreeName);
               } else {

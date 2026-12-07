@@ -14,7 +14,7 @@ import {
 } from './state.js';
 import { composeRulesFromState } from './rules/compose.js';
 import { COMPILED_HEADER, supportsRulesImports } from './rules/compile.js';
-import { dirsContentMatch, filesContentMatch } from './resource-content-diff.js';
+import { normalizeResourceContent, dirsContentMatch, filesContentMatch } from './resource-content-diff.js';
 import { subagentContentMatches } from './subagents-registry.js';
 import { getMcpServersByName, mcpServerMatches } from './mcp.js';
 import { permissionsGroupMatches, PERMISSIONS_REPRESENTABLE } from './permissions.js';
@@ -113,10 +113,6 @@ interface SourceCandidate {
   layer: SourceLayer;
   path: string;
   alias?: string;
-}
-
-function normalize(content: string): string {
-  return content.replace(/\r\n/g, '\n').trim();
 }
 
 function readSafe(file: string): string | null {
@@ -276,7 +272,7 @@ function diffCommands(agent: AgentId, version: string, cwd: string, excludeProje
       continue;
     }
     const expected = isToml ? markdownToToml(name, sourceContent) : sourceContent;
-    const matches = normalize(installedContent) === normalize(expected);
+    const matches = normalizeResourceContent(installedContent) === normalizeResourceContent(expected);
     rows.push({
       kind: 'commands',
       name,
@@ -378,11 +374,11 @@ function diffHooks(agent: AgentId, version: string, cwd: string, inventory: Reso
     }
     const a = readSafe(src.entry.scriptPath);
     const b = readSafe(installed.path);
-    let matches = a != null && b != null && normalize(a) === normalize(b);
+    let matches = a != null && b != null && normalizeResourceContent(a) === normalizeResourceContent(b);
     if (matches && src.entry.dataFile && installed.detail) {
       const ad = readSafe(src.entry.dataFile);
       const bd = readSafe(installed.detail);
-      matches = ad != null && bd != null && normalize(ad) === normalize(bd);
+      matches = ad != null && bd != null && normalizeResourceContent(ad) === normalizeResourceContent(bd);
     } else if (matches && (!!src.entry.dataFile !== !!installed.detail)) {
       matches = false;
     }
@@ -484,7 +480,7 @@ function diffRules(agent: AgentId, version: string, cwd: string, excludeProject 
     rows.push({
       kind: 'rules',
       name,
-      status: normalize(expected) === normalize(actual) ? 'ok' : 'diff',
+      status: normalizeResourceContent(expected) === normalizeResourceContent(actual) ? 'ok' : 'diff',
       source: src.layer,
       sourcePath: src.path,
       homePath,
@@ -731,7 +727,7 @@ export function describePluginDrift(central: DiscoveredPlugin, mirrorDir: string
     .filter((c) => {
       const a = readSafe(path.join(central.root, 'commands', `${c}.md`));
       const b = readSafe(path.join(mirrorDir, 'commands', `${c}.md`));
-      return a == null || b == null || normalize(a) !== normalize(b);
+      return a == null || b == null || normalizeResourceContent(a) !== normalizeResourceContent(b);
     })
     .sort();
   if (staleSkills.length) parts.push(`stale skill${staleSkills.length > 1 ? 's' : ''}: ${staleSkills.join(', ')}`);

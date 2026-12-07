@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { relayedTo } from './active.js';
 import { SessionProjection } from './projection.js';
-import { toSessionWatchRow, type SessionWatchEnvelope, type SessionWatchRow } from './watch.js';
+import { toSessionWatchRow, type SessionWatchEnvelope, type SessionWatchRow } from './remote/watch.js';
 
 const reset = (scope: string, rows: SessionWatchRow[]): SessionWatchEnvelope => ({ version: 1, type: 'reset', streamId: scope, sequence: 1, capturedAt: 1, scope, rows });
 

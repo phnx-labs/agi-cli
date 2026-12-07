@@ -2,7 +2,7 @@
 import * as path from 'path';
 import chalk from 'chalk';
 import { listResources, type ResolvedResource, type ResourceKind } from './resources.js';
-import { terminalWidth, truncateToWidth, stringWidth } from './session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth } from './text/width.js';
 
 const DRILLABLE_KINDS = [
   'skills',

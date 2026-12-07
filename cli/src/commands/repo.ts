@@ -1,7 +1,6 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
-import { stringWidth, padToWidth } from '../lib/text/width.js';
-import { stripAnsi } from '../lib/session/width.js';
+import { stringWidth, padToWidth, stripAnsi } from '../lib/text/width.js';
 import { interruptibleSpinner } from '../lib/spinner.js';
 import * as fs from 'fs';
 import * as path from 'path';

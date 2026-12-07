@@ -1,5 +1,5 @@
 
-import { stringWidth } from './session/width.js';
+import { stringWidth } from './text/width.js';
 
 export function wrapToWidth(text: string, cols: number, hangingIndent = 0): string[] {
   const indent = Math.max(0, Math.trunc(hangingIndent));

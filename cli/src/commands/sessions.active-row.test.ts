@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { backfillActiveRowsFromMeta } from '../lib/session/active.js';
 import { renderActiveRowLines } from './ps-roster.js';
-import { stringWidth } from '../lib/session/width.js';
+import { stringWidth } from '../lib/text/width.js';
 import type { ActiveSession } from '../lib/session/active.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 

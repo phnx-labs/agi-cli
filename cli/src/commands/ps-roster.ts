@@ -15,8 +15,8 @@ import { enumerateGhosttyTabs, assignGhosttyTabs, type GhosttySurface } from '..
 import { mapPanesToTargets, listClients } from '../lib/tmux/session.js';
 import { resolveViewingIn, viewingInLabel } from '../lib/session/viewing-in.js';
 import { machineId, normalizeHost } from '../lib/session/sync/config.js';
-import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/session/width.js';
-import { formatCompactAge } from '../lib/session/relative-time.js';
+import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/text/width.js';
+import { formatCompactAge } from '../lib/text/relative-time.js';
 import { colorAgent } from '../lib/agents.js';
 import { listBookmarks } from '../lib/session/bookmarks.js';
 import { cleanPreview, formatTodoCompact, isAwaitingUser, shortCwd, signalBadges, statusColor } from '../lib/session/presentation.js';
@@ -413,6 +413,7 @@ export async function renderActiveSessions(
     bookmarksOnly?: boolean;
     statuses?: LiveStatusFilter[];
     includeLead?: boolean;
+    maxAgeMs?: number;
   } = {},
 ): Promise<void> {
   const self = machineId();
@@ -519,6 +520,7 @@ export interface LiveRosterOptions extends LiveStatusFlags {
   project?: string;
   includeLead?: boolean;
   sort?: string;
+  maxAgeMs?: number;
 }
 
 export async function runLiveRoster(options: LiveRosterOptions): Promise<void> {
@@ -555,5 +557,6 @@ export async function runLiveRoster(options: LiveRosterOptions): Promise<void> {
     bookmarksOnly: options.bookmarks === true,
     statuses: liveStatuses,
     includeLead: options.includeLead === true,
+    maxAgeMs: options.maxAgeMs,
   });
 }

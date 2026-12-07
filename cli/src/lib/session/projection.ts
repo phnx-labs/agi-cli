@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { normalizeHost } from '../machine-id.js';
 import type { TabConnection } from '../hosts/session-index.js';
-import type { SessionWatchEnvelope, SessionWatchRow } from './watch.js';
+import type { SessionWatchEnvelope, SessionWatchRow } from './remote/watch.js';
 
 type ObserverTerminal = NonNullable<SessionWatchRow['observerTerminals']>[number];
 

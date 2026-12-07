@@ -4,7 +4,7 @@ import chalk from 'chalk';
 import { loadTask, localLogPath, updateTask, terminalPatch, type HostTask } from './tasks.js';
 import { followHostTask } from './progress.js';
 import { reconcileTask } from './reconcile.js';
-import { sshExecRaw } from '../ssh-exec.js';
+import { sshExecRaw, identityFileArgs } from '../ssh-exec.js';
 import { encodePowershell } from './remote-cmd.js';
 
 interface HostLogResult {
@@ -25,7 +25,7 @@ export async function showHostTaskLog(id: string, follow: boolean, full = false)
       taskId: id,
       echo: true,
       remoteShell: task.remoteShell,
-      extraSshArgs: task.identityFile ? ['-i', task.identityFile, '-o', 'IdentitiesOnly=yes'] : [],
+      extraSshArgs: identityFileArgs(task.identityFile),
     });
     if (code === -1) return { found: true, exitCode: 0 };
     updateTask(id, terminalPatch(code));
@@ -76,7 +76,7 @@ function fetchAndCacheRemoteLog(task: HostTask): Buffer | null {
   const res = sshExecRaw(task.target, command, {
     timeoutMs: 30000,
     multiplex: true,
-    extraSshArgs: task.identityFile ? ['-i', task.identityFile, '-o', 'IdentitiesOnly=yes'] : undefined,
+    extraSshArgs: identityFileArgs(task.identityFile),
   });
   if (res.code !== 0 || res.stdout.length === 0) return null;
   try { fs.writeFileSync(localLogPath(task.id), res.stdout); } catch {  }

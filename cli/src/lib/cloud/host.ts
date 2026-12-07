@@ -12,7 +12,7 @@ import { MissingTargetError, resolveDispatchRepos } from './types.js';
 import type { HostTask } from '../hosts/tasks.js';
 import { listTasks, loadTask, terminalPatch, updateTask } from '../hosts/tasks.js';
 import { readRemoteExit } from '../hosts/reconcile.js';
-import { sshReachable } from '../ssh-exec.js';
+import { sshReachable, identityFileArgs } from '../ssh-exec.js';
 import { fetchProgress } from '../hosts/progress.js';
 import { dispatchPromptToHost, resolveHostRunTarget } from '../hosts/run-target.js';
 import { listAllHosts } from '../hosts/registry.js';
@@ -142,7 +142,7 @@ export class HostCloudProvider implements CloudProvider {
         remoteExit: task.remoteExit,
         taskId: task.id,
         offset,
-        extraSshArgs: task.identityFile ? ['-i', task.identityFile, '-o', 'IdentitiesOnly=yes'] : [],
+        extraSshArgs: identityFileArgs(task.identityFile),
       });
       if (fetched) {
         if (fetched.logChunk.length > 0) {

@@ -11,7 +11,7 @@ import {
 import { listResources } from '../lib/resources.js';
 import { discoverPlugins } from '../lib/plugins/plugins.js';
 import { setHelpSections } from '../lib/help.js';
-import { terminalWidth, truncateToWidth, padToWidth, stringWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, padToWidth, stringWidth } from '../lib/text/width.js';
 
 interface StatsOpts {
   kind?: string;

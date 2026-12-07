@@ -31,7 +31,7 @@ import {
 } from '@phnx-labs/sessions-cli/reader';
 import { formatUsd } from '../lib/pricing/index.js';
 import { formatDuration } from '@phnx-labs/sessions-cli/reader';
-import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { registerMixCommands } from '../lib/analytics/mix-commands.js';
 import { registerPerfSubcommand } from './perf.js';

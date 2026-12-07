@@ -21,7 +21,7 @@ import type { AgentId } from '../types.js';
 import { mapBounded } from '../concurrency.js';
 import { atomicWriteFileSync, ensureLockTarget, withFileLock, withFileLockAsync } from '../fs-atomic.js';
 import { withRefreshLease } from '../refresh-coordinator.js';
-import { padToWidth } from '../session/width.js';
+import { padToWidth } from '../text/width.js';
 import { recordUsagePeaks, usageHistoryPathFor } from './usage-history.js';
 
 const execFileAsync = promisify(execFile);

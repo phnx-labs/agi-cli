@@ -21,6 +21,7 @@ import { loadReminders, pickReminderForSession } from './reminders.js';
 import { readMeta } from './state.js';
 import { machineId } from './machine-id.js';
 import { recordRunAuthOutcome } from './auth-health.js';
+import { isRecord } from './types.js';
 
 export const CLAUDE_STATUSLINE_COMMAND = 'agents __claude-statusline';
 const DELEGATE_FILE = path.join('.agents', 'claude-statusline-delegate');
@@ -47,10 +48,6 @@ interface ClaudeStatusLinePayload {
     five_hour?: { used_percentage?: number; resets_at?: number };
     seven_day?: { used_percentage?: number; resets_at?: number };
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function versionHomeFromEnv(env: NodeJS.ProcessEnv): string | null {

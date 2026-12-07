@@ -12,6 +12,7 @@ import { getEffectiveHome, getVersionHomePath, listInstalledVersions } from '../
 import { listCommandSkillsInVersion } from '../command-skills.js';
 import { pluginSkillDirs, listPluginSkillNames } from '../staleness/writers/sources.js';
 import { emit } from '../feed/events.js';
+import { normalizeResourceContent } from '../resource-content-diff.js';
 
 const HOME = os.homedir();
 
@@ -226,10 +227,6 @@ export function skillExists(agentId: AgentId, skillName: string): boolean {
   return fs.existsSync(agentSkillPath);
 }
 
-function normalizeContent(content: string): string {
-  return content.replace(/\r\n/g, '\n').trim();
-}
-
 function directoriesMatch(dir1: string, dir2: string): boolean {
   if (!fs.existsSync(dir1) || !fs.existsSync(dir2)) {
     return fs.existsSync(dir1) === fs.existsSync(dir2);
@@ -245,7 +242,7 @@ function directoriesMatch(dir1: string, dir2: string): boolean {
     for (const file of files1) {
       const content1 = fs.readFileSync(path.join(dir1, file), 'utf-8');
       const content2 = fs.readFileSync(path.join(dir2, file), 'utf-8');
-      if (normalizeContent(content1) !== normalizeContent(content2)) {
+      if (normalizeResourceContent(content1) !== normalizeResourceContent(content2)) {
         return false;
       }
     }
@@ -328,8 +325,8 @@ function versionSkillMatches(agent: AgentId, version: string, skillName: string)
   if (!fs.existsSync(installedSkillMd) || !fs.existsSync(sourceSkillMd)) return false;
 
   try {
-    if (normalizeContent(fs.readFileSync(installedSkillMd, 'utf-8')) !==
-        normalizeContent(fs.readFileSync(sourceSkillMd, 'utf-8'))) {
+    if (normalizeResourceContent(fs.readFileSync(installedSkillMd, 'utf-8')) !==
+        normalizeResourceContent(fs.readFileSync(sourceSkillMd, 'utf-8'))) {
       return false;
     }
   } catch {

@@ -62,7 +62,7 @@ import {
   isSecretsClientError,
   isSecretsTransportError,
 } from '../lib/secrets-client.js';
-import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/session/width.js';
+import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import { readRepoBehindMarkers, type FetchStatusMarker } from '../lib/auto-pull.js';
 import { detectAgentsBinaryShadows } from '../lib/binary-shadow.js';
 import * as fs from 'fs';

@@ -6,6 +6,7 @@ import { OPEN_PRS_PER_QUERY, PR_HEAD_FIELDS, withOpenPrQuerySlot } from '../gith
 import { isRateLimitError } from '../github/rest.js';
 import { rowRecency } from '../session/remote/watch.js';
 import { PR_STATUS_TTL_MS, checkItemsFrom, checksVerdict } from './pr-status.js';
+import { isRecord } from '../types.js';
 
 export interface PrFact {
   url: string;
@@ -82,7 +83,6 @@ export function withPrFacts<T extends Parameters<typeof prRefsForRow>[0] & { prF
   return rest as T;
 }
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const rec = (v: unknown): Record<string, unknown> => (isRecord(v) ? v : {});
 
 const TRUNCATED_ROLLUP: Record<string, PrFact['checks']> = { SUCCESS: 'passing', FAILURE: 'failing', ERROR: 'failing' };

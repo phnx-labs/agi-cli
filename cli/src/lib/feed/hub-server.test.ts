@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { FeedHub } from './hub.js';
 import { FeedHubServer, streamFeedFromHub, waitForHub, HUB_CLIENT_BACKLOG_LIMIT, HUB_HANDSHAKE_GRACE_MS } from './hub-server.js';
 import { FeedWatchState, type FeedWatchEnvelope } from './envelope.js';
-import type { SessionWatchRow } from '../session/watch.js';
+import type { SessionWatchRow } from '../session/remote/watch.js';
 
 const roots: string[] = [];
 function socketPath(): string {

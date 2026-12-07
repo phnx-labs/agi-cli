@@ -1,5 +1,5 @@
 import chalk from 'chalk';
-import { stringWidth, terminalWidth } from './session/width.js';
+import { stringWidth, terminalWidth } from './text/width.js';
 
 export const GLYPH = {
   live: '●',

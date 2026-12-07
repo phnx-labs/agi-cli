@@ -8,6 +8,7 @@ import { fileURLToPath } from 'url';
 import { detectDevBuild } from './lib/startup/dev-build.js';
 import { configureRootCommand } from './lib/startup/root-command.js';
 import { bootMark } from './lib/boot-profile.js';
+import { compareVersions } from './lib/agent-spec/primitives.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const packageJsonPath = path.join(__dirname, '..', 'package.json');
@@ -149,16 +150,6 @@ program.hook('postAction', (_thisCommand, actionCommand) => {
   } catch {
   }
 });
-
-function compareVersions(a: string, b: string): number {
-  const partsA = a.split('.').map(Number);
-  const partsB = b.split('.').map(Number);
-  for (let i = 0; i < 3; i++) {
-    if (partsA[i] > partsB[i]) return 1;
-    if (partsA[i] < partsB[i]) return -1;
-  }
-  return 0;
-}
 
 async function showWhatsNew(fromVersion: string, toVersion: string): Promise<void> {
   try {

@@ -17,7 +17,7 @@ import {
 } from './sessions-picker.js';
 import { formatTodoCompact } from '../lib/session/presentation.js';
 import { buildSessionPreviewDigest, loadSessionPreviewDigest, relativizeDir } from '../lib/session/preview-digest.js';
-import { stringWidth } from '../lib/session/width.js';
+import { stringWidth } from '../lib/text/width.js';
 import { limitPreviewHeight, pickerPageSize, PREVIEW_MIN_ROWS } from '../lib/picker.js';
 import { machineId } from '../lib/session/sync/config.js';
 import type { SessionEvent, SessionMeta, TodoProgress } from '@phnx-labs/sessions-cli/reader';

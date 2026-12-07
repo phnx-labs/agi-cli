@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { wrapToWidth } from './wrap';
-import { stringWidth } from './session/width';
+import { stringWidth } from './text/width';
 
 describe('wrapToWidth', () => {
   it('wraps on word boundaries at the given width', () => {
