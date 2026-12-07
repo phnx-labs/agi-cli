@@ -235,7 +235,7 @@ See `agents insights perf --help` for the rest of the perf surface
 |-------|--------------|--------|
 | `SessionStart` | Agent session begins | Claude, Codex, Antigravity, Grok, Copilot (`sessionStart`), Goose, Cursor (`sessionStart`), Hermes (`on_session_start`) |
 | `SessionEnd` | Agent session ends | Claude, Grok, Copilot (`sessionEnd`), Goose, Cursor (`sessionEnd`), Hermes (`on_session_end`) |
-| `UserPromptSubmit` | User prompt received before model sees it | Claude, Antigravity, Grok, Copilot (`userPromptSubmitted`), Goose, Cursor (`beforeSubmitPrompt`), Hermes (`pre_llm_call`) |
+| `UserPromptSubmit` | User prompt received before model sees it | Claude, Antigravity (`PreInvocation` with `invocationNum` 0, once per turn), Grok, Copilot (`userPromptSubmitted`), Goose, Cursor (`beforeSubmitPrompt`), Hermes (`pre_llm_call`) |
 | `PreToolUse` | Before a tool call executes | Claude, Codex, Antigravity, Copilot (`preToolUse`), Goose, Cursor (`preToolUse`), Hermes (`pre_tool_call`) |
 | `PostToolUse` | After a tool call completes | Claude, Codex, Antigravity, Copilot (`postToolUse`), Goose, Cursor (`postToolUse`), Hermes (`post_tool_call`) |
 | `SubagentStop` | A subagent finishes | Claude, Cursor (`subagentStop`), Hermes (`subagent_stop`) |

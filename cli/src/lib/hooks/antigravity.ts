@@ -6,6 +6,11 @@ import { getHookShimsDir } from '../state.js';
 export const ANTIGRAVITY_HOOK_ENTRY = 'agents-cli';
 export const ANTIGRAVITY_HOOK_EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop'] as const;
 const TOOL_EVENTS = new Set(['PreToolUse', 'PostToolUse']);
+const NATIVE_EVENTS: Record<string, string> = { UserPromptSubmit: 'PreInvocation' };
+
+export function antigravityNativeEvent(event: string): string {
+  return NATIVE_EVENTS[event] ?? event;
+}
 
 export interface AntigravityPlanHook {
   name: string;
@@ -43,6 +48,7 @@ let raw = '';
 try { raw = fs.readFileSync(0, 'utf-8'); } catch {}
 let payload = {};
 try { payload = JSON.parse(raw) || {}; } catch {}
+if (event === 'UserPromptSubmit' && payload.invocationNum > 0) process.exit(0);
 let plan = [];
 try { plan = JSON.parse(fs.readFileSync(planPath, 'utf-8')).filter((h) => h.event === event); } catch {}
 
@@ -155,7 +161,7 @@ export function writeAntigravityHooks(versionHome: string, plan: AntigravityPlan
     for (const event of events) {
       const timeout = Math.max(...plan.filter((h) => h.event === event).map((h) => h.timeout)) + 5;
       const hook = { type: 'command', command: antigravityDispatchCommand(event), timeout };
-      entry[event] = TOOL_EVENTS.has(event) ? [{ matcher: '*', hooks: [hook] }] : [hook];
+      entry[antigravityNativeEvent(event)] = TOOL_EVENTS.has(event) ? [{ matcher: '*', hooks: [hook] }] : [hook];
     }
     config[ANTIGRAVITY_HOOK_ENTRY] = entry;
   }
@@ -188,7 +194,8 @@ export function readAntigravityWiring(versionHome: string): AntigravityWiring {
   const entry = config[ANTIGRAVITY_HOOK_ENTRY];
   const dispatched = new Set<string>();
   if (entry && typeof entry === 'object') {
-    for (const [event, list] of Object.entries(entry as Record<string, unknown>)) {
+    for (const event of ANTIGRAVITY_HOOK_EVENTS) {
+      const list = (entry as Record<string, unknown>)[antigravityNativeEvent(event)];
       if (!Array.isArray(list)) continue;
       const commands = list.flatMap((item: { command?: unknown; hooks?: Array<{ command?: unknown }> }) =>
         Array.isArray(item?.hooks) ? item.hooks.map((h) => h?.command) : [item?.command]);
