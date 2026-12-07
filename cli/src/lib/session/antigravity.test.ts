@@ -5,6 +5,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 import {
   antigravityTranscriptForDb,
+  antigravityUserRequest,
   listAntigravityConversations,
   parseAntigravityTranscript,
   readAntigravitySummaries,
@@ -81,6 +82,10 @@ describe('agy conversation store', () => {
       messageCount: 4,
     });
     expect(toolEvidenceSourcePath(result.meta.filePath, 'antigravity')).toBe(antigravityTranscriptForDb(result.meta.filePath));
+  });
+
+  it('keeps the request when transcript.jsonl truncated its closing tag', () => {
+    expect(antigravityUserRequest('<USER_REQUEST>\n/plan You are helping the founder')).toBe('/plan You are helping the founder');
   });
 
   it('reads the protobuf-text title annotation', () => {
