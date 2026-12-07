@@ -966,6 +966,10 @@ export function antigravityPluginsDir(versionHome: string): string {
 
 export function installAntigravityPlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
   const destRoot = path.join(antigravityPluginsDir(versionHome), plugin.name);
+  if (fs.existsSync(destRoot) && !isAntigravityPluginInstalled(plugin.name, versionHome)) {
+    process.stderr.write(`agents-cli: skipped plugin '${plugin.name}' for antigravity: ${destRoot} was installed outside agents-cli (agy plugin install); remove it to let agents-cli manage it\n`);
+    return false;
+  }
   try {
     fs.rmSync(destRoot, { recursive: true, force: true });
     fs.cpSync(plugin.root, destRoot, { recursive: true });
@@ -984,7 +988,8 @@ export function installAntigravityPlugin(plugin: DiscoveredPlugin, versionHome: 
     fs.rmSync(path.join(destRoot, 'commands'), { recursive: true, force: true });
     fs.writeFileSync(path.join(destRoot, '.agents-cli-managed'), `plugin=${plugin.name}\n`, 'utf-8');
     return true;
-  } catch {
+  } catch (err) {
+    process.stderr.write(`agents-cli: plugin '${plugin.name}' failed to install for antigravity: ${(err as Error).message}\n`);
     return false;
   }
 }

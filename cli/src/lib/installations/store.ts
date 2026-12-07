@@ -186,10 +186,9 @@ export function refreshSelfUpdatedRelease(agent: AgentId, label: string): void {
     const stdout = execFileSync(binary, ['--version'], { timeout: 5000, encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] });
     release = stdout.match(/(\d+\.\d+\.\d+)/)?.[1];
   } catch {
-    return;
+    release = undefined;
   }
-  if (!release) return;
-  if (release === installation.releaseVersion) {
+  if (!release || release === installation.releaseVersion) {
     writeInstallation({ ...installation, updatedAt: nowIso() });
   } else {
     recordRelease(installation, release);

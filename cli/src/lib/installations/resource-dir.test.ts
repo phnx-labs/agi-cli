@@ -56,10 +56,33 @@ describe('ensureSharedResourceDir', () => {
     ensureSharedResourceDir('antigravity', home);
 
     expect(fs.readFileSync(path.join(cfg, 'antigravity-oauth-token'), 'utf-8')).toBe('token');
+    const shared = path.join(realHome, '.gemini/config');
+    expect(fs.readFileSync(path.join(shared, 'AGENTS.md'), 'utf-8')).toBe('rules');
+    expect(fs.readFileSync(path.join(shared, 'skills/x/SKILL.md'), 'utf-8')).toBe('x');
+    expect(fs.readFileSync(path.join(shared, 'commands/c.md'), 'utf-8')).toBe('c');
     expect(fs.existsSync(path.join(cfg, 'AGENTS.md'))).toBe(false);
     expect(fs.existsSync(path.join(cfg, 'skills'))).toBe(false);
     expect(fs.existsSync(path.join(cfg, 'commands'))).toBe(false);
     expect(JSON.parse(fs.readFileSync(path.join(cfg, 'settings.json'), 'utf-8'))).toEqual({ model: 'keep' });
+  });
+
+  it('keeps the shared copy when both sides have an entry, and never moves through a linked legacy dir', () => {
+    const cfg = path.join(home, '.gemini/antigravity-cli');
+    const central = path.join(tmp, 'central-skills');
+    write(path.join(central, 'mine/SKILL.md'), 'central');
+    write(path.join(realHome, '.gemini/config/skills/keep/SKILL.md'), 'shared');
+    write(path.join(cfg, 'skills/keep/SKILL.md'), 'legacy');
+    write(path.join(realHome, '.gemini/config/AGENTS.md'), 'current');
+    write(path.join(cfg, 'AGENTS.md'), 'old');
+    fs.symlinkSync(central, path.join(cfg, 'commands'));
+
+    ensureSharedResourceDir('antigravity', home);
+
+    expect(fs.readFileSync(path.join(realHome, '.gemini/config/skills/keep/SKILL.md'), 'utf-8')).toBe('shared');
+    expect(fs.readFileSync(path.join(realHome, '.gemini/config/AGENTS.md'), 'utf-8')).toBe('current');
+    expect(fs.readFileSync(path.join(central, 'mine/SKILL.md'), 'utf-8')).toBe('central');
+    expect(fs.existsSync(path.join(cfg, 'commands'))).toBe(false);
+    expect(fs.existsSync(path.join(realHome, '.gemini/config/commands'))).toBe(false);
   });
 
   it('is idempotent and repoints a link that names another directory', () => {
