@@ -1491,13 +1491,16 @@ export async function listTmuxAgentSessions(): Promise<ActiveSession[]> {
     );
   }
 
-  const liveByPane = new Map<string, PidSessionEntry>();
+  const entriesByPane = new Map<string, PidSessionEntry[]>();
   for (const recorded of listPidSessionEntries()) {
     const e = readPidSessionEntry(recorded.pid);
-    if (!e?.tmuxPane || e.tmuxSocket !== socket) continue;
-    const prev = liveByPane.get(e.tmuxPane);
-    if (!prev || e.startedAtMs > prev.startedAtMs) liveByPane.set(e.tmuxPane, e);
+    if (!e?.tmuxPane || (e.tmuxSocket && e.tmuxSocket !== socket)) continue;
+    entriesByPane.set(e.tmuxPane, [...(entriesByPane.get(e.tmuxPane) ?? []), e]);
   }
+  const liveEntryFor = (pane: string, panePid: number): PidSessionEntry | undefined =>
+    (entriesByPane.get(pane) ?? [])
+      .filter((e) => e.tmuxSocket || e.pid === panePid)
+      .reduce<PidSessionEntry | undefined>((best, e) => (!best || e.startedAtMs > best.startedAtMs ? e : best), undefined);
   let hookIndex: HookSessionIndex | undefined;
   const getHookIndex = (): HookSessionIndex => (hookIndex ??= loadHookSessionIndex());
 
@@ -1515,7 +1518,7 @@ export async function listTmuxAgentSessions(): Promise<ActiveSession[]> {
     const curPath = parts.slice(4).join(TMUX_FIELD_SEP);
     if (!pane || !sessName) continue;
     const meta = readSessionMeta(sessName);
-    const liveEntry = liveByPane.get(pane);
+    const liveEntry = liveEntryFor(pane, parseInt(pidRaw, 10));
     let id = resolvePaneIdentity(pane, sessName, meta, liveEntry, getHookIndex, nameToFullId);
     if (!id) continue;
     if (!id.sessionId) {

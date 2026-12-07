@@ -634,6 +634,12 @@ SSH access (§7); rendering sessions that no harness produced.
   lowers the probability of the same bug. `:` is safe because tmux itself
   rewrites `:`/`.` in a session name; the one field that may contain it
   (`pane_current_path`) MUST be queried last (test `active.tmux-clients.test.ts`).
+  Pane ids are numbered per tmux server, so a pid-registry entry MUST NOT claim a
+  pane on the agents socket by `tmuxPane` alone: it matches when its `tmuxSocket`
+  equals that socket, or, when it predates `tmuxSocket`, only when its pid is the
+  pane's own pid. A session in the user's own tmux at `%0` otherwise claimed the
+  agents-socket `%0`, and `agents send` typed into another agent (test
+  `active.tmux-identity.test.ts`).
   Status: `[Drift]` — `lib/tmux/orphan-reap.ts:264` and `lib/tmux/session.ts:341`
   still use tab-separated formats.
   Consumers that read `ActiveStatus` MUST handle `orphaned`/`crashed` rather than
