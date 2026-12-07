@@ -59,9 +59,15 @@ case "$AGENT" in
     CWD="${GROK_WORKSPACE_ROOT:-$PWD}"
     METHOD="hook-env"
     ;;
-  hermes|gemini|antigravity)
+  hermes|gemini)
     SID="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'session_id conversation_id sessionId')"
     CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspace_roots')"
+    ;;
+  antigravity)
+    # agy hook payloads are camelCase protojson; the conversation id is also in the env.
+    SID="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'conversationId')"
+    [ -z "$SID" ] && SID="${ANTIGRAVITY_CONVERSATION_ID:-}"
+    CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspacePaths')"
     ;;
   *)
     exit 0
