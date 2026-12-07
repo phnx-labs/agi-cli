@@ -1,7 +1,7 @@
 import { launchIdentityEnv } from '../launch-identity.js';
 
 import { randomUUID } from 'crypto';
-import { sshExec, sshStream, shellQuote } from '../ssh-exec.js';
+import { sshExec, sshStream, shellQuote, identityFileArgs } from '../ssh-exec.js';
 import type { Host } from './types.js';
 import { hostIdentityArgs, sshTargetFor } from './types.js';
 import { ensureHostReady } from './ready.js';
@@ -121,7 +121,7 @@ function terminateRemoteLaunch(task: HostTask): void {
       `sleep 1; kill -KILL -- -${pid} 2>/dev/null || true; ` +
     `elif kill -0 -- -${pid} 2>/dev/null; then exit 1; fi; ` +
     `rm -f ${task.remoteLog} ${task.remoteExit}`;
-  const result = sshExec(task.target, command, { timeoutMs: 10000, multiplex: true, extraSshArgs: task.identityFile ? ['-i', task.identityFile, '-o', 'IdentitiesOnly=yes'] : undefined });
+  const result = sshExec(task.target, command, { timeoutMs: 10000, multiplex: true, extraSshArgs: identityFileArgs(task.identityFile) });
   if (result.code !== 0) {
     throw new Error(
       `Failed to terminate remote task ${task.id} on ${task.host}: ` +
@@ -176,7 +176,7 @@ export function stopDispatchedTask(task: HostTask): HostTask {
   const command = task.remoteShell === 'powershell'
     ? buildWindowsStopRemoteCommand(task.pid, task.remoteExit)
     : buildStopRemoteCommand(task.pid, task.remoteExit);
-  const result = sshExec(task.target, command, { timeoutMs: 10000, multiplex: true, extraSshArgs: task.identityFile ? ['-i', task.identityFile, '-o', 'IdentitiesOnly=yes'] : undefined });
+  const result = sshExec(task.target, command, { timeoutMs: 10000, multiplex: true, extraSshArgs: identityFileArgs(task.identityFile) });
   if (result.code !== 0) {
     throw new Error(
       `Failed to stop remote task ${task.id} on ${task.host}: ` +

@@ -1,5 +1,5 @@
 
-import { sshExec, sshExecAsync, type SshExecResult } from '../ssh-exec.js';
+import { identityFileArgs, sshExec, sshExecAsync, type SshExecResult } from '../ssh-exec.js';
 import { updateTask, terminalPatch, type HostTask } from './tasks.js';
 import { encodePowershell } from './remote-cmd.js';
 
@@ -27,7 +27,7 @@ function remoteExitSshOpts(timeoutMs: number, identityFile?: string): { timeoutM
   return {
     timeoutMs,
     multiplex: true,
-    extraSshArgs: identityFile ? ['-i', identityFile, '-o', 'IdentitiesOnly=yes'] : undefined,
+    extraSshArgs: identityFileArgs(identityFile),
   };
 }
 
@@ -58,7 +58,7 @@ export function reconcileRunningTasks(tasks: HostTask[]): HostTask[] {
       const probeCommand = reachabilityProbeCommand(t.remoteShell);
       const probe = sshExec(t.target, probeCommand, {
         timeoutMs: 6000,
-        extraSshArgs: t.identityFile ? ['-i', t.identityFile, '-o', 'IdentitiesOnly=yes'] : undefined,
+        extraSshArgs: identityFileArgs(t.identityFile),
       });
       reachable.set(t.target, probe.code === 0);
     }

@@ -16,7 +16,7 @@ import { resolveVersion, isVersionInstalled, verifyInstalledBinaryLaunches } fro
 import { sanitizeProcessEnv } from '../secrets-client.js';
 import { resolveActor, actorEnv } from '../actor.js';
 import { recordRunName } from '../session/run-names.js';
-import { sshExec, shellQuote } from '../ssh-exec.js';
+import { sshExec, shellQuote, identityFileArgs } from '../ssh-exec.js';
 import { resolveHost } from '../hosts/registry.js';
 import { sshTargetFor } from '../hosts/types.js';
 import { dispatchAgentsCommand, terminateDispatchedTask } from '../hosts/dispatch.js';
@@ -695,7 +695,7 @@ export class AgentProcess {
     const delta = pullRemoteLogDelta(this.hostTarget, {
       remoteLog: this.remoteLog,
       offset: this.remoteLogOffset,
-      extraSshArgs: this.hostIdentityFile ? ['-i', this.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [],
+      extraSshArgs: identityFileArgs(this.hostIdentityFile),
     });
     if (delta && delta.bytes.length > 0) {
       const stdoutPath = await this.getStdoutPath();
@@ -741,7 +741,7 @@ export class AgentProcess {
     const res = sshExec(this.hostTarget, remoteLivenessSnippet(this.agentId, this.remoteExit, this.remotePid), {
       timeoutMs: 8000,
       multiplex: true,
-      extraSshArgs: this.hostIdentityFile ? ['-i', this.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [],
+      extraSshArgs: identityFileArgs(this.hostIdentityFile),
     });
     if (res.code === null) return null;
     const trimmed = res.stdout.trim();
@@ -1025,7 +1025,7 @@ export class AgentProcess {
       const res = sshExec(this.hostTarget, probe, {
         timeoutMs: 8000,
         multiplex: true,
-        extraSshArgs: this.hostIdentityFile ? ['-i', this.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [],
+        extraSshArgs: identityFileArgs(this.hostIdentityFile),
       });
       if (res.code === null) return true;
       return res.stdout.trim().endsWith('ALIVE');
@@ -1860,7 +1860,7 @@ export class AgentManager {
         remoteCwd = agent.worktreePath;
       } else {
         const worktreePath = createRemoteWorktree(agent.hostTarget, agent.repoPath, agent.worktreeName, {
-          extraSshArgs: agent.hostIdentityFile ? ['-i', agent.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [],
+          extraSshArgs: identityFileArgs(agent.hostIdentityFile),
         });
         agent.worktreePath = worktreePath;
         remoteCwd = worktreePath;
@@ -1958,7 +1958,7 @@ export class AgentManager {
     const target = sshTargetFor(host);
     const teamMeta = await getTeam(taskName);
     const repoRoot = ensureRemoteRepo(target, teamMeta?.repo ?? '', taskName, {
-      extraSshArgs: host.identityFile ? ['-i', host.identityFile, '-o', 'IdentitiesOnly=yes'] : [],
+      extraSshArgs: identityFileArgs(host.identityFile),
     });
     agent.hostName = host.name;
     agent.hostTarget = target;
@@ -2040,7 +2040,7 @@ export class AgentManager {
       const res = sshExec(target, parts.join('; '), {
         timeoutMs: 12000,
         multiplex: true,
-        extraSshArgs: identityFile ? ['-i', identityFile, '-o', 'IdentitiesOnly=yes'] : [],
+        extraSshArgs: identityFileArgs(identityFile),
       });
       if (res.code === null) continue;
       const snapshots = new Map<string, RemoteLivenessSnapshot>();
@@ -2345,7 +2345,7 @@ export class AgentManager {
           sshExec(agent.hostTarget, `kill -TERM -- -${agent.remotePid} 2>/dev/null`, {
             timeoutMs: 10000,
             multiplex: true,
-            extraSshArgs: agent.hostIdentityFile ? ['-i', agent.hostIdentityFile, '-o', 'IdentitiesOnly=yes'] : [],
+            extraSshArgs: identityFileArgs(agent.hostIdentityFile),
           });
         } catch {
         }
