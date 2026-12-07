@@ -219,7 +219,7 @@ export function prFromNode(node: Record<string, unknown>): { slug: string; pr: P
 let openPrQueriesRunning = 0;
 const openPrQueryWaiters: Array<() => void> = [];
 
-async function withOpenPrQuerySlot<T>(fn: () => Promise<T>): Promise<T> {
+export async function withOpenPrQuerySlot<T>(fn: () => Promise<T>): Promise<T> {
   if (openPrQueriesRunning < OPEN_PR_QUERIES_IN_FLIGHT) openPrQueriesRunning++;
   else await new Promise<void>((handOver) => openPrQueryWaiters.push(handOver));
   try {

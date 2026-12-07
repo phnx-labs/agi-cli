@@ -1,0 +1,306 @@
+{
+  "data": {
+    "r0": {
+      "pr4120": {
+        "number": 4120,
+        "title": "feat(sessions): carry the stop judge's goal read on turnVerdict.goal",
+        "url": "https://github.com/phnx-labs/agi-cli/pull/4120",
+        "isDraft": false,
+        "state": "MERGED",
+        "createdAt": "2026-12-06T12:41:03Z",
+        "updatedAt": "2026-12-06T12:53:00Z",
+        "body": "",
+        "author": {
+          "__typename": "User",
+          "login": "muqsitnawaz",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/13007401?u=30c3da3a7cdc3fd472db8ac77ecc3b9fd09cff2c&v=4"
+        },
+        "repository": {
+          "nameWithOwner": "phnx-labs/agi-cli"
+        },
+        "headRefName": "feat/turn-verdict-goal",
+        "baseRefName": "main",
+        "headRefOid": "da721cf3735d0a428ef457d80ffbe5265f05ee21",
+        "mergeable": "UNKNOWN",
+        "mergeStateStatus": "UNKNOWN",
+        "autoMergeRequest": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (actions)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651350915/job/146087904727"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "gitleaks",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651353448/job/146087909910"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "test",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651353655/job/146087911438"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (javascript-typescript)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651350915/job/146087904530"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (python)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651350915/job/146087904729"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "warm-dep-cache",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651353655/job/146087912574"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "windows",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47651353655/job/146087959057"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/runs/146088062423"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "mergedAt": "2026-12-06T12:52:58Z",
+        "reviewDecision": "REVIEW_REQUIRED",
+        "allCommits": {
+          "totalCount": 3
+        }
+      },
+      "pr4098": {
+        "number": 4098,
+        "title": "fix(rotation): stop balanced from starving accounts with stale usage",
+        "url": "https://github.com/phnx-labs/agi-cli/pull/4098",
+        "isDraft": false,
+        "state": "OPEN",
+        "createdAt": "2026-12-04T02:17:29Z",
+        "updatedAt": "2026-12-04T06:04:34Z",
+        "body": "",
+        "author": {
+          "__typename": "User",
+          "login": "taylorg009",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/225908163?u=9594d688b0c4f23ee49b1ebdc460f6888240ba38&v=4"
+        },
+        "repository": {
+          "nameWithOwner": "phnx-labs/agi-cli"
+        },
+        "headRefName": "fix/balanced-stale-starvation",
+        "baseRefName": "main",
+        "headRefOid": "a237b1ac1ca73acb938eb360a4ee2ba313991b6c",
+        "mergeable": "MERGEABLE",
+        "mergeStateStatus": "CLEAN",
+        "autoMergeRequest": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (actions)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278516347/job/144858087856"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "gitleaks",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278522529/job/144858101721"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "test",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278522541/job/144858101989"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (javascript-typescript)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278516347/job/144858088196"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (python)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278516347/job/144858088280"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "warm-dep-cache",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278522541/job/144858103852"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "windows",
+                        "status": "COMPLETED",
+                        "conclusion": "SKIPPED",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/actions/runs/47278522541/job/144858104375"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-cli/runs/144858273257"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "mergedAt": null,
+        "reviewDecision": "REVIEW_REQUIRED",
+        "allCommits": {
+          "totalCount": 2
+        }
+      },
+      "pr999999": null
+    },
+    "r1": {
+      "pr248": {
+        "number": 248,
+        "title": "docs(changelog): the goal chip needs agents-cli 1.23.72",
+        "url": "https://github.com/phnx-labs/agi-ext/pull/248",
+        "isDraft": false,
+        "state": "MERGED",
+        "createdAt": "2026-12-06T12:55:13Z",
+        "updatedAt": "2026-12-06T12:55:18Z",
+        "body": "",
+        "author": {
+          "__typename": "User",
+          "login": "muqsitnawaz",
+          "avatarUrl": "https://avatars.githubusercontent.com/u/13007401?u=30c3da3a7cdc3fd472db8ac77ecc3b9fd09cff2c&v=4"
+        },
+        "repository": {
+          "nameWithOwner": "phnx-labs/agi-ext"
+        },
+        "headRefName": "docs/goal-chip-cli-version",
+        "baseRefName": "main",
+        "headRefOid": "6544dfb06e0ba2c5e8582844efd48bdfe57c1651",
+        "mergeable": "UNKNOWN",
+        "mergeStateStatus": "UNKNOWN",
+        "autoMergeRequest": null,
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "statusCheckRollup": {
+                  "state": "SUCCESS",
+                  "contexts": {
+                    "pageInfo": {
+                      "hasNextPage": false
+                    },
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "Analyze (javascript-typescript)",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-ext/actions/runs/47651949463/job/146089785740"
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "CodeQL",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://github.com/phnx-labs/agi-ext/runs/146090128185"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "mergedAt": "2026-12-06T12:55:16Z",
+        "reviewDecision": "REVIEW_REQUIRED",
+        "allCommits": {
+          "totalCount": 1
+        }
+      }
+    },
+    "r2": null
+  },
+  "errors": [
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "r2"
+      ],
+      "locations": [
+        {
+          "line": 54,
+          "column": 3
+        }
+      ],
+      "message": "Could not resolve to a Repository with the name 'phnx-labs/no-such-private-repo'."
+    },
+    {
+      "type": "NOT_FOUND",
+      "path": [
+        "r0",
+        "pr999999"
+      ],
+      "locations": [
+        {
+          "line": 27,
+          "column": 5
+        }
+      ],
+      "message": "Could not resolve to a PullRequest with the number of 999999."
+    }
+  ]
+}

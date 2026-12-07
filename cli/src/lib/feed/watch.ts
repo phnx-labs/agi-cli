@@ -27,6 +27,7 @@ import { FeedHub } from './hub.js';
 import { getCachedToolSetup, subscribeToolSetup, type ToolSetupRow } from '../setup-tool-status.js';
 import { PR_STATUS_TTL_MS, readPullRequestStatus, withPullRequestStatus, type PullRequestStatus } from './pr-status.js';
 import type { GhExec } from '../github/pr-mergeable.js';
+import { refreshPrFacts, withPrFacts } from './pr-facts.js';
 export { FeedWatchState, type FeedWatchEnvelope, type FeedWatchPayload } from './envelope.js';
 
 export class FeedSessionProjection {
@@ -188,7 +189,7 @@ function withDelivery(agent: SessionWatchRow): SessionWatchRow {
 
 async function projectAgent(agent: SessionWatchRow, gh?: GhExec): Promise<{ agent: SessionWatchRow; attention: AttentionItem | undefined }> {
   const pullRequest = await pullRequestFor(agent, gh);
-  return { agent: withDelivery(withPullRequestStatus(agent, pullRequest)), attention: attentionFor(agent, pullRequest) };
+  return { agent: withPrFacts(withDelivery(withPullRequestStatus(agent, pullRequest))), attention: attentionFor(agent, pullRequest) };
 }
 
 export async function projectSessionEnvelope(event: SessionWatchEnvelope, state: FeedWatchState, gh?: GhExec, tools: ToolRow[] = [], setup: ToolSetupRow[] = []): Promise<FeedWatchEnvelope[]> {
@@ -258,11 +259,16 @@ export async function watchLocalFeed(options: WatchLocalFeedOptions): Promise<vo
   const attention = new Map<string, string>();
   const prStatus = new Map<string, string>();
   let pending = Promise.resolve();
+  const projectedKey = (agent: SessionWatchRow) => JSON.stringify({ pr: agent.pr, delivery: agent.delivery, prFacts: agent.prFacts });
+  const readPrFacts = () => {
+    refreshPrFacts(agents.values(), { gh: options.gh }).then((changed) => { if (changed) attentionDirty = true; }, () => {});
+  };
   const reconcileRows = async () => {
+    readPrFacts();
     for (const [rowKey, raw] of agents) {
       const { agent, attention: item } = await projectAgent(raw, options.gh);
-      const nextProjected = agent.pr || agent.delivery || prStatus.has(rowKey)
-        ? JSON.stringify({ pr: agent.pr, delivery: agent.delivery })
+      const nextProjected = agent.pr || agent.delivery || agent.prFacts || prStatus.has(rowKey)
+        ? projectedKey(agent)
         : '';
       if (nextProjected && prStatus.get(rowKey) !== nextProjected) {
         prStatus.set(rowKey, nextProjected);
@@ -323,18 +329,19 @@ export async function watchLocalFeed(options: WatchLocalFeedOptions): Promise<vo
         for (const row of event.rows) agents.set(row.rowKey, row);
       } else if (event.type === 'upsert') agents.set(event.rowKey, event.row);
       else if (event.type === 'remove') { agents.delete(event.rowKey); attention.delete(event.rowKey); prStatus.delete(event.rowKey); }
+      if (event.type === 'reset' || event.type === 'upsert') readPrFacts();
       pending = pending.then(() => span('feed.sessions.project', () => projectSessionEnvelope(event, state, options.gh, toolRows, setupRows), () => ({ type: event.type }))).then((events) => {
         for (const projected of events) {
           if (projected.type === 'reset') {
             attention.clear();
             prStatus.clear();
-            for (const row of projected.agents) { attention.set(row.rowKey, ''); if (row.pr) prStatus.set(row.rowKey, JSON.stringify(row.pr)); }
+            for (const row of projected.agents) { attention.set(row.rowKey, ''); if (row.pr || row.delivery || row.prFacts) prStatus.set(row.rowKey, projectedKey(row)); }
             for (const item of projected.attention) {
               const row = projected.agents.find((agent) => agent.sessionId === item.sessionId);
               if (row) attention.set(row.rowKey, JSON.stringify(item));
             }
           } else if (projected.type === 'agent.upsert') {
-            if (projected.agent.pr) prStatus.set(projected.rowKey, JSON.stringify(projected.agent.pr));
+            if (projected.agent.pr || projected.agent.delivery || projected.agent.prFacts) prStatus.set(projected.rowKey, projectedKey(projected.agent));
           } else if (projected.type === 'attention.upsert') attention.set(projected.rowKey, JSON.stringify(projected.attention));
           else if (projected.type === 'attention.remove') attention.set(projected.rowKey, '');
           options.emit(projected);
