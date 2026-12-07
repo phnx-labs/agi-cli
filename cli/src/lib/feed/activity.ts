@@ -338,13 +338,12 @@ export function readSessionActivity(sessionId: string, root?: string, maxBytes =
   return structuredClone(readActivityTail(activityPath(dir, sessionId), maxBytes).events ?? []);
 }
 
-export function latestSessionPost(sessionId: string, root?: string): ActivityEvent | undefined {
+const SESSION_POSTS_LIMIT = 20;
+
+export function sessionPosts(sessionId: string, root?: string, limit = SESSION_POSTS_LIMIT): ActivityEvent[] {
   const events = readActivityTail(activityPath(root ?? getActivityDir(), sessionId), ACTIVITY_TAIL_BYTES).events ?? [];
-  for (let i = events.length - 1; i >= 0; i--) {
-    const e = events[i];
-    if ((e.event === 'status.posted' || e.event === 'status.blocked') && e.title && Number.isFinite(Date.parse(e.ts))) return structuredClone(e);
-  }
-  return undefined;
+  const posts = events.filter(e => (e.event === 'status.posted' || e.event === 'status.blocked') && e.title && Number.isFinite(Date.parse(e.ts)));
+  return structuredClone(posts.slice(-limit));
 }
 
 function listActivitySessions(root?: string): string[] {
