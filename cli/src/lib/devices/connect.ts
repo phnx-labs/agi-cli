@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { assertValidSshTarget, controlOpts, shellQuote } from '../ssh-exec.js';
+import { assertValidSshTarget, controlOpts, identityFileArgs, shellQuote } from '../ssh-exec.js';
 import { resolveActor, actorEnv } from '../actor.js';
 import { getCliLaunch } from '../cli-entry.js';
 import { encodePwshBase64, pwshLiteral, pwshNativeExecStatements } from '../pwsh.js';
@@ -161,9 +161,7 @@ interface SshHostKeyOptions {
 
 export function deviceIdentityArgs(device: DeviceProfile): string[] {
   const resolved = resolveDeviceProfile(device);
-  return resolved.auth?.method === 'key' && resolved.auth.identityFile
-    ? ['-i', resolved.auth.identityFile, '-o', 'IdentitiesOnly=yes']
-    : [];
+  return identityFileArgs(resolved.auth?.method === 'key' ? resolved.auth.identityFile : undefined);
 }
 
 export function buildSshInvocation(

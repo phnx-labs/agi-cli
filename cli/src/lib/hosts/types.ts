@@ -1,5 +1,6 @@
 
 import type { HostEntry } from '../types.js';
+import { identityFileArgs } from '../ssh-exec.js';
 
 export type HostProviderId = 'local' | 'devices';
 
@@ -51,5 +52,5 @@ export function sshTargetFor(host: Host): string {
 }
 
 export function hostIdentityArgs(host: Host): string[] {
-  return host.identityFile ? ['-i', host.identityFile, '-o', 'IdentitiesOnly=yes'] : [];
+  return identityFileArgs(host.identityFile);
 }
