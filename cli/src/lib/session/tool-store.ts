@@ -38,7 +38,7 @@ export function toolEvidenceSourcePath(filePath: string, agent: string): string 
   }
   if (agent === 'antigravity' && filePath.endsWith('.db')) {
     const transcript = antigravityTranscriptForDb(filePath);
-    if (fs.existsSync(transcript)) return transcript;
+    if (transcript) return transcript;
   }
   return filePath;
 }
