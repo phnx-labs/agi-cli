@@ -145,6 +145,7 @@ describe.skipIf(tmuxSkip)('listTmuxAgentSessions forwards terminalId (RUSH-2192)
       terminalId: TERMINAL_ID,
       launchId: 'LID-mid2-test-rush2192',
       tmuxPane: paneId,
+      tmuxSocket: socket,
       cwd: tempDir,
     });
   });
@@ -163,6 +164,27 @@ describe.skipIf(tmuxSkip)('listTmuxAgentSessions forwards terminalId (RUSH-2192)
     expect(mine!.terminalId).toBe(TERMINAL_ID);
     expect(mine!.kind).toBe('grok');
     expect(mine!.host).toBe('tmux');
+  });
+
+  it('ignores a newer entry for the same pane id on a different tmux server', async () => {
+    writePidSessionEntry({
+      pid: process.pid,
+      agent: 'claude',
+      sessionId: '0d9d761a-0000-0000-0000-000000000000',
+      startedAtMs: Date.now(),
+      terminalId: 'FOREIGN-SERVER',
+      tmuxPane: paneId,
+      tmuxSocket: path.join(tempDir, 'other.sock'),
+      cwd: tempDir,
+    });
+    try {
+      const rows = await listTmuxAgentSessions();
+      const mine = rows.find((r) => r.kind === 'grok');
+      expect(mine?.terminalId).toBe(TERMINAL_ID);
+      expect(rows.some((r) => r.terminalId === 'FOREIGN-SERVER')).toBe(false);
+    } finally {
+      prunePidSessionRegistry((pid) => pid !== process.pid);
+    }
   });
 });
 

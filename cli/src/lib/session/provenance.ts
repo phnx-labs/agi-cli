@@ -87,6 +87,10 @@ export function parseSshConnection(value: string): SshOrigin | undefined {
   return { clientIp: parts[0], clientPort, serverIp: parts[2], serverPort };
 }
 
+export function tmuxSocketFromEnv(tmux: string | undefined): string | undefined {
+  return tmux?.split(',')[0] || undefined;
+}
+
 export function deriveProvenance(env: Record<string, string>, hostname: string): SessionProvenance {
   const ssh = env.SSH_CONNECTION ? parseSshConnection(env.SSH_CONNECTION) : undefined;
 
@@ -94,7 +98,7 @@ export function deriveProvenance(env: Record<string, string>, hostname: string):
   if (env.TMUX) {
     mux = {
       kind: 'tmux',
-      socket: env.TMUX.split(',')[0] || undefined,
+      socket: tmuxSocketFromEnv(env.TMUX),
       pane: env.TMUX_PANE || undefined,
     };
   } else if (env.STY) {
