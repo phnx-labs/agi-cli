@@ -1710,6 +1710,19 @@ API key; kimi and antigravity have no portable credential and log in per box
 onboarding verb across all of them — headed devices only; workers are provisioned
 automatically from the minted credential.
 
+**Per-harness behavior lives on the harness adapter, not in its consumers.** The
+`AGENTS` table holds declarative per-harness data; behavior (functions) lives on the
+`HarnessAdapter` for that id in [`src/lib/harness/adapters/`](src/lib/harness/adapters),
+registered in [`harness/index.ts`](src/lib/harness/index.ts) and looked up with
+`resolveHarnessAdapter(id)`. A harness with no adapter gets the empty default. Model
+support is the adapter's `models` hook ([`harness/models.ts`](src/lib/harness/models.ts)):
+`catalog.locate`/`catalog.extract` (where the model list comes from and how to parse
+it), `nativeConfig` (which file holds the native `model` key, default
+`<configDir>/settings.json`), `readSelectedModel`, and `reasoningFlags`.
+[`models.ts`](src/lib/models.ts) only caches and dispatches, so a new harness adds an
+adapter instead of a `models.ts` branch. [`models.harness.test.ts`](src/lib/models.harness.test.ts)
+pins the result for every `AgentId`.
+
 ### Codex's Linux sandbox needs unprivileged user namespaces (PHNX-3285)
 
 Codex ≥0.146 is the **only** harness that sandboxes its own tool calls on Linux

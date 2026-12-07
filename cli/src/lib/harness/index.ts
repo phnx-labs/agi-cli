@@ -7,6 +7,9 @@ import { museAdapter } from './adapters/muse.js';
 import { cursorAdapter } from './adapters/cursor.js';
 import { grokAdapter } from './adapters/grok.js';
 import { opencodeAdapter } from './adapters/opencode.js';
+import { openclawAdapter } from './adapters/openclaw.js';
+import { antigravityAdapter } from './adapters/antigravity.js';
+import { droidAdapter } from './adapters/droid.js';
 
 for (const adapter of [
   claudeAdapter,
@@ -17,6 +20,9 @@ for (const adapter of [
   cursorAdapter,
   grokAdapter,
   opencodeAdapter,
+  openclawAdapter,
+  antigravityAdapter,
+  droidAdapter,
 ]) {
   registerHarnessAdapter(adapter);
 }

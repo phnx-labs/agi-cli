@@ -1,5 +1,6 @@
 import type { AgentId, Mode } from '../types.js';
 import type { ConfiguredDeviceRole } from '../device-config.js';
+import type { HarnessModelHooks } from './models.js';
 
 export interface ExecConfigEnvCtx {
   agent: AgentId;
@@ -37,6 +38,8 @@ export interface HarnessAdapter {
   execPreModeArgs?(ctx: ExecLaunchArgsCtx): string[] | undefined;
 
   execModeArgs?(ctx: ExecLaunchArgsCtx): string[] | undefined;
+
+  models?: HarnessModelHooks;
 }
 
 export const CONFIG_DIR_ENV_KEYS = [

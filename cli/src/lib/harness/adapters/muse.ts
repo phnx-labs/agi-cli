@@ -1,6 +1,7 @@
 import * as path from 'path';
 import type { HarnessAdapter } from '../adapter.js';
 import { stripForeignConfigDir, slotAwareConfigEnvBash } from '../adapter.js';
+import { locateOnPath } from '../models.js';
 
 export const museAdapter: HarnessAdapter = {
   id: 'muse',
@@ -25,5 +26,27 @@ export const museAdapter: HarnessAdapter = {
 # yield to it — see slotAwareConfigEnvBash.
 ${slotAwareConfigEnvBash([{ env: 'XDG_CONFIG_HOME', rel: '.config' }, { env: 'XDG_DATA_HOME', rel: '.local/share' }], '$VERSION_DIR/home')}
 `;
+  },
+
+
+  models: {
+    catalog: {
+      locate: () => locateOnPath('muse'),
+      extract: () => ({
+        models: [
+          { id: 'muse-spark-1.2', displayName: 'Muse Spark 1.2', isDefault: true },
+          { id: 'muse-spark-1.1', displayName: 'Muse Spark 1.1' },
+          { id: 'muse-spark-1.2-contributor', displayName: 'Muse Spark 1.2 Contributor' },
+        ],
+        aliases: {
+          spark: 'muse-spark-1.2',
+          'spark-1.2': 'muse-spark-1.2',
+          'spark-1.1': 'muse-spark-1.1',
+          contributor: 'muse-spark-1.2-contributor',
+          default: 'muse-spark-1.2',
+        },
+      }),
+    },
+    reasoningFlags: (level) => (level === 'auto' ? [] : ['--reasoning-effort', level === 'max' ? 'ultra' : level]),
   },
 };
