@@ -13,6 +13,7 @@ import { supports, explainSkip, capableAgents } from '../capabilities.js';
 import { getAgentsDir, getHooksDir as getSystemHooksDir, getUserHooksDir, getUserAgentsDir, getSystemAgentsDir, getProjectAgentsDir, getTrashHooksDir, getEnabledExtraRepos, getResolvedRulesDir, getUserRulesDir, getPerfDir, getHistoryDir } from '../state.js';
 import { collectSubruleHooksFromState } from '../rules/compose.js';
 import { codexShortKey, resolveCodexHome } from '../codex-home.js';
+import { normalizeResourceContent } from '../resource-content-diff.js';
 
 function getCentralHooksDir(): string { return getUserHooksDir(); }
 
@@ -473,10 +474,6 @@ function copyHook(entry: HookEntry, targetDir: string): void {
     const dataTarget = path.join(targetDir, path.basename(entry.dataFile));
     fs.copyFileSync(entry.dataFile, dataTarget);
   }
-}
-
-function normalizeContent(content: string): string {
-  return content.replace(/\r\n/g, '\n').trim();
 }
 
 export function getHooksDirInHome(agentId: AgentId, home: string): string {
@@ -983,14 +980,14 @@ function versionHookMatches(agent: AgentId, version: string, hookName: string): 
   if (!installed) return false;
 
   try {
-    if (normalizeContent(fs.readFileSync(installed.scriptPath, 'utf-8')) !==
-        normalizeContent(fs.readFileSync(central.scriptPath, 'utf-8'))) {
+    if (normalizeResourceContent(fs.readFileSync(installed.scriptPath, 'utf-8')) !==
+        normalizeResourceContent(fs.readFileSync(central.scriptPath, 'utf-8'))) {
       return false;
     }
     if (!!installed.dataFile !== !!central.dataFile) return false;
     if (installed.dataFile && central.dataFile) {
-      if (normalizeContent(fs.readFileSync(installed.dataFile, 'utf-8')) !==
-          normalizeContent(fs.readFileSync(central.dataFile, 'utf-8'))) {
+      if (normalizeResourceContent(fs.readFileSync(installed.dataFile, 'utf-8')) !==
+          normalizeResourceContent(fs.readFileSync(central.dataFile, 'utf-8'))) {
         return false;
       }
     }
