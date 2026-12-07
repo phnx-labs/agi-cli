@@ -2217,8 +2217,13 @@ describePlugins('syncPluginToVersion (antigravity plugin layout)', () => {
     const own = path.join(versionHome, '.gemini', 'config', 'plugins', 'mine');
     fs.mkdirSync(own, { recursive: true });
     fs.writeFileSync(path.join(own, 'plugin.json'), '{"name":"mine"}');
-    const { removePluginFromVersion } = await import('./plugins.js');
+    const { removePluginFromVersion, syncPluginToVersion } = await import('./plugins.js');
     removePluginFromVersion('mine', own, 'antigravity', versionHome);
     expect(fs.existsSync(path.join(own, 'plugin.json'))).toBe(true);
+
+    const root = makePluginRoot(tmpDir, { name: 'mine', version: '9.0.0', description: 'central' });
+    const plugin = makeDiscoveredPlugin(root, { name: 'mine', version: '9.0.0', description: 'central' });
+    expect(syncPluginToVersion(plugin, 'antigravity', versionHome).success).toBe(false);
+    expect(fs.readFileSync(path.join(own, 'plugin.json'), 'utf-8')).toBe('{"name":"mine"}');
   });
 });
