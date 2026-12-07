@@ -42,6 +42,13 @@ interface PsOptions {
   interactive?: boolean;
   bookmarks?: boolean;
   includeLead?: boolean;
+  maxAge?: string;
+}
+
+export function maxAgeMs(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new Error(`--max-age takes whole seconds, got '${value}'`);
+  return Number(value) * 1000;
 }
 
 export function statusFlags(values: string[] | undefined): LiveStatusFlags {
@@ -74,7 +81,8 @@ export function registerPsCommand(program: Command): void {
     .option('--status <state...>', `Only these live states: ${PS_STATUSES.join(', ')} (repeatable or comma-separated)`)
     .option('--bookmarks', 'Only bookmarked sessions (bookmark one with `sessions bookmark <id>`)')
     .option('--no-interactive', 'Print the roster instead of opening the picker on a TTY')
-    .option('--include-lead', 'Also list project Lead sessions (agents lead), which are hidden by default');
+    .option('--include-lead', 'Also list project Lead sessions (agents lead), which are hidden by default')
+    .option('--max-age <seconds>', 'Accept a roster gathered up to this long ago instead of gathering one (default: 15)');
 
   setHelpSections(ps, {
     examples: `
@@ -118,8 +126,10 @@ export function registerPsCommand(program: Command): void {
 
   ps.action(async (opts: PsOptions) => {
     let flags: LiveStatusFlags;
+    let maxAge: number | undefined;
     try {
       flags = statusFlags(opts.status);
+      maxAge = maxAgeMs(opts.maxAge);
     } catch (err) {
       console.error(chalk.red((err as Error).message));
       process.exitCode = 2;
@@ -133,6 +143,7 @@ export function registerPsCommand(program: Command): void {
       interactive: opts.interactive,
       bookmarks: opts.bookmarks,
       includeLead: opts.includeLead,
+      maxAgeMs: maxAge,
     });
   });
 

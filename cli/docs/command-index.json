@@ -11107,6 +11107,15 @@
           "negate": false
         },
         {
+          "flags": "--max-age <seconds>",
+          "description": "Accept a roster gathered up to this long ago instead of gathering one (default: 15)",
+          "long": "--max-age",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "-h, --help",
           "description": "Show help",
           "short": "-h",
