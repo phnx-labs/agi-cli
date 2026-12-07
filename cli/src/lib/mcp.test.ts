@@ -461,6 +461,30 @@ describe('installMcpServers project-level config', () => {
   });
 });
 
+describe('writeMcpConfig Antigravity format', () => {
+  it('keeps headers on a remote server, the shape `agy mcp add --header` writes', () => {
+    const home = makeTempHome();
+    const configPath = path.join(home, '.gemini', 'config', 'mcp_config.json');
+    const moduleUrl = pathToFileURL(path.resolve('dist/lib/mcp.js')).href;
+
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { writeMcpConfig } from ${JSON.stringify(moduleUrl)};
+      writeMcpConfig('antigravity', ${JSON.stringify(configPath)}, [
+        { name: 'authed', transport: 'http', url: 'https://mcp.example.com/mcp', headers: { 'X-Team': 'rush' } },
+        { name: 'open', transport: 'http', url: 'https://mcp.example.com/sse', headers: {} },
+      ], 'overwrite');
+    `], {
+      env: { ...process.env, HOME: home },
+      encoding: 'utf-8',
+    });
+
+    expect(child.status, child.stderr).toBe(0);
+    const config = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    expect(config.mcpServers.authed).toEqual({ serverUrl: 'https://mcp.example.com/mcp', headers: { 'X-Team': 'rush' } });
+    expect(config.mcpServers.open).toEqual({ serverUrl: 'https://mcp.example.com/sse' });
+  });
+});
+
 describe('writeMcpConfig OpenClaw format', () => {
   it('writes stdio servers under config.mcp.servers', () => {
     const home = makeTempHome();

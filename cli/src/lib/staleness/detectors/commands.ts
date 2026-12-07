@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentId } from '../../types.js';
-import { AGENTS, MANAGED_AGENT_IDS, agentConfigDirName } from '../../agents.js';
+import { AGENTS, MANAGED_AGENT_IDS, agentResourceDirName } from '../../agents.js';
 import {
   listCommandSkillsInVersion,
   shouldInstallCommandAsSkill,
@@ -15,7 +15,7 @@ function buildCommandsDetector(agent: AgentId): ResourceDetector {
     agent,
     list({ version, versionHome }: DetectArgs): string[] {
       const agentConfig = AGENTS[agent];
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
 
 
 

@@ -59,9 +59,14 @@ case "$AGENT" in
     CWD="${GROK_WORKSPACE_ROOT:-$PWD}"
     METHOD="hook-env"
     ;;
-  hermes|gemini|antigravity)
+  hermes|gemini)
     SID="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'session_id conversation_id sessionId')"
     CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspace_roots')"
+    ;;
+  antigravity)
+    SID="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'conversationId')"
+    [ -z "$SID" ] && SID="${ANTIGRAVITY_CONVERSATION_ID:-}"
+    CWD="$(printf '%s' "$STDIN_JSON" | extract_stdin_json 'cwd workspacePaths')"
     ;;
   *)
     exit 0
@@ -79,14 +84,25 @@ esac
 
 [ -z "$CWD" ] && CWD="$PWD"
 
+AGENT_PID="$PPID"
+if [ "$AGENT" = antigravity ]; then
+  SHELL_ARGV="$(ps -o args= -p "$AGENT_PID" 2>/dev/null | awk '{print $1, $2}')"
+  case "$SHELL_ARGV" in
+    sh\ -c|dash\ -c|bash\ -c|*/sh\ -c|*/dash\ -c|*/bash\ -c)
+      PARENT="$(ps -o ppid= -p "$AGENT_PID" 2>/dev/null | tr -d ' ')"
+      [ -n "$PARENT" ] && [ "$PARENT" -gt 1 ] && AGENT_PID="$PARENT"
+      ;;
+  esac
+fi
+
 STATE_DIR="$HOME/.agents/.cache/terminals/sessions"
 mkdir -p "$STATE_DIR"
 
 TID="${AGENT_TERMINAL_ID:-}"
 LID="${AGENT_LAUNCH_ID:-}"
 
-TMP="$(mktemp "$STATE_DIR/.${PPID}.XXXXXX")"
-python3 - "$SID" "$CWD" "$PPID" "$AGENT" "$TID" "$LID" "$METHOD" > "$TMP" <<'PY'
+TMP="$(mktemp "$STATE_DIR/.${AGENT_PID}.XXXXXX")"
+python3 - "$SID" "$CWD" "$AGENT_PID" "$AGENT" "$TID" "$LID" "$METHOD" > "$TMP" <<'PY'
 import json, sys, time
 sid, cwd, pid, agent, tid, lid, method = sys.argv[1:8]
 out = {
@@ -104,7 +120,7 @@ if lid:
 json.dump(out, sys.stdout)
 PY
 
-mv -f "$TMP" "$STATE_DIR/$PPID.json"
+mv -f "$TMP" "$STATE_DIR/$AGENT_PID.json"
 
 PRUNE_SCRIPT="$SCRIPT_DIR/../dist/prune-state.js"
 if [ -f "$PRUNE_SCRIPT" ]; then
