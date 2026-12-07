@@ -35,6 +35,11 @@ export interface InjectResult {
 
 const CR = '\r';
 
+// Codex's composer reads text followed by Enter within ~100 ms as a paste and turns
+// the Enter into a newline, so a long injected prompt sat unsent. A separate Enter
+// waits this long after the text.
+export const ENTER_SETTLE_MS = 250;
+
 export const BRACKETED_PASTE_START = '\u001b[200~';
 export const BRACKETED_PASTE_END = '\u001b[201~';
 
@@ -78,7 +83,7 @@ export function itermInjectScript(text: string, opts: { session?: string; enter:
     opts.enter && opts.combined
       ? [`write text ${appleScriptStr(text)}`]
       : opts.enter
-        ? [`write text ${appleScriptStr(text)} newline no`, 'write text (character id 13) newline no']
+        ? [`write text ${appleScriptStr(text)} newline no`, `delay ${ENTER_SETTLE_MS / 1000}`, 'write text (character id 13) newline no']
         : [`write text ${appleScriptStr(text)} newline no`];
 
   const target = opts.session
@@ -101,7 +106,7 @@ export function ghosttyInjectScript(text: string, opts: { window?: string; enter
   }
   lines.push('  end tell');
   lines.push(`  keystroke ${appleScriptStr(text)}`);
-  if (opts.enter) lines.push('  key code 36');
+  if (opts.enter) lines.push(`  delay ${ENTER_SETTLE_MS / 1000}`, '  key code 36');
   lines.push('end tell');
   return lines.join('\n');
 }
@@ -174,6 +179,7 @@ export async function injectIntoTerminal(
       };
     }
 
+    if (target.backend === 'tmux' && started > 0) await new Promise((r) => setTimeout(r, ENTER_SETTLE_MS));
     started += 1;
     const res = await runSpec(spec, opts.host, opts.resolveHost, remaining);
     if (!res.ok) {
