@@ -21,7 +21,7 @@ import {
   type PidSessionEntry,
 } from './pid-registry.js';
 import { readSessionActorRecord, writeSessionAliasRecord } from './actor-sidecar.js';
-import { latestSessionPost } from '../feed/activity.js';
+import { sessionPosts } from '../feed/activity.js';
 import { loadHookSessionIndex, resolveHookSessionRecord, readSessionVerdicts, type DoneVerdict, type TurnVerdict, type HookSessionIndex, type HookSessionRecord } from './hook-sessions.js';
 import { extractClaudeUserText, getAgentSessionDirs, readClaudeLiveNames } from './discover.js';
 import { buildRunNameMap } from './run-names.js';
@@ -431,10 +431,10 @@ export interface ActiveSession {
   summaryState?: import('@phnx-labs/sessions-cli/reader').SummaryState;
   doneVerdict?: DoneVerdict;
   turnVerdict?: TurnVerdict;
-  latestUpdate?: SessionLatestUpdate;
+  updates?: SessionUpdate[];
 }
 
-export interface SessionLatestUpdate {
+export interface SessionUpdate {
   title: string;
   detail: string;
   atMs: number;
@@ -1605,7 +1605,7 @@ export async function getActiveSessions(opts: ActiveQueryOptions = {}): Promise<
     foldRecap(merged);
     foldPhase(merged);
     foldDoneVerdict(merged);
-    foldLatestUpdate(merged);
+    foldUpdates(merged);
     markLeadSessions(merged);
   }, count(merged));
   return merged;
@@ -1844,11 +1844,15 @@ export function foldDoneVerdict(rows: ActiveSession[]): void {
   }
 }
 
-export function foldLatestUpdate(rows: ActiveSession[], root?: string): void {
+export function foldUpdates(rows: ActiveSession[], root?: string): void {
   for (const s of rows) {
-    const e = s.sessionId ? latestSessionPost(s.sessionId, root) : undefined;
-    if (e) s.latestUpdate = { title: e.title!, detail: e.detail ?? '', atMs: Date.parse(e.ts), level: e.event === 'status.blocked' ? 'blocked' : e.level ?? 'milestone' };
-    else delete s.latestUpdate;
+    const posts = s.sessionId ? sessionPosts(s.sessionId, root) : [];
+    if (posts.length) {
+      s.updates = posts.map(e => ({
+        title: e.title!, detail: e.detail ?? '', atMs: Date.parse(e.ts),
+        level: e.event === 'status.blocked' ? 'blocked' : e.level ?? 'milestone',
+      }));
+    } else delete s.updates;
   }
 }
 
