@@ -1493,7 +1493,7 @@ describe('registerHooksToSettings - Antigravity', () => {
 
     expect(result.errors).toEqual([]);
     expect(Object.keys(agyHooks(versionHome)['agents-cli']).sort()).toEqual(
-      ['PostToolUse', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit'],
+      ['PostToolUse', 'PreInvocation', 'PreToolUse', 'SessionStart', 'Stop'],
     );
     expect(agyPlan().map((h) => h.name).sort()).toEqual(['a', 'b', 'c', 'c', 'd']);
   });
