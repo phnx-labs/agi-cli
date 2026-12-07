@@ -79,6 +79,16 @@ describe('antigravity hooks.json', () => {
     expect(cleared).toEqual({ 'orca-status': orca });
   });
 
+  it('registers prompt hooks under PreInvocation, the event agy fires for a prompt', () => {
+    const plan: AntigravityPlanHook[] = [
+      { name: 'prompt', event: 'UserPromptSubmit', matcher: '', command: '/bin/true', timeout: 5 },
+    ];
+    expect(writeAntigravityHooks(versionHome, plan)).toEqual([]);
+    const written = JSON.parse(fs.readFileSync(antigravityHooksPath(versionHome), 'utf-8'));
+    expect(Object.keys(written[ANTIGRAVITY_HOOK_ENTRY])).toEqual(['PreInvocation']);
+    expect(readAntigravityWiring(versionHome).wired(plan[0])).toBe(true);
+  });
+
   it('refuses to overwrite an unparseable hooks.json', () => {
     const hooksPath = antigravityHooksPath(versionHome);
     fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
@@ -115,6 +125,31 @@ describe('antigravity dispatcher', () => {
       hook_event_name: 'PreToolUse',
       tool_name: 'Bash',
       tool_input: { command: 'rm -rf /tmp/work/x' },
+    });
+  });
+
+  it('runs prompt hooks once per turn, on the first model invocation', () => {
+    const out = path.join(tmp, 'prompts.jsonl');
+    const capture = script('capture.sh', `cat >> ${out}; echo >> ${out}`);
+    writeAntigravityHooks(versionHome, [
+      { name: 'capture', event: 'UserPromptSubmit', matcher: '', command: capture, timeout: 10 },
+    ]);
+    const invocation = (invocationNum: number) => ({
+      conversationId: AGY_PRE_TOOL.conversationId,
+      cwd: '/tmp/work',
+      hookEventName: 'PreInvocation',
+      invocationNum,
+      lastUserInput: 'Create odds.txt with the odd numbers from 1 to 19.',
+    });
+    dispatch('UserPromptSubmit', invocation(0));
+    dispatch('UserPromptSubmit', invocation(1));
+    dispatch('UserPromptSubmit', invocation(2));
+    const seen = fs.readFileSync(out, 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      session_id: AGY_PRE_TOOL.conversationId,
+      hook_event_name: 'UserPromptSubmit',
+      prompt: 'Create odds.txt with the odd numbers from 1 to 19.',
     });
   });
 
