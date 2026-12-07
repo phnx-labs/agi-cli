@@ -1,7 +1,8 @@
 
 import { describe, it, expect } from 'vitest';
 import { isTierToken, tierizeModels, resolveTierMap, resolveTier, MODEL_TIERS, applyTierOverrides, type TierResolution } from './model-tiers.js';
-import { getModelCatalog, dropBareLegacyIds, scanClaudeCatalogIds, type ModelInfo } from './models.js';
+import { getModelCatalog, type ModelInfo } from './models.js';
+import { dropBareLegacyIds, scanClaudeCatalogIds } from './harness/adapters/claude.js';
 import { listInstalledVersions } from './installations/versions.js';
 import { buildExecCommand } from './exec.js';
 

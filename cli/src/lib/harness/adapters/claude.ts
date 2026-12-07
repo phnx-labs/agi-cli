@@ -3,6 +3,8 @@ import type { AgentId } from '../../types.js';
 import type { HarnessAdapter } from '../adapter.js';
 import { slotAwareConfigEnvBash, stripForeignConfigDir } from '../adapter.js';
 import { isHeadedDeviceRole, type ConfiguredDeviceRole } from '../../device-config.js';
+import * as fs from 'fs';
+import { extractStrings, type ExtractedCatalog, type ModelInfo, type ModelPerCloud } from '../models.js';
 
 export const claudeAdapter: HarnessAdapter = {
   id: 'claude',
@@ -53,6 +55,22 @@ fi
   },
 
 
+
+
+  models: {
+    catalog: {
+      locate: ({ versionDir }) => {
+        const pkg = path.join(versionDir, 'node_modules', '@anthropic-ai', 'claude-code');
+        const bundle = path.join(pkg, 'cli.js');
+        if (fs.existsSync(bundle)) return { path: bundle, kind: 'bundle' };
+        const bin = path.join(pkg, 'bin', 'claude.exe');
+        if (fs.existsSync(bin)) return { path: bin, kind: 'binary' };
+        return null;
+      },
+      extract: (src) => extractClaudeCatalog(extractStrings(src.path)),
+    },
+    reasoningFlags: (level) => ['--effort', level],
+  },
 };
 
 /**
@@ -101,4 +119,87 @@ export function claudeWorkerLoginTrapPreflight(args: {
     ``,
     `See which accounts are LIVE (signed in, with headroom) with:  agents accounts list`,
   ].join('\n');
+}
+
+export function dropBareLegacyIds(ids: string[]): string[] {
+  // Drop only a dash-boundary prefix with a longer sibling; unrelated IDs remain valid.
+  return ids.filter(
+    (id) => !ids.some((other) => other !== id && other.startsWith(`${id}-`)),
+  );
+}
+
+export function scanClaudeCatalogIds(text: string): string[] {
+  const idRe =
+    /(?<![A-Za-z0-9_])(?=(claude-(?:opus|sonnet|haiku|fable|mythos)-\d+(?:-\d+)*(?:-(?:fast|v\d+))?))\1(?![A-Za-z0-9])(?!\.\d)/g;
+  const scanned = new Set<string>();
+  let sm: RegExpExecArray | null;
+  while ((sm = idRe.exec(text)) !== null) {
+    scanned.add(sm[0]);
+    if (sm.index === idRe.lastIndex) idRe.lastIndex++;
+  }
+  return dropBareLegacyIds([...scanned]);
+}
+
+function extractClaudeCatalog(text: string): ExtractedCatalog {
+  const aliases: Record<string, string> = {};
+
+  const aliasMapMatch = text.match(/\{opus:"(claude-[^"]+)",sonnet:"(claude-[^"]+)",haiku:"(claude-[^"]+)"\}/);
+  if (aliasMapMatch) {
+    aliases.opus = aliasMapMatch[1];
+    aliases.sonnet = aliasMapMatch[2];
+    aliases.haiku = aliasMapMatch[3];
+  }
+
+  const constMatch = text.match(/\{OPUS_ID:"([^"]+)",OPUS_NAME:"([^"]+)",SONNET_ID:"([^"]+)",SONNET_NAME:"([^"]+)",HAIKU_ID:"([^"]+)",HAIKU_NAME:"([^"]+)"/);
+  const displayNames: Record<string, string> = {};
+  if (constMatch) {
+    displayNames[constMatch[1]] = constMatch[2];
+    displayNames[constMatch[3]] = constMatch[4];
+    displayNames[constMatch[5]] = constMatch[6];
+  }
+
+  const perCloud: Record<string, ModelPerCloud> = {};
+  const perCloudRe = /\{firstParty:"(claude-[^"]+)",bedrock:"([^"]+)"(?:,vertex:"([^"]+)")?(?:,foundry:"([^"]+)")?(?:,anthropicAws:"([^"]+)")?(?:,mantle:(?:null|"([^"]*)"))?/g;
+  let m: RegExpExecArray | null;
+  while ((m = perCloudRe.exec(text)) !== null) {
+    const id = m[1];
+    if (perCloud[id]) continue;
+    perCloud[id] = {
+      firstParty: id,
+      bedrock: m[2],
+      vertex: m[3],
+      foundry: m[4],
+      anthropicAws: m[5],
+      mantle: m[6] ?? null,
+    };
+  }
+
+  const aliasReverse: Record<string, string> = {};
+  for (const [a, id] of Object.entries(aliases)) aliasReverse[id] = a;
+  const defaults = new Set(Object.values(aliases));
+
+  const build = (ids: Iterable<string>): ModelInfo[] =>
+    Array.from(new Set(ids))
+      .filter((id) => /^claude-(opus|sonnet|haiku|fable|mythos)-/.test(id))
+      .sort()
+      .map((id) => ({
+        id,
+        displayName: displayNames[id],
+        alias: aliasReverse[id],
+        isDefault: defaults.has(id),
+        perCloud: perCloud[id],
+      }));
+
+  let models = build([
+    ...Object.values(aliases),
+    ...Object.keys(displayNames),
+    ...Object.keys(perCloud),
+  ]);
+
+  if (models.length < 2) {
+    const filtered = scanClaudeCatalogIds(text);
+    if (filtered.length >= 2) models = build(filtered);
+  }
+
+  return { models, aliases };
 }

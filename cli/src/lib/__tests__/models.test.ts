@@ -7,9 +7,9 @@ import {
   getModelCatalog,
   resolveModel,
   buildReasoningFlags,
-  parseGrokModelsStdout,
   resolveConfiguredModel,
 } from '../models.js';
+import { parseGrokModelsStdout } from '../harness/adapters/grok.js';
 import { getVersionDir, listInstalledVersions } from '../installations/versions.js';
 
 function pickInstalledVersion(agent: 'claude' | 'codex' | 'gemini' | 'opencode' | 'openclaw', preference: (vs: string[]) => string | undefined): string | null {
