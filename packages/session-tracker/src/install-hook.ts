@@ -205,7 +205,6 @@ async function installHermes(opts: InstallOptions): Promise<InstallResult> {
   return { agent: 'hermes', installed: true, configPath };
 }
 
-// agy reads one shared hooks.json of named entries; we own only ours and leave the rest untouched.
 const ANTIGRAVITY_HOOK_NAME = 'agents-session-tracker';
 
 async function installAntigravity(opts: InstallOptions): Promise<InstallResult> {

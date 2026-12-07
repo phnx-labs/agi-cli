@@ -4,12 +4,6 @@ import { fileURLToPath } from 'url';
 import Database from '../sqlite.js';
 import type { SessionEvent } from '@phnx-labs/sessions-cli/reader';
 
-// agy (Antigravity CLI) keeps one conversation under several siblings of its home
-// (~/.gemini/antigravity-cli): conversations/<id>.db (protobuf steps),
-// brain/<id>/.system_generated/logs/transcript.jsonl (readable steps),
-// annotations/<id>.pbtxt (the generated title) and conversation_summaries.db
-// (workspace, preview, times). agy 1.5.x writes the brain transcript for every
-// conversation; the db is what older agy versions wrote alone.
 
 export interface AntigravityConversation {
   id: string;
@@ -43,14 +37,11 @@ export interface AntigravityTranscript {
 
 const CONVERSATION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// transcript.jsonl clips long steps (`<truncated N bytes>`); transcript_full.jsonl,
-// the file agy hands hooks as transcriptPath, keeps them whole.
 function transcriptPathFor(root: string, id: string): string | undefined {
   const logs = path.join(root, 'brain', id, '.system_generated', 'logs');
   return ['transcript_full.jsonl', 'transcript.jsonl'].map((f) => path.join(logs, f)).find((p) => fs.existsSync(p));
 }
 
-// Tool calls are indexed from the readable transcript beside a conversations/<id>.db.
 export function antigravityTranscriptForDb(dbPath: string): string | undefined {
   return transcriptPathFor(path.dirname(path.dirname(dbPath)), path.basename(dbPath, '.db'));
 }
@@ -86,7 +77,6 @@ export function listAntigravityConversations(root: string): AntigravityConversat
   return [...byId.values()];
 }
 
-// annotations/<id>.pbtxt is protobuf text format: `title:"Factory.ai Market Position Analysis"`.
 export function readAntigravityTitle(annotationPath: string): string | undefined {
   let text: string;
   try {
@@ -100,7 +90,6 @@ export function readAntigravityTitle(annotationPath: string): string | undefined
   return title || undefined;
 }
 
-// agy writes `2026-12-07 18:41:17.337210228+00:00`; Date.parse needs a T and at most ms precision.
 function parseSummaryTime(value: unknown): number | undefined {
   if (typeof value !== 'string' || !value || value.startsWith('0001-')) return undefined;
   const iso = value.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
@@ -142,15 +131,12 @@ export function readAntigravitySummaries(root: string): Map<string, AntigravityS
       });
     }
   } catch {
-    // Schema drift or a locked db leaves the summaries empty; the transcript still indexes.
   } finally {
     try { db?.close(); } catch {  }
   }
   return out;
 }
 
-// A user turn arrives wrapped: <USER_REQUEST>…</USER_REQUEST> followed by metadata blocks.
-// A clipped transcript.jsonl turn can lose its closing tag mid-request.
 export function antigravityUserRequest(content: string): string {
   const open = content.indexOf('<USER_REQUEST>');
   if (open < 0) return content.trim();
@@ -161,7 +147,6 @@ export function antigravityUserRequest(content: string): string {
   return body.slice(0, end).trim();
 }
 
-// transcript.jsonl encodes each tool argument as a JSON string literal ("\"/path\"").
 function decodeToolArgs(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const out: Record<string, unknown> = {};

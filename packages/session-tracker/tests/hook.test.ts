@@ -122,7 +122,6 @@ describe('SessionStart hook launch metadata', () => {
     const home = path.join(root, 'home');
     fs.mkdirSync(home);
     const payload = fs.readFileSync(path.join(pkgRoot, 'tests', 'testdata', 'agy-session-start.json'), 'utf8');
-    // The trailing `; true` keeps any sh from exec-ing the hook in place, as agy's does.
     const result = spawnSync('sh', ['-c', `${hookPath} antigravity; true`], {
       input: payload,
       encoding: 'utf8',
