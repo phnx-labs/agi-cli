@@ -166,6 +166,39 @@ describe.skipIf(tmuxSkip)('listTmuxAgentSessions forwards terminalId (RUSH-2192)
     expect(mine!.host).toBe('tmux');
   });
 
+  it('keeps a socket-less entry (written by an older hook) that is the pane\'s own process', async () => {
+    writePidSessionEntry({
+      pid: panePid,
+      agent: 'grok',
+      sessionId: SESSION_ID,
+      startedAtMs: Date.now() - 60_000,
+      terminalId: TERMINAL_ID,
+      tmuxPane: paneId,
+      cwd: tempDir,
+    });
+    const rows = await listTmuxAgentSessions();
+    expect(rows.find((r) => r.kind === 'grok')?.terminalId).toBe(TERMINAL_ID);
+  });
+
+  it('ignores a socket-less entry for the same pane id that is not the pane\'s process', async () => {
+    writePidSessionEntry({
+      pid: process.pid,
+      agent: 'claude',
+      sessionId: '0d9d761a-0000-0000-0000-000000000000',
+      startedAtMs: Date.now(),
+      terminalId: 'FOREIGN-LEGACY',
+      tmuxPane: paneId,
+      cwd: tempDir,
+    });
+    try {
+      const rows = await listTmuxAgentSessions();
+      expect(rows.find((r) => r.kind === 'grok')?.terminalId).toBe(TERMINAL_ID);
+      expect(rows.some((r) => r.terminalId === 'FOREIGN-LEGACY')).toBe(false);
+    } finally {
+      prunePidSessionRegistry((pid) => pid !== process.pid);
+    }
+  });
+
   it('ignores a newer entry for the same pane id on a different tmux server', async () => {
     writePidSessionEntry({
       pid: process.pid,
