@@ -12,6 +12,7 @@ import {
   type EventToolScanResumePoint,
 } from '@phnx-labs/sessions-cli/reader';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
+import { antigravityTranscriptForDb } from './antigravity.js';
 
 export function canonicalToolLedgerPath(filePath: string): string {
   let probe = path.resolve(filePath);
@@ -34,6 +35,10 @@ export function toolEvidenceSourcePath(filePath: string, agent: string): string 
   }
   if (agent === 'grok' && path.basename(filePath) === 'summary.json') {
     return path.join(path.dirname(filePath), 'chat_history.jsonl');
+  }
+  if (agent === 'antigravity' && filePath.endsWith('.db')) {
+    const transcript = antigravityTranscriptForDb(filePath);
+    if (fs.existsSync(transcript)) return transcript;
   }
   return filePath;
 }
