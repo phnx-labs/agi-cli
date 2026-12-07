@@ -9,7 +9,7 @@ import { select, checkbox } from '@inquirer/prompts';
 
 import {
   AGENTS,
-  agentConfigDirName,
+  agentResourceDirName,
   MANAGED_AGENT_IDS,
   resolveAgentName,
   formatAgentError,
@@ -501,7 +501,7 @@ Examples:
           return;
         }
         const home = getVersionHomePath(agentId, requestedVersion);
-        const filePath = path.join(home, agentConfigDirName(agentId), AGENTS[agentId].instructionsFile);
+        const filePath = path.join(home, agentResourceDirName(agentId), AGENTS[agentId].instructionsFile);
         if (!fs.existsSync(filePath)) {
           console.log(chalk.yellow(`No user rules found for ${agentLabel(agentId)}@${requestedVersion}`));
           return;
@@ -566,7 +566,7 @@ Examples:
         }
         const home = getVersionHomePath(agentId, requestedVersion);
         const agent = AGENTS[agentId];
-        const filePath = path.join(home, agentConfigDirName(agentId), agent.instructionsFile);
+        const filePath = path.join(home, agentResourceDirName(agentId), agent.instructionsFile);
 
         if (fs.existsSync(filePath)) {
           fs.unlinkSync(filePath);

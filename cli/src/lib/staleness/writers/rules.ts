@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentId } from '../../types.js';
-import { AGENTS, agentConfigDirName } from '../../agents.js';
+import { AGENTS, agentResourceDirName } from '../../agents.js';
 import { capableAgents, supports } from '../../capabilities.js';
 import { composeRulesFromState } from '../../rules/compose.js';
 import type { ResourceWriter, WriteArgs, WriteResult } from './types.js';
@@ -22,7 +22,7 @@ function buildRulesWriter(agent: AgentId): ResourceWriter<RulesSelection> {
       }
       const targetName = cap.file;
       const composed = composeRulesFromState({ preset: selection.preset || undefined });
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       const destFile = path.join(agentDir, targetName);
       fs.mkdirSync(path.dirname(destFile), { recursive: true });
       try {

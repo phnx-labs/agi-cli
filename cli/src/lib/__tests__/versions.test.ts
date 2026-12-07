@@ -230,21 +230,23 @@ describe('syncResourcesToVersion respects version-gated subagent capabilities', 
           ['---','name: verifier','description: Verifies work','---','','Check the installed artifact.'].join('\n')
         );
 
+        // agy reads subagents from the machine-wide ~/.gemini/config, which every version home links to.
+        const sharedPath = path.join(home, '.gemini', 'config', 'agents', 'verifier', 'agent.md');
+        const exists = {};
         for (const version of ['1.0.15', '1.0.16']) {
           const fakeBin = path.join(userDir, '.history', 'versions', 'antigravity', version, 'node_modules', '.bin', 'agy');
           fs.mkdirSync(path.dirname(fakeBin), { recursive: true });
           fs.writeFileSync(fakeBin, '#!/usr/bin/env sh\nexit 0\n');
           fs.chmodSync(fakeBin, 0o755);
           syncResourcesToVersion('antigravity', version, { subagents: ['verifier'] }, { cwd: projectRoot, force: true });
+          exists[version] = fs.existsSync(sharedPath)
+            && fs.existsSync(path.join(getVersionHomePath('antigravity', version), '.gemini', 'config', 'agents', 'verifier', 'agent.md'));
         }
-
-        const beforePath = path.join(getVersionHomePath('antigravity', '1.0.15'), '.gemini', 'config', 'agents', 'verifier', 'agent.md');
-        const afterPath = path.join(getVersionHomePath('antigravity', '1.0.16'), '.gemini', 'config', 'agents', 'verifier', 'agent.md');
-        console.log(JSON.stringify({ beforeExists: fs.existsSync(beforePath), afterExists: fs.existsSync(afterPath) }));
+        console.log(JSON.stringify({ beforeExists: exists['1.0.15'], afterExists: exists['1.0.16'] }));
       `;
       const out = execFileSync('bun', ['--eval', script], {
         cwd: repoRoot,
-        env: { ...process.env, HOME: home },
+        env: { ...process.env, HOME: home, AGENTS_REAL_HOME: home },
         encoding: 'utf-8',
       });
       const result = JSON.parse(out.trim().split('\n').at(-1) ?? '{}') as { beforeExists: boolean; afterExists: boolean };

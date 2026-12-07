@@ -100,6 +100,9 @@ export interface AgentConfig {
   npmPackage: string;
   installScript?: string;
   configDir: string;
+  // Where the harness reads rules, skills, plugins and hooks when that is not configDir.
+  // It is machine-wide, so managed homes link it to the real one.
+  resourceDir?: string;
   homeFiles?: string[];
   authFiles?: string[];
   commandsDir: string;
