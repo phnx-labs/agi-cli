@@ -48,7 +48,7 @@ function liveRow(sessionId: string, file: string, nowMs: number): ActiveSession 
     context: 'terminal', kind: 'claude', host: 'iterm', sessionId, cwd: path.dirname(file), pidAlive: true,
     status: state.activity === 'working' ? 'running' : state.activity === 'waiting_input' ? 'input_required' : 'idle',
     activity: state.activity, awaitingReason: state.awaitingReason, question: state.question,
-    lastEventMs: state.lastEventMs, lastActivityMs: fs.statSync(file).mtimeMs,
+    lastEventMs: state.lastEventMs, lastActivityMs: fs.statSync(file).mtimeMs, userTurns: state.userTurns,
   } as ActiveSession;
 }
 
@@ -67,6 +67,8 @@ const DONE = 'fixture-trivial-done';
 const PENDING = 'fixture-permission-pending';
 const PROSE = 'fixture-prose-question';
 const NOW = Date.parse('2026-09-10T10:02:04.000Z');
+const DECLARED = 'fixture-declared-ask';
+const DECLARED_NOW = Date.parse('2026-12-07T13:35:00.000Z');
 
 beforeEach(() => {
   clearLiveSignalsCacheForTest();
@@ -184,5 +186,37 @@ describe('a time-based inference expires from the transcript stamps, not the fil
       expect(item.question?.text).toContain('Which browser data directory should I use');
       expect(item.choices).toBeUndefined();
     }
+  });
+});
+
+describe('a declared ask stays open until the owner writes after it (PHNX-4439)', () => {
+  it('an agent that posted --blocked and kept running tools is still blocked', async () => {
+    installBlock('block-declared-ask.json', DECLARED);
+    const row = liveRow(DECLARED, transcript('claude-declared-ask-agent-only.jsonl', '2026-12-07T13:30:00.000Z'), DECLARED_NOW);
+    expect(row.lastEventMs).toBeGreaterThan(Date.parse('2026-12-07T13:20:04.800Z'));
+
+    const block = readBlock(blockIdForSession(DECLARED), getFeedDir());
+    expect(reconcileAttention({ block, session: row, nowMs: DECLARED_NOW })).toMatchObject({
+      kind: 'declared', source: 'declared', state: 'open',
+      question: { text: 'Then click Submit Application on the listing page; I cannot reach it from here.' },
+    });
+    const envelopes = await project(row);
+    expect(envelopes.map((e) => e.type)).toEqual(['agent.upsert', 'attention.upsert']);
+  });
+
+  it('the owner typing into the terminal after the ask closes it, and the stream removes the card', async () => {
+    installBlock('block-declared-ask.json', DECLARED);
+    const file = transcript('claude-declared-ask-agent-only.jsonl', '2026-12-07T13:30:00.000Z');
+    fs.appendFileSync(file, fs.readFileSync(path.join(TESTDATA, 'claude-declared-ask-owner-reply-tail.jsonl')));
+    const mtime = new Date(Date.parse('2026-12-07T13:34:15.000Z'));
+    fs.utimesSync(file, mtime, mtime);
+    const row = liveRow(DECLARED, file, DECLARED_NOW);
+    expect(row.userTurns?.at(-1)?.text).toBe("What, didn't we publish it???");
+
+    const block = readBlock(blockIdForSession(DECLARED), getFeedDir());
+    expect(block).toMatchObject({ kind: 'declared', state: 'open' });
+    expect(reconcileAttention({ block, session: row, nowMs: DECLARED_NOW })).toBeUndefined();
+    const envelopes = await project(row);
+    expect(envelopes.map((e) => e.type)).toEqual(['agent.upsert', 'attention.remove']);
   });
 });

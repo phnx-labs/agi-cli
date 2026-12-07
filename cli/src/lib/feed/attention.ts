@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { ActiveSession } from '../session/active.js';
+import { lastUserTurnMs, type ActiveSession } from '../session/active.js';
 import type { TurnVerdict } from '../session/hook-sessions.js';
 import type { StructuredQuestion } from '@phnx-labs/sessions-cli/reader';
 import {
@@ -198,11 +198,23 @@ function kindFromBlock(block: OpenBlock): AttentionKind | undefined {
   }
 }
 
+// A hook prompt is gone once the harness moves past it; a declared ask only once the owner writes after it,
+// since an agent that posted --blocked can keep running tools while it waits.
 function resolvedByLaterEvidence(block: OpenBlock, session: ActiveSession): boolean {
-  if (session.pidAlive === false) return true;
-  const cursor = block.sourceCursor?.lastActivityMs;
-  const eventMs = session.lastEventMs;
-  return cursor != null && eventMs != null && eventMs > cursor;
+  switch (blockSource(block)) {
+    case 'hook': {
+      if (session.pidAlive === false) return true;
+      const cursor = block.sourceCursor?.lastActivityMs;
+      const eventMs = session.lastEventMs;
+      return cursor != null && eventMs != null && eventMs > cursor;
+    }
+    case 'declared': {
+      const repliedMs = lastUserTurnMs(session);
+      return repliedMs != null && repliedMs > Date.parse(block.ts);
+    }
+    default:
+      return false;
+  }
 }
 
 function permissionVerifiable(block: OpenBlock, session: ActiveSession, nowMs: number): boolean {
@@ -216,7 +228,7 @@ function attentionFromBlock(block: OpenBlock, session: ActiveSession, nowMs: num
   const question = block.questions[0];
   let kind = kindFromBlock(block);
   if (!kind) return undefined;
-  if (blockSource(block) === 'hook' && resolvedByLaterEvidence(block, session)) return undefined;
+  if (resolvedByLaterEvidence(block, session)) return undefined;
   if (kind === 'permission' && !permissionVerifiable(block, session, nowMs)) kind = 'unverified';
   const generation = blockGeneration(block);
   const item: UnrankedAttentionItem = {
