@@ -1487,15 +1487,16 @@ async function scanAntigravityIncremental(onProgress?: (p: ScanProgress) => void
 
   onProgress?.({ agent: 'antigravity', parsed: 0, total: changed.length });
 
-  const summariesByRoot = new Map<string, Map<string, AntigravitySummary>>();
+  const summariesByRoot = new Map<string, Map<string, AntigravitySummary> | undefined>();
   const entries: ScanEntry[] = [];
   const touched: Array<{ filePath: string; scan: ScanStamp }> = [];
   const seen = new Set<string>();
   let parsed = 0;
   for (const { filePath, scan } of changed) {
     const { root, conversation } = byKey.get(filePath)!;
-    let summaries = summariesByRoot.get(root);
-    if (!summaries) summariesByRoot.set(root, (summaries = readAntigravitySummaries(root)));
+    if (!summariesByRoot.has(root)) summariesByRoot.set(root, readAntigravitySummaries(root));
+    const summaries = summariesByRoot.get(root);
+    if (!summaries) continue;
     try {
       const result = readAntigravityMeta(conversation, summaries.get(conversation.id), currentVersion);
       if (result && !seen.has(result.meta.id)) {

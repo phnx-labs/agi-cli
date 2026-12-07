@@ -109,7 +109,7 @@ function workspaceCwd(raw: unknown): string | undefined {
   }
 }
 
-export function readAntigravitySummaries(root: string): Map<string, AntigravitySummary> {
+export function readAntigravitySummaries(root: string): Map<string, AntigravitySummary> | undefined {
   const out = new Map<string, AntigravitySummary>();
   const dbPath = path.join(root, 'conversation_summaries.db');
   if (!fs.existsSync(dbPath)) return out;
@@ -131,6 +131,7 @@ export function readAntigravitySummaries(root: string): Map<string, AntigravityS
       });
     }
   } catch {
+    return undefined;
   } finally {
     try { db?.close(); } catch {  }
   }
