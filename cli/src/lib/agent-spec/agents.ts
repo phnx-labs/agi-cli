@@ -19,6 +19,7 @@ import { supports } from '../capabilities.js';
 import { MCP_TARGETS } from '../mcp-registry.js';
 import { HARNESS_AUTH } from '../harness-auth-capabilities.js';
 import { VERSION_RE } from './primitives.js';
+import { stripJsonComments } from '../permissions-registry.js';
 
 export interface CliState {
   installed: boolean;
@@ -2118,62 +2119,6 @@ function extractNpmVersion(args: string[]): string | undefined {
     }
   }
   return undefined;
-}
-
-export function stripJsonComments(content: string): string {
-  // Strip comments only outside strings so schema and MCP URLs survive JSONC parsing.
-  let result = '';
-  let inString = false;
-  let escape = false;
-  let i = 0;
-
-  while (i < content.length) {
-    const char = content[i];
-    const next = content[i + 1];
-
-    if (escape) {
-      result += char;
-      escape = false;
-      i++;
-      continue;
-    }
-
-    if (char === '\\' && inString) {
-      result += char;
-      escape = true;
-      i++;
-      continue;
-    }
-
-    if (char === '"') {
-      inString = !inString;
-      result += char;
-      i++;
-      continue;
-    }
-
-    if (!inString) {
-      if (char === '/' && next === '/') {
-        while (i < content.length && content[i] !== '\n') {
-          i++;
-        }
-        continue;
-      }
-      if (char === '/' && next === '*') {
-        i += 2;
-        while (i < content.length && !(content[i] === '*' && content[i + 1] === '/')) {
-          i++;
-        }
-        i += 2;
-        continue;
-      }
-    }
-
-    result += char;
-    i++;
-  }
-
-  return result;
 }
 
 function parseMcpFromJsonConfig(configPath: string): Record<string, McpConfigEntry> {
