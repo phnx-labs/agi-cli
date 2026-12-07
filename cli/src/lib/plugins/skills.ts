@@ -5,7 +5,7 @@ import * as os from 'os';
 import * as yaml from 'yaml';
 import type { AgentId, SkillMetadata, InstalledSkill } from '../types.js';
 import { normalizeAliases } from '../resource-aliases.js';
-import { AGENTS, agentConfigDirName } from '../agents.js';
+import { AGENTS, agentResourceDirName } from '../agents.js';
 import { capableAgents } from '../capabilities.js';
 import { getAgentsDir, getUserSkillsDir, getSkillsDir as getSystemSkillsDir, getProjectAgentsDir, getEnabledExtraRepos, getTrashSkillsDir } from '../state.js';
 import { getEffectiveHome, getVersionHomePath, listInstalledVersions } from '../installations/store.js';
@@ -28,7 +28,7 @@ export function ensureCentralSkillsDir(): void {
 
 export function getAgentSkillsDir(agentId: AgentId): string {
   const home = getEffectiveHome(agentId);
-  return path.join(home, agentConfigDirName(agentId), 'skills');
+  return path.join(home, agentResourceDirName(agentId), 'skills');
 }
 
 export function getProjectSkillsDir(agentId: AgentId, cwd: string = process.cwd()): string {
@@ -301,14 +301,14 @@ export function listAllSkills(): string[] {
 
 export function getVersionSkillsDir(agent: AgentId, version: string): string {
   const home = getVersionHomePath(agent, version);
-  return path.join(home, agentConfigDirName(agent), 'skills');
+  return path.join(home, agentResourceDirName(agent), 'skills');
 }
 
 export function listSkillsInVersionHome(agent: AgentId, version: string): string[] {
   const dir = getVersionSkillsDir(agent, version);
   if (!fs.existsSync(dir)) return [];
   const commandWrappers = new Set(
-    listCommandSkillsInVersion(path.join(getVersionHomePath(agent, version), agentConfigDirName(agent))),
+    listCommandSkillsInVersion(path.join(getVersionHomePath(agent, version), agentResourceDirName(agent))),
   );
   return fs.readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
@@ -545,7 +545,7 @@ export function listInstalledSkillsWithScope(
   }
 
   const userSkillsDir = options?.home
-    ? path.join(options.home, agentConfigDirName(agentId), 'skills')
+    ? path.join(options.home, agentResourceDirName(agentId), 'skills')
     : getAgentSkillsDir(agentId);
   if (fs.existsSync(userSkillsDir)) {
     try {

@@ -6,6 +6,7 @@ import { execFileSync } from 'child_process';
 
 import { registerHooksToSettings, selectHookManifest, unmanagedHookNames, computeCodexHookTrustHash, toPortableCommand, pruneVersionHomeHookEntriesFromSettings } from '../hooks/install.js';
 import { getHookShimPath } from '../hooks/cache.js';
+import { antigravityHooksPath, antigravityPlanPath } from '../hooks/antigravity.js';
 import * as TOML from 'smol-toml';
 import * as yaml from 'yaml';
 import { CODEX_HOOKS_MIN_VERSION } from '../agents.js';
@@ -1448,229 +1449,75 @@ describe('registerHooksToSettings - Antigravity', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  function makeAgyVersionHome(): string {
-    const home = path.join(tmpDir, 'agy-home');
-    fs.mkdirSync(path.join(home, '.gemini', 'antigravity-cli'), { recursive: true });
-    return home;
+  function agyHooks(home: string): Record<string, any> {
+    return JSON.parse(fs.readFileSync(antigravityHooksPath(home), 'utf-8'));
   }
 
-  function readAgySettings(home: string): Record<string, any> {
-    return JSON.parse(
-      fs.readFileSync(path.join(home, '.gemini', 'antigravity-cli', 'settings.json'), 'utf-8')
-    );
+  function agyPlan(): Array<{ name: string; event: string; matcher: string; command: string }> {
+    return JSON.parse(fs.readFileSync(antigravityPlanPath(), 'utf-8'));
   }
 
-  it('writes settings.json at ~/.gemini/antigravity-cli/ with flat hooks arrays', () => {
-    const versionHome = makeAgyVersionHome();
+  it('registers one agents-cli entry in .gemini/config/hooks.json and plans each hook', () => {
+    const versionHome = path.join(tmpDir, 'agy-home');
     const scriptPath = makeScript('pre-tool.sh');
-
-    const manifest: Record<string, ManifestHook> = {
-      'pre-tool': {
-        script: 'pre-tool.sh',
-        events: ['PreToolUse'],
-      },
-    };
-
-    const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-
-    expect(result.errors).toHaveLength(0);
-    expect(result.registered).toContain('pre-tool -> before_tool_call');
-
-    const settings = readAgySettings(versionHome);
-    expect(settings.hooks).toBeDefined();
-    expect(Array.isArray(settings.hooks.before_tool_call)).toBe(true);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-    expect(Object.keys(settings.hooks.before_tool_call[0])).toEqual(['command']);
-    expect(resolvedCommand(settings.hooks.before_tool_call[0].command)).toBe(toPosix(scriptPath));
-  });
-
-  it('maps all four supported events: PreToolUse, PostToolUse, Stop, OnError', () => {
-    const versionHome = makeAgyVersionHome();
-    makeScript('a.sh');
-    makeScript('b.sh');
-    makeScript('c.sh');
-    makeScript('d.sh');
-
-    const manifest: Record<string, ManifestHook> = {
-      a: { script: 'a.sh', events: ['PreToolUse'] },
-      b: { script: 'b.sh', events: ['PostToolUse'] },
-      c: { script: 'c.sh', events: ['Stop'] },
-      d: { script: 'd.sh', events: ['OnError'] },
-    };
-
-    const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-    expect(result.errors).toHaveLength(0);
-
-    const settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-    expect(settings.hooks.after_model_call).toHaveLength(1);
-    expect(settings.hooks.on_loop_stop).toHaveLength(1);
-    expect(settings.hooks.on_error).toHaveLength(1);
-  });
-
-  it('expands a hook with multiple events into one entry per agy event', () => {
-    const versionHome = makeAgyVersionHome();
-    const scriptPath = makeScript('multi.sh');
-
-    const manifest: Record<string, ManifestHook> = {
-      multi: { script: 'multi.sh', events: ['PreToolUse', 'PostToolUse', 'Stop'] },
-    };
-
-    const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-    expect(result.errors).toHaveLength(0);
-    expect(result.registered).toHaveLength(3);
-
-    const settings = readAgySettings(versionHome);
-    expect(resolvedCommand(settings.hooks.before_tool_call[0].command)).toBe(toPosix(scriptPath));
-    expect(resolvedCommand(settings.hooks.after_model_call[0].command)).toBe(toPosix(scriptPath));
-    expect(resolvedCommand(settings.hooks.on_loop_stop[0].command)).toBe(toPosix(scriptPath));
-  });
-
-  it('silently skips unmapped events (e.g. UserPromptSubmit)', () => {
-    const versionHome = makeAgyVersionHome();
-    makeScript('prompt.sh');
-    makeScript('tool.sh');
-
-    const manifest: Record<string, ManifestHook> = {
-      prompt: { script: 'prompt.sh', events: ['UserPromptSubmit'] },
-      tool: { script: 'tool.sh', events: ['PreToolUse'] },
-    };
-
-    const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-    expect(result.errors).toHaveLength(0);
-    expect(result.registered).toEqual(['tool -> before_tool_call']);
-
-    const settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-    expect(settings.hooks.UserPromptSubmit).toBeUndefined();
-  });
-
-  it('preserves existing non-hooks settings.json content', () => {
-    const versionHome = makeAgyVersionHome();
-    const settingsPath = path.join(versionHome, '.gemini', 'antigravity-cli', 'settings.json');
-
-    fs.writeFileSync(
-      settingsPath,
-      JSON.stringify({
-        theme: 'dark',
-        permissions: { allow: ['Bash(ls:*)'] },
-      }, null, 2)
-    );
-
-    makeScript('pre-tool.sh');
     const manifest: Record<string, ManifestHook> = {
       'pre-tool': { script: 'pre-tool.sh', events: ['PreToolUse'] },
     };
 
-    registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
+    const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
 
-    const settings = readAgySettings(versionHome);
-    expect(settings.theme).toBe('dark');
-    expect(settings.permissions).toEqual({ allow: ['Bash(ls:*)'] });
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
+    expect(result.errors).toEqual([]);
+    expect(result.registered).toEqual(['pre-tool -> PreToolUse']);
+    const entry = agyHooks(versionHome)['agents-cli'];
+    expect(Object.keys(entry)).toEqual(['PreToolUse']);
+    expect(entry.PreToolUse[0].matcher).toBe('*');
+    expect(entry.PreToolUse[0].hooks[0].command).toContain('antigravity-adapter.mjs');
+    expect(agyPlan().map((h) => [h.name, h.event, resolvedCommand(h.command)])).toEqual([
+      ['pre-tool', 'PreToolUse', toPosix(scriptPath)],
+    ]);
   });
 
-  it('prunes removed managed entries on subsequent sync (GC invariant)', () => {
-    const versionHome = makeAgyVersionHome();
-    makeScript('a.sh');
-    makeScript('b.sh');
-
-    const firstManifest: Record<string, ManifestHook> = {
-      a: { script: 'a.sh', events: ['PreToolUse'] },
-      b: { script: 'b.sh', events: ['PreToolUse'] },
-    };
-    registerHooksToSettings('antigravity', versionHome, firstManifest, agentsDir);
-
-    let settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(2);
-
-    const secondManifest: Record<string, ManifestHook> = {
-      a: { script: 'a.sh', events: ['PreToolUse'] },
-    };
-    registerHooksToSettings('antigravity', versionHome, secondManifest, agentsDir);
-
-    settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-    expect(settings.hooks.before_tool_call[0].command).toContain('a.sh');
-  });
-
-  it('prunes managed entries when the hooks root is reached through a symlink (GC realpath invariant)', () => {
-    const realRoot = path.join(tmpDir, 'real-agents');
-    fs.mkdirSync(path.join(realRoot, 'hooks'), { recursive: true });
-    for (const n of ['a.sh', 'b.sh']) {
-      const p = path.join(realRoot, 'hooks', n);
-      fs.writeFileSync(p, '#!/bin/sh\necho hi\n', 'utf-8');
-      fs.chmodSync(p, 0o755);
-    }
-    const linkRoot = path.join(tmpDir, 'link-agents');
-    fs.symlinkSync(realRoot, linkRoot);
-
-    const versionHome = makeAgyVersionHome();
-    const firstManifest: Record<string, ManifestHook> = {
-      a: { script: 'a.sh', events: ['PreToolUse'] },
-      b: { script: 'b.sh', events: ['PreToolUse'] },
-    };
-    registerHooksToSettings('antigravity', versionHome, firstManifest, linkRoot);
-    let settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(2);
-
-    const secondManifest: Record<string, ManifestHook> = {
-      a: { script: 'a.sh', events: ['PreToolUse'] },
-    };
-    registerHooksToSettings('antigravity', versionHome, secondManifest, linkRoot);
-    settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-    expect(settings.hooks.before_tool_call[0].command).toContain('a.sh');
-  });
-
-  it('never touches user-authored entries outside managedPrefixes', () => {
-    const versionHome = makeAgyVersionHome();
-    const settingsPath = path.join(versionHome, '.gemini', 'antigravity-cli', 'settings.json');
-
-    fs.writeFileSync(
-      settingsPath,
-      JSON.stringify({
-        hooks: {
-          before_tool_call: [{ command: '/usr/local/bin/my-user-hook.sh' }],
-        },
-      }, null, 2)
-    );
-
-    makeScript('managed.sh');
+  it('wires the events agy fires and skips the rest', () => {
+    const versionHome = path.join(tmpDir, 'agy-home');
+    for (const n of ['a', 'b', 'c', 'd', 'e', 'f']) makeScript(`${n}.sh`);
     const manifest: Record<string, ManifestHook> = {
-      managed: { script: 'managed.sh', events: ['PreToolUse'] },
-    };
-    registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-
-    const settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(2);
-    expect(settings.hooks.before_tool_call[0].command).toBe('/usr/local/bin/my-user-hook.sh');
-  });
-
-  it('does not duplicate entries on repeated calls', () => {
-    const versionHome = makeAgyVersionHome();
-    makeScript('pre-tool.sh');
-
-    const manifest: Record<string, ManifestHook> = {
-      'pre-tool': { script: 'pre-tool.sh', events: ['PreToolUse'] },
-    };
-
-    registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-    registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-
-    const settings = readAgySettings(versionHome);
-    expect(settings.hooks.before_tool_call).toHaveLength(1);
-  });
-
-  it('returns error when script file does not exist', () => {
-    const versionHome = makeAgyVersionHome();
-    const manifest: Record<string, ManifestHook> = {
-      missing: { script: 'does-not-exist.sh', events: ['PreToolUse'] },
+      a: { script: 'a.sh', events: ['SessionStart'] },
+      b: { script: 'b.sh', events: ['UserPromptSubmit'] },
+      c: { script: 'c.sh', events: ['PreToolUse', 'PostToolUse'] },
+      d: { script: 'd.sh', events: ['Stop'] },
+      e: { script: 'e.sh', events: ['OnError'] },
+      f: { script: 'f.sh', events: ['Notification'] },
     };
 
     const result = registerHooksToSettings('antigravity', versionHome, manifest, agentsDir);
-    expect(result.errors.length).toBeGreaterThan(0);
-    expect(result.errors[0]).toContain('missing');
+
+    expect(result.errors).toEqual([]);
+    expect(Object.keys(agyHooks(versionHome)['agents-cli']).sort()).toEqual(
+      ['PostToolUse', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit'],
+    );
+    expect(agyPlan().map((h) => h.name).sort()).toEqual(['a', 'b', 'c', 'c', 'd']);
+  });
+
+  it('keeps entries other tools own and drops a hook removed from the manifest', () => {
+    const versionHome = path.join(tmpDir, 'agy-home');
+    makeScript('keep.sh');
+    makeScript('drop.sh');
+    fs.mkdirSync(path.dirname(antigravityHooksPath(versionHome)), { recursive: true });
+    const orca = { Stop: [{ type: 'command', command: 'orca.sh', timeout: 10 }] };
+    fs.writeFileSync(antigravityHooksPath(versionHome), JSON.stringify({ 'orca-status': orca }));
+
+    registerHooksToSettings('antigravity', versionHome, {
+      keep: { script: 'keep.sh', events: ['Stop'] },
+      drop: { script: 'drop.sh', events: ['PreToolUse'] },
+    }, agentsDir);
+    registerHooksToSettings('antigravity', versionHome, {
+      keep: { script: 'keep.sh', events: ['Stop'] },
+    }, agentsDir);
+
+    const hooks = agyHooks(versionHome);
+    expect(hooks['orca-status']).toEqual(orca);
+    expect(Object.keys(hooks['agents-cli'])).toEqual(['Stop']);
+    expect(agyPlan().map((h) => h.name)).toEqual(['keep']);
   });
 });
 
@@ -2234,16 +2081,13 @@ describe('registerHooksToSettings - grok + antigravity subrule hooks (RUSH-1353)
     expect(flat.some((e) => e.matcher === 'Write|Edit')).toBe(true);
   });
 
-  it('registers absolute subrule script into antigravity settings with matcher', () => {
+  it('registers absolute subrule script into the antigravity hook plan with matcher', () => {
     const result = registerHooksToSettings('antigravity', versionHome, subruleManifest(), localTmp);
     expect(result.errors).toEqual([]);
     expect(result.registered.some((r) => r.includes('main-branch-guard'))).toBe(true);
 
-    const settingsPath = path.join(versionHome, '.gemini', 'antigravity-cli', 'settings.json');
-    expect(fs.existsSync(settingsPath)).toBe(true);
-    const settings = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
-    const allEntries = Object.values(settings.hooks || {}).flat() as Array<{ command?: string; matcher?: string }>;
-    expect(allEntries.some((e) => (e.command || '').replace(/\\/g, '/').endsWith('main-branch-guard.sh'))).toBe(true);
-    expect(allEntries.some((e) => e.matcher === 'Write|Edit')).toBe(true);
+    const plan = JSON.parse(fs.readFileSync(antigravityPlanPath(), 'utf-8')) as Array<{ command: string; matcher: string }>;
+    expect(plan.some((e) => resolvedCommand(e.command).endsWith('main-branch-guard.sh') || e.command.includes('main-branch-guard'))).toBe(true);
+    expect(plan.some((e) => e.matcher === 'Write|Edit')).toBe(true);
   });
 });

@@ -168,6 +168,7 @@ import {
 import type { AgentId, HookCacheConfig, HookMatches, InstalledHook, ManifestHook } from '../types.js';
 import { generateHookShim, getHookShimPath, isValidHookShimName, parseCacheConfig, removeHookShim } from './cache.js';
 import { getHookShimsDir } from '../state.js';
+import { ANTIGRAVITY_HOOK_EVENTS, readAntigravityWiring, writeAntigravityHooks, type AntigravityPlanHook } from './antigravity.js';
 
 type HookEntry = { name: string; scriptPath: string; dataFile?: string };
 
@@ -845,7 +846,8 @@ export function checkVersionHookWiring(agent: AgentId, version: string): HookWir
     !AGENTS[agent].supportsHooks ||
     (!SETTINGS_JSON_HOOK_FAMILY.includes(agent) &&
       !HOOKS_JSON_HOOK_FAMILY.includes(agent) &&
-      !TOML_ARRAY_HOOK_FAMILY.includes(agent))
+      !TOML_ARRAY_HOOK_FAMILY.includes(agent) &&
+      agent !== 'antigravity')
   ) {
     return { supported: false, unwired: [], wired: [], runtimeBroken };
   }
@@ -888,6 +890,23 @@ export function checkVersionHookWiring(agent: AgentId, version: string): HookWir
         expected.push({ name, event, matcher: hookDef.matcher || '', command });
       }
     }
+  }
+
+  if (agent === 'antigravity') {
+    const agyEvents = new Set<string>(ANTIGRAVITY_HOOK_EVENTS);
+    const agyExpected = expected.filter((entry) => agyEvents.has(entry.event));
+    const wiring = readAntigravityWiring(versionHome);
+    const wired = agyExpected.filter((entry) => wiring.wired(entry));
+    return {
+      supported: true,
+      settingsPath: wiring.hooksPath,
+      expected: agyExpected.length,
+      ...(wiring.missing ? { settingsMissing: agyExpected.length > 0 } : {}),
+      ...(wiring.unparseable ? { settingsUnparseable: true } : {}),
+      unwired: wiring.missing || wiring.unparseable ? [] : agyExpected.filter((entry) => !wiring.wired(entry)),
+      wired,
+      runtimeBroken,
+    };
   }
 
   if (!fs.existsSync(settingsPath)) {
@@ -1461,7 +1480,7 @@ export function registerHooksToSettings(
     return registerHooksForCodex(versionHome, manifest, resolveScript, managedPrefixes);
   }
   if (agentId === 'antigravity') {
-    return registerHooksForAntigravity(versionHome, manifest, resolveScript, managedPrefixes);
+    return registerHooksForAntigravity(versionHome, manifest, resolveScript);
   }
   if (agentId === 'grok') {
     return registerHooksForGrok(versionHome, manifest, resolveScript, managedPrefixes);
@@ -1667,13 +1686,6 @@ export const AgentsCliHooks = async ({ $ }) => ({
   }
   return { registered, errors };
 }
-
-const ANTIGRAVITY_EVENT_MAP: Record<string, string> = {
-  PreToolUse: 'before_tool_call',
-  PostToolUse: 'after_model_call',
-  Stop: 'on_loop_stop',
-  OnError: 'on_error',
-};
 
 function registerHooksForClaude(
   versionHome: string,
@@ -2005,96 +2017,25 @@ function registerHooksForAntigravity(
   versionHome: string,
   manifest: Record<string, ManifestHook>,
   resolveScript: (script: string) => string | null,
-  managedPrefixes: string[]
 ): { registered: string[]; errors: string[] } {
   const registered: string[] = [];
   const errors: string[] = [];
-
-  const configDir = path.join(versionHome, '.gemini', 'antigravity-cli');
-  const settingsPath = path.join(configDir, 'settings.json');
-
-  let config: Record<string, unknown> = {};
-  if (fs.existsSync(settingsPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(settingsPath, 'utf-8'));
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        config = parsed as Record<string, unknown>;
-      }
-    } catch {
-      errors.push('Failed to parse antigravity settings.json');
-      return { registered, errors };
-    }
-  }
-
-  if (!config.hooks || typeof config.hooks !== 'object' || Array.isArray(config.hooks)) {
-    config.hooks = {};
-  }
-  const hooks = config.hooks as Record<string, unknown[]>;
-
-  const currentManifestPaths = new Set<string>();
-  for (const [hookName, hookDef] of Object.entries(manifest)) {
-    if (!hookDef.events || hookDef.events.length === 0) continue;
-    const anyMapped = hookDef.events.some((e) => ANTIGRAVITY_EVENT_MAP[e]);
-    if (!anyMapped) continue;
-    const resolved = resolveHookCommand(hookName, hookDef, resolveScript);
-    if (resolved) currentManifestPaths.add(resolved);
-  }
-
-  for (const eventKey of Object.keys(hooks)) {
-    const entries = hooks[eventKey];
-    if (!Array.isArray(entries)) continue;
-    hooks[eventKey] = entries.filter((entry) => {
-      if (!entry || typeof entry !== 'object') return true;
-      const cmd = (entry as { command?: unknown }).command;
-      if (typeof cmd !== 'string') return true;
-      if (!isManagedHookCommand(cmd, managedPrefixes)) return true;
-      return currentManifestPaths.has(cmd);
-    });
-    if ((hooks[eventKey] as unknown[]).length === 0) {
-      delete hooks[eventKey];
-    }
-  }
-
+  const plan: AntigravityPlanHook[] = [];
+  const events = new Set<string>(ANTIGRAVITY_HOOK_EVENTS);
   for (const [name, hookDef] of Object.entries(manifest)) {
-    if (!hookDef.events || hookDef.events.length === 0) continue;
-
-    const commandPath = resolveHookCommand(name, hookDef, resolveScript);
-    if (!commandPath) {
+    const agyEvents = (hookDef.events ?? []).filter((event) => events.has(event));
+    if (agyEvents.length === 0) continue;
+    const command = resolveHookCommand(name, hookDef, resolveScript);
+    if (!command) {
       errors.push(`${name}: script not found in user or system hooks dir`);
       continue;
     }
-
-    for (const event of hookDef.events) {
-      const agyEvent = ANTIGRAVITY_EVENT_MAP[event];
-      if (!agyEvent) continue;
-
-      if (!hooks[agyEvent]) {
-        hooks[agyEvent] = [];
-      }
-      const list = hooks[agyEvent] as Array<{ command: string; matcher?: string }>;
-
-      const existingIdx = list.findIndex(
-        (e) => e && typeof e === 'object' && e.command === commandPath
-      );
-      const entry: { command: string; matcher?: string } = { command: commandPath };
-      if (hookDef.matcher) entry.matcher = hookDef.matcher;
-      if (existingIdx >= 0) {
-        list[existingIdx] = entry;
-      } else {
-        list.push(entry);
-      }
-
-      registered.push(`${name} -> ${agyEvent}`);
+    for (const event of agyEvents) {
+      plan.push({ name, event, matcher: hookDef.matcher || '', command, timeout: hookDef.timeout ?? 30 });
+      registered.push(`${name} -> ${event}`);
     }
   }
-
-  try {
-    fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(settingsPath, JSON.stringify(config, null, 2) + '\n', 'utf-8');
-  } catch (err) {
-    errors.push(`Failed to write antigravity settings.json: ${(err as Error).message}`);
-  }
-
+  errors.push(...writeAntigravityHooks(versionHome, plan));
   return { registered, errors };
 }
 

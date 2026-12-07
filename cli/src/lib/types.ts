@@ -100,6 +100,7 @@ export interface AgentConfig {
   npmPackage: string;
   installScript?: string;
   configDir: string;
+  resourceDir?: string;
   homeFiles?: string[];
   authFiles?: string[];
   commandsDir: string;

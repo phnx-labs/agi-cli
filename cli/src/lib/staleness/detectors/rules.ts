@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { AgentId } from '../../types.js';
-import { AGENTS, agentConfigDirName } from '../../agents.js';
+import { AGENTS, agentResourceDirName } from '../../agents.js';
 import { capableAgents } from '../../capabilities.js';
 import { getActiveRulesPreset } from '../../state.js';
 import type { ResourceDetector, DetectArgs } from './types.js';
@@ -14,7 +14,7 @@ function buildRulesDetector(agent: AgentId): ResourceDetector {
     list({ version, versionHome }: DetectArgs): string[] {
       const cap = AGENTS[agent].capabilities.rules;
       if (cap === false) return [];
-      const agentDir = path.join(versionHome, agentConfigDirName(agent));
+      const agentDir = path.join(versionHome, agentResourceDirName(agent));
       const instrFile = path.join(agentDir, cap.file);
       if (!fs.existsSync(instrFile)) return [];
       return [getActiveRulesPreset(agent, version)];
