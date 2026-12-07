@@ -93,6 +93,62 @@ describe('SessionStart hook launch metadata', () => {
     });
   });
 
+  it('reads the camelCase conversationId and cwd from a real agy SessionStart payload', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
+    dirs.push(root);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
+    const payload = fs.readFileSync(path.join(pkgRoot, 'tests', 'testdata', 'agy-session-start.json'), 'utf8');
+    const result = spawnSync(hookPath, ['antigravity'], {
+      input: payload,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, AGENT_LAUNCH_ID: 'launch-agy', ANTIGRAVITY_CONVERSATION_ID: '' },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const dir = path.join(home, '.agents', '.cache', 'terminals', 'sessions');
+    const records = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    expect(records).toEqual([expect.objectContaining({
+      session_id: 'd29a31e7-1a6d-406f-a17f-ed4e00638df2',
+      agent: 'antigravity',
+      cwd: '/tmp/agyprobe-tUi8is',
+      launch_id: 'launch-agy',
+      method: 'hook-stdin',
+    })]);
+  });
+
+  it('keys the record on the agent, not the `sh -c` shell agy runs the hook through', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
+    dirs.push(root);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
+    const payload = fs.readFileSync(path.join(pkgRoot, 'tests', 'testdata', 'agy-session-start.json'), 'utf8');
+    const result = spawnSync('sh', ['-c', `${hookPath} antigravity; true`], {
+      input: payload,
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const dir = path.join(home, '.agents', '.cache', 'terminals', 'sessions');
+    expect(fs.readdirSync(dir)).toEqual([`${process.pid}.json`]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, `${process.pid}.json`), 'utf8')).pid).toBe(process.pid);
+  });
+
+  it('falls back to ANTIGRAVITY_CONVERSATION_ID when agy sends no payload', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
+    dirs.push(root);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
+    const result = spawnSync(hookPath, ['antigravity'], {
+      input: '',
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, ANTIGRAVITY_CONVERSATION_ID: 'd29a31e7-1a6d-406f-a17f-ed4e00638df2' },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const dir = path.join(home, '.agents', '.cache', 'terminals', 'sessions');
+    const [record] = fs.readdirSync(dir).map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')));
+    expect(record.session_id).toBe('d29a31e7-1a6d-406f-a17f-ed4e00638df2');
+  });
+
   it('rejects a traversal session id before creating a temporary sidecar', () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'session-tracker-hook-'));
     dirs.push(root);

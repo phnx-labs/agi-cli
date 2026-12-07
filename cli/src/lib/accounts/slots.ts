@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
+import { ensureSharedResourceDir } from '../installations/resource-dir.js';
 import * as path from 'node:path';
-import { AGENTS, agentConfigDirName } from '../agents.js';
+import { AGENTS, agentConfigDirName, agentResourceDirName } from '../agents.js';
 import { createLink } from '../platform/links.js';
 import { harnessAuth, harnessWorkerIsPerDevice } from '../harness-auth-capabilities.js';
 import { installSessionTrackerHookSync } from '../hooks/install.js';
@@ -74,6 +75,7 @@ function readProjectionRecord(slotHome: string): Partial<Record<string, string[]
 
 function projectResources(harness: AgentId, version: string, destHome: string, fromHome: string): void {
   const cwd = process.cwd();
+  ensureSharedResourceDir(harness, destHome);
   const record: Partial<Record<string, string[]>> = {};
   for (const kind of ALL_RESOURCE_KINDS) {
     if (!supports(harness, kindToCapability(kind), version).ok) continue;
@@ -82,13 +84,14 @@ function projectResources(harness: AgentId, version: string, destHome: string, f
     if (kind === 'rules') {
       const cap = AGENTS[harness].capabilities.rules;
       if (typeof cap !== 'object') continue;
-      const srcFile = path.join(fromHome, agentConfigDirName(harness), cap.file);
+      const srcFile = path.join(fromHome, agentResourceDirName(harness), cap.file);
       if (!fs.existsSync(srcFile)) {
         writer.write({ version, versionHome: destHome, selection: { preset: 'default' }, cwd });
         continue;
       }
-      const destFile = path.join(destHome, agentConfigDirName(harness), cap.file);
+      const destFile = path.join(destHome, agentResourceDirName(harness), cap.file);
       fs.mkdirSync(path.dirname(destFile), { recursive: true });
+      if (fs.realpathSync(path.dirname(destFile)) === fs.realpathSync(path.dirname(srcFile))) continue;
       try {
         const st = fs.lstatSync(destFile);
         if (st.isSymbolicLink() || st.isFile()) fs.unlinkSync(destFile);

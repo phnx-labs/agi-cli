@@ -36,7 +36,10 @@ Central storage (user > system):
   registerHooksToSettings() writes resolved paths into agent-native config:
     Claude:   <version-home>/.claude/settings.json        (hooks: {...})
     Codex:    <version-home>/.codex/hooks.json            + config.toml features.hooks=true
-    Agy:      <version-home>/.gemini/antigravity-cli/settings.json
+    Agy:      ~/.gemini/config/hooks.json (machine-wide; every managed home links
+              .gemini/config to it). One named entry, "agents-cli", runs a generated
+              dispatcher per event that hands hooks a Claude-shaped payload and turns
+              an exit-2 or JSON deny into the {"decision":"deny"} agy requires.
 
                          Agent fires event
                                     │
@@ -230,18 +233,18 @@ See `agents insights perf --help` for the rest of the perf surface
 
 | Event | When it fires | Agents |
 |-------|--------------|--------|
-| `SessionStart` | Agent session begins | Claude, Codex, Grok, Copilot (`sessionStart`), Goose, Cursor (`sessionStart`), Hermes (`on_session_start`) |
+| `SessionStart` | Agent session begins | Claude, Codex, Antigravity, Grok, Copilot (`sessionStart`), Goose, Cursor (`sessionStart`), Hermes (`on_session_start`) |
 | `SessionEnd` | Agent session ends | Claude, Grok, Copilot (`sessionEnd`), Goose, Cursor (`sessionEnd`), Hermes (`on_session_end`) |
-| `UserPromptSubmit` | User prompt received before model sees it | Claude, Grok, Copilot (`userPromptSubmitted`), Goose, Cursor (`beforeSubmitPrompt`), Hermes (`pre_llm_call`) |
-| `PreToolUse` | Before a tool call executes | Claude, Codex, Antigravity (`before_tool_call`), Copilot (`preToolUse`), Goose, Cursor (`preToolUse`), Hermes (`pre_tool_call`) |
-| `PostToolUse` | After a tool call completes | Claude, Codex, Antigravity (mapped to `after_model_call`), Copilot (`postToolUse`), Goose, Cursor (`postToolUse`), Hermes (`post_tool_call`) |
+| `UserPromptSubmit` | User prompt received before model sees it | Claude, Antigravity, Grok, Copilot (`userPromptSubmitted`), Goose, Cursor (`beforeSubmitPrompt`), Hermes (`pre_llm_call`) |
+| `PreToolUse` | Before a tool call executes | Claude, Codex, Antigravity, Copilot (`preToolUse`), Goose, Cursor (`preToolUse`), Hermes (`pre_tool_call`) |
+| `PostToolUse` | After a tool call completes | Claude, Codex, Antigravity, Copilot (`postToolUse`), Goose, Cursor (`postToolUse`), Hermes (`post_tool_call`) |
 | `SubagentStop` | A subagent finishes | Claude, Cursor (`subagentStop`), Hermes (`subagent_stop`) |
 | `PreCompact` | Before context compaction | Claude, Grok, Copilot (`preCompact`), Cursor (`preCompact`) |
-| `Stop` | Agent stops (final turn) | Claude, Codex, Antigravity (`on_loop_stop`), Grok, Copilot (`agentStop`), Goose, Cursor (`stop`), Hermes (`on_session_finalize`) |
+| `Stop` | Agent stops (final turn) | Claude, Codex, Antigravity, Grok, Copilot (`agentStop`), Goose, Cursor (`stop`), Hermes (`on_session_finalize`) |
 | `Notification` | Agent sends a notification | Claude, Grok, Copilot (`notification`) |
-| `OnError` | Agent encounters an error | Antigravity (`on_error`), Copilot (`errorOccurred`) |
+| `OnError` | Agent encounters an error | Copilot (`errorOccurred`) |
 
-Event name mapping across agents is handled in `src/lib/hooks/install.ts`: `ANTIGRAVITY_EVENT_MAP`, Grok's `eventMap`, `COPILOT_EVENT_MAP`, `GOOSE_EVENT_MAP`, `CURSOR_EVENT_MAP`, and `HERMES_EVENT_MAP`.
+Event name mapping across agents is handled in `src/lib/hooks/install.ts`: Grok's `eventMap`, `COPILOT_EVENT_MAP`, `GOOSE_EVENT_MAP`, `CURSOR_EVENT_MAP`, and `HERMES_EVENT_MAP`. Antigravity keeps Claude's event names; its payload and block translation live in `src/lib/hooks/antigravity.ts`. Its matchers are applied by that dispatcher against the Claude tool name (`run_command` reads as `Bash`, `edit_file` as `Edit`), and agy only honors a block on `PreToolUse`.
 
 ## Registration ownership
 
