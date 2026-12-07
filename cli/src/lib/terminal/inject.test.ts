@@ -13,6 +13,7 @@ import {
   itermInjectScript,
   ghosttyInjectScript,
   appleScriptInjectSpec,
+  ENTER_SETTLE_MS,
 } from './inject.js';
 
 const linuxCtx: EngineContext = { platform: 'linux', env: {} as NodeJS.ProcessEnv };
@@ -213,5 +214,28 @@ describe.skipIf(skipReason)('injectIntoTerminal — real tmux round-trip', () =>
       await new Promise((r) => setTimeout(r, 50));
     }
     expect(landed).toBe(true);
+  });
+
+  it('waits ENTER_SETTLE_MS between the text and Enter so a paste-detecting TUI submits', async () => {
+    const log = path.join(tempDir, 'keys.log');
+    const reader = path.join(tempDir, 'reader.cjs');
+    fs.writeFileSync(reader, [
+      "process.stdin.setRawMode(true);",
+      "let first = 0;",
+      "process.stdin.on('data', (d) => {",
+      "  const now = Date.now();",
+      "  if (!first) first = now;",
+      "  if (d.includes(13)) { require('fs').writeFileSync(process.argv[2], String(now - first)); process.exit(0); }",
+      "});",
+    ].join('\n'));
+    await createSession({ name, socket, cmd: `node ${reader} ${log}`, cwd: tempDir });
+    const pane = await firstPaneId(name, socket);
+    await new Promise((r) => setTimeout(r, 300));
+
+    const res = await injectIntoTerminal({ backend: 'tmux', pane, socket }, 'x'.repeat(200));
+    expect(res.ok).toBe(true);
+
+    for (let i = 0; i < 40 && !fs.existsSync(log); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(Number(fs.readFileSync(log, 'utf8'))).toBeGreaterThanOrEqual(ENTER_SETTLE_MS - 20);
   });
 });
