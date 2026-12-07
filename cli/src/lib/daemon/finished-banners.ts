@@ -1,4 +1,4 @@
-import type { ActiveSession } from '../session/active.js';
+import { lastUserTurnMs, type ActiveSession } from '../session/active.js';
 import type { DoneVerdict } from '../session/hook-sessions.js';
 import { harnessOf } from '../feed/attention.js';
 import { formatWaited } from '../feed/notify-schedule.js';
@@ -38,12 +38,6 @@ const GAP_WORDS: Record<string, string> = {
 
 function isInteractive(row: FinishRow): boolean {
   return row.context === 'terminal' && !row.lead && !row.previous && !!row.sessionId;
-}
-
-function lastUserTurnMs(row: FinishRow): number | undefined {
-  const turns = row.userTurns ?? [];
-  const at = turns.length ? turns[turns.length - 1]!.atMs : undefined;
-  return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
 }
 
 export class TurnFinishTracker {

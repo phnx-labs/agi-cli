@@ -1028,7 +1028,12 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   hook-raised block MUST be resolved by later evidence — a transcript event
   (`lastEventMs`, the harness stamp on the last meaningful event, never the file
   mtime a hook firing advances) stamped after the block's `sourceCursor`, or a
-  dead process — and a dismissed banner MUST NOT resolve it. A `permission`
+  dead process — and a dismissed banner MUST NOT resolve it. A declared block
+  (`agents feed post --blocked`) MUST be resolved by a user turn in the session
+  stamped after the block's `ts` (`ActiveSession.userTurns`, read through
+  `lastUserTurnMs`), and MUST NOT be resolved by the agent's own later events,
+  since an agent that declared it is blocked may keep running tools while it
+  waits (PHNX-4439). A `permission`
   block the session offers no cursor to check MUST be trusted only for
   `UNVERIFIED_PROMPT_AGE_MS` (30 min), then read as `unverified`. An
   `unverified` item MUST carry no choices and no `safeDefault`; every consumer

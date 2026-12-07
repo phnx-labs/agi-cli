@@ -1832,10 +1832,15 @@ export function derivePhase(status: ActiveStatus | undefined): SessionPhase {
   }
 }
 
+export function lastUserTurnMs(session: Pick<ActiveSession, 'userTurns'>): number | undefined {
+  const turns = session.userTurns ?? [];
+  return turns.length ? turns.reduce((last, u) => Math.max(last, u.atMs), -Infinity) : undefined;
+}
+
 export function foldDoneVerdict(rows: ActiveSession[]): void {
   for (const s of rows) {
     const { done, turn } = s.sessionId && s.pidAlive !== false
-      ? readSessionVerdicts(s.sessionId, (s.userTurns ?? []).reduce((last, u) => Math.max(last, u.atMs), 0))
+      ? readSessionVerdicts(s.sessionId, lastUserTurnMs(s) ?? 0)
       : {};
     if (done) s.doneVerdict = done;
     else delete s.doneVerdict;

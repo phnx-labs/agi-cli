@@ -1,0 +1,24 @@
+{
+  "blockId": "block-fixture-declared-ask",
+  "sessionId": "fixture-declared-ask",
+  "mailboxId": "fixture-declared-ask",
+  "host": "zion",
+  "runtime": "claude",
+  "ts": "2026-12-07T13:20:04.800Z",
+  "generation": "2026-12-07T13:20:04.800Z",
+  "source": "declared",
+  "state": "open",
+  "sourceCursor": {
+    "lastActivityMs": 1796649604800
+  },
+  "kind": "declared",
+  "questions": [
+    {
+      "text": "Then click Submit Application on the listing page; I cannot reach it from here.",
+      "header": "Needs you"
+    }
+  ],
+  "blockClass": "decision",
+  "costOfDelay": "high",
+  "project": "repo"
+}
