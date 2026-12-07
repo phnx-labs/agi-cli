@@ -39,7 +39,10 @@ On each agent's `SessionStart` event, `src/hook.sh` drops one JSON file:
 Writes are atomic (`mktemp` + `mv`). Per-agent payload parsing lives in `hook.sh`:
 `claude`/`codex` read `session_id` from stdin JSON; `cursor` tries
 `session_id`/`conversation_id`; `grok` reads `$GROK_SESSION_ID` from env;
-`gemini`/`antigravity` try several stdin keys.
+`gemini` tries several stdin keys; `antigravity` reads agy's camelCase
+`conversationId`, then `$ANTIGRAVITY_CONVERSATION_ID`. agy fires SessionStart at the
+first prompt of a new conversation, not at launch, and not on `agy --conversation`
+resume.
 
 ## Public API
 
@@ -67,13 +70,13 @@ bun run install-hook claude codex cursor grok
 `install-hook.ts` writes into each harness's native config (Claude
 `settings.json`, Codex/Cursor `hooks.json`, Grok `hooks/session-start.json`, Droid
 `.factory/settings.json`, Kimi `.kimi-code/config.toml`, Hermes `.hermes/config.yaml`
-`on_session_start`) and is **idempotent** — prior registrations of this package's
+`on_session_start`, Antigravity's named `agents-session-tracker` entry in
+`~/.gemini/config/hooks.json`, leaving every other named entry alone) and is **idempotent** — prior registrations of this package's
 `hook.sh` are stripped first.
 
 Support is a declarative capability table (`HOOK_SUPPORT` in `src/install-hook.ts`),
 not a hardcoded switch: every agent either has an installer or returns a **specific**
-reason it can't host the writer hook (gemini is deprecated; antigravity has no
-SessionStart event; opencode's SessionStart is a generated plugin, not a shell hook)
+reason it can't host the writer hook (gemini is deprecated; opencode's SessionStart is a generated plugin, not a shell hook)
 — never an opaque "not yet implemented". `openclaw`/`rush` have no writable native
 SessionStart hook host, so they are out of scope for the writer; their headless rows
 still surface via the CLI's discovery comm-map.

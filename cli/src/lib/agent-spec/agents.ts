@@ -481,17 +481,18 @@ export const AGENTS: Record<AgentId, AgentRegistryConfig> = {
     npmPackage: '',
     installScript: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
     configDir: path.join(HOME, '.gemini', 'antigravity-cli'),
+    resourceDir: path.join(HOME, '.gemini', 'config'),
     authFiles: ['antigravity-oauth-token'],
-    commandsDir: path.join(HOME, '.gemini', 'antigravity-cli', 'commands'),
+    commandsDir: path.join(HOME, '.gemini', 'config', 'commands'),
     commandsSubdir: 'commands',
-    skillsDir: path.join(HOME, '.gemini', 'antigravity-cli', 'skills'),
+    skillsDir: path.join(HOME, '.gemini', 'config', 'skills'),
     hooksDir: 'hooks',
     instructionsFile: 'AGENTS.md',
     format: 'markdown',
     variableSyntax: '{{args}}',
     supportsHooks: true,
     cloudProvider: 'antigravity',
-    capabilities: { hooks: true, mcp: true, mcpHttp: false, mcpHeaders: false, allowlist: true, ask: true, skills: true, commands: true, plugins: true, subagents: { since: '1.0.16' }, rules: { file: 'AGENTS.md' }, workflows: { since: '1.0.6' }, memory: false, modes: ['plan', 'edit', 'skip'], rulesImports: false, interactiveRepl: true },
+    capabilities: { hooks: true, mcp: true, mcpHttp: true, mcpHeaders: true, allowlist: true, ask: true, skills: true, commands: false, plugins: true, subagents: { since: '1.0.16' }, rules: { file: 'AGENTS.md' }, workflows: { since: '1.0.6' }, memory: false, modes: ['plan', 'edit', 'skip'], rulesImports: false, interactiveRepl: true },
   },
   grok: {
     id: 'grok',
@@ -944,6 +945,10 @@ export async function getUnmanagedAgentInstalls(): Promise<UnmanagedInstall[]> {
 export function agentConfigDirName(agentId: AgentId): string {
   // Use import-time HOME: nested config dirs and later HOME overrides must stay relative.
   return path.relative(HOME, AGENTS[agentId].configDir);
+}
+
+export function agentResourceDirName(agentId: AgentId): string {
+  return path.relative(HOME, AGENTS[agentId].resourceDir ?? AGENTS[agentId].configDir);
 }
 
 export interface AccountInfo {
