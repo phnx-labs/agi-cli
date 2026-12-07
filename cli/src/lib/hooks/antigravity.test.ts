@@ -35,7 +35,6 @@ function script(name: string, body: string): string {
   return p;
 }
 
-// The payload agy 1.5.25 sent to a PreToolUse hook on a real run (probed on a worker box).
 const AGY_PRE_TOOL = {
   conversationId: 'c0ffee00-0000-4000-8000-000000000001',
   transcriptPath: '/x/brain/c0ffee00/.system_generated/logs/transcript_full.jsonl',

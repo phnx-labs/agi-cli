@@ -964,8 +964,6 @@ export function antigravityPluginsDir(versionHome: string): string {
   return path.join(versionHome, agentResourceDirName('antigravity'), 'plugins');
 }
 
-// agy loads <resourceDir>/plugins/<name> with plugin.json at the root and its
-// commands as skills, the layout `agy plugin install` produces from a Claude plugin.
 export function installAntigravityPlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
   const destRoot = path.join(antigravityPluginsDir(versionHome), plugin.name);
   try {
