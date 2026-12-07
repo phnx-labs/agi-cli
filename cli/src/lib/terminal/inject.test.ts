@@ -66,6 +66,7 @@ describe('itermInjectScript', () => {
     expect(s).not.toContain('activate');
     expect(s).toContain('write text "continue" newline no');
     expect(s).toContain('write text (character id 13) newline no');
+    expect(s.indexOf('delay 0.25')).toBeLessThan(s.indexOf('character id 13'));
     expect(s.indexOf('write text "continue"')).toBeLessThan(s.indexOf('character id 13'));
   });
 
@@ -101,6 +102,7 @@ describe('ghosttyInjectScript', () => {
     expect(s).toContain('set frontmost to true');
     expect(s).toContain('keystroke "continue"');
     expect(s).toContain('key code 36');
+    expect(s.indexOf('delay 0.25')).toBeLessThan(s.indexOf('key code 36'));
   });
 
   it('raises a specific window by title when given one', () => {

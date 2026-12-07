@@ -35,9 +35,6 @@ export interface InjectResult {
 
 const CR = '\r';
 
-// Codex's composer reads text followed by Enter within ~100 ms as a paste and turns
-// the Enter into a newline, so a long injected prompt sat unsent. A separate Enter
-// waits this long after the text.
 export const ENTER_SETTLE_MS = 250;
 
 export const BRACKETED_PASTE_START = '\u001b[200~';
@@ -171,6 +168,7 @@ export async function injectIntoTerminal(
   let sent = 0;
   let started = 0;
   for (const spec of specs) {
+    if (target.backend === 'tmux' && started > 0) await new Promise((r) => setTimeout(r, ENTER_SETTLE_MS));
     const remaining = endMs === undefined ? undefined : endMs - Date.now();
     if (remaining !== undefined && remaining <= 0) {
       return {
@@ -179,7 +177,6 @@ export async function injectIntoTerminal(
       };
     }
 
-    if (target.backend === 'tmux' && started > 0) await new Promise((r) => setTimeout(r, ENTER_SETTLE_MS));
     started += 1;
     const res = await runSpec(spec, opts.host, opts.resolveHost, remaining);
     if (!res.ok) {
