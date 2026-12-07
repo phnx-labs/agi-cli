@@ -392,13 +392,20 @@ touches the endpoint.
   session's own record says it opened. It is never inferred from `author`, since
   every agent shares one GitHub identity. The facts are read off the stream: rows go
   out first, and an `agent.upsert` follows once facts arrive. One GraphQL query
-  reads up to 10 PRs, aliased across repositories (`PR_NODE_FIELDS` plus `mergedAt`,
-  `reviewDecision` and the commit count), sharing the 12-query limit of
-  `agents projects prs`. Facts are cached by lowercased URL: an open PR for
+  reads up to 10 PRs, aliased across repositories, asking only for what a fact
+  reads (`PR_HEAD_FIELDS`, the part of `PR_NODE_FIELDS` the two share, plus the
+  author login, `mergedAt`, `reviewDecision` and the commit count), sharing the
+  12-query limit of `agents projects prs`. One refresh pass sends at most 30 PRs
+  (3 queries): live rows first, then the most recently active, and the rest wait for
+  a later pass. Facts are cached by lowercased URL: an open PR for
   `PR_STATUS_TTL_MS` (45 s), a merged or closed one for 6 hours. A PR GitHub cannot
-  resolve (missing, or a repository this token cannot read) has no fact while the
-  rest of its query still lands. A query that fails outright (rate limit, network)
-  keeps the last facts until the next read.
+  resolve (missing, or a repository this token cannot read) has no fact and is not
+  asked about again for 6 hours, while the rest of its query still lands; a PR that
+  had a fact keeps it through one such miss and loses it on the second. A query that
+  fails outright (network, rate limit) keeps the last facts and backs those PRs off
+  45 s, doubling to 15 minutes, reset by the next successful read. The query runs
+  with `gh api -i`, so on a rate limit (or a response leaving no points) no fact
+  query runs until GitHub's `Retry-After` or `X-RateLimit-Reset`.
 - A row's **`title` is its one display name**, drawn verbatim by AGI EXT. It is
   never Claude's `<folder>-<n>` placeholder ("agents-92", "agents-1f", matched
   against the row's own cwd so "RUSH-2058" stays) nor the `[host/<device>]`

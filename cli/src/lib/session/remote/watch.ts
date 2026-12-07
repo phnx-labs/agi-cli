@@ -243,7 +243,7 @@ function isDurablePreviousRow(scope: string, row: SessionWatchRow): boolean {
   return Boolean(row.sessionId) && row.rowKey === previousSessionWatchRowKey(scope, row.sessionId!);
 }
 
-function rowRecency(row: SessionWatchRow): number {
+export function rowRecency(row: Pick<SessionWatchRow, 'lastActivityMs' | 'startedAtMs'>): number {
   return row.lastActivityMs ?? row.startedAtMs ?? 0;
 }
 

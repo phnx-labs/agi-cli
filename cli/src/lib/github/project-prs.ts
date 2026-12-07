@@ -145,17 +145,20 @@ export function rowToProjectPr(row: Record<string, unknown>): ProjectPr {
   };
 }
 
-export const PR_NODE_FIELDS = `
-  number title url isDraft state createdAt updatedAt body
-  author { __typename login avatarUrl }
-  repository { nameWithOwner }
-  headRefName baseRefName headRefOid mergeable mergeStateStatus
-  autoMergeRequest { enabledBy { login } mergeMethod }
+export const PR_HEAD_FIELDS = `
+  number title isDraft state updatedAt headRefOid mergeable
   commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { pageInfo { hasNextPage } nodes {
     __typename
     ... on CheckRun { name status conclusion detailsUrl }
     ... on StatusContext { context state targetUrl }
   } } } } } }`;
+
+export const PR_NODE_FIELDS = `${PR_HEAD_FIELDS}
+  url createdAt body
+  author { __typename login avatarUrl }
+  repository { nameWithOwner }
+  headRefName baseRefName mergeStateStatus
+  autoMergeRequest { enabledBy { login } mergeMethod }`;
 
 const OPEN_PR_NUMBERS_QUERY = `query($owner: String!, $name: String!, $endCursor: String) {
   repository(owner: $owner, name: $name) {
