@@ -12,6 +12,7 @@ import { loadHookSessionIndex } from '../session/hook-sessions.js';
 import { listPidSessionEntries } from '../session/pid-registry.js';
 import type { BrowserSessionRow, ComputerRunRow, LiveBrowserTask, ToolTab } from './tools.js';
 import { boundBrowserRow, projectBrowserToolRow, projectComputerToolRow, sortToolRows, type ToolKind, type ToolRow } from './tools.js';
+import { isRecord } from '../types.js';
 
 export const TOOL_SWEEP_MS = 5_000;
 const TOOL_COMPUTER_LIMIT = 500;
@@ -61,10 +62,6 @@ export async function readToolJson(tool: StandaloneTool, argv: string[]): Promis
       resolve(value);
     });
   });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
 export async function readStandaloneBrowserRows(): Promise<BrowserSessionRow[]> {

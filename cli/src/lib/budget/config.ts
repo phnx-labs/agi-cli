@@ -1,12 +1,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import type { AgentId, BudgetConfig } from '../types.js';
+import { isRecord, type AgentId, type BudgetConfig } from '../types.js';
 import { getUserAgentsDir, readMeta } from '../state.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function coerceBudget(raw: unknown): BudgetConfig {
   if (!isRecord(raw)) return {};

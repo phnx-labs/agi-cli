@@ -8,6 +8,10 @@ export function isAgentId(value: string): value is AgentId {
   return (AGENT_IDS as readonly string[]).includes(value);
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 export type AccountAuthMode = 'native' | 'durable' | 'per-device';
 
 export type AuthVerdictName =

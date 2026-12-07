@@ -2,12 +2,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import type { RunConfig } from './types.js';
+import { isRecord, type RunConfig } from './types.js';
 import { getUserAgentsDir } from './state.js';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 export function getProjectRunConfigs(startPath: string = process.cwd()): RunConfig[] {
   const configs: RunConfig[] = [];

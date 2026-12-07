@@ -12,6 +12,7 @@ import {
   queryLocalOriginSessionsForMirror,
   upsertMirrorSession,
 } from './db.js';
+import { isRecord } from '../types.js';
 
 const SESSION_MIRROR_MAX_ROWS = 200;
 const SESSION_MIRROR_SNIPPET_MAX = 280;
@@ -205,10 +206,6 @@ function toMirrorTimeline(r: Record<string, unknown>): import('./db.js').Session
     ...(toMirrorRequest(r.request) ? { request: toMirrorRequest(r.request)! } : {}),
     ...(toMirrorFiles(r.files) ? { files: toMirrorFiles(r.files)! } : {}),
   };
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 }
 
 function count(v: unknown): number {
