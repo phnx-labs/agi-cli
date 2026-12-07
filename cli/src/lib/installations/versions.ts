@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { ensureSharedResourceDir } from './resource-dir.js';
 import * as path from 'path';
 import * as os from 'os';
 import * as yaml from 'yaml';
@@ -13,7 +14,7 @@ import { defaultPatterns, expandPatterns } from '../resource-patterns.js';
 import { resolveResource, listResources, isDirectoryDoc } from '../resources.js';
 import { activeRulesPreset, filterNamesForActiveResourceProfile } from '../resource-profiles.js';
 import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
-import { AGENTS, agentConfigDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, findInPath, isSelfUpdatingAgent, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
+import { AGENTS, agentConfigDirName, agentResourceDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, findInPath, isSelfUpdatingAgent, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
 import { getDefaultPermissionSet, applyPermissionsToVersion as applyPermsToVersion, discoverPermissionGroups, getTotalPermissionRuleCount, buildPermissionsFromGroups, CODEX_RULES_FILENAME, getActivePermissionPresetName, readPermissionPresetRecipe, PERMISSION_PRESET_ENV_VAR } from '../permissions.js';
 import { installMcpServers, parseMcpConfigForScan, isProjectMcpTrusted } from '../mcp.js';
 import { markdownToToml } from '../convert.js';
@@ -44,6 +45,7 @@ import {
   isVersionIsolated,
   listInstalledVersions,
   pickCanonicalGlobalBinaryVersion,
+  refreshSelfUpdatedRelease,
   resolveGrokFallbackBinary,
   resolveVersion,
 } from './store.js';
@@ -581,7 +583,7 @@ export interface InstalledBySync {
 
 export function installedBySync(agent: AgentId, version: string): InstalledBySync {
   const manifest = loadManifest(agent, version);
-  const skillsDir = path.join(getVersionHomePath(agent, version), agentConfigDirName(agent), 'skills');
+  const skillsDir = path.join(getVersionHomePath(agent, version), agentResourceDirName(agent), 'skills');
   const present = (name: string) => fs.existsSync(safeJoin(skillsDir, name));
   const written = new Set((manifest?.writtenTargets ?? [])
     .filter((p) => fs.existsSync(p))
@@ -2069,6 +2071,8 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
   const versionHome = getVersionHomePath(agent, version);
   const agentDir = path.join(versionHome, agentConfigDirName(agent));
   fs.mkdirSync(agentDir, { recursive: true });
+  ensureSharedResourceDir(agent, versionHome);
+  refreshSelfUpdatedRelease(agent, version);
   const userPassedSelection = selection !== undefined;
 
   const result: SyncResult = { commands: false, skills: false, hooks: false, memory: [], permissions: false, mcp: [], subagents: [], plugins: [], workflows: [], projectSkipped: [], pruned: { commands: [], skills: [] }, declined: [] };

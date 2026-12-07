@@ -458,7 +458,10 @@ export function writeMcpConfig(
             env: server.env || {},
           };
         } else {
-          mcpServers[server.name] = { serverUrl: server.url };
+          mcpServers[server.name] = {
+            serverUrl: server.url,
+            ...(server.headers && Object.keys(server.headers).length > 0 ? { headers: server.headers } : {}),
+          };
         }
       }
 

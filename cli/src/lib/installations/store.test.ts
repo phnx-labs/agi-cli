@@ -230,3 +230,44 @@ describe.runIf(process.env.AGENTS_LIVE_UPDATE_TEST === '1')('ensureHarnessInstal
     console.log(`LIVE PROOF: ensureHarnessInstallation installed codex@main (release ${first.installation.releaseVersion}) and reused it untouched`);
   }, 600_000);
 });
+
+describe('refreshSelfUpdatedRelease', () => {
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-installations-'));
+    process.env.HOME = home;
+  });
+
+  afterEach(() => {
+    delete process.env.HOME;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  function fakeAgy(label: string, release: string, mtime: Date): void {
+    const bin = path.join(versionDir(label, 'antigravity'), 'node_modules', '.bin', 'agy');
+    fs.mkdirSync(path.dirname(bin), { recursive: true });
+    fs.writeFileSync(bin, `#!/bin/sh\necho "agy ${release}"\n`, { mode: 0o755 });
+    fs.utimesSync(bin, mtime, mtime);
+  }
+
+  it.skipIf(process.platform === 'win32')('records the release a self-updated binary reports', async () => {
+    const store = await load();
+    makeVersionDir('1.0.13', 'antigravity');
+    store.createInstallation('antigravity', '1.0.13', '1.0.13');
+    fakeAgy('1.0.13', '1.5.25', new Date(Date.now() + 60_000));
+
+    store.refreshSelfUpdatedRelease('antigravity', '1.0.13');
+    expect(store.installedReleaseFor('antigravity', '1.0.13')).toBe('1.5.25');
+
+    fakeAgy('1.0.13', '9.9.9', new Date(Date.now() - 60_000));
+    store.refreshSelfUpdatedRelease('antigravity', '1.0.13');
+    expect(store.installedReleaseFor('antigravity', '1.0.13')).toBe('1.5.25');
+  });
+
+  it('leaves a pinned npm harness alone', async () => {
+    const store = await load();
+    makeVersionDir('2.0.65');
+    store.createInstallation('claude', '2.0.65', '2.0.65');
+    store.refreshSelfUpdatedRelease('claude', '2.0.65');
+    expect(store.installedReleaseFor('claude', '2.0.65')).toBe('2.0.65');
+  });
+});
