@@ -618,7 +618,7 @@ describe('repairManagedHookRuntimeArtifacts', () => {
 describe('installSessionTrackerHookSync — failure reasons are never empty', () => {
   it('returns installed:false with a NON-EMPTY error when the hook cannot be installed', async () => {
     const { installSessionTrackerHookSync } = await import('./install.js');
-    const res = installSessionTrackerHookSync('antigravity');
+    const res = installSessionTrackerHookSync('amp');
     expect(res.installed).toBe(false);
     expect((res.error ?? '').trim().length).toBeGreaterThan(0);
   });
