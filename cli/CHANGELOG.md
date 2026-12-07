@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.77
+
+- **Internal: per-harness model behavior moves onto the harness adapters, and seven duplicated helpers collapse to one copy each.** `lib/models.ts` no longer branches on each harness; every harness's model listing, defaults and source lookup now live on its `HarnessAdapter`, pinned by table tests for every `AgentId`. One shared copy each now serves `isRecord` (11 private copies), `normalizeResourceContent` (4), `stripJsonComments` (2), `compareVersions` (`agents upgrade` now uses the auto-updater's), `mapBounded`, and the ssh `-i <key> -o IdentitiesOnly=yes` pair (17 call sites); the six re-export shims in `lib/session/` are gone. No behavior change for any published version: the only difference is that `agents upgrade <x.y.z-pre.n>` now labels a pre-release as an upgrade or downgrade instead of treating it as equal. (#4129, #4130–#4136)
+
 ## 1.23.76
 
 - **`agents ps --max-age <seconds>` accepts a roster the daemon gathered a moment ago.** Without it, a roster older than 15 seconds is gathered again, which takes 3 to 4 seconds on a busy machine; the daemon refreshes it every minute or two. A caller that can live with a slightly older answer, such as a session-start hook, gets it in well under a second. Each row's status is as old as the roster, so a session that just ended can still show as working.
