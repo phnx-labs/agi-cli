@@ -1,0 +1,1 @@
+{"models": {"moonshot/kimi-k2": {"displayName": "Kimi K2"}, "moonshot/kimi-k2-turbo": {}}}

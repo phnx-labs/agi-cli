@@ -1,0 +1,2 @@
+[plugins] loaded 3
+{"count": 3, "models": [{"key": "anthropic/claude-opus-4-5", "name": "Claude Opus 4.5", "available": true, "tags": ["default"]}, {"key": "openai/gpt-5", "available": false, "tags": ["default"]}, {"name": "missing-key"}]}
