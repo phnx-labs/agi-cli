@@ -198,8 +198,6 @@ function kindFromBlock(block: OpenBlock): AttentionKind | undefined {
   }
 }
 
-// A hook prompt is gone once the harness moves past it; a declared ask only once the owner writes after it,
-// since an agent that posted --blocked can keep running tools while it waits.
 function resolvedByLaterEvidence(block: OpenBlock, session: ActiveSession): boolean {
   switch (blockSource(block)) {
     case 'hook': {
