@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.82
+
+- **`agents ps topic` works for a session started on another machine.** A session launched from one box onto another (for example from a laptop onto a worker) failed with "not indexed on this machine yet" when moved from the box that launched it, or from a third box, so dragging its card to another group in AGI EXT always failed. The topic is now written on the machine where the session runs. Source: cli/src/commands/ps-topic.ts, cli/src/lib/session/active.ts
+
 ## 1.23.81
 
 - **Removed: recordings (`agents recordings`).** Nothing used it: one `agents recordings` call in the last 30 days of agent sessions, and the only enabled watcher had stopped publishing weeks earlier with its queue stuck. `agents recordings` (`watch`, `unwatch`, `list`, `upload`) is now an unknown command, and the daemon no longer runs the CleanShot folder watcher that transcoded and published recordings as organization-only artifacts. A leftover `recordings: true` in `~/.agents/daemon/services.yaml` is ignored, so the daemon starts as before. Already-published pages and the local ledger under `~/.agents/.history/recordings/` are left untouched. Source: cli/src/lib/daemon/daemon.ts, cli/src/lib/daemon-services.ts, cli/src/lib/startup/command-registry.ts
