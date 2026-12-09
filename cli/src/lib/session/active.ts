@@ -1687,6 +1687,13 @@ export function sessionProcessHost(
   return s.offloadedFrom ?? s.machine;
 }
 
+/** The peer holding the session's transcript and index row, or undefined when that is this box.
+ *  Not the process host: an offloaded session's process here is only the shim, and its index row
+ *  lives where it executes (`machine`), so a write to the index (a topic) goes there. */
+export function sessionIndexHost(s: Pick<ActiveSession, 'machine' | 'offloadedFrom'>, self: string): string | undefined {
+  return s.machine && s.machine !== self ? s.machine : undefined;
+}
+
 function recordedMachineLookup(rows: ActiveSession[]): (sessionId: string) => string | undefined {
   const byId = findSessionMachinesByIds(rows.map((s) => s.sessionId).filter((id): id is string => !!id));
   return (id) => byId.get(id);
