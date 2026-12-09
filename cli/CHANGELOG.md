@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.80
+
+- **Removed: workflows (`agents workflows`, `agents run <workflow-name>`).** Nothing used them: no `agents workflows` call and no workflow run in the last 30 days of agent sessions, and the one scheduled caller went away with routines. `agents workflows` is now an unknown command, and `agents run <name>` no longer resolves a `WORKFLOW.md` bundle (with its orchestrator prompt, bundled subagents, skills and plugins, `tools:`/`mcpServers:`/`allowedAgents:` scoping, `secrets:` auto-injection, and `loop:`/`for_each:` frontmatter). Also removed: syncing workflows into agent homes and project agent dirs, the `--workflow` filter on `agents sync`, `--workflows` on `agents view`, the `workflows` kind in `agents doctor --kind` and `agents inspect`, and the `workflows` fields in `agents sync --json`, `agents view --json --resources` and `agents doctor --json`. `agents run --loop` keeps all its flags. Existing `~/.agents/workflows/` and `.agents/workflows/` folders, and copies an earlier sync wrote into agent installs under `~/.agents/versions/`, are left untouched, and leftover `workflows:` patterns in `agents.yaml` are ignored rather than rejected. Source: cli/src/commands/exec.ts, cli/src/lib/installations/versions.ts, cli/src/lib/startup/command-registry.ts
+
 ## 1.23.79
 
 - **Prompt hooks now run in Antigravity.** agy 1.5.25 never fires the `UserPromptSubmit` hook key that `agents sync` registered, so every prompt-time hook (auto-goal, the investigate-first reminder and the rest) silently did nothing in agy. They now register under agy's `PreInvocation` event and run once per turn, on its first model call, with the prompt from `lastUserInput`. Run `agents sync antigravity` to rewrite `~/.gemini/config/hooks.json`. Source: `cli/src/lib/hooks/antigravity.ts`.
