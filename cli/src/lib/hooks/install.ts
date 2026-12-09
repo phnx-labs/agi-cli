@@ -583,9 +583,6 @@ function shellQuoteForHookShim(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-// One shim per hook name serves every home that installs the hook, so each
-// account slot's sync points SOURCE at its own copy. A shim whose SOURCE is a
-// byte-identical copy of the expected script runs the same code.
 function shimRunsSameScript(body: string, scriptPath: string, platform: NodeJS.Platform): boolean {
   const match = body.match(/^SOURCE='((?:[^']|'\\'')*)'$/m);
   if (!match) return false;
