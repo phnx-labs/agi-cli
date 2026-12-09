@@ -173,9 +173,9 @@ describe('syncRepoGit', () => {
 
   it('refuses while the user has their own rebase stopped, and leaves it in place', async () => {
     await commitFile(local, 'a.txt', 'one\n', 'first');
-    try {
-      execFileSync('git', ['-C', local, 'rebase', '--exec', 'false', 'HEAD~1'], { stdio: 'ignore' });
-    } catch { /* stops at the failing exec, as an interactive stop would */ }
+    expect(() =>
+      execFileSync('git', ['-C', local, 'rebase', '--exec', 'false', 'HEAD~1'], { stdio: 'ignore' }),
+    ).toThrow();
     expect(fs.existsSync(path.join(local, '.git', 'rebase-merge'))).toBe(true);
 
     const res = await syncRepoGit(local, { push: true });

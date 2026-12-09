@@ -119,12 +119,6 @@ export function spawnDetachedSync(fetchDir?: string): void {
   spawnWorker([]);
 }
 
-/**
- * Rebase a repo the CLI just committed to onto origin and push it, once, in a
- * detached child. This is what keeps `agents.yaml` from forking per machine: the
- * commit reaches origin seconds after it is made, instead of piling up locally.
- * It runs only because a commit happened; nothing watches or polls the repo.
- */
 export const SYNC_REPO_ARG = '--sync-repo';
 
 export function spawnRepoSync(dir: string): void {
