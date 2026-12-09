@@ -90,6 +90,7 @@ vi.mock('../src/lib/state.js', () => {
     get setActiveRulesPreset() { return () => {}; },
     get getCliVersionCachePath() { return () => nodePath.join(state().AGENTS_DIR, '.cli-version-cache.json'); },
     get getRuntimeStateDir() { return () => nodePath.join(state().AGENTS_DIR, '.cache', 'state'); },
+    get getHistoryDir() { return () => nodePath.join(state().AGENTS_DIR, '.history'); },
     get getHomeDir() { return () => state().TEST_ROOT || require('node:os').homedir(); },
   };
 });
