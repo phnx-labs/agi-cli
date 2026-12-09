@@ -171,6 +171,29 @@ describe('syncRepoGit', () => {
     expect((await simpleGit(local).log({ maxCount: 1 })).latest?.message).toBe('local change');
   });
 
+  it('refuses while the user has their own rebase stopped, and leaves it in place', async () => {
+    await commitFile(local, 'a.txt', 'one\n', 'first');
+    try {
+      execFileSync('git', ['-C', local, 'rebase', '--exec', 'false', 'HEAD~1'], { stdio: 'ignore' });
+    } catch { /* stops at the failing exec, as an interactive stop would */ }
+    expect(fs.existsSync(path.join(local, '.git', 'rebase-merge'))).toBe(true);
+
+    const res = await syncRepoGit(local, { push: true });
+
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/rebase is in progress/);
+    expect(fs.existsSync(path.join(local, '.git', 'rebase-merge'))).toBe(true);
+  });
+
+  it('reports a pull failure that is not a conflict as itself', async () => {
+    await simpleGit(local).checkoutLocalBranch('local-only');
+
+    const res = await syncRepoGit(local, { push: false });
+
+    expect(res.success).toBe(false);
+    expect(res.error).not.toMatch(/conflict/);
+  });
+
   it('rebases a central-config commit onto a peer change and pushes both', async () => {
     await commitFile(author, 'peer.txt', 'peer\n', 'peer change');
     await simpleGit(author).push('origin', 'main');

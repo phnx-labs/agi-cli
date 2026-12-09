@@ -796,9 +796,15 @@ expressed through `AGENTS_SYSTEM_REPO`, not an unverified pull.
 `origin`, it then spawns one detached `auto-pull-worker.js --sync-repo <dir>`, which runs
 `syncRepoGit(dir, {push: true})` (rebase onto origin, push) and exits. Without that push each
 machine kept its own `agents.yaml` history and every later merge conflicted. Nothing watches
-or polls the repo: the commit is the only trigger. A refused sync (uncommitted tracked
-edits, or a real conflict, whose rebase `syncRepoGit` always undoes) stays as local commits
-and shows as ahead/behind in `agents doctor`. `AGENTS_NO_AUTOPULL=1` turns it off.
+or polls the repo: the commit is the only trigger, so delivery is best-effort. A commit that
+lands while another sync holds the lock, or after its third pass, waits for the next write
+or `agents sync`. It syncs only the checked-out branch, and only when that branch tracks an
+upstream. Trust model: the user chose `origin`, so unlike the system repo there is no origin
+allowlist; the sync pulls that remote's content into `~/.agents` and pushes `agents.yaml`
+(accounts, hooks, settings) to it. `syncRepoGit` refuses while a rebase, merge or cherry-pick
+is in progress, and undoes only a rebase its own pull started. A refused sync (uncommitted
+tracked edits, a conflict, an operation in progress) stays as local commits and shows as
+ahead/behind in `agents doctor`. `AGENTS_NO_AUTOPULL=1` turns it off.
 
 Extra repos register via `agents repo add <source>` → clone into `~/.agents-<alias>/`
 and participate after the user repo. The companion extras repo
