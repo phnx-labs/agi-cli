@@ -1249,14 +1249,10 @@ export async function installVersion(
       }
 
       if (version === 'latest') {
-        const probeInstalled = async () => {
-          const binary = findInstallScriptBinary(agent);
-          return binary ? getCliVersionFromPath(agent, binary) : null;
-        };
-        let probed = await probeInstalled();
+        let probed = await getCliVersionFromPath(agent);
         for (let attempt = 0; !probed && attempt < 2; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          probed = await probeInstalled();
+          probed = await getCliVersionFromPath(agent);
         }
         if (!probed) {
           return {

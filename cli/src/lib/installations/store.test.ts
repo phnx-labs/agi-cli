@@ -297,6 +297,7 @@ describe.skipIf(process.platform === 'win32')('findInstallScriptBinary', () => {
 
     const found = store.findInstallScriptBinary('antigravity');
     expect(found).toBe(fs.realpathSync(agy));
-    expect(await store.getCliVersionFromPath('antigravity', found!)).toBe('1.5.27');
+    expect(await store.getCliVersionFromPath('antigravity')).toBe('1.5.27');
+    expect(await store.getLiveVersion('antigravity')).toBe('1.5.27');
   });
 });
