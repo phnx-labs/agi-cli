@@ -921,7 +921,6 @@ export interface PreflightHandoffContext {
   loop: boolean;
   resumeCheckpoint: boolean;
   resume: boolean;
-  workflowScoped: boolean;
 }
 
 export function preflightHandoffEligible(ctx: PreflightHandoffContext): boolean {
@@ -932,8 +931,7 @@ export function preflightHandoffEligible(ctx: PreflightHandoffContext): boolean 
     !ctx.acp &&
     !ctx.loop &&
     !ctx.resumeCheckpoint &&
-    !ctx.resume &&
-    !ctx.workflowScoped
+    !ctx.resume
   );
 }
 

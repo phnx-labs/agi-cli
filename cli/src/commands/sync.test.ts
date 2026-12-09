@@ -73,7 +73,6 @@ describe('agents sync per-kind selector flags', () => {
       '--subagent', '--subagents',
       '--permission', '--permissions',
       '--mcp', '--mcps',
-      '--workflow', '--workflows',
       '--rule', '--rules',
       '--memory',
     ]) {

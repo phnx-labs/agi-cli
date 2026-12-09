@@ -53,7 +53,6 @@ export * from './store.js';
 import { INSTALLATION_RECORD_FILE } from './types.js';
 import { composeWin32CommandLine } from '../platform/index.js';
 import { listInstalledSubagents, transformSubagentForClaude, syncSubagentToOpenclaw, removeSubagentFromVersion } from '../subagents.js';
-import { listInstalledWorkflows } from '../workflows.js';
 import { parseHookManifest, registerHooksToSettings, selectHookManifest, pruneVersionHomeHookEntriesFromSettings, installSessionTrackerHookSync, installSessionTrackerHook, repairManagedHookRuntimeArtifacts } from '../hooks/install.js';
 import { supports, explainSkip, capableAgents } from '../capabilities.js';
 import { discoverPlugins, syncPluginToVersion, isPluginSynced, pluginSupportsAgent, cleanOrphanedPluginSkills, marketplaceSpecForName } from '../plugins/plugins.js';
@@ -94,7 +93,6 @@ export interface ResourceSelection {
   permissions?: string[] | 'all';
   subagents?: string[] | 'all';
   plugins?: string[] | 'all';
-  workflows?: string[] | 'all';
 }
 
 export interface AvailableResources {
@@ -106,7 +104,6 @@ export interface AvailableResources {
   permissions: string[];
   subagents: string[];
   plugins: string[];
-  workflows: string[];
   promptcuts: boolean;
 }
 
@@ -180,16 +177,6 @@ function sourceMapFromPermissionGroups(cwd: string): Map<string, string> {
   );
 }
 
-function sourceMapFromWorkflows(cwd: string): Map<string, string> {
-  return sourceMapFromLayeredDirectory(
-    cwd,
-    ['workflows'],
-    (dir) => fs.readdirSync(dir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && fs.existsSync(path.join(dir, d.name, 'WORKFLOW.md')))
-      .map(d => d.name),
-  );
-}
-
 function sourceMapFromPlugins(cwd: string): Map<string, string> {
   return sourceMapFromLayeredDirectory(
     cwd,
@@ -233,7 +220,6 @@ export function getAvailableResources(cwd: string = process.cwd()): AvailableRes
     permissions: [],
     subagents: [],
     plugins: [],
-    workflows: [],
     promptcuts: false,
   };
 
@@ -360,9 +346,6 @@ export function getAvailableResources(cwd: string = process.cwd()): AvailableRes
   }
   result.subagents = filterNamesForActiveResourceProfile('subagents', Array.from(subagentNames), sourceMapFromResources('subagents', cwd));
 
-  const workflowSources = sourceMapFromWorkflows(cwd);
-  result.workflows = filterNamesForActiveResourceProfile('workflows', Array.from(workflowSources.keys()), workflowSources);
-
   const allPlugins = discoverPlugins();
   result.plugins = filterNamesForActiveResourceProfile('plugins', allPlugins.map(p => p.name), new Map(allPlugins.map(p => [p.name, 'user'])));
   const activePlugins = new Set(result.plugins);
@@ -425,7 +408,6 @@ export function getActuallySyncedResources(agent: AgentId, version: string, opti
     permissions: [],
     subagents: [],
     plugins: [],
-    workflows: [],
     promptcuts: false,
   };
 
@@ -438,7 +420,6 @@ export function getActuallySyncedResources(agent: AgentId, version: string, opti
   result.permissions = getDetector('permissions', agent)?.list(ctx) ?? [];
   result.subagents   = getDetector('subagents',   agent)?.list(ctx) ?? [];
   result.plugins     = getDetector('plugins',     agent)?.list(ctx) ?? [];
-  result.workflows   = getDetector('workflows',   agent)?.list(ctx) ?? [];
   return result;
 }
 
@@ -448,13 +429,12 @@ export interface ProjectOnlyResources {
   hooks: Set<string>;
   subagents: Set<string>;
   plugins: Set<string>;
-  workflows: Set<string>;
 }
 
 export function getProjectOnlyResources(cwd: string = process.cwd()): ProjectOnlyResources {
   const empty: ProjectOnlyResources = {
     commands: new Set(), skills: new Set(), hooks: new Set(),
-    subagents: new Set(), plugins: new Set(), workflows: new Set(),
+    subagents: new Set(), plugins: new Set(),
   };
 
   const projectAgentsDir = getProjectAgentsDir(cwd);
@@ -509,11 +489,6 @@ export function getProjectOnlyResources(cwd: string = process.cwd()): ProjectOnl
   const trustedSubagents = trustedNames('subagents', hasFile('AGENT.md'));
   for (const n of readProjectNames('subagents', hasFile('AGENT.md'))) {
     if (!trustedSubagents.has(n)) empty.subagents.add(n);
-  }
-
-  const trustedWorkflows = trustedNames('workflows', hasFile('WORKFLOW.md'));
-  for (const n of readProjectNames('workflows', hasFile('WORKFLOW.md'))) {
-    if (!trustedWorkflows.has(n)) empty.workflows.add(n);
   }
 
   const trustedPlugins = trustedNames('plugins', hasFile('.claude-plugin/plugin.json'));
@@ -604,7 +579,7 @@ export function getNewResources(
 ): AvailableResources {
   const exclude = projectOnly || {
     commands: new Set<string>(), skills: new Set<string>(), hooks: new Set<string>(),
-    subagents: new Set<string>(), plugins: new Set<string>(), workflows: new Set<string>(),
+    subagents: new Set<string>(), plugins: new Set<string>(),
   };
   const known = installed;
   return {
@@ -618,7 +593,6 @@ export function getNewResources(
     permissions: available.permissions.filter(p => !actuallySynced.permissions.includes(p) && !declined?.permissions.has(p)),
     subagents: available.subagents.filter(s => !actuallySynced.subagents.includes(s) && !exclude.subagents.has(s)),
     plugins: available.plugins.filter(p => !actuallySynced.plugins.includes(p) && !exclude.plugins.has(p)),
-    workflows: available.workflows.filter(w => !actuallySynced.workflows.includes(w) && !exclude.workflows.has(w)),
     promptcuts: false,
   };
 }
@@ -630,7 +604,6 @@ export function hasNewResources(diff: AvailableResources, agent?: AgentId, versi
   const permsApply = agent ? supports(agent, 'allowlist', version).ok : true;
   const subagentsApply = agent ? supports(agent, 'subagents', version).ok : true;
   const pluginsApply = agent ? supports(agent, 'plugins', version).ok : true;
-  const workflowsApply = agent ? supports(agent, 'workflows', version).ok : true;
   return (
     (diff.commands.length > 0 && commandsApply) ||
     diff.skills.length > 0 ||
@@ -639,8 +612,7 @@ export function hasNewResources(diff: AvailableResources, agent?: AgentId, versi
     (diff.mcp.length > 0 && mcpApply) ||
     (diff.permissions.length > 0 && permsApply) ||
     (diff.subagents.length > 0 && subagentsApply) ||
-    (diff.plugins.length > 0 && pluginsApply) ||
-    (diff.workflows.length > 0 && workflowsApply)
+    (diff.plugins.length > 0 && pluginsApply)
   );
 }
 
@@ -675,9 +647,6 @@ function buildNewResourcesSummary(newResources: AvailableResources, agent: Agent
   }
   if (newResources.plugins.length > 0 && supports(agent, 'plugins', version).ok) {
     parts.push(`${newResources.plugins.length} plugin${newResources.plugins.length === 1 ? '' : 's'}`);
-  }
-  if (newResources.workflows.length > 0 && supports(agent, 'workflows', version).ok) {
-    parts.push(`${newResources.workflows.length} workflow${newResources.workflows.length === 1 ? '' : 's'}`);
   }
 
   return parts.join(', ');
@@ -727,7 +696,6 @@ export async function promptNewResourceSelection(
     if (newResources.permissions.length > 0 && supports(agent, 'allowlist', version).ok) selection.permissions = newResources.permissions;
     if (newResources.subagents.length > 0 && supports(agent, 'subagents', version).ok) selection.subagents = newResources.subagents;
     if (newResources.plugins.length > 0 && supports(agent, 'plugins', version).ok) selection.plugins = newResources.plugins;
-    if (newResources.workflows.length > 0 && supports(agent, 'workflows', version).ok) selection.workflows = newResources.workflows;
     return selection;
   }
 
@@ -803,14 +771,6 @@ export async function promptNewResourceSelection(
       }),
     });
     if (selected.length > 0) selection.plugins = selected;
-  }
-
-  if (newResources.workflows.length > 0 && supports(agent, 'workflows', version).ok) {
-    const selected = await checkbox({
-      message: 'Select new workflows to sync:',
-      choices: newResources.workflows.map(w => ({ name: w, value: w, checked: true })),
-    });
-    if (selected.length > 0) selection.workflows = selected;
   }
 
   return selection;
@@ -1917,7 +1877,6 @@ export interface SyncResult {
   mcp: string[];
   subagents: string[];
   plugins: string[];
-  workflows: string[];
   projectSkipped: string[];
   pruned: Record<PrunableKind, string[]>;
   declined: string[];
@@ -1927,7 +1886,7 @@ export function listRepoNames(): string[] {
   return ['project', 'user', 'system', ...getEnabledExtraRepos().map(e => e.alias)];
 }
 
-type SelectableKind = 'commands' | 'skills' | 'hooks' | 'subagents' | 'permissions' | 'mcp' | 'plugins' | 'workflows';
+type SelectableKind = 'commands' | 'skills' | 'hooks' | 'subagents' | 'permissions' | 'mcp' | 'plugins';
 
 function resourceSourceMap(kind: SelectableKind, cwd: string, available: AvailableResources): Map<string, string> {
   switch (kind) {
@@ -1952,13 +1911,6 @@ function resourceSourceMap(kind: SelectableKind, cwd: string, available: Availab
         return source ? [[n, source] as [string, string]] : [];
       }));
     }
-    case 'workflows': {
-      const sources = sourceMapFromWorkflows(cwd);
-      return new Map(available.workflows.flatMap((n) => {
-        const source = sources.get(n);
-        return source ? [[n, source] as [string, string]] : [];
-      }));
-    }
   }
 }
 
@@ -1974,14 +1926,14 @@ export function buildSelection(
     return {
       commands: 'all', skills: 'all', hooks: 'all',
       subagents: 'all', permissions: 'all', mcp: 'all',
-      plugins: 'all', workflows: 'all', memory: 'all',
+      plugins: 'all', memory: 'all',
     };
   }
 
   const selection: ResourceSelection = {};
   const allKinds: SelectableKind[] = [
     'commands', 'skills', 'hooks', 'subagents',
-    'permissions', 'mcp', 'plugins', 'workflows',
+    'permissions', 'mcp', 'plugins',
   ];
   const available = hasPatterns ? getAvailableResources(cwd) : undefined;
 
@@ -2022,7 +1974,7 @@ export function unionResourceSelections(
   includeMemory: boolean,
 ): ResourceSelection {
   const merged: ResourceSelection = {};
-  const kinds: SelectableKind[] = ['commands', 'skills', 'hooks', 'subagents', 'permissions', 'mcp', 'plugins', 'workflows'];
+  const kinds: SelectableKind[] = ['commands', 'skills', 'hooks', 'subagents', 'permissions', 'mcp', 'plugins'];
   for (const sel of selections) {
     for (const kind of kinds) {
       const names = sel[kind];
@@ -2064,7 +2016,7 @@ export function resolveHookSelection(sel: string[] | 'all' | undefined, availabl
 
 export function syncResourcesToVersion(agent: AgentId, version: string, selection?: ResourceSelection, options: { projectDir?: string; cwd?: string; force?: boolean; available?: AvailableResources; prune?: boolean; allowExecSurfaces?: boolean } = {}): SyncResult {
   if (isAgentHardDeprecated(agent)) {
-    return { commands: false, skills: false, hooks: false, memory: [], permissions: false, mcp: [], subagents: [], plugins: [], workflows: [], projectSkipped: [], pruned: { commands: [], skills: [] }, declined: [] };
+    return { commands: false, skills: false, hooks: false, memory: [], permissions: false, mcp: [], subagents: [], plugins: [], projectSkipped: [], pruned: { commands: [], skills: [] }, declined: [] };
   }
 
   const agentConfig = AGENTS[agent];
@@ -2075,7 +2027,7 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
   refreshSelfUpdatedRelease(agent, version);
   const userPassedSelection = selection !== undefined;
 
-  const result: SyncResult = { commands: false, skills: false, hooks: false, memory: [], permissions: false, mcp: [], subagents: [], plugins: [], workflows: [], projectSkipped: [], pruned: { commands: [], skills: [] }, declined: [] };
+  const result: SyncResult = { commands: false, skills: false, hooks: false, memory: [], permissions: false, mcp: [], subagents: [], plugins: [], projectSkipped: [], pruned: { commands: [], skills: [] }, declined: [] };
   const cwd = options.cwd || process.cwd();
   const projectAgentsDir = options.projectDir || getProjectAgentsDir(cwd);
   const userAgentsDir = getUserAgentsDir();
@@ -2117,7 +2069,6 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
       hooks:       noProject,
       subagents:   noProject,
       plugins:     noProject,
-      workflows:   noProject,
       permissions: ['system:*'],
       mcp:         ['user:*'],
     });
@@ -2148,9 +2099,6 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
       }
       if (Array.isArray(vr.plugins) && vr.plugins.length > 0) {
         patternSelection.plugins = expandPatterns(vr.plugins, resourceSourceMap('plugins', cwd, available));
-      }
-      if (Array.isArray(vr.workflows) && vr.workflows.length > 0) {
-        patternSelection.workflows = expandPatterns(vr.workflows, resourceSourceMap('workflows', cwd, available));
       }
 
       patternSelection.memory = 'all';
@@ -2440,27 +2388,6 @@ export function syncResourcesToVersion(agent: AgentId, version: string, selectio
       const r = pluginsWriter.write({ version, versionHome, selection: pluginsToSync, cwd });
       result.plugins.push(...r.synced);
     }
-  }
-
-  const workflowsWriter = getWriter('workflows', agent);
-  const workflowsGate = supports(agent, 'workflows', version);
-  const trustedWorkflowNames = (names: string[]): string[] => {
-    if (names.length === 0) return [];
-    const installedWorkflowNames = new Set(listInstalledWorkflows().keys());
-    return names.filter((name) => installedWorkflowNames.has(name));
-  };
-  const workflowsRequested = selection
-    ? trustedWorkflowNames(resolveSelection(selection.workflows, available.workflows))
-    : (workflowsWriter ? trustedWorkflowNames(available.workflows) : []);
-  const workflowsToSync = workflowsGate.ok ? workflowsRequested : [];
-
-  if (workflowsRequested.length > 0 && !workflowsGate.ok) {
-    console.warn(explainSkip(agent, 'workflows', workflowsGate, version) + ' -- skipped');
-  }
-
-  if (workflowsToSync.length > 0 && workflowsWriter) {
-    const r = workflowsWriter.write({ version, versionHome, selection: workflowsToSync, cwd });
-    result.workflows.push(...r.synced);
   }
 
   if (supports(agent, 'memory', version).ok) {

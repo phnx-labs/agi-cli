@@ -24,7 +24,6 @@ One clip per feature doc. Storyboard is "show the command, show the result." No 
 | `pty.mp4` | [`docs/pty.md`](../../docs/pty.md) | `agents pty start py` → `agents pty exec py "import this"` → `agents pty read py` |
 | `computer.mp4` | [`docs/computer.md`](../../docs/computer.md) | `computer screenshot` → `computer click "Send"` |
 | `plugins.mp4` | [`docs/plugins.md`](../../docs/plugins.md) | `agents plugins install <github-url>` → exec-surface consent → `agents plugins list` |
-| `workflows.mp4` | [`docs/workflows.md`](../../docs/workflows.md) | `agents workflows list` → `agents workflows view <name>` (WORKFLOW.md) |
 | `subagents.mp4` | [`docs/subagents.md`](../../docs/subagents.md) | `agents subagents list` → `agents subagents view <name>` (frontmatter + tools) |
 | `hooks.mp4` | [`docs/hooks.md`](../../docs/hooks.md) | `agents hooks list` → `agents hooks view session-start` (predicate matchers) |
 

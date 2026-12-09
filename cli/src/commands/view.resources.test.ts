@@ -8,7 +8,7 @@ import { descriptionForPrefix, parseResourceSections, summarizeDescription } fro
 import { stringWidth } from '../lib/text/width.js';
 
 
-const ALL = ['commands', 'skills', 'mcp', 'memory', 'hooks', 'workflows', 'plugins'].sort();
+const ALL = ['commands', 'skills', 'mcp', 'memory', 'hooks', 'plugins'].sort();
 
 const sections = (opts: Parameters<typeof parseResourceSections>[0], json = true) =>
   [...parseResourceSections(opts, json)].sort();

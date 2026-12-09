@@ -56,7 +56,7 @@ export interface ViewJsonAgent {
   harnesses: ProfileSummary[];
 }
 
-export type ResourceSection = 'commands' | 'skills' | 'mcp' | 'memory' | 'hooks' | 'workflows' | 'plugins';
+export type ResourceSection = 'commands' | 'skills' | 'mcp' | 'memory' | 'hooks' | 'plugins';
 
 export interface ResourceItemJson {
   name: string;
@@ -72,6 +72,5 @@ export interface VersionResourcesJson {
   mcp?: ResourceItemJson[];
   memory?: ResourceItemJson[];
   hooks?: ResourceItemJson[];
-  workflows?: ResourceItemJson[];
   plugins?: ResourceItemJson[];
 }

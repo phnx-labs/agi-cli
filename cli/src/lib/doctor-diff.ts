@@ -18,8 +18,6 @@ import { normalizeResourceContent, dirsContentMatch, filesContentMatch } from '.
 import { subagentContentMatches } from './subagents-registry.js';
 import { getMcpServersByName, mcpServerMatches } from './mcp.js';
 import { permissionsGroupMatches, PERMISSIONS_REPRESENTABLE } from './permissions.js';
-import { resolveWorkflowRef } from './workflows.js';
-import { workflowContentMatches } from './workflows-registry.js';
 import { listMemoryFacts, memoryTargetDir } from './memory.js';
 import {
   getAvailableResources,
@@ -53,7 +51,6 @@ export type DoctorKind =
   | 'permissions'
   | 'subagents'
   | 'plugins'
-  | 'workflows'
   | 'memory';
 
 export type DiffStatus = 'ok' | 'diff' | 'missing' | 'extra';
@@ -105,7 +102,6 @@ const ALL_KINDS: DoctorKind[] = [
   'permissions',
   'subagents',
   'plugins',
-  'workflows',
   'memory',
 ];
 
@@ -605,38 +601,6 @@ function diffSubagents(
 }
 
 
-function diffWorkflows(
-  agent: AgentId,
-  version: string,
-  cwd: string,
-  available: string[],
-  synced: string[],
-): ResourceDiff[] {
-  const versionHome = getVersionHomePath(agent, version);
-  const syncedSet = new Set(synced);
-  const availableSet = new Set(available);
-  const rows: ResourceDiff[] = [];
-  for (const name of available) {
-    const sourcePath = resolveWorkflowRef(name, cwd);
-    if (!syncedSet.has(name)) {
-      rows.push({ kind: 'workflows', name, status: 'missing', sourcePath: sourcePath ?? undefined });
-      continue;
-    }
-    const matches = sourcePath ? workflowContentMatches(agent, versionHome, name, sourcePath) : false;
-    rows.push({
-      kind: 'workflows',
-      name,
-      status: matches ? 'ok' : 'diff',
-      sourcePath: sourcePath ?? undefined,
-    });
-  }
-  for (const name of synced) {
-    if (!availableSet.has(name)) rows.push({ kind: 'workflows', name, status: 'extra' });
-  }
-  return rows.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-
 function diffMemory(agent: AgentId, version: string, cwd: string): ResourceDiff[] {
 
   if (!supports(agent, 'memory', version).ok) return [];
@@ -840,7 +804,6 @@ export function diffVersionResources(
     permissions: [],
     subagents: [],
     plugins: [],
-    workflows: [],
     memory: [],
   };
 
@@ -876,15 +839,6 @@ export function diffVersionResources(
     );
   }
   if (requested.has('plugins')) empty.plugins = diffPlugins(agent, version, cwd);
-  if (requested.has('workflows')) {
-    empty.workflows = diffWorkflows(
-      agent,
-      version,
-      cwd,
-      supports(agent, 'workflows', version).ok ? available.workflows : [],
-      synced.workflows,
-    );
-  }
   if (requested.has('memory')) empty.memory = diffMemory(agent, version, cwd);
 
   let ok = 0, diff = 0, missing = 0, extra = 0;

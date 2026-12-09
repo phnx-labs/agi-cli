@@ -271,22 +271,6 @@ export function getMcpServersByName(
   return allServers.filter((server) => names.includes(server.name));
 }
 
-export function buildWorkflowMcpConfig(servers: InstalledMcpServer[]): string {
-  const mcpServers: Record<string, Record<string, unknown>> = {};
-  for (const server of servers) {
-    const cfg = server.config;
-    if (cfg.transport === 'http') {
-      mcpServers[server.name] = { url: cfg.url };
-    } else {
-      const entry: Record<string, unknown> = { command: cfg.command };
-      if (cfg.args && cfg.args.length > 0) entry.args = cfg.args;
-      if (cfg.env && Object.keys(cfg.env).length > 0) entry.env = cfg.env;
-      mcpServers[server.name] = entry;
-    }
-  }
-  return JSON.stringify({ mcpServers });
-}
-
 function installMcpViaClaude(binaryPath: string, server: InstalledMcpServer, versionHome: string): void {
   const execEnv = { ...process.env, HOME: versionHome };
 

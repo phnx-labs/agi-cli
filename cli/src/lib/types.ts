@@ -141,7 +141,6 @@ export interface AgentConfig {
     plugins: Capability;
     subagents: Capability;
     rules: RulesCapability;
-    workflows: Capability;
     memory: Capability;
     modes: Mode[];
     headlessPlan?: boolean;
@@ -154,7 +153,7 @@ export type Capability = boolean | { since?: string; until?: string };
 
 export type RulesCapability = false | { file: string };
 
-export type CapabilityName = 'hooks' | 'mcp' | 'mcpHttp' | 'mcpHeaders' | 'allowlist' | 'ask' | 'skills' | 'commands' | 'plugins' | 'subagents' | 'rules' | 'workflows' | 'memory' | 'interactiveRepl';
+export type CapabilityName = 'hooks' | 'mcp' | 'mcpHttp' | 'mcpHeaders' | 'allowlist' | 'ask' | 'skills' | 'commands' | 'plugins' | 'subagents' | 'rules' | 'memory' | 'interactiveRepl';
 export type Mode = 'plan' | 'edit' | 'auto' | 'skip';
 
 export const ALL_MODES: readonly Mode[] = ['plan', 'edit', 'auto', 'skip'] as const;
@@ -358,7 +357,7 @@ export interface McpRegistryResponse {
   };
 }
 
-export type ResourceType = 'commands' | 'skills' | 'hooks' | 'memory' | 'mcp' | 'permissions' | 'subagents' | 'plugins' | 'workflows';
+export type ResourceType = 'commands' | 'skills' | 'hooks' | 'memory' | 'mcp' | 'permissions' | 'subagents' | 'plugins';
 
 export type ResourcePattern = string;
 
@@ -369,7 +368,6 @@ export interface VersionResources {
   hooks?:       ResourcePattern[];
   subagents?:   ResourcePattern[];
   plugins?:     ResourcePattern[];
-  workflows?:   ResourcePattern[];
   permissions?: ResourcePattern[];
   mcp?:         ResourcePattern[];
 }
@@ -381,7 +379,6 @@ export interface ResourceProfilePreset {
   hooks?: ResourcePattern[];
   subagents?: ResourcePattern[];
   plugins?: ResourcePattern[];
-  workflows?: ResourcePattern[];
   permissions?: ResourcePattern[];
   mcp?: ResourcePattern[];
   rules?: string;
@@ -422,7 +419,6 @@ export interface DiscoveredPlugin {
   scripts: string[];
   commands: string[];
   agentDefs: string[];
-  workflows: string[];
   memory: string[];
   bin: string[];
   mcpServers: string[];

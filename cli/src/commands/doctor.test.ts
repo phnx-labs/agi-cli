@@ -19,7 +19,7 @@ function baseReport(over: Partial<VersionResourceReport> = {}): VersionResourceR
     home: '/home/.claude',
     cwd: '/work',
     layers: { project: null, user: '~/.agents', system: '~/.agents/.system', extras: [] },
-    kinds: { commands: [], skills: [], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], workflows: [], memory: [] },
+    kinds: { commands: [], skills: [], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], memory: [] },
     summary: { ok: 32, diff: 0, missing: 0, extra: 0 },
     ...over,
   };
@@ -125,7 +125,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
           skills: [row('skills', '11-activity-log', 'diff')],
           hooks: [], rules: [], mcp: [], permissions: [],
           subagents: [row('subagents', 'ghost', 'extra')],
-          plugins: [], workflows: [], memory: [],
+          plugins: [], memory: [],
         },
       }),
     );
@@ -149,7 +149,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
         kinds: {
           commands: [], skills: [],
           hooks: [row('hooks', 'git-guard', 'missing')],
-          rules: [], mcp: [], permissions: [], subagents: [], plugins: [], workflows: [], memory: [],
+          rules: [], mcp: [], permissions: [], subagents: [], plugins: [], memory: [],
         },
       }),
     );
@@ -163,7 +163,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
         kinds: {
           commands: [], skills: [], hooks: [], rules: [], mcp: [], permissions: [], subagents: [],
           plugins: [row('plugins', 'swarm', 'missing')],
-          workflows: [], memory: [],
+          memory: [],
         },
       }),
     );
@@ -187,7 +187,6 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
       permissions: FINDING_SEVERITY['missing-resource'],
       subagents: FINDING_SEVERITY['missing-resource'],
       plugins: FINDING_SEVERITY['missing-plugin'],
-      workflows: FINDING_SEVERITY['missing-resource'],
       memory: FINDING_SEVERITY['missing-resource'],
     };
     for (const kind of DOCTOR_ALL_KINDS) {
@@ -206,7 +205,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
     const v = computeVerdict(
       baseReport({
         summary: { ok: 0, diff: 1, missing: 0, extra: 0 },
-        kinds: { commands: [], skills: [row('skills', 'x', 'diff')], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], workflows: [], memory: [] },
+        kinds: { commands: [], skills: [row('skills', 'x', 'diff')], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], memory: [] },
       }),
     );
     expect(verdictIsAutoFixable(v)).toBe(true);
@@ -292,7 +291,7 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
           skills: [row('skills', 'drifted', 'diff')],
           hooks: [], rules: [], mcp: [], permissions: [],
           subagents: [row('subagents', 'ghost', 'extra')],
-          plugins: [], workflows: [], memory: [],
+          plugins: [], memory: [],
         },
       }),
     );
@@ -334,7 +333,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
           unwired: [{ name: 'ask-user-question-guard', event: 'PreToolUse', matcher: 'AskUserQuestion', command: '~/x.sh' }],
         },
         sourceBehind: [{ layer: 'user', label: '~/.agents', alias: 'user', behind: 16, branch: 'origin/main' }],
-        kinds: { commands: [], skills: [row('skills', '11-activity-log', 'diff')], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], workflows: [], memory: [] },
+        kinds: { commands: [], skills: [row('skills', '11-activity-log', 'diff')], hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], memory: [] },
       }),
     );
     const out = healthBlockLines(v, { healthySummary: 'x', healFix: 'agents sync claude@2.1.220 --yes' }).map(stripAnsi);
@@ -353,7 +352,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
     const v = computeVerdict(
       baseReport({
         summary: { ok: 0, diff: 0, missing: 0, extra: 9 },
-        kinds: { commands: [], skills: extras, hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], workflows: [], memory: [] },
+        kinds: { commands: [], skills: extras, hooks: [], rules: [], mcp: [], permissions: [], subagents: [], plugins: [], memory: [] },
       }),
     );
     const out = healthBlockLines(v, { healthySummary: 'x' }).map(stripAnsi).join('\n');

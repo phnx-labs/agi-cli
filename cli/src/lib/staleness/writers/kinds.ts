@@ -8,8 +8,7 @@ export type ResourceKind =
   | 'mcp'
   | 'permissions'
   | 'subagents'
-  | 'plugins'
-  | 'workflows';
+  | 'plugins';
 
 export const ALL_RESOURCE_KINDS: readonly ResourceKind[] = [
   'commands',
@@ -20,7 +19,6 @@ export const ALL_RESOURCE_KINDS: readonly ResourceKind[] = [
   'permissions',
   'subagents',
   'plugins',
-  'workflows',
 ] as const;
 
 export function kindToCapability(kind: ResourceKind): CapabilityName {

@@ -77,11 +77,6 @@ describe('staleness/registry', () => {
     expect(DETECTORS.permissions.grok).toBeDefined();
   });
 
-  it('grok has a workflows writer + detector (native .rhai projection)', () => {
-    expect(WRITERS.workflows.grok).toBeDefined();
-    expect(DETECTORS.workflows.grok).toBeDefined();
-  });
-
   it('antigravity has a permissions writer + detector', () => {
     expect(WRITERS.permissions.antigravity).toBeDefined();
     expect(DETECTORS.permissions.antigravity).toBeDefined();
@@ -99,31 +94,17 @@ describe('staleness/registry', () => {
     expect(DETECTORS.permissions.openclaw).toBeDefined();
   });
 
-  it('openclaw has a workflows writer + detector', () => {
-    expect(WRITERS.workflows.openclaw).toBeDefined();
-    expect(DETECTORS.workflows.openclaw).toBeDefined();
-  });
-
   it('hermes has a permissions writer + detector', () => {
     expect(WRITERS.permissions.hermes).toBeDefined();
     expect(DETECTORS.permissions.hermes).toBeDefined();
   });
 
-  it('antigravity has subagents + workflows writers + detectors', () => {
+  it('antigravity has subagents writers + detectors', () => {
     expect(WRITERS.subagents.antigravity).toBeDefined();
     expect(DETECTORS.subagents.antigravity).toBeDefined();
-    expect(WRITERS.workflows.antigravity).toBeDefined();
-    expect(DETECTORS.workflows.antigravity).toBeDefined();
   });
 
-  it('kimi has a workflows writer + detector', () => {
-    expect(WRITERS.workflows.kimi).toBeDefined();
-    expect(DETECTORS.workflows.kimi).toBeDefined();
-  });
-
-  it('goose has workflows writers + detectors, and no permissions ones', () => {
-    expect(WRITERS.workflows.goose).toBeDefined();
-    expect(DETECTORS.workflows.goose).toBeDefined();
+  it('goose has no permissions writers or detectors', () => {
     expect(WRITERS.permissions.goose).toBeUndefined();
     expect(DETECTORS.permissions.goose).toBeUndefined();
   });
@@ -185,7 +166,6 @@ describe('staleness/registry', () => {
           version: '0.0.0',
           description: 'fixture',
         }, null, 2));
-        write('workflows/roundtrip-workflow/WORKFLOW.md', '---\nname: roundtrip-workflow\ndescription: fixture\n---\n');
         writeSystem('rules/rules.yaml', 'presets:\n  default:\n    subrules:\n      - roundtrip-rule\n');
         writeSystem('rules/subrules/roundtrip-rule.md', 'Roundtrip rule\n');
 

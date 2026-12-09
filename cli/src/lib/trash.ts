@@ -10,7 +10,6 @@ const ITEM_DEPTH: Record<string, number> = {
   skills: 3,
   subagents: 3,
   plugins: 1,
-  workflows: 1,
   files: 1,
 };
 

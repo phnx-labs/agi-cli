@@ -1,7 +1,7 @@
 ---
 name: run
-description: "Execute a single agent headlessly or interactively. Supports plan/edit/auto/skip modes, secrets bundle injection, version pinning, fallback chains, balanced rotation, profile dispatch (Kimi/DeepSeek/etc.), and workflow dispatch by name. Triggers on: 'run claude', 'run codex', 'agents run', 'dispatch an agent', 'headless agent', 'one-off agent task'."
-argument-hint: "<agent|profile|workflow> [prompt]"
+description: "Execute a single agent headlessly or interactively. Supports plan/edit/auto/skip modes, secrets bundle injection, version pinning, fallback chains, balanced rotation, and profile dispatch (Kimi/DeepSeek/etc.). Triggers on: 'run claude', 'run codex', 'agents run', 'dispatch an agent', 'headless agent', 'one-off agent task'."
+argument-hint: "<agent|profile> [prompt]"
 allowed-tools: Bash(agents run*)
 user-invocable: true
 ---
@@ -115,8 +115,6 @@ agents run claude "..." --secrets prod --secrets stripe
 
 Bundles resolve from macOS Keychain (no plaintext on disk). See the `secrets` skill for bundle management.
 
-For workflows with a frontmatter `secrets:` field, declared bundles auto-inject. Pass `--no-auto-secrets` to skip.
-
 ## Pass env vars directly
 
 ```bash
@@ -161,18 +159,6 @@ agents run kimi "..."
 ```
 
 The profile bundles host CLI + endpoint + model + auth. See `agents profiles --help`.
-
-## Workflow dispatch
-
-Pass a workflow name in the agent slot. agents-cli resolves the workflow directory (project > user > system), launches the host agent, and prepends `WORKFLOW.md` to the prompt as system instructions.
-
-```bash
-agents run code-review "review PR #42 on acme/api" --mode edit
-```
-
-A workflow's `tools:` and `mcpServers:` frontmatter now *scope the run* (Claude): `tools: [Read, Grep]` runs with `--tools Read Grep`, which restricts the available tool set — Write/Bash/Edit are unavailable in the session — and `mcpServers:` connects only the named registry servers via an ephemeral `--mcp-config` paired with `--strict-mcp-config`. Declarations on an agent without the allowlist capability warn rather than silently run unscoped.
-
-See the `workflows` skill for authoring workflows.
 
 ## Pin version
 

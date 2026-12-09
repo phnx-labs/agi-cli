@@ -18,7 +18,6 @@ import {
 } from '../exec.js';
 import type { AgentId, Mode } from '../types.js';
 import { AGENTS } from '../agents.js';
-import { buildWorkflowMcpConfig, getMcpServersByName } from '../mcp.js';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -961,88 +960,6 @@ describeExec('buildExecCommand', () => {
     it('codexWritableRootsConfig emits a TOML array of the quoted dir', () => {
       expect(codexWritableRootsConfig('/home/u/.agents'))
         .toBe('sandbox_workspace_write.writable_roots=["/home/u/.agents"]');
-    });
-  });
-
-  describe('workflow capability scoping', () => {
-    it('claude toolsRestrict emits --tools as SEPARATE variadic tokens (the restriction)', () => {
-      const cmd = buildExecCommand(opts({ agent: 'claude', toolsRestrict: ['Read', 'Grep'] }));
-      const i = cmd.indexOf('--tools');
-      expect(i).toBeGreaterThan(-1);
-      expect(cmd[i + 1]).toBe('Read');
-      expect(cmd[i + 2]).toBe('Grep');
-      expect(cmd).not.toContain('Read Grep');
-    });
-
-    it('claude toolsRestrict also emits --allowedTools (auto-approve permitted tools in headless)', () => {
-      const cmd = buildExecCommand(opts({ agent: 'claude', toolsRestrict: ['Read', 'Grep'] }));
-      const i = cmd.indexOf('--allowedTools');
-      expect(i).toBeGreaterThan(-1);
-      expect(cmd[i + 1]).toBe('Read');
-      expect(cmd[i + 2]).toBe('Grep');
-    });
-
-    it('claude mcpConfigPath emits --mcp-config AND --strict-mcp-config (only named servers)', () => {
-      const cmd = buildExecCommand(opts({ agent: 'claude', mcpConfigPath: '/tmp/x/mcp-config.json' }));
-      expect(cmd).toContain('--mcp-config');
-      expect(cmd[cmd.indexOf('--mcp-config') + 1]).toBe('/tmp/x/mcp-config.json');
-      expect(cmd).toContain('--strict-mcp-config');
-    });
-
-    it('never emits the inert --agents flag', () => {
-      const cmd = buildExecCommand(opts({
-        agent: 'claude',
-        toolsRestrict: ['Read', 'Grep'],
-        mcpConfigPath: '/tmp/x/mcp-config.json',
-      }));
-      expect(cmd).not.toContain('--agents');
-    });
-
-    it('empty toolsRestrict does not emit --tools', () => {
-      const cmd = buildExecCommand(opts({ agent: 'claude', toolsRestrict: [] }));
-      expect(cmd).not.toContain('--tools');
-      expect(cmd).not.toContain('--allowedTools');
-    });
-
-    it('--tools is emitted after the positional prompt so the variadic never swallows it', () => {
-      const cmd = buildExecCommand(opts({ agent: 'claude', prompt: 'write a file', headless: true, toolsRestrict: ['Read', 'Grep'] }));
-      const promptIdx = cmd.indexOf('write a file');
-      const toolsIdx = cmd.indexOf('--tools');
-      expect(promptIdx).toBeGreaterThan(-1);
-      expect(toolsIdx).toBeGreaterThan(promptIdx);
-    });
-
-    it('non-claude agent (codex) ignores all scoping options — the guard', () => {
-      const cmd = buildExecCommand(opts({
-        agent: 'codex',
-        toolsRestrict: ['Read', 'Grep'],
-        mcpConfigPath: '/tmp/x/mcp-config.json',
-      }));
-      expect(cmd).not.toContain('--tools');
-      expect(cmd).not.toContain('--allowedTools');
-      expect(cmd).not.toContain('--mcp-config');
-      expect(cmd).not.toContain('--strict-mcp-config');
-      expect(cmd).not.toContain('--agents');
-    });
-
-    it('declared-but-all-unresolved mcpServers => empty {} map + --mcp-config + --strict-mcp-config (no ambient)', () => {
-      const servers = getMcpServersByName(['__definitely_missing_a__', '__definitely_missing_b__']);
-      expect(servers).toEqual([]);
-
-      const mcpConfig = buildWorkflowMcpConfig(servers);
-      expect(JSON.parse(mcpConfig)).toEqual({ mcpServers: {} });
-
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-failclosed-mcp-'));
-      const configPath = path.join(dir, 'mcp-config.json');
-      fs.writeFileSync(configPath, mcpConfig, { mode: 0o600 });
-      try {
-        const cmd = buildExecCommand(opts({ agent: 'claude', mcpConfigPath: configPath }));
-        expect(cmd).toContain('--mcp-config');
-        expect(cmd[cmd.indexOf('--mcp-config') + 1]).toBe(configPath);
-        expect(cmd).toContain('--strict-mcp-config');
-      } finally {
-        fs.rmSync(dir, { recursive: true, force: true });
-      }
     });
   });
 

@@ -64,7 +64,6 @@ const KIND_SINGULAR: Record<DoctorKind, string> = {
   permissions: 'permission',
   subagents: 'subagent',
   plugins: 'plugin',
-  workflows: 'workflow',
   memory: 'memory',
 };
 import type {

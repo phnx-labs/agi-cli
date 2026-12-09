@@ -161,7 +161,7 @@ function linkTarget(p: string): string {
   try {
     if (!fs.statSync(p).isDirectory()) return p;
   } catch { return p; }
-  for (const marker of ['SKILL.md', 'WORKFLOW.md', 'AGENT.md']) {
+  for (const marker of ['SKILL.md', 'AGENT.md']) {
     const candidate = path.join(p, marker);
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -212,7 +212,6 @@ export interface ViewSectionFilter {
   commands?: boolean;
   skills?: boolean;
   mcp?: boolean;
-  workflows?: boolean;
   plugins?: boolean;
   rules?: boolean;
   hooks?: boolean;
@@ -220,7 +219,7 @@ export interface ViewSectionFilter {
   clis?: boolean;
 }
 
-const SECTION_KEYS = ['commands', 'skills', 'mcp', 'workflows', 'plugins', 'rules', 'hooks', 'promptcuts', 'clis'] as const;
+const SECTION_KEYS = ['commands', 'skills', 'mcp', 'plugins', 'rules', 'hooks', 'promptcuts', 'clis'] as const;
 type SectionKey = (typeof SECTION_KEYS)[number];
 
 function shouldRenderSection(key: SectionKey, filter: ViewSectionFilter | undefined): boolean {
@@ -843,7 +842,6 @@ async function showAgentResources(
     mcp: ResourceWithSync[];
     memory: ResourceWithSync[];
     hooks: ResourceWithSync[];
-    workflows: ResourceWithSync[];
   }
 
   const resources = getAgentResources(agentId, {
@@ -876,7 +874,6 @@ async function showAgentResources(
       ...r,
       syncState: r.scope === 'project' ? undefined : resolveResourceSyncState(agentId, r.name, 'hooks', hooksSync),
     })),
-    workflows: resources.workflows.map(r => ({ name: r.name, path: r.path, scope: r.scope })),
   };
 
   spinner.stop();
@@ -978,10 +975,6 @@ async function showAgentResources(
     renderSection('MCP Servers', agentData.mcp);
   }
 
-  if (shouldRenderSection('workflows', filter) && isCapable(agentId, 'workflows')) {
-    renderSection('Workflows', agentData.workflows);
-  }
-
   if (shouldRenderSection('plugins', filter) && isCapable(agentId, 'plugins')) {
     const plugins = discoverPlugins().filter(p => pluginSupportsAgent(p, agentId));
     console.log(chalk.bold('\nPlugins\n'));
@@ -1078,7 +1071,7 @@ async function showAgentResources(
   }
 }
 
-const ALL_RESOURCE_SECTIONS: ResourceSection[] = ['commands', 'skills', 'mcp', 'memory', 'hooks', 'workflows', 'plugins'];
+const ALL_RESOURCE_SECTIONS: ResourceSection[] = ['commands', 'skills', 'mcp', 'memory', 'hooks', 'plugins'];
 
 export function parseResourceSections(
   options: { resources?: string | boolean; detailed?: boolean } & ViewSectionFilter,
@@ -1104,7 +1097,7 @@ export function parseResourceSections(
   if (jsonMode) {
     const flagToSection: Array<[keyof ViewSectionFilter, ResourceSection]> = [
       ['commands', 'commands'], ['skills', 'skills'], ['mcp', 'mcp'],
-      ['workflows', 'workflows'], ['plugins', 'plugins'], ['hooks', 'hooks'], ['rules', 'memory'],
+      ['plugins', 'plugins'], ['hooks', 'hooks'], ['rules', 'memory'],
     ];
     for (const [flag, section] of flagToSection) if (options[flag]) set.add(section);
   }
@@ -1330,7 +1323,6 @@ export async function viewAction(
     commands: options?.commands,
     skills: options?.skills,
     mcp: options?.mcp,
-    workflows: options?.workflows,
     plugins: options?.plugins,
     rules: options?.rules,
     hooks: options?.hooks,
@@ -1426,7 +1418,7 @@ export function registerViewCommand(program: Command): void {
     .description('Show your agents, connected accounts, and usage.')
     .addOption(new Option('--versions', 'Show every installation, actual release, account, model, and home path (legacy diagnostic surface).').hideHelp())
     .option('--json', 'Emit machine-readable JSON (accounts plus backward-compatible installation list).')
-    .option('--resources [sections]', 'In --json mode, include each version\'s resources: "all" (default) or a comma list (skills,plugins,mcp,commands,workflows,memory,hooks). Implies --json.')
+    .option('--resources [sections]', 'In --json mode, include each version\'s resources: "all" (default) or a comma list (skills,plugins,mcp,commands,memory,hooks). Implies --json.')
     .option('--detailed', 'Include all resources in --json output (alias for --resources all). Implies --json.')
     .option('-r, --refresh', 'Force a live usage refresh, bypassing the cache (slower). Repopulates the S:/W: limit bars for every account whose token is reachable.')
     .option('--live', 'Alias of --refresh (shorter to type).')
@@ -1436,7 +1428,6 @@ export function registerViewCommand(program: Command): void {
     .option('--commands', 'Show only commands in the detail view.')
     .option('--skills', 'Show only skills in the detail view.')
     .option('--mcp', 'Show only MCP servers in the detail view.')
-    .option('--workflows', 'Show only workflows in the detail view.')
     .option('--plugins', 'Show only plugins in the detail view.')
     .option('--rules', 'Show only rules in the detail view.')
     .option('--hooks', 'Show only hooks in the detail view.')
@@ -1473,7 +1464,7 @@ Examples:
 
   # Filter the detail view to a single section (combinable)
   agents view claude@default --skills
-  agents view claude@default --plugins --workflows
+  agents view claude@default --plugins --hooks
   agents view claude --commands    # implicitly the default version
 
   # Merged, first-wins resource surface across all layers, with the winning layer

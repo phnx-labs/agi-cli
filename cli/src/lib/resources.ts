@@ -9,8 +9,6 @@ import { listOnDiskHooks } from './resource-inventory.js';
 import { listInstalledInstructionsWithScope } from './rules/rules.js';
 import { getEffectiveHome } from './installations/versions.js';
 import { listMcpServerConfigs } from './mcp.js';
-import { WorkflowsHandler } from './resources/workflows.js';
-import { isCapable } from './capabilities.js';
 import {
   getProjectAgentsDir,
   getUserAgentsDir,
@@ -30,7 +28,6 @@ export type ResourceKind =
   | 'clis'
   | 'permissions'
   | 'subagents'
-  | 'workflows'
   | 'profiles'
   | 'secrets';
 
@@ -328,7 +325,6 @@ interface AgentResources {
   mcp: McpResourceEntry[];
   memory: ResourceEntry[];
   hooks: ResourceEntry[];
-  workflows: ResourceEntry[];
 }
 
 interface GetAgentResourcesOptions {
@@ -412,13 +408,6 @@ export function getAgentResources(
     }
   }
 
-  const workflows: ResourceEntry[] = [];
-  if (isCapable(agentId, 'workflows')) {
-    for (const w of WorkflowsHandler.listAll(agentId as Parameters<typeof WorkflowsHandler.listAll>[0], cwd)) {
-      workflows.push({ name: w.name, path: w.path, scope: w.layer === 'project' ? 'project' : 'user' });
-    }
-  }
-
   return {
     agentId,
     commands,
@@ -427,6 +416,5 @@ export function getAgentResources(
     mcp,
     memory,
     hooks,
-    workflows,
   };
 }

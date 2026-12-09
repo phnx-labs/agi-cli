@@ -872,7 +872,7 @@ function formatMcpDetail(
 
   if (isUntrustedProject) {
     lines.push('');
-    lines.push('  ' + chalk.yellow('This project is untrusted — its MCP servers are skipped on sync and workflow runs.'));
+    lines.push('  ' + chalk.yellow('This project is untrusted — its MCP servers are skipped on sync.'));
     lines.push('  ' + chalk.gray('Review the command above, then opt in with: ') + chalk.white('agents mcp trust'));
   }
 

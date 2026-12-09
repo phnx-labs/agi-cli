@@ -327,29 +327,6 @@ describe('diffVersionResources — subagents content-aware (PHNX-3504)', () => {
   });
 });
 
-describe('diffVersionResources — workflows content-aware (PHNX-3504)', () => {
-  function seedWorkflow(body: string): void {
-    const src = path.join(userDir, 'workflows', 'ship');
-    fs.mkdirSync(src, { recursive: true });
-    fs.writeFileSync(path.join(src, 'WORKFLOW.md'), `---\nname: ship\ndescription: ship it\n---\n${body}`);
-  }
-
-  it('is a real DoctorKind now and reports ok / diff on the copied WORKFLOW.md tree (claude)', () => {
-    const home = makeVersionHome('claude', '2.0.0');
-    seedWorkflow('old steps\n');
-    const wfHome = path.join(home, 'workflows', 'ship');
-    fs.mkdirSync(wfHome, { recursive: true });
-    fs.writeFileSync(path.join(wfHome, 'WORKFLOW.md'), `---\nname: ship\ndescription: ship it\n---\nold steps\n`);
-
-    const report = runDiff(projectDir, 'claude', '2.0.0', ['workflows']);
-    expect(report.kinds.workflows).toBeDefined();
-    expect(report.kinds.workflows.find((r) => r.name === 'ship')?.status).toBe('ok');
-
-    seedWorkflow('EDITED steps\n');
-    expect(runDiff(projectDir, 'claude', '2.0.0', ['workflows']).kinds.workflows.find((r) => r.name === 'ship')?.status).toBe('diff');
-  });
-});
-
 describe('diffVersionResources — memory (knowledge facts) content-aware (PHNX-3504)', () => {
   function seedFact(body: string): void {
     fs.mkdirSync(path.join(userDir, 'memory'), { recursive: true });
@@ -400,10 +377,9 @@ describe('diffVersionResources — rules sub-rule drift regression (PHNX-3504)',
 describe('DOCTOR_ALL_KINDS completeness (PHNX-3504)', () => {
   const SYNCED_KINDS = [...ALL_RESOURCE_KINDS, 'memory'].sort();
 
-  it('covers exactly the version-synced kinds (no promptcuts, includes workflows + memory)', () => {
+  it('covers exactly the version-synced kinds (no promptcuts, includes memory)', () => {
     expect([...DOCTOR_ALL_KINDS].sort()).toEqual(SYNCED_KINDS);
     expect(DOCTOR_ALL_KINDS).not.toContain('promptcuts');
-    expect(DOCTOR_ALL_KINDS).toContain('workflows');
     expect(DOCTOR_ALL_KINDS).toContain('memory');
   });
 

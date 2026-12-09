@@ -19,7 +19,6 @@ describe('staleness e2e: integration', () => {
     writeExecFile(fx, 'system', 'hooks/00-check.sh', '#!/bin/bash');
     writeFile(fx, 'user',   'mcp/server.yaml', 'name: srv\ntransport: stdio\ncommand: echo hi\n');
     writeFile(fx, 'project', 'subagents/helper/AGENT.md', '---\nname: helper\n---\nbody');
-    writeFile(fx, 'user',   'workflows/wf/WORKFLOW.md', 'wf');
     writeFile(fx, 'user',   'plugins/plg/.claude-plugin/plugin.json', '{"name":"plg","version":"1.0.0"}');
     writeFile(fx, 'system', 'permissions/groups/base.yaml', 'allow:\n  - Bash(ls)\n');
     writeFile(fx, 'system', 'rules/rules.yaml',       'presets:\n  default:\n    subrules:\n      - core\n');
@@ -34,7 +33,6 @@ describe('staleness e2e: integration', () => {
       ['hooks',       () => writeExecFile(fx, 'user', 'hooks/new.sh', '#!/bin/bash')],
       ['mcp',         () => writeFile(fx, 'user',   'mcp/server.yaml', 'name: srv\ntransport: stdio\ncommand: echo hi --flag\n')],
       ['subagents',   () => fs.writeFileSync(path.join(fx.projectAgents, 'subagents/helper/AGENT.md'), '---\nname: helper\n---\nchanged')],
-      ['workflows',   () => fs.writeFileSync(path.join(fx.userDir, 'workflows/wf/WORKFLOW.md'), 'wf-v2')],
       ['plugins',     () => writeFile(fx, 'user', 'plugins/plg/.claude-plugin/plugin.json', '{"name":"plg","version":"2.5.99-rc1"}')],
       ['permissions', () => writeFile(fx, 'system', 'permissions/groups/base.yaml', 'allow:\n  - Bash(ls -la)\n')],
       ['rules',       () => writeFile(fx, 'system', 'rules/subrules/core.md', 'core-v2')],
@@ -67,15 +65,6 @@ describe('staleness e2e: integration', () => {
     writeFile(fx, 'project', 'subagents/proj-only/AGENT.md', '---\nname: x\n---\n');
     build(fx);
     expect(isStale(fx)).toBe(false);
-  });
-
-  it('regression #4: workflows + plugins are tracked at all (not in v1 manifests)', () => {
-    writeFile(fx, 'user', 'workflows/wf/WORKFLOW.md',  'wf');
-    writeFile(fx, 'user', 'plugins/plg/.claude-plugin/plugin.json', '{"name":"plg"}');
-    build(fx);
-    expect(isStale(fx)).toBe(false);
-    fs.writeFileSync(path.join(fx.userDir, 'workflows/wf/WORKFLOW.md'), 'wf-v2');
-    expect(isStale(fx)).toBe(true);
   });
 
   it('manifest is JSON-round-trippable (load -> save -> load yields identical content)', () => {

@@ -51,12 +51,11 @@ const DRILLABLE_KINDS = [
   'mcp',
   'rules',
   'plugins',
-  'workflows',
   'subagents',
 ] as const;
 type DrillableKind = typeof DRILLABLE_KINDS[number];
 
-const SIMPLE_KINDS = ['commands', 'skills', 'rules', 'subagents', 'workflows'] as const;
+const SIMPLE_KINDS = ['commands', 'skills', 'rules', 'subagents'] as const;
 const RICH_KINDS = ['hooks', 'plugins', 'mcp'] as const;
 
 type _KindsPartitioned =
@@ -72,12 +71,11 @@ const SINGULAR_DRILL_ALIASES: Record<string, DrillableKind> = {
   hook: 'hooks',
   rule: 'rules',
   plugin: 'plugins',
-  workflow: 'workflows',
   subagent: 'subagents',
 };
 
 const CAPABILITY_NAMES: readonly CapabilityName[] = [
-  'hooks', 'mcp', 'skills', 'commands', 'subagents', 'plugins', 'workflows', 'rules', 'allowlist',
+  'hooks', 'mcp', 'skills', 'commands', 'subagents', 'plugins', 'rules', 'allowlist',
 ];
 
 export function wrapJoined(prefix: string, items: string[], sep: string, width: number): string[] {
@@ -137,14 +135,12 @@ export interface InspectOptions {
   mcp?: boolean | string;
   rules?: boolean | string;
   plugins?: boolean | string;
-  workflows?: boolean | string;
   subagents?: boolean | string;
   command?: string;
   skill?: string;
   hook?: string;
   rule?: string;
   plugin?: string;
-  workflow?: string;
   subagent?: string;
 }
 
@@ -913,7 +909,6 @@ function collectKind(agent: AgentId, versionHome: string, kind: DrillableKind): 
   switch (kind) {
     case 'commands':
     case 'hooks':
-    case 'workflows':
       return entriesFromAgentResources(agent, versionHome, kind);
     case 'skills':
       return skillsFromAgentResources(agent, versionHome);
@@ -975,7 +970,7 @@ function manifestList(v: unknown): string[] {
   return single ? [single] : [];
 }
 
-function entriesFromAgentResources(agent: AgentId, versionHome: string, kind: 'commands' | 'hooks' | 'workflows'): ResourceItem[] {
+function entriesFromAgentResources(agent: AgentId, versionHome: string, kind: 'commands' | 'hooks'): ResourceItem[] {
   const res = getAgentResources(agent, { home: versionHome });
   const list = res[kind] as ResourceEntry[];
   return list.map(e => ({
@@ -1334,7 +1329,7 @@ function readDescription(p: string): string {
   let filePath = p;
   try {
     if (fs.statSync(p).isDirectory()) {
-      for (const marker of ['SKILL.md', 'WORKFLOW.md', 'AGENT.md', 'rule.md', 'README.md']) {
+      for (const marker of ['SKILL.md', 'AGENT.md', 'rule.md', 'README.md']) {
         const c = path.join(p, marker);
         if (fs.existsSync(c)) { filePath = c; break; }
       }
@@ -1353,7 +1348,7 @@ function readFrontmatter(p: string): Record<string, unknown> | null {
   let filePath = p;
   try {
     if (fs.statSync(p).isDirectory()) {
-      for (const marker of ['SKILL.md', 'WORKFLOW.md', 'AGENT.md']) {
+      for (const marker of ['SKILL.md', 'AGENT.md']) {
         const c = path.join(p, marker);
         if (fs.existsSync(c)) { filePath = c; break; }
       }
@@ -1407,7 +1402,7 @@ function linkTarget(p: string): string {
   try {
     if (!fs.statSync(p).isDirectory()) return p;
   } catch { return p; }
-  for (const marker of ['SKILL.md', 'WORKFLOW.md', 'AGENT.md']) {
+  for (const marker of ['SKILL.md', 'AGENT.md']) {
     const c = path.join(p, marker);
     if (fs.existsSync(c)) return c;
   }

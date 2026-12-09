@@ -9,7 +9,6 @@ export type ProfiledResourceKind =
   | 'hooks'
   | 'subagents'
   | 'plugins'
-  | 'workflows'
   | 'permissions'
   | 'mcp'
   | 'memory'

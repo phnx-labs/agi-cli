@@ -85,7 +85,6 @@ const KIND_TO_SELECTION: Partial<Record<DoctorKind, keyof ResourceSelection>> = 
   permissions: 'permissions',
   subagents: 'subagents',
   plugins: 'plugins',
-  workflows: 'workflows',
 };
 
 function totalHealed(r: HealResult): number {

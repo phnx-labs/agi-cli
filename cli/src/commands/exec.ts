@@ -317,14 +317,12 @@ export function writeAlwaysFreshRepos(repos: string[]): void {
 
 export function buildLoopConfig(
   flags: { loop?: boolean; maxIterations?: string; budget?: string; until?: string; interval?: string },
-  workflowLoop?: import('../lib/workflows.js').LoopConfigRaw,
 ): import('../lib/loop.js').LoopConfig | undefined {
-  const active = flags.loop === true || workflowLoop !== undefined;
-  if (!active) return undefined;
+  if (flags.loop !== true) return undefined;
 
   const cfg: import('../lib/loop.js').LoopConfig = {};
 
-  const until = flags.until ?? workflowLoop?.until;
+  const until = flags.until;
   if (until !== undefined) {
     if (until !== 'signal') {
       throw new Error(`Invalid --until '${until}'. Only 'signal' is supported.`);
@@ -338,8 +336,6 @@ export function buildLoopConfig(
       throw new Error(`Invalid --max-iterations '${flags.maxIterations}'. Use a positive integer.`);
     }
     cfg.maxIterations = n;
-  } else if (workflowLoop?.max_iterations !== undefined) {
-    cfg.maxIterations = workflowLoop.max_iterations;
   }
 
   if (flags.budget !== undefined) {
@@ -348,11 +344,9 @@ export function buildLoopConfig(
       throw new Error(`Invalid --budget '${flags.budget}'. Use a positive token count.`);
     }
     cfg.budget = b;
-  } else if (workflowLoop?.budget !== undefined) {
-    cfg.budget = workflowLoop.budget;
   }
 
-  const interval = flags.interval ?? workflowLoop?.interval;
+  const interval = flags.interval;
   if (interval !== undefined) {
     try {
       parseLoopInterval(interval);
@@ -381,93 +375,6 @@ export function loopExitCode(stoppedBy: import('../lib/loop.js').LoopStoppedBy):
     default:
       return 1;
   }
-}
-
-export async function runWorkflowForEach(
-  spec: import('../lib/workflows.js').ForEachSpec,
-  opts: { workflowName: string; cwd: string; effort?: ExecEffort },
-): Promise<number> {
-  const [{ produceItems, runForEach, tallyForEach }, { expandForEach, DEFAULT_FOR_EACH_CAP }, { AgentManager }, { createTeam }, { runSupervisor }, { ALL_AGENT_IDS }] = await Promise.all([
-    import('../lib/teams/forEach.js'),
-    import('../lib/workflows.js'),
-    import('../lib/teams/agents.js'),
-    import('../lib/teams/registry.js'),
-    import('../lib/teams/supervisor.js'),
-    import('../lib/agents.js'),
-  ]);
-
-  const isHarness = (a: string): boolean => (ALL_AGENT_IDS as readonly string[]).includes(a);
-  const runSpec: import('../lib/workflows.js').ForEachSpec = {
-    ...spec,
-    agent: isHarness(spec.agent) ? spec.agent : 'claude',
-    ...(spec.verify
-      ? { verify: { ...spec.verify, agent: isHarness(spec.verify.agent) ? spec.verify.agent : 'claude' } }
-      : {}),
-  };
-  if (runSpec.agent !== spec.agent) {
-    process.stderr.write(chalk.gray(`[for_each] '${spec.agent}' is not a harness id — staging stage teammates as claude\n`));
-  }
-
-  let items: string[];
-  try {
-    items = await produceItems(runSpec, { cwd: opts.cwd });
-  } catch (err) {
-    console.error(chalk.red(`[for_each] producer failed: ${(err as Error).message}`));
-    return 1;
-  }
-  if (items.length === 0) {
-    process.stderr.write(chalk.yellow('[for_each] producer emitted no items — nothing to fan out.\n'));
-    return 0;
-  }
-
-  const cap = runSpec.max_items ?? DEFAULT_FOR_EACH_CAP;
-  const { truncated } = expandForEach(runSpec, items);
-  if (truncated > 0) {
-    process.stderr.write(chalk.yellow(
-      `[for_each] producer emitted ${items.length} items; capping at ${cap} (${truncated} dropped). Raise \`max_items\` to fan out more.\n`,
-    ));
-  }
-  process.stderr.write(chalk.gray(`[for_each] ${Math.min(items.length, cap)} stage teammate(s) from ${items.length} produced item(s)\n`));
-
-  const team = `foreach-${opts.workflowName.replace(/[^a-zA-Z0-9_-]/g, '-')}-${Date.now().toString(36)}`;
-  await createTeam(team, { description: `for_each fan-out from workflow '${opts.workflowName}'` });
-  const mgr = new AgentManager();
-  const { teammates } = await runForEach(mgr, team, runSpec, items, {
-    cwd: opts.cwd,
-    effort: opts.effort,
-    concurrency: runSpec.concurrency,
-  });
-
-  const result = await runSupervisor(mgr, {
-    team,
-    onWave: (s) => {
-      const ts = s.timestamp.slice(11, 19);
-      process.stderr.write(
-        `[${ts}] [for_each] wave ${s.wave}  launched=${s.launched.length}  running=${s.running}  pending=${s.pending}  done=${s.completed}  failed=${s.failed}\n`,
-      );
-    },
-  });
-
-  if (runSpec.verify) {
-    const loaded = await mgr.listByTask(team);
-    const statusByName = new Map(loaded.map((a) => [a.name, a.status]));
-    const verdicts = tallyForEach(teammates, (v) => statusByName.get(v.name) === 'completed');
-    const kept = verdicts.filter((v) => v.kept);
-    process.stderr.write(chalk.gray(
-      `[for_each] keep_if=${runSpec.verify.keep_if}: kept ${kept.length}/${verdicts.length} item(s)\n`,
-    ));
-    for (const v of verdicts) {
-      const tag = v.kept ? chalk.green('keep') : chalk.red('drop');
-      process.stderr.write(chalk.gray(`  [${tag}] ${v.item} (${v.votes.filter(Boolean).length}/${v.votes.length} votes)\n`));
-    }
-  }
-
-  if (result.stoppedBy === 'drained') {
-    process.stderr.write(chalk.green(`[for_each] drained in ${Math.floor(result.elapsed_ms / 1000)}s (${result.waves} waves). Team: ${team}\n`));
-    return 0;
-  }
-  process.stderr.write(chalk.yellow(`[for_each] stopped by ${result.stoppedBy} after ${result.waves} waves. Team: ${team}\n`));
-  return 1;
 }
 
 export async function resolveRunCwd(
@@ -514,20 +421,16 @@ async function handleTerminalHandoff(
 
   const rawTarget = parseRunPickerMarkers(agentSpec).normalizedAgentSpec.split('#')[0].split('@')[0];
   const knownAgent = resolveAgentName(rawTarget);
-  const [{ profileExists }, { resolveWorkflowRef }] = await Promise.all([
-    import('../lib/profiles.js'),
-    import('../lib/workflows.js'),
-  ]);
+  const { profileExists } = await import('../lib/profiles.js');
   const hasProfile = profileExists(rawTarget);
   if (knownAgent && !hasProfile && isAgentHardDeprecated(knownAgent)) {
     console.error(chalk.red(hardDeprecationError(knownAgent)));
     process.exit(1);
   }
   if (!knownAgent) {
-    const probeCwd = options.cwd ?? process.cwd();
-    if (!hasProfile && !resolveWorkflowRef(rawTarget, probeCwd)) {
+    if (!hasProfile) {
       console.error(chalk.red(
-        `Unknown agent, profile, or workflow: ${rawTarget}. See \`agents view\` for the installed harnesses.`,
+        `Unknown agent or profile: ${rawTarget}. See \`agents view\` for the installed harnesses.`,
       ));
       process.exit(1);
     }
@@ -600,7 +503,7 @@ export function registerRunCommand(program: Command): void {
     )
     .option(
       '--no-auto-secrets',
-      'Skip auto-injection of secrets declared by a workflow\'s frontmatter `secrets:` field. Has no effect on bare-agent runs.',
+      'Skip auto-injection of the SHARE_WRITE_TOKEN from the `share` secrets bundle.',
     )
     .option(
       '--secrets-keys <keys>',
@@ -1934,11 +1837,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         { resolveHostSshTarget },
         { getConfiguredRunStrategy, normalizeRunStrategy, resolveRunVersion, rotationFailoverChain, DEFAULT_ROTATION_FAILOVER_LIMIT, shouldArmRotationFailover, preflightFallbackHandoff, preflightHandoffEligible, RUN_STRATEGIES, collectHarnessCandidates, pickHarnessWeighted, classifyHarnessCandidates, formatHarnessPickBanner, formatNoHealthyHarnessError, formatNoHealthyAccountError, formatNoVerifiedUsageError, signInRecoverableCandidates },
         { getGlobalDefault, getVersionHomePath, resolveVersion, resolveVersionAlias, ensureAgentRunnable },
-        { buildDiscoveredPlugin, loadPluginManifest, syncPluginToVersion },
-        { parseWorkflowFrontmatter, resolveWorkflowRef, resolveAllowedSubagents, pruneStaleWorkflowSubagents, ensureSubagentDispatchTool },
         { resolveRunDefaults },
-        { getMcpServersByName, buildWorkflowMcpConfig },
-        { supports, capableAgents },
+        { capableAgents },
         { shareRuntimeEnv },
       ] = await Promise.all([
         import('../lib/exec.js'),
@@ -1949,10 +1849,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         import('../lib/hosts/credential-transport.js'),
         import('../lib/accounting/rotate.js'),
         import('../lib/installations/versions.js'),
-        import('../lib/plugins/plugins.js'),
-        import('../lib/workflows.js'),
         import('../lib/run-defaults.js'),
-        import('../lib/mcp.js'),
         import('../lib/capabilities.js'),
         import('../lib/share-runtime.js'),
       ]);
@@ -1988,13 +1885,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       let fromProfile = false;
       let profileName: string | undefined;
       let profileFallbackModel: { envKey: string; model: string } | undefined;
-      let workflowModel: string | undefined;
-      let workflowToolsRestrict: string[] | undefined;
-      let workflowMcpConfigPath: string | undefined;
-      const workflowSubagentTargets: string[] = [];
-      let workflowLoop: import('../lib/workflows.js').LoopConfigRaw | undefined;
-      let workflowForEach: import('../lib/workflows.js').ForEachSpec | undefined;
-      let workflowHasSubagents = false;
       const cwd = options.cwd ?? process.cwd();
 
       if (accountPickerRequested && profileExists(rawAgent)) {
@@ -2002,14 +1892,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           `Account selection is not available for custom harness '${rawAgent}'. Run its concrete host agent with # instead.`,
         ));
         process.exit(1);
-      }
-      if (accountPickerRequested && !isValidAgent(rawAgent)) {
-        if (resolveWorkflowRef(rawAgent, cwd)) {
-          console.error(chalk.red(
-            `Account selection is not available for workflow '${rawAgent}'. Run a concrete agent with # instead.`,
-          ));
-          process.exit(1);
-        }
       }
 
       if (autoHarnessRequested) {
@@ -2061,152 +1943,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         }
       } else if (isValidAgent(rawAgent)) {
         agent = rawAgent;
-      } else if (resolveWorkflowRef(rawAgent, cwd)) {
-        const workflowDir = resolveWorkflowRef(rawAgent, cwd)!;
-        agent = 'claude';
-        const workflowFrontmatter = parseWorkflowFrontmatter(workflowDir);
-        if (typeof workflowFrontmatter?.model === 'string' && workflowFrontmatter.model.trim() !== '') {
-          workflowModel = workflowFrontmatter.model.trim();
-        }
-        workflowLoop = workflowFrontmatter?.loop;
-        workflowForEach = workflowFrontmatter?.forEach;
-
-        const resolvedVersion = resolveVersionAlias('claude', version);
-        const versionHome = getVersionHomePath('claude', resolvedVersion ?? getGlobalDefault('claude') ?? '');
-        const claudeAgentsDir = path.join(versionHome, '.claude', 'agents');
-
-        // allowedAgents copies only named definitions; an explicit empty list means none, and pruning touches only managed copies.
-        const subagentsDir = path.join(workflowDir, 'subagents');
-        const allowedAgents = workflowFrontmatter?.allowedAgents;
-        if (fs.existsSync(subagentsDir)) {
-          fs.mkdirSync(claudeAgentsDir, { recursive: true });
-          const allFiles = fs.readdirSync(subagentsDir).filter(f => f.endsWith('.md'));
-          const { allowedStems, missing } = resolveAllowedSubagents(allFiles, allowedAgents);
-          const allowStemSet = new Set(allowedStems);
-          const pruned = pruneStaleWorkflowSubagents(claudeAgentsDir, allFiles, allowedStems);
-          if (pruned.length > 0) {
-            process.stderr.write(chalk.gray(`[workflow] pruned ${pruned.length} stale workflow subagent(s) from shared dir: ${pruned.join(', ')}\n`));
-          }
-          let copied = 0;
-          let skipped = 0;
-          for (const file of allFiles) {
-            const stem = file.replace(/\.md$/, '');
-            if (!allowStemSet.has(stem)) {
-              skipped++;
-              continue;
-            }
-            const dest = path.join(claudeAgentsDir, file);
-            fs.copyFileSync(path.join(subagentsDir, file), dest);
-            workflowSubagentTargets.push(dest);
-            copied++;
-          }
-          if (copied > 0) workflowHasSubagents = true;
-          if (allowedAgents !== undefined) {
-            if (missing.length > 0) {
-              process.stderr.write(chalk.yellow(`[workflow] allowedAgents not found in subagents/: ${missing.join(', ')}\n`));
-            }
-            process.stderr.write(chalk.gray(`[workflow] subagents restricted to allowedAgents: copied ${copied}, withheld ${skipped}\n`));
-          }
-        }
-
-        const workflowMd = path.join(workflowDir, 'WORKFLOW.md');
-        const orchestratorBody = fs.existsSync(workflowMd)
-          ? fs.readFileSync(workflowMd, 'utf-8').replace(/^---[\s\S]*?---\n/, '').trim()
-          : '';
-        if (orchestratorBody && prompt !== undefined) {
-          prompt = `${orchestratorBody}\n\n---\n\n${prompt}`;
-        }
-
-        const workflowSkillsDir = path.join(workflowDir, 'skills');
-        if (fs.existsSync(workflowSkillsDir)) {
-          const skillsTarget = path.join(claudeAgentsDir, '..', 'skills');
-          fs.mkdirSync(skillsTarget, { recursive: true });
-          for (const entry of fs.readdirSync(workflowSkillsDir, { withFileTypes: true })) {
-            if (!entry.isDirectory()) continue;
-            fs.cpSync(path.join(workflowSkillsDir, entry.name), path.join(skillsTarget, entry.name), { recursive: true });
-          }
-        }
-
-        const workflowPluginsDir = path.join(workflowDir, 'plugins');
-        if (fs.existsSync(workflowPluginsDir)) {
-          for (const entry of fs.readdirSync(workflowPluginsDir, { withFileTypes: true })) {
-            if (!entry.isDirectory()) continue;
-            const pluginRoot = path.join(workflowPluginsDir, entry.name);
-            const manifest = loadPluginManifest(pluginRoot);
-            if (!manifest) continue;
-            syncPluginToVersion(
-              buildDiscoveredPlugin(pluginRoot, manifest),
-              'claude',
-              versionHome,
-            );
-          }
-        }
-
-        if (options.autoSecrets !== false) {
-          const declared = workflowFrontmatter?.secrets ?? [];
-          if (declared.length > 0) {
-            const existing = new Set(options.secrets);
-            const added: string[] = [];
-            for (const b of declared) {
-              if (!existing.has(b)) {
-                options.secrets.push(b);
-                existing.add(b);
-                added.push(b);
-              }
-            }
-            if (added.length > 0) {
-              process.stderr.write(chalk.gray(`[workflow] auto-injecting secrets from ${rawAgent}: ${added.join(', ')}\n`));
-            }
-          }
-        }
-
-        const scopeVersion = resolveVersionAlias('claude', version) ?? getGlobalDefault('claude') ?? undefined;
-        const allowlist = supports('claude', 'allowlist', scopeVersion);
-        const tools = workflowFrontmatter?.tools;
-        const mcpServerNames = workflowFrontmatter?.mcpServers;
-        const hasScoping = (tools && tools.length > 0)
-          || (mcpServerNames && mcpServerNames.length > 0)
-          || (allowedAgents && allowedAgents.length > 0);
-
-        if (hasScoping && !allowlist.ok) {
-          process.stderr.write(chalk.yellow(
-            `[workflow] tools/mcpServers declared but unenforceable on claude${scopeVersion ? `@${scopeVersion}` : ''} (allowlist ${allowlist.reason ?? 'unsupported'}) — running unscoped\n`,
-          ));
-        } else if (hasScoping) {
-          if (tools && tools.length > 0) {
-            workflowToolsRestrict = ensureSubagentDispatchTool(tools, workflowHasSubagents);
-            process.stderr.write(chalk.gray(`[workflow] restricting available tools to: ${workflowToolsRestrict.join(', ')} (Write/Bash/Edit unavailable unless listed)\n`));
-            if (workflowToolsRestrict.length !== tools.length) {
-              process.stderr.write(chalk.gray(`[workflow] kept Task tool: workflow ships subagents to dispatch\n`));
-            }
-          }
-          // Named MCP scope always writes strict config, even when no name resolves, so ambient servers cannot leak into the workflow.
-          if (mcpServerNames && mcpServerNames.length > 0) {
-            const servers = getMcpServersByName(mcpServerNames, { cwd });
-            const found = new Set(servers.map(s => s.name));
-            const missing = mcpServerNames.filter(n => !found.has(n));
-            if (missing.length > 0) {
-              process.stderr.write(chalk.yellow(`[workflow] mcpServers not found in registry, skipped: ${missing.join(', ')}\n`));
-            }
-            const mcpConfig = buildWorkflowMcpConfig(servers);
-            const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-workflow-mcp-'));
-            workflowMcpConfigPath = path.join(configDir, 'mcp-config.json');
-            fs.writeFileSync(workflowMcpConfigPath, mcpConfig, { mode: 0o600 });
-            if (servers.length > 0) {
-              process.stderr.write(chalk.gray(`[workflow] scoping MCP servers to ONLY: ${servers.map(s => s.name).join(', ')}\n`));
-            } else {
-              process.stderr.write(chalk.yellow(`[workflow] no declared mcpServers resolved — scoping run to NO MCP servers (fail-closed)\n`));
-            }
-          }
-        }
-
-        const subagentCount = fs.existsSync(subagentsDir)
-          ? resolveAllowedSubagents(
-              fs.readdirSync(subagentsDir).filter(f => f.endsWith('.md')),
-              allowedAgents,
-            ).allowedStems.length
-          : 0;
-        process.stderr.write(chalk.gray(`Workflow '${rawAgent}' → claude (${subagentCount} subagents)\n`));
       } else {
         const { fuzzyMatch, FUZZY_PRESETS } = await import('../lib/fuzzy.js');
         const suggested = fuzzyMatch(rawAgent, ALL_AGENT_IDS, FUZZY_PRESETS.agents);
@@ -2429,7 +2165,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             const { collectRunCandidatesForRun } = await import('../lib/accounting/account-pool-collect.js');
             writeRunStage('Picking an account…', options);
             bootMark('resolve-version:start');
-            const routingModel = options.model ?? resolvedResumeSource?.model ?? workflowModel
+            const routingModel = options.model ?? resolvedResumeSource?.model
               ?? (options.fallback ? undefined : resolveRunDefaults(agent, resolveVersion(agent, cwd), cwd).model);
             const resolved = await resolveRunVersion(agent, strategy, cwd, collectRunCandidatesForRun, routingModel);
             bootMark('resolve-version:done');
@@ -2455,7 +2191,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                   loop: options.loop === true,
                   resumeCheckpoint: !!options.resumeCheckpoint,
                   resume: !!options.resume,
-                  workflowScoped: !!workflowToolsRestrict || !!workflowMcpConfigPath,
                 })
                   ? preflightFallbackHandoff(options.fallback, agent, resolved.exhausted)
                   : null;
@@ -2742,7 +2477,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       let model = options.model
         ?? resolvedResumeSource?.model
         ?? (!fromProfile && modelSource === undefined
-          ? (workflowModel ?? (options.fallback ? undefined : runDefaults.model))
+          ? (options.fallback ? undefined : runDefaults.model)
           : undefined);
 
       if (fromProfile && model && isTierToken(model)) {
@@ -2778,8 +2513,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         raw: options.raw || options.tmux === false || options.disableTmux === true,
         timeout: options.timeout,
         env,
-        toolsRestrict: workflowToolsRestrict,
-        mcpConfigPath: workflowMcpConfigPath,
         passthroughArgs,
         emitSessionId: options.emitSessionId === true,
         strategy,
@@ -2955,44 +2688,16 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         process.stderr.write(chalk.gray(`Running: ${cmd.join(' ')}\n\n`));
       }
 
-      const cleanupWorkflowMcpConfig = () => {
-        if (!workflowMcpConfigPath) return;
-        try {
-          fs.rmSync(path.dirname(workflowMcpConfigPath), { recursive: true, force: true });
-        } catch {
-        }
-      };
-
-      const cleanupWorkflowSubagents = () => {
-        for (const target of workflowSubagentTargets) {
-          try {
-            fs.rmSync(target, { force: true });
-          } catch {
-          }
-        }
-      };
-
-      if (workflowForEach) {
-        cleanupWorkflowMcpConfig();
-        cleanupWorkflowSubagents();
-        const exitCode = await runWorkflowForEach(workflowForEach, {
-          workflowName: rawAgent,
-          cwd,
-          effort: options.effort,
-        });
-        process.exit(exitCode);
-      }
-
       let loopConfig: import('../lib/loop.js').LoopConfig | undefined;
       try {
-        loopConfig = buildLoopConfig(options, workflowLoop);
+        loopConfig = buildLoopConfig(options);
       } catch (err) {
         console.error(chalk.red((err as Error).message));
         process.exit(1);
       }
       if (loopConfig) {
         if (prompt === undefined) {
-          console.error(chalk.red('--loop requires a prompt (or a workflow whose loop is paired with a prompt). The loop re-injects the prompt each iteration.'));
+          console.error(chalk.red('--loop requires a prompt. The loop re-injects the prompt each iteration.'));
           process.exit(1);
         }
         if (options.interactive) {
@@ -3016,8 +2721,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             agent,
             version,
           });
-          cleanupWorkflowMcpConfig();
-          cleanupWorkflowSubagents();
           process.stderr.write(chalk.gray(`[loop] stopped: ${result.stoppedBy} after ${result.iterations} iteration(s), ${result.tokens} tokens (checkpoint: ${path.join(runDir, 'checkpoint.json')})\n`));
           const loopExit = loopExitCode(result.stoppedBy);
           recordDispatchedRun({ agent, version: defaultVersion ?? 'unknown', mode, cwd, exitCode: loopExit });
@@ -3027,16 +2730,12 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           }
           process.exit(loopExit);
         } catch (err) {
-          cleanupWorkflowMcpConfig();
-          cleanupWorkflowSubagents();
           console.error(chalk.red(`Loop failed for ${agent}: ${(err as Error).message}`));
           process.exit(1);
         }
       }
 
       if (inferredInteractiveWithoutTty(execOptions, isInteractiveTerminal())) {
-        cleanupWorkflowMcpConfig();
-        cleanupWorkflowSubagents();
         requireInteractiveSelection(`Launching ${agent} interactively`, [
           `agents run ${agent} "<your task>"   # headless: prints the agent's result`,
           `agents run ${agent} --headless        # headless: reads the prompt from stdin`,
@@ -3055,8 +2754,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         } else {
           exitCode = await execAgent(execOptions);
         }
-        cleanupWorkflowMcpConfig();
-        cleanupWorkflowSubagents();
         if (shouldWarnUnpushed(mode, resolveInteractive(execOptions))) {
           await warnUnpushedWork(cwd);
           await warnOrphanedOpenPr(cwd);
@@ -3074,8 +2771,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         if (exitCode === 0) maybeShowStarNudge({ quiet: options.json || options.quiet });
         process.exit(exitCode);
       } catch (err) {
-        cleanupWorkflowMcpConfig();
-        cleanupWorkflowSubagents();
         if (shouldWarnUnpushed(mode, resolveInteractive(execOptions))) {
           await warnUnpushedWork(cwd);
           await warnOrphanedOpenPr(cwd);

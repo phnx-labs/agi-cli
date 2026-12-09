@@ -112,7 +112,7 @@ describe('collectRepoKind', () => {
   it('returns empty for kinds with no directory', () => {
     const root = makeProjectRepo();
     const repo = resolveRepoTarget(root)!;
-    expect(collectRepoKind(repo, 'workflows')).toEqual([]);
+    expect(collectRepoKind(repo, 'subagents')).toEqual([]);
   });
 
   it('keeps the first-line description for non-Markdown resources', () => {

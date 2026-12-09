@@ -82,8 +82,6 @@ interface SyncOpts {
   permissions?: string[] | true;
   mcp?: string[] | true;
   mcps?: string[] | true;
-  workflow?: string[] | true;
-  workflows?: string[] | true;
   rule?: string[] | true;
   rules?: string[] | true;
   memory?: boolean;
@@ -133,10 +131,9 @@ function parseKindSelection(opts: SyncOpts): ResourceSelection | undefined {
   const subagents   = resolve(opts.subagent,    opts.subagents);
   const permissions = resolve(opts.permission,  opts.permissions);
   const mcp         = resolve(opts.mcp,         opts.mcps);
-  const workflows   = resolve(opts.workflow,    opts.workflows);
   const memory: 'all' | undefined = (opts.rule || opts.rules || opts.memory) ? 'all' : undefined;
 
-  const anySet = [plugins, commands, skills, hooks, subagents, permissions, mcp, workflows, memory]
+  const anySet = [plugins, commands, skills, hooks, subagents, permissions, mcp, memory]
     .some(v => v !== undefined);
   if (!anySet) return undefined;
 
@@ -148,7 +145,6 @@ function parseKindSelection(opts: SyncOpts): ResourceSelection | undefined {
   if (subagents)   sel.subagents   = subagents;
   if (permissions) sel.permissions = permissions;
   if (mcp)         sel.mcp         = mcp;
-  if (workflows)   sel.workflows   = workflows;
   if (memory)      sel.memory      = memory;
   return sel;
 }
@@ -172,7 +168,6 @@ export function addSelectorOptions(cmd: Command): Command {
   addKindPair('subagent', 'subagents', 'Sync only subagents (bare = all; comma-separated names to filter)');
   addKindPair('permission', 'permissions', 'Sync only permissions (bare = all; comma-separated names to filter)');
   addKindPair('mcp', 'mcps', 'Sync only MCP servers (bare = all; comma-separated names to filter)');
-  addKindPair('workflow', 'workflows', 'Sync only workflows (bare = all; comma-separated names to filter)');
   cmd.addOption(
     new Option(
       '--rule [names]',
@@ -233,7 +228,7 @@ export function registerSyncCommand(program: Command): void {
       agents sync claude user --delete --yes
     `,
     notes: `
-      - --delete covers plugins, commands and skills (hooks, MCP, subagents, rules and workflows are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as "kept".
+      - --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as "kept".
       - Removed items go to ~/.agents/.history/trash/, so they can be restored.
       - Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.
     `,
@@ -822,7 +817,6 @@ async function runSync(agentSpec: string | undefined, repoArg: string | undefine
           permissions: !!result.permissions,
           subagents: result.subagents,
           plugins: result.plugins,
-          workflows: result.workflows,
           pruned: result.pruned,
           declined: result.declined,
         })),
@@ -1077,7 +1071,6 @@ function agentSyncJson(
     permissions: !!result.permissions,
     subagents: result.subagents,
     plugins: result.plugins,
-    workflows: result.workflows,
     projectSkipped: result.projectSkipped,
     pruned: result.pruned,
     declined: result.declined,
@@ -1087,7 +1080,7 @@ function agentSyncJson(
 function anyResources(r: AvailableResources): boolean {
   return r.commands.length + r.skills.length + r.hooks.length + r.memory.length +
     r.mcp.length + r.permissions.length + r.subagents.length +
-    r.plugins.length + r.workflows.length > 0;
+    r.plugins.length > 0;
 }
 
 function printSyncDetail(result: SyncResult, agent: AgentId, version: string, cwd: string): void {
@@ -1103,7 +1096,6 @@ function printSyncDetail(result: SyncResult, agent: AgentId, version: string, cw
   if (result.mcp.length > 0)        lines.push({ kind: 'mcp',         items: result.mcp });
   if (result.subagents.length > 0)  lines.push({ kind: 'subagents',   items: result.subagents });
   if (result.plugins.length > 0)    lines.push({ kind: 'plugins',     items: result.plugins });
-  if (result.workflows.length > 0)  lines.push({ kind: 'workflows',   items: result.workflows });
 
   const kept = formatKeptProjectResources(result.projectSkipped);
 

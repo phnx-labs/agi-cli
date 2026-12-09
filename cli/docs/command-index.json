@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
-  "groups": 44,
-  "commands": 338,
+  "groups": 43,
+  "commands": 333,
   "root": {
     "name": "agents",
     "path": "",
@@ -4261,7 +4261,7 @@
         },
         {
           "flags": "--kind <kinds>",
-          "description": "Restrict to comma-separated resource kinds (commands,skills,hooks,rules,mcp,permissions,subagents,plugins,workflows,memory)",
+          "description": "Restrict to comma-separated resource kinds (commands,skills,hooks,rules,mcp,permissions,subagents,plugins,memory)",
           "long": "--kind",
           "required": true,
           "optional": false,
@@ -7090,15 +7090,6 @@
           "negate": false
         },
         {
-          "flags": "--workflows [query]",
-          "description": "list workflows; pass a name (fuzzy) to show detail",
-          "long": "--workflows",
-          "required": false,
-          "optional": true,
-          "variadic": false,
-          "negate": false
-        },
-        {
           "flags": "--subagents [query]",
           "description": "list subagents; pass a name (fuzzy) to show detail",
           "long": "--subagents",
@@ -7147,15 +7138,6 @@
           "flags": "--plugin <query>",
           "description": "show detail for one plugin by name (fuzzy)",
           "long": "--plugin",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--workflow <query>",
-          "description": "show detail for one workflow by name (fuzzy)",
-          "long": "--workflow",
           "required": true,
           "optional": false,
           "variadic": false,
@@ -12754,7 +12736,7 @@
         },
         {
           "flags": "--no-auto-secrets",
-          "description": "Skip auto-injection of secrets declared by a workflow's frontmatter `secrets:` field. Has no effect on bare-agent runs.",
+          "description": "Skip auto-injection of the SHARE_WRITE_TOKEN from the `share` secrets bundle.",
           "long": "--no-auto-secrets",
           "required": false,
           "optional": false,
@@ -15165,15 +15147,6 @@
           "negate": false
         },
         {
-          "flags": "--workflow [names]",
-          "description": "Sync only workflows (bare = all; comma-separated names to filter)",
-          "long": "--workflow",
-          "required": false,
-          "optional": true,
-          "variadic": false,
-          "negate": false
-        },
-        {
           "flags": "--rule [names]",
           "description": "Sync only the rules/memory file (maps to the \"memory\" key — the whole file is always recompiled, individual names are not filtered)",
           "long": "--rule",
@@ -15212,7 +15185,7 @@
         }
       ],
       "examples": "# Make this machine current (fetch repos, reconcile every installed agent)\nagents sync\n\n# Sync one agent, without prompts\nagents sync claude --yes\n\n# Only the system repo's resources, into every installed Claude\nagents sync claude@all system\n\n# Preview, then remove what the user repo deleted (plugins, commands, skills)\nagents sync claude user --delete --dry-run\nagents sync claude user --delete --yes",
-      "notes": "- --delete covers plugins, commands and skills (hooks, MCP, subagents, rules and workflows are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as \"kept\".\n- Removed items go to ~/.agents/.history/trash/, so they can be restored.\n- Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.",
+      "notes": "- --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as \"kept\".\n- Removed items go to ~/.agents/.history/trash/, so they can be restored.\n- Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.",
       "subcommands": [
         {
           "name": "status",
@@ -17103,7 +17076,7 @@
         },
         {
           "flags": "--resources [sections]",
-          "description": "In --json mode, include each version's resources: \"all\" (default) or a comma list (skills,plugins,mcp,commands,workflows,memory,hooks). Implies --json.",
+          "description": "In --json mode, include each version's resources: \"all\" (default) or a comma list (skills,plugins,mcp,commands,memory,hooks). Implies --json.",
           "long": "--resources",
           "required": false,
           "optional": true,
@@ -17194,15 +17167,6 @@
           "negate": false
         },
         {
-          "flags": "--workflows",
-          "description": "Show only workflows in the detail view.",
-          "long": "--workflows",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
           "flags": "--plugins",
           "description": "Show only plugins in the detail view.",
           "long": "--plugins",
@@ -17268,180 +17232,6 @@
         }
       ],
       "subcommands": []
-    },
-    {
-      "name": "workflows",
-      "path": "workflows",
-      "aliases": [],
-      "description": "Manage multi-agent pipeline workflows (WORKFLOW.md bundles)",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "workflows add",
-          "aliases": [],
-          "description": "Install workflows from a source (GitHub, local) or pick from central storage",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, claude@2.1.138, claude@all, all",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Workflow names from the source (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip confirmation prompts",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "workflows list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show installed workflows and which agent versions they are synced to",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Filter to a specific agent",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "workflows remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Remove a workflow from version homes (interactive picker if no name given)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "workflows view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read workflow details (description, subagents, model, MCP)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
     }
   ]
 }

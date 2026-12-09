@@ -1,7 +1,7 @@
 # Resources and synchronization
 
 Resources are the portable inputs that make an agent useful in a project: rules,
-commands, skills, hooks, MCP servers, permissions, subagents, workflows, profiles,
+commands, skills, hooks, MCP servers, permissions, subagents, profiles,
 secret metadata, and host CLI declarations. A DotAgents repository stores
 these concepts in a harness-neutral form. Synchronization projects that form into each
 harness's native layout.

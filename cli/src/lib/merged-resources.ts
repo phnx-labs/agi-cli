@@ -11,7 +11,6 @@ const DRILLABLE_KINDS = [
   'hooks',
   'rules',
   'plugins',
-  'workflows',
   'subagents',
 ] as const;
 
@@ -24,7 +23,6 @@ const KIND_LABELS: Record<DrillableKind, string> = {
   hooks: 'Hooks',
   rules: 'Rules',
   plugins: 'Plugins',
-  workflows: 'Workflows',
   subagents: 'Subagents',
 };
 

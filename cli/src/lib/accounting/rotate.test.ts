@@ -365,7 +365,6 @@ describe('preflightHandoffEligible (PHNX-3999 F19 — the run shapes a handoff i
     loop: false,
     resumeCheckpoint: false,
     resume: false,
-    workflowScoped: false,
   };
 
   it('allows an ordinary headless prompt run', () => {
@@ -379,9 +378,8 @@ describe('preflightHandoffEligible (PHNX-3999 F19 — the run shapes a handoff i
     expect(preflightHandoffEligible({ ...eligible, hasPrompt: false })).toBe(false);
   });
 
-  it('refuses a resume (bound to its own harness) and a workflow-scoped run (claude-only scoping)', () => {
+  it('refuses a resume (bound to its own harness)', () => {
     expect(preflightHandoffEligible({ ...eligible, resume: true })).toBe(false);
-    expect(preflightHandoffEligible({ ...eligible, workflowScoped: true })).toBe(false);
   });
 });
 

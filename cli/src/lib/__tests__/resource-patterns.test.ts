@@ -129,7 +129,6 @@ describe('buildSelection kind filtering', () => {
     expect(sel.subagents).toBe('all');
     expect(sel.permissions).toBe('all');
     expect(sel.mcp).toBe('all');
-    expect(sel.workflows).toBe('all');
     expect(sel.memory).toBe('all');
   });
 

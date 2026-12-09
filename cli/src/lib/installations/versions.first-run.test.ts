@@ -24,7 +24,6 @@ const available: AvailableResources = {
   permissions: ['01-core'],
   subagents: ['reviewer'],
   plugins: ['swarm'],
-  workflows: [],
   promptcuts: false,
 };
 
@@ -70,7 +69,7 @@ describe('a declined opt-in stays declined', () => {
   const noSources = { hooks: new Map<string, string>(), permissions: new Map<string, string>() };
   const none: AvailableResources = {
     commands: [], skills: [], hooks: [], memory: [], mcp: [], permissions: [],
-    subagents: [], plugins: [], workflows: [], promptcuts: false,
+    subagents: [], plugins: [], promptcuts: false,
   };
 
   it('survives a later default-fill, is never offered as new, and an explicit add reopens it', () => {

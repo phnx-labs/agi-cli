@@ -93,7 +93,7 @@ describe.skipIf(!detectorTarget)('stage 1b -- refresh.ts:211-212 new-resource di
 
 describe.skipIf(!detectorTarget)('stage 1c -- per-detector breakdown of getActuallySyncedResources (versions.ts:460-468)', () => {
   const ctx = { version: detectorTarget!, versionHome: getVersionHomePath('claude', detectorTarget!), cwd };
-  const kinds = ['commands', 'skills', 'hooks', 'rules', 'mcp', 'permissions', 'subagents', 'plugins', 'workflows'] as const;
+  const kinds = ['commands', 'skills', 'hooks', 'rules', 'mcp', 'permissions', 'subagents', 'plugins'] as const;
 
   for (const kind of kinds) {
     bench(`detector "${kind}" (staleness/detectors/${kind}.ts) .list()`, () => {
