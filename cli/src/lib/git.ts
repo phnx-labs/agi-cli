@@ -1017,7 +1017,15 @@ export async function syncRepoGit(
     await git.fetch('origin');
 
     if (status.isClean()) {
-      await git.pull('origin', branch, { '--rebase': 'true' });
+      try {
+        await git.pull('origin', branch, { '--rebase': 'true' });
+      } catch (err) {
+        // A background caller cannot resolve a conflict, so a rebase is never left in progress.
+        await git.raw(['rebase', '--abort']).catch(() => {});
+        throw new Error(
+          `Local and remote commits conflict, so the rebase was undone and nothing was lost: ${(err as Error).message}`,
+        );
+      }
     } else {
       const refusal = await dirtyTreeRefusal(git, status, `origin/${branch}`);
       if (refusal) {

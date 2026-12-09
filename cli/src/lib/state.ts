@@ -9,6 +9,7 @@ import { ensureLockTarget, atomicWriteFileSync, withFileLock } from './fs-atomic
 import type { Meta, RegistryType } from './types.js';
 import { DEFAULT_SYSTEM_REPO, systemRepoSlug } from './types.js';
 import { machineId } from './machine-id.js';
+import { spawnRepoSync } from './auto-pull.js';
 
 const HOME = process.env.HOME ?? os.homedir();
 
@@ -535,6 +536,15 @@ function writeIfChanged(filePath: string, content: string): boolean {
   return true;
 }
 
+function hasOriginRemote(dir: string): boolean {
+  try {
+    execFileSync('git', ['-C', dir, 'config', '--get', 'remote.origin.url'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function commitCentralConfig(
   userDir: string,
   rel = 'agents.yaml',
@@ -557,6 +567,7 @@ export function commitCentralConfig(
         '-m', message, '--', rel],
       { stdio: 'ignore' },
     );
+    if (hasOriginRemote(userDir)) spawnRepoSync(userDir);
     return true;
   } catch {
     return false;

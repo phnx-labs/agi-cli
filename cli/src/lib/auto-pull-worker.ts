@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { simpleGit } from 'simple-git';
-import { tryAutoPullSystemRepo, isGitRepo } from './git.js';
+import { tryAutoPullSystemRepo, isGitRepo, syncRepoGit } from './git.js';
 import {
   getSystemAgentsDir,
   getUserAgentsDir,
@@ -14,6 +14,7 @@ import {
   statusFilePath,
   markDetachedSyncComplete,
   tryAcquireSyncLock,
+  SYNC_REPO_ARG,
   SYNC_LOCK_TTL_MS,
   type FetchStatusMarker,
 } from './auto-pull.js';
@@ -137,6 +138,34 @@ async function main(): Promise<void> {
   markDetachedSyncComplete();
 }
 
-main().catch(() => {
+// A commit made while this runs is pushed by a second pass; a third is the cap.
+const SYNC_REPO_PASSES = 3;
+
+async function syncRepoOnce(dir: string): Promise<void> {
+  const alias = `sync-${path.basename(dir).replace(/[^\w.-]/g, '_')}`;
+  if (!tryAcquireLock(alias)) return;
+  try {
+    for (let pass = 0; pass < SYNC_REPO_PASSES; pass++) {
+      const result = await syncRepoGit(dir, { push: true });
+      if (!result.success) break;
+      const ahead = (await simpleGit(dir).raw(['rev-list', '--count', '@{u}..HEAD']).catch(() => '0')).trim();
+      if (ahead === '0') break;
+    }
+    // Leave the ahead/behind marker `agents doctor` reads, so a refused sync is visible.
+    if (path.resolve(dir) === path.resolve(getUserAgentsDir())) {
+      await notifyRepo({ alias: 'user', dir, mode: 'notify' });
+    }
+  } catch {
+  } finally {
+    releaseLock(alias);
+  }
+}
+
+const syncArg = process.argv.indexOf(SYNC_REPO_ARG);
+const run = syncArg >= 0 && process.argv[syncArg + 1]
+  ? syncRepoOnce(process.argv[syncArg + 1]!)
+  : main();
+
+run.catch(() => {
   process.exit(0);
 });

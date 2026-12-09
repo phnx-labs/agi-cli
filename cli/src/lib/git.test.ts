@@ -156,6 +156,35 @@ describe('syncRepoGit', () => {
   });
 
 
+  it('undoes a conflicting rebase so no rebase is left in progress, keeping the local commit', async () => {
+    await commitFile(author, 'README.md', 'theirs\n', 'upstream change');
+    await simpleGit(author).push('origin', 'main');
+    await commitFile(local, 'README.md', 'mine\n', 'local change');
+
+    const res = await syncRepoGit(local, { push: true });
+
+    expect(res.success).toBe(false);
+    expect(res.error).toMatch(/rebase was undone and nothing was lost/);
+    expect(fs.existsSync(path.join(local, '.git', 'rebase-merge'))).toBe(false);
+    expect(fs.existsSync(path.join(local, '.git', 'rebase-apply'))).toBe(false);
+    expect(fs.readFileSync(path.join(local, 'README.md'), 'utf8')).toBe('mine\n');
+    expect((await simpleGit(local).log({ maxCount: 1 })).latest?.message).toBe('local change');
+  });
+
+  it('rebases a central-config commit onto a peer change and pushes both', async () => {
+    await commitFile(author, 'peer.txt', 'peer\n', 'peer change');
+    await simpleGit(author).push('origin', 'main');
+    fs.writeFileSync(path.join(local, 'agents.yaml'), 'hooks: {}\n');
+    expect(commitCentralConfig(local)).toBe(true);
+
+    const res = await syncRepoGit(local, { push: true });
+
+    expect(res.success).toBe(true);
+    expect(res.pushed).toBe(true);
+    const remoteLog = await simpleGit(remote).log({ maxCount: 2 });
+    expect(remoteLog.all.map((c) => c.message)).toEqual(['chore(config): update agents.yaml', 'peer change']);
+  });
+
   it('fast-forwards past dirt the incoming changes do not touch, preserving it', async () => {
     await commitFile(author, 'README.md', 'v2\n', 'upstream change');
     await simpleGit(author).push('origin', 'main');
