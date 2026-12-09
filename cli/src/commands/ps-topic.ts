@@ -2,7 +2,7 @@ import type { Command } from 'commander';
 import chalk from 'chalk';
 import { gatherLiveTargets } from './go.js';
 import { resolveOne } from './detach-core.js';
-import { sessionProcessHost } from '../lib/session/active.js';
+import { sessionIndexHost } from '../lib/session/active.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { setSessionWorkstreamByUser } from '../lib/session/db.js';
 import { sanitizeWorkstream, SESSION_WORKSTREAM_MAX_CHARS, SESSION_WORKSTREAM_MAX_WORDS } from '../lib/session/title.js';
@@ -65,7 +65,7 @@ async function setTopicAction(id: string, raw: string, opts: { local?: boolean; 
   if (!sessionId) return { ok: false, error: 'That session has no id yet, so it cannot be filed under a topic.' };
   if (s.context === 'cloud') return { ok: false, error: 'A cloud session has no index on this fleet to store a topic in.' };
 
-  const host = sessionProcessHost(s, self);
+  const host = sessionIndexHost(s, self);
   if (host) {
     if (opts.local) return { ok: false, error: `${sessionId.slice(0, 8)} runs on ${host}; drop --local to set it there.` };
     const rc = await runOnPeer(['ps', 'topic', sessionId, topic, '--local', ...(opts.json ? ['--json'] : [])], host);

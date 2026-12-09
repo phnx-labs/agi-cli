@@ -1,6 +1,6 @@
 
 import { describe, it, expect } from 'vitest';
-import { foldExecutionMachine, sessionProcessIsLocal, sessionProcessHost, type ActiveSession } from './active.js';
+import { foldExecutionMachine, sessionIndexHost, sessionProcessIsLocal, sessionProcessHost, type ActiveSession } from './active.js';
 
 const self = 'zion';
 
@@ -101,5 +101,17 @@ describe('sessionProcessHost', () => {
 
   it('points at the peer for an ordinary remote session', () => {
     expect(sessionProcessHost({ machine: 'yosemite-s0' }, 'zion')).toBe('yosemite-s0');
+  });
+});
+
+describe('sessionIndexHost', () => {
+  it('points at the executor for a session offloaded from here, where its index row lives (agents ps topic)', () => {
+    expect(sessionIndexHost({ machine: 'yosemite-s0', offloadedFrom: 'zion' }, 'zion')).toBe('yosemite-s0');
+    expect(sessionIndexHost({ machine: 'B', offloadedFrom: 'A' }, 'C')).toBe('B');
+  });
+
+  it('is undefined when the session executes here, or no machine is recorded', () => {
+    expect(sessionIndexHost({ machine: 'zion' }, 'zion')).toBeUndefined();
+    expect(sessionIndexHost({}, 'zion')).toBeUndefined();
   });
 });
