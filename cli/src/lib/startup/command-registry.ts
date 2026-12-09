@@ -13,7 +13,7 @@ const LOADED_COMMAND_NAMES = [
   'events',
   'ssh', 'devices', 'fleet', 'repos', 'repo', 'setup', 'uninstall', 'upgrade',
   'teams', 'cloud', 'ps', 'send', 'feed', 'lead',
-  'daemon', 'recordings',
+  'daemon',
 ] as const;
 
 const INLINE_COMMAND_NAMES = [
@@ -29,6 +29,7 @@ export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
 
   'routines',
   'workflows',
+  'recordings',
   'jobs',
   'cron',
   'webhook',

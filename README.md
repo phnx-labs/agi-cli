@@ -401,29 +401,6 @@ Sharing a session uses `sessions render <id> -o session.md`, not the raw harness
 
 `sessions share <id>` goes one step further and publishes that document as a self-contained web page through the standalone `artifacts` CLI, printing the link. Secrets and emails are masked before the page is written. The slug is `session-<shortId>`, so re-sharing one session updates one URL. The agents-cli spelling, `sessions share <id>`, publishes the page **unlisted** unless you pass `--public` (with `--label <text>` as its gallery title): a transcript carries file paths, command output, and error text that a plan does not, so it stays out of your public gallery by default.
 
-### Publish CleanShot recordings
-
-The opt-in recordings service turns finished CleanShot exports into organization-only
-artifacts. It watches on the daemon's schedule, waits until the file size has stopped
-changing for 10 seconds, creates a temporary 1080p/30fps H.264 copy, and leaves the
-original untouched. Enabling the watcher establishes a fresh baseline, so existing
-files are not bulk-published; use `upload` to publish an older file explicitly:
-
-```bash
-agents recordings watch                       # use CleanShot's macOS exportPath
-agents recordings watch --dir ~/Movies/Demos # or choose a folder
-agents recordings list                        # queued, failed, and published rows
-agents recordings upload ./demo.mov           # one file through the same pipeline
-agents recordings unwatch
-```
-
-Install `ffmpeg` and `@phnx-labs/artifacts-cli`, then sign in to `artifacts` with an
-organization email. Every publish uses `--visibility org --expire never`; public inbox
-identities are refused rather than turning a team recording into a personal artifact.
-CleanShot re-exports such as `… AM 3.mp4` replace the earlier artifact at the same slug.
-The restart-safe ledger is `~/.agents/.history/recordings/ledger.json`. See
-[the recordings guide](cli/docs/recordings.md) for the data flow and failure behavior.
-
 ### Back up sessions off-box
 
 Signed-in Phoenix users can back sessions up without creating a Cloudflare bucket or
@@ -1290,7 +1267,6 @@ agents daemon enable         # clear the kill switch
 agents daemon reload                        # SIGHUP -- reload service toggles and the log level, no restart
 agents daemon services                      # health of every hosted service (session-index, feed-stream, ...)
 agents daemon services list                 # every toggleable service and its current on/off state
-agents daemon services enable recordings
 agents daemon services disable device-probe # stop the device probe without stopping the daemon
 agents daemon logs -f --level warn --since 1h
 agents daemon logs --level error --since 1h # each restart, with what was running when it happened
@@ -1305,7 +1281,7 @@ agents daemon index backfill tools --fleet  # one-shot historical parse (also: r
 `agents daemon index` is foreground maintenance of the index the daemon's
 session-index service keeps current; it never starts or restarts the daemon.
 
-Each hosted responsibility (recordings, device probe,
+Each hosted responsibility (device probe,
 self-heal, self-update, account-state refresh, state-dir checks) is an
 independent toggle in `~/.agents/daemon/services.yaml`.
 Self-update checks npm on its own schedule, installs + verifies a newer
@@ -1314,17 +1290,14 @@ supervisor relaunches the daemon onto the new code — the daemon used to run
 with auto-update forced off and only picked up new code on a manual
 `agents daemon restart`.
 `agents daemon services list` shows every service; `enable|disable <id>` flips
-one. Missing keys default to enabled except the opt-in `recordings` service. Most services take
-effect on the next daemon start; recordings is registered while disabled
-so `agents recordings watch` can enable it live. Only `agents daemon start|stop|restart` owns the
-whole process lifecycle. The recordings commands change their own
-service state without evicting sibling work. Browser IPC is not a daemon service:
+one. Missing keys default to enabled. Most services take
+effect on the next daemon start. Only `agents daemon start|stop|restart` owns the
+whole process lifecycle. Browser IPC is not a daemon service:
 the standalone `browser` CLI runs its own (`browser stop --service`).
 
 The CLI has no job scheduler: schedule recurring agent work with OS cron, a
 systemd timer, or launchd calling `agents run`. `disable` is a device-local kill
-switch: with it set, `agents feed watch` and
-`agents recordings` stop auto-starting the daemon, mirroring
+switch: with it set, `agents feed watch` stops auto-starting the daemon, mirroring
 `systemctl disable` -- `agents daemon start` still works as the explicit
 override.
 

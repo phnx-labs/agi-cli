@@ -230,7 +230,7 @@ export const CONFIG_KEYS: readonly ConfigKeySpec[] = [
     description:
       'Whether the daemon may run on this device at all (session/usage sync, the feed stream, and the ' +
       'other daemon services). Disabling is the top-level kill switch: nothing auto-starts the daemon while it ' +
-      'is set, including `feed watch` and `recordings`. ' +
+      'is set, including `feed watch`. ' +
       '`agents daemon start` still starts it explicitly.',
   },
   {
@@ -1282,14 +1282,6 @@ export function isTmuxEnabled(): boolean {
 
 export function isDaemonEnabled(): boolean {
   return getConfigValue('daemon.enabled').value !== false;
-}
-
-export function assertDaemonEnabled(): void {
-  if (isDaemonEnabled()) return;
-  throw new Error(
-    `The daemon is disabled on this device (daemon.enabled=false in ~/.agents/devices/${machineId()}/agents.yaml). ` +
-      `Re-enable with: agents daemon enable`,
-  );
 }
 
 export function readMaxConcurrentCaps(devices: string[]): Record<string, number> {
