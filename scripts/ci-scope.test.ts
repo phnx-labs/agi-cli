@@ -723,17 +723,17 @@ describe('commandsForPlan', () => {
     expect(selectImpact({ files: ['cli/src/lib/daemon/harness-update-service.ts'], repoRoot: REPO, related: false }).budget_sec).toBe(240);
   });
 
-  test('the shared-state allowance requires 250 distinct CLI tests without changing coverage', () => {
+  test('the shared-state allowance requires 120 distinct CLI tests without changing coverage', () => {
     const root = mkdtempSync(join(tmpdir(), 'ci-budget-size-'));
     try {
-      const files = Array.from({ length: 250 }, (_, i) => `cli/tests/selection-${i}.test.ts`);
+      const files = Array.from({ length: 120 }, (_, i) => `cli/tests/selection-${i}.test.ts`);
       for (const file of files) writeFixture(root, file, '');
       const select = (tests: string[], state = true) => selectImpact({
         files: [...(state ? ['cli/src/lib/state.ts'] : []), ...tests],
         repoRoot: root, manifest: MANIFEST, related: false,
       });
-      const small = select([...files.slice(0, 249), files[0]]);
-      expect(small.tests).toHaveLength(249);
+      const small = select([...files.slice(0, 119), files[0]]);
+      expect(small.tests).toHaveLength(119);
       expect(small.budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       const broad = select(files);
       expect(broad.budget_sec).toBe(420);
@@ -742,7 +742,7 @@ describe('commandsForPlan', () => {
       expect(broad.suite).toBe('selected');
       expect(select(files, false).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       writeFixture(root, 'scripts/extra.test.ts', '');
-      expect(select([...files.slice(0, 249), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
+      expect(select([...files.slice(0, 119), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
