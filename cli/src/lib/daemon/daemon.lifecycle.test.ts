@@ -24,59 +24,81 @@ function probeEndpoint(endpoint: string, timeoutMs = 500): Promise<boolean> {
 }
 
 
+async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void; verify?: (dir: string) => void } = {}): Promise<void> {
+  if (!fs.existsSync(DIST_ENTRY)) {
+    execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'ignore' });
+  }
+
+  const tmpRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
+  const tmpHome = fs.mkdtempSync(path.join(tmpRoot, 'agd-'));
+  const systemDir = path.join(tmpHome, '.agents', '.system');
+  fs.mkdirSync(systemDir, { recursive: true });
+  execFileSync('git', ['init', '-q', systemDir]);
+  home.seed?.(tmpHome);
+
+  const logPath = path.join(tmpHome, 'daemon-stdio.log');
+  const socketPath = path.join(tmpHome, '.agents', '.cache', 'helpers', 'feed', 'feed-stream.sock');
+  const endpoint = ipcEndpoint(socketPath);
+  const daemonLog = path.join(tmpHome, '.agents', '.cache', 'helpers', 'daemon', 'logs.jsonl');
+
+  const childEnv = { ...process.env, HOME: tmpHome };
+  delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
+
+  const { pid } = startDetached({ agentsBin: DIST_ENTRY, logPath, env: childEnv });
+  expect(pid).toBeTruthy();
+  const alive = () => { try { process.kill(pid!, 0); return true; } catch { return false; } };
+
+  try {
+    let up = false;
+    for (let i = 0; i < 80 && !up; i++) {
+      up = await probeEndpoint(endpoint);
+      if (!up) await new Promise((r) => setTimeout(r, 100));
+    }
+    expect(up).toBe(true);
+
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(await probeEndpoint(endpoint)).toBe(true);
+    expect(alive()).toBe(true);
+
+    const logText = fs.existsSync(daemonLog) ? fs.readFileSync(daemonLog, 'utf-8') : '';
+    expect(logText).toContain('Feed stream hub listening');
+    expect(logText).not.toContain('Daemon shutting down');
+    home.verify?.(tmpHome);
+  } finally {
+    try {
+      if (pid && process.platform === 'win32') {
+        execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      } else if (pid) {
+        process.kill(pid, 'SIGKILL');
+      }
+    } catch {  }
+    for (let i = 0; i < 100 && alive(); i++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    expect(alive()).toBe(false);
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
+}
+
 describe('startDetached (integration: daemon stays alive)', () => {
   it('spawns a detached daemon whose socket comes up and stays up past 1s', async () => {
-    if (!fs.existsSync(DIST_ENTRY)) {
-      execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'ignore' });
-    }
+    await expectDetachedDaemonStaysUp();
+  }, 30_000);
 
-    const tmpRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
-    const tmpHome = fs.mkdtempSync(path.join(tmpRoot, 'agd-'));
-    const systemDir = path.join(tmpHome, '.agents', '.system');
-    fs.mkdirSync(systemDir, { recursive: true });
-    execFileSync('git', ['init', '-q', systemDir]);
-
-    const logPath = path.join(tmpHome, 'daemon-stdio.log');
-    const socketPath = path.join(tmpHome, '.agents', '.cache', 'helpers', 'feed', 'feed-stream.sock');
-    const endpoint = ipcEndpoint(socketPath);
-    const daemonLog = path.join(tmpHome, '.agents', '.cache', 'helpers', 'daemon', 'logs.jsonl');
-
-    const childEnv = { ...process.env, HOME: tmpHome };
-    delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
-
-    const { pid } = startDetached({ agentsBin: DIST_ENTRY, logPath, env: childEnv });
-    expect(pid).toBeTruthy();
-    const alive = () => { try { process.kill(pid!, 0); return true; } catch { return false; } };
-
-    try {
-      let up = false;
-      for (let i = 0; i < 80 && !up; i++) {
-        up = await probeEndpoint(endpoint);
-        if (!up) await new Promise((r) => setTimeout(r, 100));
-      }
-      expect(up).toBe(true);
-
-      await new Promise((r) => setTimeout(r, 1500));
-      expect(await probeEndpoint(endpoint)).toBe(true);
-      expect(alive()).toBe(true);
-
-      const logText = fs.existsSync(daemonLog) ? fs.readFileSync(daemonLog, 'utf-8') : '';
-      expect(logText).toContain('Feed stream hub listening');
-      expect(logText).not.toContain('Daemon shutting down');
-    } finally {
-      try {
-        if (pid && process.platform === 'win32') {
-          execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
-        } else if (pid) {
-          process.kill(pid, 'SIGKILL');
-        }
-      } catch {  }
-      for (let i = 0; i < 100 && alive(); i++) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-      expect(alive()).toBe(false);
-      fs.rmSync(tmpHome, { recursive: true, force: true });
-    }
+  it('starts cleanly on a home that still enables the removed recordings service', async () => {
+    const ledger = '{"version":1,"entries":[]}\n';
+    const ledgerPath = (home: string) => path.join(home, '.agents', '.history', 'recordings', 'ledger.json');
+    await expectDetachedDaemonStaysUp({
+      seed: (home) => {
+        const configDir = path.join(home, '.agents', 'daemon');
+        fs.mkdirSync(configDir, { recursive: true });
+        fs.writeFileSync(path.join(configDir, 'services.yaml'), 'services:\n  recordings: true\n  feed-stream: true\n');
+        fs.writeFileSync(path.join(configDir, 'service-actions.json'), JSON.stringify({ restart: ['recordings'] }));
+        fs.mkdirSync(path.dirname(ledgerPath(home)), { recursive: true });
+        fs.writeFileSync(ledgerPath(home), ledger);
+      },
+      verify: (home) => expect(fs.readFileSync(ledgerPath(home), 'utf-8')).toBe(ledger),
+    });
   }, 30_000);
 });
 

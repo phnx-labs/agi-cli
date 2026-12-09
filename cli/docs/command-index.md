@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_43 command groups · 333 commands._
+_42 command groups · 328 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -389,16 +389,6 @@ agents ps preview <id...>       Show rich session cards without rendering the fu
 agents ps stop <id>             Stop a live agent outright — end its process and tear down its tmux/mux session
 agents ps topic <id> <topic>    File a live session under a topic you choose; the daemon never changes it back
 agents ps watch                 Stream canonical live and recoverable session row changes as NDJSON
-```
-
-## recordings: Publish finished CleanShot recordings as organization-only artifacts.
-
-```
-agents recordings                Publish finished CleanShot recordings as organization-only artifacts.
-agents recordings list           List the local recording ledger with upload status and URL.
-agents recordings unwatch        Disable the recordings watcher on this device.
-agents recordings upload <file>  Transcode and publish one recording through the watcher pipeline.
-agents recordings watch          Enable the daemon-owned CleanShot watcher and persist its folder.
 ```
 
 ## repos: Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).

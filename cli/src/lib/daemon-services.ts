@@ -23,14 +23,12 @@ export type DaemonServiceId =
   | 'feed-stream'
   | 'session-summarizer'
   | 'attention-notify'
-  | 'recordings'
   | 'harness-update';
 
 interface DaemonServiceDef {
   id: DaemonServiceId;
   title: string;
   description: string;
-  defaultEnabled?: boolean;
 }
 
 export const DAEMON_SERVICES: DaemonServiceDef[] = [
@@ -100,12 +98,6 @@ export const DAEMON_SERVICES: DaemonServiceDef[] = [
     description: 'Posts one actionable desktop banner per new attention item (question / permission / plan review / stall) so the macOS helper can answer it through agents feed answer (PHNX-4004).',
   },
   {
-    id: 'recordings',
-    title: 'CleanShot recording publisher',
-    description: 'Publishes settled CleanShot videos as organization-only artifacts. Off until enabled by `agents recordings watch`.',
-    defaultEnabled: false,
-  },
-  {
     id: 'session-title',
     title: 'Session titles',
     description: 'Generates the short technical title shown as each session row\'s headline, once per session, with a cheap model — so a row is named by what the user asked for, never by the agent\'s latest message.',
@@ -134,9 +126,7 @@ export interface DaemonServicesConfig {
 }
 
 function defaultServicesConfig(): DaemonServicesConfig {
-  const services = {} as Record<DaemonServiceId, boolean>;
-  for (const service of DAEMON_SERVICES) services[service.id] = service.defaultEnabled !== false;
-  return { services };
+  return { services: Object.fromEntries(DAEMON_SERVICE_IDS.map((id) => [id, true])) as Record<DaemonServiceId, boolean> };
 }
 
 export function getDaemonServicesConfigPath(): string {
@@ -174,7 +164,7 @@ export function writeDaemonServicesConfig(cfg: DaemonServicesConfig): void {
 
   const services: Record<string, boolean> = {};
   for (const service of DAEMON_SERVICES) {
-    services[service.id] = cfg.services[service.id] ?? service.defaultEnabled !== false;
+    services[service.id] = cfg.services[service.id] ?? true;
   }
 
   const out = yaml.stringify({ ...preserved, services }, { sortMapEntries: false });

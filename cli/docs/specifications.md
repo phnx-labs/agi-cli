@@ -3350,7 +3350,7 @@ nothing but its own view cache.
 - **SING-4a (MUST).** A device-local `daemon.enabled: false` (`lib/device-config.ts`,
   `agents daemon disable`) MUST prevent every AUTO-start surface from bringing the
   daemon up — `ensureDaemonStarted` (`lib/daemon/daemon.ts`) and every call site
-  that goes through it (`agents feed watch`, `agents recordings`).
+  that goes through it (`agents feed watch`).
   It MUST NOT
   stop an already-running daemon and MUST NOT block the explicit override
   (`agents daemon start`), mirroring `systemctl disable` — a disabled unit still

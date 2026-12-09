@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
-  "groups": 43,
-  "commands": 333,
+  "groups": 42,
+  "commands": 328,
   "root": {
     "name": "agents",
     "path": "",
@@ -1851,7 +1851,7 @@
         }
       ],
       "examples": "# Identity, duplicates, and per-service health in one view\nagents daemon status\n\n# Machine-readable status (for scripts / AGI EXT)\nagents daemon status --json\n\n# Start / stop / restart the daemon process\nagents daemon start\nagents daemon stop\nagents daemon restart\n\n# Persist the daemon off — nothing auto-starts it until re-enabled\nagents daemon disable\nagents daemon enable\n\n# Reload config (SIGHUP) without restarting — picks up service toggles\nagents daemon reload\n\n# Every registered service — state, enabled, failures, last error\nagents daemon services\n\n# Toggle or restart a service live — applies without a daemon restart\n# for supervisor-managed services (account-state, session-index,\n# device-probe, self-heal, state-dir-check)\nagents daemon services disable account-state\nagents daemon services enable account-state\nagents daemon services restart account-state\n\n# Tail the daemon's own log, warnings and up, from the last hour\nagents daemon logs -f --level warn --since 1h\n\n# Trace every service tick and slow section while diagnosing (applies live)\nagents daemon logs level debug\n\n# One-shot health check for scripts (non-zero exit on problems)\nagents daemon doctor\n\n# Session-index maintenance, in the foreground (never starts the daemon)\nagents daemon index optimize\nagents daemon index backfill tools --fleet",
-      "notes": "'disable' is a persisted kill switch: it stops feed watch\nand recordings from auto-starting\nthe daemon (daemon.enabled: false in ~/.agents/devices/<host>/agents.yaml).\n'agents daemon start' still starts it explicitly, same as\n'systemctl start' on a disabled unit.\n\nUnder a redirected HOME (a test/e2e harness), 'agents daemon start'\nREFUSES to launch: a daemon started there keeps its own pid file under\nthe temp home and leaks, invisible to the real install (W4, PHNX-3736).\n'daemon restart' inherits the same guard — it stops first, so run it\nwith the same opt-in. A deliberate test launch sets\nAGENTS_ALLOW_TEST_DAEMON=1 — and the harness owns stopping what it\nstarted. 'agents doctor' flags any leaked daemon that already exists,\nwith its HOME and start time.\n\n'agents daemon services enable|disable|restart <id>' applies live (no\ndaemon restart) for supervisor-managed services that were registered at\nboot. Any other boot-disabled service still needs an operator\n'agents daemon restart'. 'agents\ndaemon services' names which case you're in per row.",
+      "notes": "'disable' is a persisted kill switch: it stops feed watch\nfrom auto-starting the daemon (daemon.enabled: false in ~/.agents/devices/<host>/agents.yaml).\n'agents daemon start' still starts it explicitly, same as\n'systemctl start' on a disabled unit.\n\nUnder a redirected HOME (a test/e2e harness), 'agents daemon start'\nREFUSES to launch: a daemon started there keeps its own pid file under\nthe temp home and leaks, invisible to the real install (W4, PHNX-3736).\n'daemon restart' inherits the same guard — it stops first, so run it\nwith the same opt-in. A deliberate test launch sets\nAGENTS_ALLOW_TEST_DAEMON=1 — and the harness owns stopping what it\nstarted. 'agents doctor' flags any leaked daemon that already exists,\nwith its HOME and start time.\n\n'agents daemon services enable|disable|restart <id>' applies live (no\ndaemon restart) for supervisor-managed services that were registered at\nboot. Any other boot-disabled service still needs an operator\n'agents daemon restart'. 'agents\ndaemon services' names which case you're in per row.",
       "subcommands": [
         {
           "name": "disable",
@@ -11856,142 +11856,6 @@
           ],
           "examples": "# Subscribe to session changes for a long-lived UI consumer\nagents ps watch --json\n\n# Subscribe only to this machine\nagents ps watch --json --local",
           "notes": "- Each line is one versioned reset, upsert, remove, scope, or heartbeat envelope.\n- rowKey is opaque. Order changes by streamId + sequence.\n- An unavailable scope retains its last rows until that scope reconnects.",
-          "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "recordings",
-      "path": "recordings",
-      "aliases": [],
-      "description": "Publish finished CleanShot recordings as organization-only artifacts.",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "examples": "# Detect CleanShot's export folder and start the daemon-owned watcher\nagents recordings watch\n\n# Watch another folder instead\nagents recordings watch --dir ~/Movies/CleanShot\n\n# Inspect queued, failed, and published recordings\nagents recordings list\n\n# Publish one existing recording through the same pipeline\nagents recordings upload ./demo.mov\n\n# Stop watching; already published artifacts stay published\nagents recordings unwatch",
-      "notes": "The watcher is opt-in and runs inside the agents daemon. A recording becomes\neligible after its size remains unchanged for 10 seconds. The original file is never\nmodified: ffmpeg creates a temporary 1080p/30fps upload copy, then artifacts publishes\nit with organization-only visibility and no expiry.\n\nRequires ffmpeg and the standalone artifacts CLI. Sign in to artifacts with an\norganization email before files arrive; personal inbox identities are refused.",
-      "subcommands": [
-        {
-          "name": "list",
-          "path": "recordings list",
-          "aliases": [],
-          "description": "List the local recording ledger with upload status and URL.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit ledger rows as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents recordings list\nagents recordings list --json",
-          "notes": "The ledger lives at ~/.agents/.history/recordings/ledger.json and is reused after daemon restarts.",
-          "subcommands": []
-        },
-        {
-          "name": "unwatch",
-          "path": "recordings unwatch",
-          "aliases": [],
-          "description": "Disable the recordings watcher on this device.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents recordings unwatch",
-          "notes": "Disables future discovery and cancels an upload currently owned by the watcher.",
-          "subcommands": []
-        },
-        {
-          "name": "upload",
-          "path": "recordings upload",
-          "aliases": [],
-          "description": "Transcode and publish one recording through the watcher pipeline.",
-          "args": [
-            {
-              "name": "file",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents recordings upload ./CleanShot 2026-10-08 at 4.51.47 AM.mov",
-          "notes": "Runs the same identity check, ffmpeg transcode, metadata, ledger, and artifacts upload path as the daemon.",
-          "subcommands": []
-        },
-        {
-          "name": "watch",
-          "path": "recordings watch",
-          "aliases": [],
-          "description": "Enable the daemon-owned CleanShot watcher and persist its folder.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--dir <path>",
-              "description": "Recording folder (default: CleanShot exportPath on macOS)",
-              "long": "--dir",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents recordings watch\nagents recordings watch --dir ~/Movies/CleanShot",
-          "notes": "Enables the recordings daemon service on this device. Re-running updates the watched folder.",
           "subcommands": []
         }
       ]

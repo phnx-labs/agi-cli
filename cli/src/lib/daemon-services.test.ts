@@ -29,12 +29,11 @@ describe('daemon-services', () => {
     try { fs.rmSync(tmpHome, { recursive: true, force: true }); } catch {  }
   });
 
-  it('defaults the opt-in recordings service off and existing services on', () => {
+  it('defaults every service on', () => {
     const cfg = readDaemonServicesConfig();
     for (const id of DAEMON_SERVICE_IDS) {
-      const expected = id !== 'recordings';
-      expect(cfg.services[id]).toBe(expected);
-      expect(isDaemonServiceEnabled(id)).toBe(expected);
+      expect(cfg.services[id]).toBe(true);
+      expect(isDaemonServiceEnabled(id)).toBe(true);
     }
   });
 
@@ -60,7 +59,7 @@ describe('daemon-services', () => {
 
   it('ignores unknown service ids without throwing', () => {
     const filePath = getDaemonServicesConfigPath();
-    fs.writeFileSync(filePath, 'services:\n  device-probe: false\n  watchdog: false\n  monitors: false\n  browser-ipc: false\n  scheduler: false\n  catchup: false\n  unknown-service: false\n', 'utf-8');
+    fs.writeFileSync(filePath, 'services:\n  device-probe: false\n  watchdog: false\n  monitors: false\n  browser-ipc: false\n  scheduler: false\n  catchup: false\n  recordings: true\n  unknown-service: false\n', 'utf-8');
     const cfg = readDaemonServicesConfig();
     expect(cfg.services['device-probe']).toBe(false);
     expect((cfg.services as Record<string, boolean>)['watchdog']).toBeUndefined();
@@ -68,6 +67,7 @@ describe('daemon-services', () => {
     expect((cfg.services as Record<string, boolean>)['browser-ipc']).toBeUndefined();
     expect((cfg.services as Record<string, boolean>)['scheduler']).toBeUndefined();
     expect((cfg.services as Record<string, boolean>)['catchup']).toBeUndefined();
+    expect((cfg.services as Record<string, boolean>)['recordings']).toBeUndefined();
     expect(cfg.services['session-index']).toBe(true);
   });
 

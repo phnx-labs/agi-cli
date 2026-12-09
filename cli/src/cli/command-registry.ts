@@ -54,7 +54,6 @@ const loadFeed: ModuleLoader = async () => (await import('../commands/feed.js'))
 const loadAccounts: ModuleLoader = async () => (await import('../commands/accounts.js')).registerAccountsCommand;
 const loadDaemon: ModuleLoader = async () => (await import('../commands/daemon.js')).registerDaemonCommand;
 const loadAuth: ModuleLoader = async () => (await import('../commands/auth.js')).registerAuthCommand;
-const loadRecordings: ModuleLoader = async () => (await import('../commands/recordings.js')).registerRecordingsCommand;
 
 export const LAZY_COMMAND_NAMES: ReadonlySet<string> = new Set([
   'teams',
@@ -116,7 +115,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   lead: [loadLead],
   daemon: [loadDaemon],
   auth: [loadAuth],
-  recordings: [loadRecordings],
 };
 
 export async function buildFullCommandTree(): Promise<Command> {

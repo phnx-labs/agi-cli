@@ -34,7 +34,7 @@ detects HOME pointing away from the account's real home, unless the caller opted
 in with `AGENTS_ALLOW_TEST_DAEMON=1` (the deliberate test/e2e seam — a harness
 that sets it owns stopping what it starts). The explicit start commands
 (`daemon start`) fail loud; auto-start side effects
-(`feed watch`, `recordings`) catch the refusal, state it,
+(`feed watch`) catch the refusal, state it,
 and leave the foreground command green — the same tier split as the auto-start
 circuit breaker. A daemon launched under a temp HOME
 keeps its own pid file there, so the real install's pid-file takeover can never
@@ -131,8 +131,7 @@ record of `null` for it.
   service then skips its interval ticks until that tick settles and resumes on its
   own, with no process exit (PHNX-4225). A slow tick is not a wedged daemon: on an
   overloaded box the first `getActiveSessions` after boot routinely took 10-15 s,
-  and exiting for that made the restart itself the load (see the recordings note
-  below). Only a tick still unsettled at 10x its deadline (`HANG_DEADLINES`), or a
+  and exiting for that made the restart itself the load. Only a tick still unsettled at 10x its deadline (`HANG_DEADLINES`), or a
   `start()`/`restart()` lifecycle call past `lifecycleDeadlineMs`, is a HANG whose
   promise may never settle, so the supervisor records the cause, flushes it to
   `daemon-health.ts`, logs `tick.hang`, and EXITS the process (code 70); systemd
@@ -367,27 +366,6 @@ leave it on only while diagnosing, and read a stall at `debug` with that in mind
 | `span` | debug | `spanSync` / `span` | every instrumented section and its duration |
 | `loop.stall` | warn | `DaemonVitals` | the event loop did not run for over 1 s, and which instrumented sections ran in that window (or that none did: uninstrumented code, or the process was descheduled) |
 | `vitals` | info | `DaemonVitals.report`, once a minute | event-loop delay p50/p99/max, process CPU %, RSS, heap, load average, in-flight ticks, and the top sections by total time |
-
-**Recordings encode one file at a time and reap what a dead daemon left
-(PHNX-4225).** `ffmpeg` runs detached in its own process group, so a daemon exit
-never takes it down. Before the fix every exit orphaned the in-flight encodes and
-the next boot started a fresh encode of every queued recording at once: on one
-operator laptop that was 21 concurrent full-resolution encodes (about 1,260
-threads) and load 200-400 on 18 cores, and attention-notify's first tick after
-every boot ran past 10 s, which exited again. The pipeline now records each
-transcode's pid and work dir on its ledger row (`TranscodeJob`),
-`recoverInterrupted` kills a pid that still writes into that work dir and deletes
-the dir before requeueing, and `drain` starts one recording only when none is
-active.
-
-**Recordings look up a file's session once.** The watcher ticks every 2 s, and
-`RecordingSettler.scan` used to call `getActiveSessions` once per recording since
-`watchedSince`, in parallel, and again on every tick for a file that matched no
-single session (`?? await sessionsAt(...)`). On an operator laptop with 77
-recordings that was 77 concurrent session scans per tick, loop stalls of 25-68 s,
-and 57 restarts a day that named `attention-notify`, the victim with the shortest
-hang limit. A scan now reads live sessions at most once and only for a new file,
-and the observation keeps the answer, including "no session".
 
 **A deadline breach is usually starvation, not a slow service.** The supervisor's
 deadline is a timer on the same event loop as every other service and the feed
