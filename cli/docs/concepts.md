@@ -9,13 +9,13 @@ flowchart LR
   R[Resources] --> E[Agent execution]
   E --> S[Sessions and history]
   F[Fleet and placement] --> E
-  T[Teams and workflows] --> E
+  T[Teams] --> E
 ```
 
 ## Resources and resolution
 
 A resource is portable agent input: rules, commands, skills, hooks, MCP servers,
-permissions, subagents, workflows, profiles, secret metadata, or host CLI
+permissions, subagents, profiles, secret metadata, or host CLI
 declarations. A DotAgents repository stores these concepts in a harness-neutral form.
 
 Resolution is layered: project overrides user, user overrides extra repositories, and
@@ -52,12 +52,11 @@ credentials, browser identity, transcripts, live processes, and runtime health.
 A project is a named set of repositories and execution anchors. It supplies attribution
 and context without owning a second scheduler, resource resolver, or session store.
 
-## Teams, workflows, and subagents
+## Teams and subagents
 
-A team is a runtime DAG of executions. A workflow is a portable named composition that
-can instantiate work. A subagent is a portable role definition that a capable harness
-can invoke. Separating them prevents declarative resources from becoming process
-supervisors and keeps every launched agent on the same execution path.
+A team is a runtime DAG of executions. A subagent is a portable role definition that a
+capable harness can invoke. Separating them prevents a declarative resource from becoming
+a process supervisor and keeps every launched agent on the same execution path.
 
 ## Scheduled work
 

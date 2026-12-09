@@ -9,7 +9,6 @@ import { skillsChecker }   from './checkers/skills.js';
 import { hooksChecker }    from './checkers/hooks.js';
 import { mcpChecker }      from './checkers/mcp.js';
 import { subagentsChecker } from './checkers/subagents.js';
-import { workflowsChecker } from './checkers/workflows.js';
 import { pluginsChecker }   from './checkers/plugins.js';
 import { buildPermissions, isPermissionsStale } from './checkers/permissions.js';
 import { buildRules, isRulesStale }             from './checkers/rules.js';
@@ -30,14 +29,13 @@ export { MANIFEST_VERSION } from './types.js';
 
 const STANDARD_CHECKERS: ReadonlyArray<{
   checker: ResourceChecker;
-  field: keyof Pick<SyncManifest, 'commands' | 'skills' | 'hooks' | 'mcp' | 'subagents' | 'workflows' | 'plugins'>;
+  field: keyof Pick<SyncManifest, 'commands' | 'skills' | 'hooks' | 'mcp' | 'subagents' | 'plugins'>;
 }> = [
   { checker: commandsChecker,  field: 'commands'  },
   { checker: skillsChecker,    field: 'skills'    },
   { checker: hooksChecker,     field: 'hooks'     },
   { checker: mcpChecker,       field: 'mcp'       },
   { checker: subagentsChecker, field: 'subagents' },
-  { checker: workflowsChecker, field: 'workflows' },
   { checker: pluginsChecker,   field: 'plugins'   },
 ];
 
@@ -108,7 +106,6 @@ export function buildManifest(
     mcp:       {},
     permissions: { groups: {}, permissionPreset: null },
     subagents: {},
-    workflows: {},
     plugins:   {},
     writtenTargets: [],
   };

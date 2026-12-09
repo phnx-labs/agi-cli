@@ -15,7 +15,6 @@ import { mcpWriters }         from './writers/mcp.js';
 import { permissionsWriters } from './writers/permissions.js';
 import { subagentsWriters }   from './writers/subagents.js';
 import { pluginsWriters }     from './writers/plugins.js';
-import { workflowsWriters }   from './writers/workflows.js';
 
 import { commandsDetectors }    from './detectors/commands.js';
 import { skillsDetectors }      from './detectors/skills.js';
@@ -25,7 +24,6 @@ import { mcpDetectors }         from './detectors/mcp.js';
 import { permissionsDetectors } from './detectors/permissions.js';
 import { subagentsDetectors }   from './detectors/subagents.js';
 import { pluginsDetectors }     from './detectors/plugins.js';
-import { workflowsDetectors }   from './detectors/workflows.js';
 
 import type { ResourceWriter } from './writers/types.js';
 import type { ResourceDetector } from './detectors/types.js';
@@ -50,7 +48,6 @@ export const WRITERS: Record<ResourceKind, Partial<Record<AgentId, ResourceWrite
   permissions: permissionsWriters,
   subagents:   subagentsWriters,
   plugins:     pluginsWriters,
-  workflows:   workflowsWriters,
 };
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -63,7 +60,6 @@ export const DETECTORS: Record<ResourceKind, Partial<Record<AgentId, ResourceDet
   permissions: permissionsDetectors,
   subagents:   subagentsDetectors,
   plugins:     pluginsDetectors,
-  workflows:   workflowsDetectors,
 };
 
 function isExempt(agent: AgentId, kind: ResourceKind): boolean {

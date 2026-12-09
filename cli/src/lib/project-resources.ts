@@ -10,7 +10,6 @@ import { safeJoin } from './paths.js';
 import { subagentTarget } from './subagents-registry.js';
 import { parseSubagentFrontmatter } from './subagents.js';
 import type { AgentId, InstalledSubagent } from './types.js';
-import { syncWorkflowToVersion } from './workflows-registry.js';
 
 const MANIFEST_FILE = '.agents-managed.json';
 const MANIFEST_VERSION = 1;
@@ -26,7 +25,7 @@ interface ProjectResourceSyncResult {
   skipped: string[];
 }
 
-type ProjectKind = 'commands' | 'skills' | 'subagents' | 'workflows';
+type ProjectKind = 'commands' | 'skills' | 'subagents';
 
 function projectAgentRoot(projectRoot: string, agent: AgentId): string {
   return path.join(projectRoot, agentConfigDirName(agent));
@@ -54,7 +53,6 @@ export function syncProjectResourcesToAgent(
   syncProjectCommands(agent, version, projectAgentsDir, agentRoot, result, next);
   syncProjectSkills(agent, version, projectAgentsDir, agentRoot, result, next);
   syncProjectSubagents(agent, version, projectAgentsDir, projectRoot, agentRoot, result, next);
-  syncProjectWorkflows(agent, version, projectAgentsDir, projectRoot, agentRoot, result, next);
 
 
 
@@ -496,59 +494,6 @@ function syncProjectSubagents(
       target.write(dir, sub);
       record('subagents', sub.name, occupied.map((entry) => path.relative(agentRoot, entry.path)), result, manifestPaths);
     } catch {
-    }
-  }
-}
-
-function workflowManagedRelPaths(agent: AgentId, projectRoot: string, name: string, workflowDir: string): string[] {
-  if (agent === 'kimi') return [path.join('.kimi-code', 'skills', name)];
-  if (agent === 'goose') {
-    const rels = [path.join('.config', 'goose', 'recipes', `${name}.yaml`)];
-    const subagentsDir = path.join(workflowDir, 'subagents');
-    let hasSubagents = false;
-    try {
-      hasSubagents = fs.readdirSync(subagentsDir).some((f) => f.endsWith('.md'));
-    } catch {
-      hasSubagents = false;
-    }
-    if (hasSubagents) rels.push(path.join('.config', 'goose', 'recipes', `${name}.subrecipes`));
-    return rels;
-  }
-  if (agent === 'openclaw') return [path.join('.openclaw', 'workflows', `${name}.lobster`)];
-  return [path.join(agentConfigDirName(agent), 'workflows', name)];
-}
-
-function syncProjectWorkflows(
-  agent: AgentId,
-  version: string,
-  projectAgentsDir: string,
-  projectRoot: string,
-  agentRoot: string,
-  result: ProjectResourceSyncResult,
-  manifestPaths: Set<string>,
-): void {
-  if (!supports(agent, 'workflows', version).ok) return;
-  if (agent === 'antigravity') return;
-
-  for (const entry of projectEntries(projectAgentsDir, 'workflows')) {
-    if (!entry.isDirectory()) continue;
-    const workflowDir = path.join(projectAgentsDir, 'workflows', entry.name);
-    if (!fs.existsSync(path.join(workflowDir, 'WORKFLOW.md'))) continue;
-    const rels = workflowManagedRelPaths(agent, projectRoot, entry.name, workflowDir);
-    const existing = rels.map((rel) => path.join(projectRoot, rel)).find((dest) => pathExists(dest));
-    if (existing) {
-      skip(existing, projectRoot, result);
-      continue;
-    }
-    let success = false;
-    if (agent === 'kimi' || agent === 'goose' || agent === 'openclaw') {
-      success = syncWorkflowToVersion(workflowDir, entry.name, agent, projectRoot).success;
-    } else {
-      copyDir(workflowDir, path.join(agentRoot, 'workflows', entry.name));
-      success = true;
-    }
-    if (success) {
-      record('workflows', entry.name, rels.map((rel) => path.relative(agentRoot, path.join(projectRoot, rel))), result, manifestPaths);
     }
   }
 }

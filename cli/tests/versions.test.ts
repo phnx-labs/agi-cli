@@ -187,7 +187,6 @@ function emptyResources(): AvailableResources {
     permissions: [],
     subagents: [],
     plugins: [],
-    workflows: [],
     promptcuts: false,
   };
 }
@@ -456,7 +455,6 @@ describe('getNewResources', () => {
       permissions: ['01-core'],
       subagents: ['researcher'],
       plugins: ['my-plugin'],
-      workflows: [],
       promptcuts: false,
     };
     const synced = emptyResources();
@@ -475,7 +473,6 @@ describe('getNewResources', () => {
       permissions: ['01-core', '02-node'],
       subagents: ['researcher', 'writer'],
       plugins: ['p1', 'p2'],
-      workflows: [],
       promptcuts: false,
     };
     const synced: AvailableResources = {
@@ -487,7 +484,6 @@ describe('getNewResources', () => {
       permissions: ['01-core'],
       subagents: ['researcher'],
       plugins: ['p1'],
-      workflows: [],
       promptcuts: false,
     };
 
@@ -512,7 +508,6 @@ describe('getNewResources', () => {
       permissions: ['f'],
       subagents: ['g'],
       plugins: ['h'],
-      workflows: [],
       promptcuts: false,
     };
     const diff = getNewResources(resources, resources);
@@ -529,7 +524,6 @@ describe('getNewResources', () => {
       permissions: ['01-core'],
       subagents: ['researcher', 'project-only-sub'],
       plugins: ['plug', 'project-only-plug'],
-      workflows: ['flow', 'project-only-flow'],
       promptcuts: false,
     };
     const synced = emptyResources();
@@ -539,7 +533,6 @@ describe('getNewResources', () => {
       hooks: new Set(['project-only-hook.sh']),
       subagents: new Set(['project-only-sub']),
       plugins: new Set(['project-only-plug']),
-      workflows: new Set(['project-only-flow']),
     };
 
     const diff = getNewResources(available, synced, projectOnly);
@@ -548,7 +541,6 @@ describe('getNewResources', () => {
     expect(diff.hooks).toEqual(['00-shared.sh']);
     expect(diff.subagents).toEqual(['researcher']);
     expect(diff.plugins).toEqual(['plug']);
-    expect(diff.workflows).toEqual(['flow']);
     expect(diff.mcp).toEqual(['Swarm']);
     expect(diff.permissions).toEqual(['01-core']);
   });

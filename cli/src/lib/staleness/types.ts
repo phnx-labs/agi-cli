@@ -35,7 +35,6 @@ export interface SyncManifest {
   mcp:        Record<string, FileEntry>;
   permissions: PermEntry;
   subagents:  Record<string, DirEntry>;
-  workflows?: Record<string, DirEntry>;
   plugins?:   Record<string, PluginEntry>;
   writtenTargets?: string[];
   retired?:   RetiredEntries;

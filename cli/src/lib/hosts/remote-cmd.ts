@@ -105,8 +105,7 @@ export const RUN_OPTION_REJECT_MESSAGES: Record<string, string> = {
     'To watch a remote run in a terminal, dispatch it and follow with `agents ps focus <id>`.',
   secrets:
     '--secrets cannot cross the SSH boundary — Keychain values are never sent to a host implicitly. ' +
-    'Provision the bundle on the host first (secrets export <bundle> --host <name>), then run without --secrets; ' +
-    'workflow frontmatter secrets resolve from the HOST\'s own keychain.',
+    'Provision the bundle on the host first (secrets export <bundle> --host <name>), then run without --secrets.',
   secretsKeys: '--secrets-keys applies to --secrets bundles, which cannot cross the SSH boundary (see --secrets).',
   allowExpired: '--allow-expired applies to --secrets bundles, which cannot cross the SSH boundary (see --secrets).',
   resumeCheckpoint: '--resume-checkpoint reads a local checkpoint.json — it cannot resume a run on another machine. Run it locally, or start a fresh --loop run on the host.',

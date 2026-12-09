@@ -94,7 +94,6 @@ Also available as `ag` -- all commands work with both `agents` and `ag`.
 - [Run on your own machines](#run-on-your-own-machines)
 - [Teams](#teams)
 - [Cloud](#cloud)
-- [Workflows](#workflows)
 - [Plugins](#plugins)
 - [Make it yours](#make-it-yours)
 - [Browser](#browser)
@@ -227,7 +226,7 @@ agents run auto --device yosemite-s0 "fix the flaky test"   # pin the host layer
 
 A trailing `@` opens an account picker before either an interactive or prompt-based run. Each installed version shows its account identity, exact version, login state, plan, and every available session, weekly, or monthly limit. Logged-out, rate-limited, and out-of-credit accounts remain visible with the reason they cannot be selected; signed-in accounts whose provider does not expose quota data stay selectable and say `limits unavailable`. The choice pins only that run and does not change your default version.
 
-Account selection is available for Claude, Codex, Gemini, Cursor, Antigravity, Grok, Kimi, Droid, and OpenCode. It requires a terminal and cannot be combined with `--resume`, `--strategy`/`--balanced`, `--lease`, or a warm-box lease. Device routing is resolved first, then the picker is populated from the selected device. Profiles and workflows must use their concrete host agent instead.
+Account selection is available for Claude, Codex, Gemini, Cursor, Antigravity, Grok, Kimi, Droid, and OpenCode. It requires a terminal and cannot be combined with `--resume`, `--strategy`/`--balanced`, `--lease`, or a warm-box lease. Device routing is resolved first, then the picker is populated from the selected device. Profiles must use their concrete host agent instead.
 
 ### Chain agents
 
@@ -866,62 +865,6 @@ The same dispatch is a placement on `agents run`: `agents run claude "fix the fl
 
 ---
 
-## Workflows
-
-<p align="center">
-  <img src="assets/workflows.svg" alt="agents workflows: bundle an orchestrator prompt with optional subagents, skills, and plugins into a named, reusable pipeline invoked as one agent." width="100%" />
-</p>
-
-
-Bundle an orchestrator prompt with optional subagents, skills, and plugins into a named, reusable pipeline. One bundle, one invocation.
-
-```bash
-# Use a workflow — workflow name goes in the agent slot
-agents run code-review "review PR #42 on acme/api"
-
-# List + inspect
-agents workflows list
-agents workflows view code-review
-
-# Install from GitHub or local
-agents workflows add gh:yourteam/code-review
-agents workflows add ./my-workflow
-```
-
-A workflow is a directory:
-
-```
-~/.agents/workflows/code-review/
-  WORKFLOW.md          # YAML frontmatter + orchestrator system prompt
-  subagents/           # optional: *.md files exposed to the orchestrator
-    security.md
-    style.md
-  skills/              # optional: knowledge packs scoped to this workflow
-  plugins/             # optional: plugin bundles
-```
-
-`WORKFLOW.md`'s Markdown body is the orchestrator's system prompt. Files under `subagents/` get copied to `~/.claude/agents/` at run time so the built-in Agent tool can dispatch to them by name — including in parallel. `skills/` and `plugins/` sync into the version home just for the run.
-
-```yaml
-# WORKFLOW.md frontmatter
----
-name: Code Review
-description: Evidence-grounded PR review with file:line citations.
-model: opus
-tools:
-  - Read
-  - Grep
-  - Bash
-  - WebFetch
----
-```
-
-Workflows that need to write — post PR comments, edit files, send Slack — should run with `--mode edit`, or `--mode auto` on Claude Code, GitHub Copilot, and Codex. Reserve `--mode skip` (legacy alias: `full`) for last-resort bypasses. `agents run` defaults to `--mode plan` for other harnesses; Codex defaults to its safe writable profile. An explicit Codex `--mode plan` is read-only with network access.
-
-Resolution is project > user > system: a `<repo>/.agents/workflows/<name>/` overrides a same-named workflow in `~/.agents/workflows/`. Commit project workflows with your repo so teammates get the same pipeline.
-
----
-
 ## Plugins
 
 <p align="center">
@@ -1447,7 +1390,7 @@ Two repos with the same shape, different roles:
 
 **Version pinning:** `agents.yaml` at project root pins which agent version to use (like `.nvmrc` for Node).
 
-**Resource resolution:** When syncing resources (commands, skills, rules, hooks, MCP, permissions), the order is **project > user > system**. A `.agents/` directory at project root wins, then `~/.agents/`, then `~/.agents/.system/`. Same-named resources higher in the chain override lower ones; everything else unions in. Run `agents view --merged` to see the effective skills, commands, MCP servers, hooks, rules, plugins, workflows, and subagents, with each row tagged by its winning layer.
+**Resource resolution:** When syncing resources (commands, skills, rules, hooks, MCP, permissions), the order is **project > user > system**. A `.agents/` directory at project root wins, then `~/.agents/`, then `~/.agents/.system/`. Same-named resources higher in the chain override lower ones; everything else unions in. Run `agents view --merged` to see the effective skills, commands, MCP servers, hooks, rules, plugins, and subagents, with each row tagged by its winning layer.
 
 See [docs/concepts.md](cli/docs/concepts.md) for the full mental model: DotAgents repos, resource kinds, and how resolution works end-to-end.
 
@@ -1588,19 +1531,19 @@ Which DotAgents resources each agent CLI can load. Source of truth: [src/lib/age
 
 > **Gemini CLI is hard-deprecated.** Google retired it for free, Pro, and Ultra tiers on **June 18, 2026** (announced at Google I/O 2026); the `gemini` command no longer serves requests on those tiers. agi-cli keeps the legacy `gemini` id only so old sessions/config can still be read. `agents add gemini`, `agents import gemini`, and `agents sync gemini` fail and point to **Antigravity CLI** (`antigravity`), Google's official successor — see [the transition notice](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
 
-| Agent | Versions | Hooks | MCP | Permissions | Skills | Commands | Plugins | Subagents | Rules | Workflows |
-|-------|----------|-------|-----|-------------|--------|----------|---------|-----------|-------|-----------|
-| Claude Code | yes | yes | yes | yes | yes | yes | yes | yes | `CLAUDE.md` | yes |
-| Codex CLI | yes | >= 0.116.0 | yes | no | yes | < 0.117.0 · skills ($name, >= 0.117) | >= 0.128.0 | no | `AGENTS.md` | no |
-| Antigravity | yes | yes | yes | yes | yes | yes | yes | no | `AGENTS.md` | no |
-| Grok Build | yes | yes | yes | yes | yes | skills ($name) | yes | no | `AGENTS.md` | no |
-| OpenClaw | yes | yes | yes | no | yes | gateway | yes | yes | `workspace/AGENTS.md` | no |
-| Cursor | yes | yes | yes | yes | yes | IDE + skills ($name) | yes | >= 2026.1.22 | `.cursorrules` | no |
-| OpenCode | yes | no | yes | >= 1.1.1 | yes | yes | no | no | `AGENTS.md` | no |
-| Copilot | yes | no | yes | no | yes | yes | no | no | `AGENTS.md` | no |
-| Amp | yes | no | yes | no | yes | yes | no | no | `AGENTS.md` | no |
-| Goose | yes | no | yes | no | no | no | no | no | `AGENTS.md` | no |
-| Droid | yes | yes | yes | >= 0.57.5 | >= 0.26.0 | yes | yes | yes | `AGENTS.md` | no |
+| Agent | Versions | Hooks | MCP | Permissions | Skills | Commands | Plugins | Subagents | Rules |
+|-------|----------|-------|-----|-------------|--------|----------|---------|-----------|-------|
+| Claude Code | yes | yes | yes | yes | yes | yes | yes | yes | `CLAUDE.md` |
+| Codex CLI | yes | >= 0.116.0 | yes | no | yes | < 0.117.0 · skills ($name, >= 0.117) | >= 0.128.0 | no | `AGENTS.md` |
+| Antigravity | yes | yes | yes | yes | yes | yes | yes | no | `AGENTS.md` |
+| Grok Build | yes | yes | yes | yes | yes | skills ($name) | yes | no | `AGENTS.md` |
+| OpenClaw | yes | yes | yes | no | yes | gateway | yes | yes | `workspace/AGENTS.md` |
+| Cursor | yes | yes | yes | yes | yes | IDE + skills ($name) | yes | >= 2026.1.22 | `.cursorrules` |
+| OpenCode | yes | no | yes | >= 1.1.1 | yes | yes | no | no | `AGENTS.md` |
+| Copilot | yes | no | yes | no | yes | yes | no | no | `AGENTS.md` |
+| Amp | yes | no | yes | no | yes | yes | no | no | `AGENTS.md` |
+| Goose | yes | no | yes | no | no | no | no | no | `AGENTS.md` |
+| Droid | yes | yes | yes | >= 0.57.5 | >= 0.26.0 | yes | yes | yes | `AGENTS.md` |
 
 **Legend:** `yes` / `no` = synced or skipped at install time. `skills ($name)` = no file-based slash-command dir; behavior ships as a generated skill invoked with `$command`. `IDE + skills ($name)` = an IDE command file plus a generated skill for the CLI. `gateway` = OpenClaw resolves slash commands at runtime, not from synced files. Version suffixes are enforced at sync time — out-of-range versions are skipped with a clear message.
 

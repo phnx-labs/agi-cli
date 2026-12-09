@@ -98,13 +98,13 @@ function deriveAlias(source: string): string {
 
 type RepoResourceKind =
   | 'skill' | 'command' | 'plugin' | 'hook' | 'mcp' | 'subagent'
-  | 'rule' | 'workflow' | 'profile' | 'permission'
+  | 'rule' | 'profile' | 'permission'
   | 'clis' | 'config' | 'other';
 
 const RESOURCE_DIRS: Record<string, RepoResourceKind> = {
   skills: 'skill', commands: 'command', prompts: 'command', plugins: 'plugin',
   hooks: 'hook', mcp: 'mcp', subagents: 'subagent', rules: 'rule',
-  workflows: 'workflow', profiles: 'profile',
+  profiles: 'profile',
   permissions: 'permission', clis: 'clis',
 };
 
@@ -112,7 +112,6 @@ const RESOURCE_LABELS: Record<RepoResourceKind, [string, string]> = {
   skill: ['skill', 'skills'], command: ['command', 'commands'],
   plugin: ['plugin', 'plugins'], hook: ['hook', 'hooks'], mcp: ['MCP', 'MCPs'],
   subagent: ['subagent', 'subagents'], rule: ['rule', 'rules'],
-  workflow: ['workflow', 'workflows'],
   profile: ['profile', 'profiles'], permission: ['permission', 'permissions'],
   clis: ['CLI', 'CLIs'], config: ['config file', 'config files'],
   other: ['other file', 'other files'],
@@ -120,7 +119,7 @@ const RESOURCE_LABELS: Record<RepoResourceKind, [string, string]> = {
 
 const RESOURCE_ORDER: RepoResourceKind[] = [
   'skill', 'command', 'plugin', 'hook', 'mcp', 'subagent', 'rule',
-  'workflow', 'profile', 'permission', 'clis', 'config', 'other',
+  'profile', 'permission', 'clis', 'config', 'other',
 ];
 
 export type ChangeAction = 'new' | 'changed' | 'removed';

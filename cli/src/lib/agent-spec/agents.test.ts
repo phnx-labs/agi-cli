@@ -310,7 +310,6 @@ describe('AGENTS capability matrix', () => {
       'plugins',
       'subagents',
       'rules',
-      'workflows',
       'interactiveRepl',
     ];
 
@@ -1332,7 +1331,7 @@ describe('parseAgentVersionSpec — the agents run launch-target split (RUSH-271
 
   it('an unknown agent returns the agents-run-style error, not an enum dump', () => {
     const r = parseAgentVersionSpec('gremlin');
-    expect('error' in r && r.error).toMatch(/Unknown agent, profile, or workflow: gremlin/);
+    expect('error' in r && r.error).toMatch(/Unknown agent or profile: gremlin/);
   });
 
   it('rejects a second @ segment', () => {

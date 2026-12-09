@@ -2,7 +2,7 @@
 import type { AgentId } from '../types.js';
 export type { AgentId };
 export type Layer = 'system' | 'user' | 'project' | 'plugin';
-export type ResourceKind = 'command' | 'hook' | 'skill' | 'rule' | 'mcp' | 'permission' | 'subagent' | 'workflow' | 'memory' | 'plugin';
+export type ResourceKind = 'command' | 'hook' | 'skill' | 'rule' | 'mcp' | 'permission' | 'subagent' | 'memory' | 'plugin';
 
 export interface ResolvedItem<T> {
   name: string;

@@ -70,7 +70,7 @@ row its surface sits in.
 |---|---|---|
 | **Specified here** | sessions (index, `ps`, resume), secrets (`run --secrets`, reserved stores), `run`, the scheduling/executor singularity | RFC-2119 requirements + Given/When/Then. A change that deviates is a bug in the code or in this doc. |
 | **Governed in part** | `doctor`, `daemon` | One requirement reaches them, no command contract does. `doctor` is bound by SEC-17 for one behavior only: warning on a credential-shaped var in a shell rc file. `daemon` is bound by SING-1 (it IS the singular scheduler/executor) and SING-4a (the `daemon.enabled` kill switch); per-service toggles (`agents daemon services enable|disable`) are an operational convenience with no normative contract. The daemon's status/health rendering (`agents daemon status`/`services`/`doctor`) carries no requirement of its own. Everything else these commands do is unspecified. |
-| **Documented, not specified** | `hosts`, `teams`, `cloud`, `browser`, `computer`, `plugins`, `subagents`, `workflows`, `profiles`, `share`, `menubar`, resource sync (`skills`/`rules`/`commands`/`hooks`/`mcp`/`permissions`), version management (`add`/`use`/`prune`/`import`/`export`) | The architecture spine describes these mechanisms in [fleet.md](fleet.md), [orchestration.md](orchestration.md), [execution.md](execution.md), [interfaces.md](interfaces.md), [resources.md](resources.md), and [distribution.md](distribution.md), but those decision records do not create RFC-2119 requirements. Treat them as explanation, never as a contract. |
+| **Documented, not specified** | `hosts`, `teams`, `cloud`, `browser`, `computer`, `plugins`, `subagents`, `profiles`, `share`, `menubar`, resource sync (`skills`/`rules`/`commands`/`hooks`/`mcp`/`permissions`), version management (`add`/`use`/`prune`/`import`/`export`) | The architecture spine describes these mechanisms in [fleet.md](fleet.md), [orchestration.md](orchestration.md), [execution.md](execution.md), [interfaces.md](interfaces.md), [resources.md](resources.md), and [distribution.md](distribution.md), but those decision records do not create RFC-2119 requirements. Treat them as explanation, never as a contract. |
 | **Unspecified** | `wallet`, `helper`, `sync`/`apply`/`status`, `feed`, `send`, `budget`, `audit`, and the remaining groups | Neither a spec nor a design doc. Behavior is whatever the code does today; nothing here entitles a caller to it. |
 
 **Where the absence bites hardest.** These act on other machines, hold durable
@@ -2553,9 +2553,7 @@ schema (`--json` passes through each agent's native stream format).
   only strips every `CONFIG_DIR_ENV_KEYS` var (`lib/exec.ts:334-336`). The generated shims
   (`generateShimScript`, `lib/installations/shims.ts:227-561`; `generateVersionedAliasScript`,
   `:812-970`) add nothing for them either, and `buildExecCommand`'s version-resolution
-  fallback can resolve straight to the real binary (`lib/exec.ts:667-678`). Antigravity
-  workflows are separately, explicitly account-global by design: they are written to the
-  shared HOME-global `~/.gemini/config/global_workflows/` (`lib/workflows-registry.ts:191-196`).
+  fallback can resolve straight to the real binary (`lib/exec.ts:667-678`).
 
   Status: `[Drift]` — a named deviation from EXEC-13's per-version isolation
   contract, scoped (with the two ways to close it) in EXEC-GAP-1.
@@ -2747,11 +2745,6 @@ schema (`--json` passes through each agent's native stream format).
   agent is claude with a known prior session id, else an explicit
   retry-with-context note pointing at `sessions <id>`
   (`buildFallbackPrompt`, `lib/exec.ts:1796-1822`; same-host test `lib/exec.ts:1857-1861`).
-- **EXEC-27 (MUST).** Workflow tool/MCP scoping (`--tools`/`--mcp-config`/
-  `--strict-mcp-config`) is enforced on claude only; `runWithFallback` MUST
-  warn loudly on stderr when scoping is active and the chain contains a
-  non-claude agent, since a rate-limit handoff would otherwise run that
-  fallback silently unscoped (`lib/exec.ts:1833-1846`).
 - **EXEC-28 (SHOULD).** A non-primary (`i>0`) chain entry that fails to
   spawn with `ENOENT` MUST be skipped, not fatal, so an uninstalled fallback
   agent doesn't kill the whole chain (`lib/exec.ts:1886-1894`).
@@ -2793,8 +2786,8 @@ schema (`--json` passes through each agent's native stream format).
   outright (`RUN_OPTION_REJECT_MESSAGES.secrets`,
   `lib/hosts/remote-cmd.ts:106-109`: *"--secrets cannot cross the SSH
   boundary — Keychain values are never sent to a host implicitly."*).
-  Workflow-frontmatter auto-secrets (`autoSecrets`, classified `'forward'`)
-  instead resolve from the REMOTE host's own keychain, never the
+  The auto-injected share token (`autoSecrets`, classified `'forward'`)
+  instead resolves from the REMOTE host's own keychain, never the
   launcher's.
 - **EXEC-34 (MUST NOT).** `--copy-creds` and lease placement MUST NOT resolve,
   serialize, or transfer native OAuth/session credentials. `--copy-creds` is a
@@ -3093,7 +3086,7 @@ and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
   `sanitizeProcessEnv`, no per-version isolation, no actor provenance, no
   mailbox/session wiring. This is undocumented as an isolation exception
   anywhere outside this spec.
-- **EXEC-GAP-3.** Antigravity workflows and OpenCode auth are explicitly
+- **EXEC-GAP-3.** OpenCode auth is explicitly
   account-global, not per-version (`cli/AGENTS.md:150`;
   `lib/agents.ts:1410-1425`) — a deliberate, named exception to "isolated
   version home" — but `buildExecEnv`'s own doc comment only claims

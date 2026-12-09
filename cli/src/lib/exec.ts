@@ -255,8 +255,6 @@ export interface ExecOptions {
   resume?: boolean;
   verbose?: boolean;
   env?: Record<string, string>;
-  toolsRestrict?: string[];
-  mcpConfigPath?: string;
   passthroughArgs?: string[];
   captureStdoutTail?: boolean;
   emitSessionId?: boolean;
@@ -824,17 +822,6 @@ export function buildExecCommand(options: ExecOptions): string[] {
   applyAddDirs(options.agent, cmd, options.addDirs, {
     cwd: options.cwd ?? process.cwd(),
   });
-
-  if (options.agent === 'claude') {
-    if (options.toolsRestrict && options.toolsRestrict.length > 0) {
-      cmd.push('--tools', ...options.toolsRestrict);
-      cmd.push('--allowedTools', ...options.toolsRestrict);
-    }
-    if (options.mcpConfigPath) {
-      cmd.push('--mcp-config', options.mcpConfigPath);
-      cmd.push('--strict-mcp-config');
-    }
-  }
 
   if (options.passthroughArgs && options.passthroughArgs.length > 0) {
     cmd.push(...options.passthroughArgs);
@@ -1842,19 +1829,6 @@ export async function runWithFallback(options: FallbackOptions): Promise<number>
   ];
   let prevAgent: AgentId | undefined;
   let prevSessionId: string | undefined;
-
-  const scopingActive = (options.toolsRestrict && options.toolsRestrict.length > 0)
-    || !!options.mcpConfigPath;
-  if (scopingActive) {
-    const unscoped = options.fallback.filter(f => f.agent !== 'claude').map(f => f.agent);
-    if (unscoped.length > 0) {
-      process.stderr.write(
-        `[agents] WARNING: workflow tool/MCP scoping is enforced on claude only. ` +
-        `Fallback agent(s) ${[...new Set(unscoped)].join(', ')} would run UNSCOPED ` +
-        `(no --tools / --strict-mcp-config restriction) if claude hits a rate limit.\n`,
-      );
-    }
-  }
 
   for (let i = 0; i < chain.length; i++) {
     const { agent, version, envOverride } = chain[i];

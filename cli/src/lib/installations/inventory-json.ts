@@ -115,7 +115,6 @@ function collectVersionResources(
   }
   if (sections.has('memory')) out.memory = res.memory.map((r) => withSync(r, 'memory', sync.memory));
   if (sections.has('hooks')) out.hooks = res.hooks.map((r) => withSync(r, 'hooks', sync.hooks));
-  if (sections.has('workflows')) out.workflows = res.workflows.map((r) => ({ name: r.name, scope: r.scope }));
   if (sections.has('plugins')) {
     out.plugins = discoverPlugins()
       .filter((p) => pluginSupportsAgent(p, agentId))

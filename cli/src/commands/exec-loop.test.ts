@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { buildLoopConfig, loopExitCode } from './exec.js';
 
-describe('buildLoopConfig — flag/frontmatter merge (issue #332)', () => {
-  it('returns undefined for a plain run (no --loop, no workflow loop)', () => {
+describe('buildLoopConfig (issue #332)', () => {
+  it('returns undefined for a plain run (no --loop)', () => {
     expect(buildLoopConfig({})).toBeUndefined();
   });
 
@@ -10,21 +10,13 @@ describe('buildLoopConfig — flag/frontmatter merge (issue #332)', () => {
     expect(buildLoopConfig({ loop: true })).toEqual({});
   });
 
-  it('activates from a workflow loop block even without --loop', () => {
-    expect(buildLoopConfig({}, { max_iterations: 3 })).toEqual({ maxIterations: 3 });
+  it('passes --loop flag values through to the driver config', () => {
+    expect(buildLoopConfig({ loop: true, until: 'signal', maxIterations: '7', budget: '999', interval: '10m' }))
+      .toEqual({ until: 'signal', maxIterations: 7, budget: 999, interval: '10m' });
   });
 
-  it('translates snake_case workflow fields to the camelCase driver config', () => {
-    expect(buildLoopConfig({}, { until: 'signal', max_iterations: 5, budget: 100, interval: '30m' }))
-      .toEqual({ until: 'signal', maxIterations: 5, budget: 100, interval: '30m' });
-  });
-
-  it('CLI flags override workflow values field-by-field', () => {
-    const cfg = buildLoopConfig(
-      { loop: true, maxIterations: '7', budget: '999' },
-      { max_iterations: 3, budget: 100, interval: '10m' },
-    );
-    expect(cfg).toEqual({ maxIterations: 7, budget: 999, interval: '10m' });
+  it('ignores loop flags without --loop', () => {
+    expect(buildLoopConfig({ maxIterations: '3' })).toBeUndefined();
   });
 
   it('rejects an invalid --until', () => {

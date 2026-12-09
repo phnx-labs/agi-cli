@@ -1,4 +1,4 @@
-# Teams, workflows, and subagents
+# Teams and subagents
 
 Teams coordinate several executions as a directed acyclic graph. Each teammate owns its
 process, worktree, conversation, and result; the team registry owns dependency and
@@ -77,15 +77,14 @@ process, worktree, and transcript. Loss of reachability is not completion. The m
 stays attributable to its device until reconnection, recovery, or an explicit terminal
 decision.
 
-## Workflows and subagents
+## Subagents
 
-A workflow is a portable named composition. A subagent is a portable agent role. Teams
-are runtime coordination objects. Keeping them separate lets a workflow instantiate a
-team and lets teammates use subagent definitions without making either resource
-responsible for process supervision.
+A subagent is a portable agent role. Teams are runtime coordination objects. Keeping them
+separate lets teammates use subagent definitions without making the resource responsible
+for process supervision.
 
-Both resources use layered resolution and capability-aware projection. Neither creates
-a parallel execution engine. Budget and repository-freshness gates run before spawn.
+Subagents use layered resolution and capability-aware projection and never create a
+parallel execution engine. Budget and repository-freshness gates run before spawn.
 
 ## Invariants
 
@@ -96,4 +95,4 @@ a parallel execution engine. Budget and repository-freshness gates run before sp
 - Failed or missing dependencies terminalize descendants with explicit blocker evidence.
 - Local and remote members cross the same capability and execution boundaries.
 - Stop and resume are explicit state transitions (`agents teams stop` / `agents teams resume`).
-- A workflow or subagent cannot bypass team supervision or the execution engine.
+- A subagent cannot bypass team supervision or the execution engine.

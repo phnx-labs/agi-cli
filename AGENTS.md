@@ -85,7 +85,7 @@ and [`architecture.md`](cli/docs/architecture.md).
 - **Resources** — the typed things an agent needs, one kind per subdirectory of a
   DotAgents repo (`ResourceKind` in `cli/src/lib/resources.ts`): `rules` (this
   `AGENTS.md` → `CLAUDE.md`/`GEMINI.md`/…), `commands`, `skills`, `hooks`, `mcp`,
-  `clis`, `permissions`, `subagents`, `workflows`, `profiles`, `secrets`.
+  `clis`, `permissions`, `subagents`, `profiles`, `secrets`.
   Installed once in `~/.agents/` and synced into each agent's native format.
   Resolution is **layered** — project → user → extra repos → system; the highest
   layer wins a name collision, the rest union (`resolveResource`, `listResources`).
@@ -468,7 +468,7 @@ the exception.
 - **Harness parity for cross-agent features.** The CLI integrates many agent harnesses —
   Claude, Codex, Gemini, Cursor, OpenCode, OpenClaw, Grok, Droid, Copilot, Goose,
   Antigravity, Kimi, Warp (Oz), Forge. When a change adds or extends a capability that applies across
-  harnesses (subagents, hooks, MCP, allowlists, config sync, skills, workflows), it should
+  harnesses (subagents, hooks, MCP, allowlists, config sync, skills), it should
   cover **every** harness the capability applies to — or the PR states which are out of
   scope and why. Flag a diff that wires up two or three agents and silently skips the rest.
   The registry-driven integrations are the pattern to follow (one table entry, e.g.

@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_44 command groups · 338 commands._
+_43 command groups · 333 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -561,14 +561,4 @@ agents use <agent> [version]  Switch the active version for an agent. This is th
 
 ```
 agents view [agent]  Show your agents, connected accounts, and usage.
-```
-
-## workflows: Manage multi-agent pipeline workflows (WORKFLOW.md bundles)
-
-```
-agents workflows                Manage multi-agent pipeline workflows (WORKFLOW.md bundles)
-agents workflows add [source]   Install workflows from a source (GitHub, local) or pick from central storage
-agents workflows list [agent]   Show installed workflows and which agent versions they are synced to
-agents workflows remove [name]  Remove a workflow from version homes (interactive picker if no name given)
-agents workflows view [name]    Read workflow details (description, subagents, model, MCP)
 ```

@@ -43,7 +43,6 @@ const SYSTEM_RULES_DIR = path.join(SYSTEM_AGENTS_DIR, 'rules');
 const SYSTEM_MCP_DIR = path.join(SYSTEM_AGENTS_DIR, 'mcp');
 const SYSTEM_PERMISSIONS_DIR = path.join(SYSTEM_AGENTS_DIR, 'permissions');
 const SYSTEM_SUBAGENTS_DIR = path.join(SYSTEM_AGENTS_DIR, 'subagents');
-const SYSTEM_WORKFLOWS_DIR = path.join(SYSTEM_AGENTS_DIR, 'workflows');
 const SYSTEM_PLUGINS_DIR = path.join(SYSTEM_AGENTS_DIR, 'plugins');
 const SYSTEM_PROMPTCUTS_FILE = path.join(SYSTEM_AGENTS_DIR, 'hooks', 'promptcuts.yaml');
 const SYSTEM_MCP_CONFIG_FILE = path.join(SYSTEM_AGENTS_DIR, 'mcp.json');
@@ -100,7 +99,6 @@ const USER_RULES_DIR = path.join(USER_AGENTS_DIR, 'rules');
 const USER_MCP_DIR = path.join(USER_AGENTS_DIR, 'mcp');
 const USER_PERMISSIONS_DIR = path.join(USER_AGENTS_DIR, 'permissions');
 const USER_SUBAGENTS_DIR = path.join(USER_AGENTS_DIR, 'subagents');
-const USER_WORKFLOWS_DIR = path.join(USER_AGENTS_DIR, 'workflows');
 const USER_SECRETS_DIR = path.join(USER_AGENTS_DIR, 'secrets');
 const USER_PROMPTCUTS_FILE = path.join(USER_AGENTS_DIR, 'hooks', 'promptcuts.yaml');
 
@@ -281,8 +279,6 @@ export function getUserMcpDir(): string { return USER_MCP_DIR; }
 export function getUserPermissionsDir(): string { return process.env.AGENTS_USER_PERMISSIONS_DIR ?? USER_PERMISSIONS_DIR; }
 export function getUserSubagentsDir(): string { return USER_SUBAGENTS_DIR; }
 
-export function getSystemWorkflowsDir(): string { return SYSTEM_WORKFLOWS_DIR; }
-export function getUserWorkflowsDir(): string { return USER_WORKFLOWS_DIR; }
 export function getSecretsDbPath(): string {
   return process.env.AGENTS_SECRETS_DB ?? path.join(USER_SECRETS_DIR, 'secrets.db');
 }
@@ -420,7 +416,6 @@ export function getTrashHooksDir(): string { return path.join(TRASH_DIR, 'hooks'
 export function getTrashPluginsDir(): string { return path.join(TRASH_DIR, 'plugins'); }
 
 export function getTrashSubagentsDir(): string { return path.join(TRASH_DIR, 'subagents'); }
-export function getTrashWorkflowsDir(): string { return path.join(TRASH_DIR, 'workflows'); }
 export function getTrashFilesDir(): string { return path.join(TRASH_DIR, 'files'); }
 
 export function getExtraRepoDir(alias: string): string {
@@ -1066,7 +1061,7 @@ export function ensureVersionResourcePatterns(
 }
 
 const EXTRA_ELIGIBLE_TYPES: readonly (keyof VersionResources)[] = [
-  'commands', 'skills', 'hooks', 'subagents', 'plugins', 'workflows',
+  'commands', 'skills', 'hooks', 'subagents', 'plugins',
 ];
 
 export function withAlias(list: ResourcePattern[], alias: string): ResourcePattern[] {

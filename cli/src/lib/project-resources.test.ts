@@ -74,50 +74,28 @@ describe('syncProjectResourcesToAgent', () => {
     expect(fs.existsSync(stale)).toBe(false);
   });
 
-  it('tracks Goose workflow subrecipes in the manifest from the first sync', () => {
+  it('stops projecting project workflows and removes the recipe an earlier sync recorded', () => {
     const project = makeTempProject();
     const projectAgentsDir = path.join(project, '.agents');
     const workflowDir = path.join(projectAgentsDir, 'workflows', 'review-wf');
-    const subagentsDir = path.join(workflowDir, 'subagents');
-    fs.mkdirSync(subagentsDir, { recursive: true });
+    fs.mkdirSync(workflowDir, { recursive: true });
+    fs.writeFileSync(path.join(workflowDir, 'WORKFLOW.md'), '---\nname: review-wf\n---\nReview.\n', 'utf-8');
+
+    const gooseRoot = path.join(project, '.config', 'goose');
+    const recipePath = path.join(gooseRoot, 'recipes', 'review-wf.yaml');
+    fs.mkdirSync(path.dirname(recipePath), { recursive: true });
+    fs.writeFileSync(recipePath, 'title: review-wf\n', 'utf-8');
     fs.writeFileSync(
-      path.join(workflowDir, 'WORKFLOW.md'),
-      [
-        '---',
-        'name: Review workflow',
-        'description: Review code',
-        'model: claude-sonnet-4',
-        'allowedAgents:',
-        '  - reviewer',
-        '---',
-        'Coordinate the review.',
-        '',
-      ].join('\n'),
-      'utf-8',
-    );
-    fs.writeFileSync(
-      path.join(subagentsDir, 'reviewer.md'),
-      '---\nname: reviewer\ndescription: Reviews code\n---\n\nInspect code changes.',
+      path.join(gooseRoot, '.agents-managed.json'),
+      JSON.stringify({ v: 1, paths: ['recipes/review-wf.yaml'] }),
       'utf-8',
     );
 
-    const first = syncProjectResourcesToAgent('goose', '1.0.0', projectAgentsDir);
-    expect(first.synced).toContain('workflows/review-wf');
-    expect(first.skipped).toEqual([]);
+    const result = syncProjectResourcesToAgent('goose', '1.25.0', projectAgentsDir);
 
-    const recipePath = path.join(project, '.config', 'goose', 'recipes', 'review-wf.yaml');
-    const subrecipesPath = path.join(project, '.config', 'goose', 'recipes', 'review-wf.subrecipes');
-    expect(fs.existsSync(recipePath)).toBe(true);
-    expect(fs.existsSync(subrecipesPath)).toBe(true);
-
-    const manifestPath = path.join(project, '.config', 'goose', '.agents-managed.json');
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8')) as { paths: string[] };
-    expect(manifest.paths).toContain('recipes/review-wf.yaml');
-    expect(manifest.paths).toContain('recipes/review-wf.subrecipes');
-
-    const second = syncProjectResourcesToAgent('goose', '1.0.0', projectAgentsDir);
-    expect(second.synced).toContain('workflows/review-wf');
-    expect(second.skipped).toEqual([]);
+    expect(result.synced).toEqual([]);
+    expect(fs.existsSync(recipePath)).toBe(false);
+    expect(fs.existsSync(path.join(workflowDir, 'WORKFLOW.md'))).toBe(true);
   });
 
   it('removes the Kimi subagent markdown when the last project subagent is removed', () => {

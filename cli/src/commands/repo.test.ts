@@ -66,7 +66,7 @@ describe('formatResourceDelta', () => {
       e('new', 'hooks/d.md'),
       e('new', 'mcp/e.json'),
       e('new', 'rules/f.md'),
-      e('new', 'workflows/g.ts'),
+      e('new', 'profiles/g.yaml'),
     ];
     const out = plain(formatResourceDelta(entries, 5));
     expect(out.split(', ').length).toBe(6);
@@ -105,7 +105,7 @@ describe('deltaBrief', () => {
     const add = (kind: string, n: number) => {
       for (let i = 0; i < n; i++) entries.push(e('new', `${kind}/u${i}/f.md`));
     };
-    add('skills', 24); add('commands', 9); add('plugins', 4); add('hooks', 7); add('workflows', 1);
+    add('skills', 24); add('commands', 9); add('plugins', 4); add('hooks', 7); add('profiles', 1);
     const d = resourceDelta(entries);
     expect(d.total).toBe(45);
     expect(plain(deltaBrief(d))).toBe('(24 skills, 9 commands, +12)');

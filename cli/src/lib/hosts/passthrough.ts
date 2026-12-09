@@ -71,7 +71,6 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
   perms: {},
   mcp: {},
   subagents: {},
-  workflows: {},
   models: {},
   defaults: {},
   update: {},

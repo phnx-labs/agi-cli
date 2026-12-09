@@ -14,7 +14,6 @@ import { skillsChecker }     from '../checkers/skills.js';
 import { hooksChecker }      from '../checkers/hooks.js';
 import { mcpChecker }        from '../checkers/mcp.js';
 import { subagentsChecker }  from '../checkers/subagents.js';
-import { workflowsChecker }  from '../checkers/workflows.js';
 import { pluginsChecker }    from '../checkers/plugins.js';
 import type { ResourceChecker } from '../checkers/types.js';
 
@@ -31,7 +30,6 @@ const CHECKERS: Record<string, ResourceChecker> = {
   hooks:     hooksChecker,
   mcp:       mcpChecker,
   subagents: subagentsChecker,
-  workflows: workflowsChecker,
   plugins:   pluginsChecker,
 };
 

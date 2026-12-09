@@ -93,7 +93,7 @@ agents use claude@2.0.65
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
-Project-scope commands, skills, subagents, and workflows are never copied into a
+Project-scope commands, skills, and subagents are never copied into a
 global version home. They are refreshed into the current workspace's agent
 directory (`.claude/`, `.codex/`, `.cursor/`, `.opencode/`, etc.) with an
 ownership manifest at `.<agent>/.agents-managed.json`. On each refresh,
@@ -210,7 +210,6 @@ identical in meaning:
 | `--subagent`   | `--subagents`          | Subagent definitions                       |
 | `--permission` | `--permissions`        | Permission allowlists                      |
 | `--mcp`        | `--mcps`               | MCP server entries                         |
-| `--workflow`   | `--workflows`          | Workflow definitions                       |
 | `--rule`       | `--rules`              | Rules / memory file (always full recompile)|
 | `--memory`     | —                      | Alias of `--rule` (boolean, no name filter)|
 
@@ -413,8 +412,8 @@ agents sync --repo user --delete             # umbrella sync (fetch + reconcile)
   `removeSkillFromVersion`, the same trash path `agents prune cleanup` uses.
 - **What it covers.** Plugins, commands and skills only, and only on harnesses
   whose capability table supports that kind for the version (`supports()`), with a
-  staleness detector for commands and skills. Hooks, MCP servers, subagents, rules
-  and workflows are never swept by `--delete`; remove those with
+  staleness detector for commands and skills. Hooks, MCP servers, subagents and rules
+  are never swept by `--delete`; remove those with
   `agents prune cleanup`. A plugin that cannot be trashed fails the command with
   its name instead of being skipped.
 - **Order.** When the sync fetches first (`agents sync <repo> --delete`, the
@@ -706,6 +705,3 @@ Behavior rules, per `syncPluginToVersion` in `src/lib/plugins/plugins.ts` and
 | `syncResourcesToVersion()` | versions.ts | Copy/compile resources into the version home |
 | `pruneRemovedResources()` | staleness/prune.ts | Remove version-home resources deleted from source (manifest-bounded) |
 | `markdownToToml()` | convert.ts | Legacy command TOML conversion helper |
-| `WORKFLOW_TARGETS` | workflows-registry.ts | Per-harness workflow shape (dir, layout, transform, ownership marker); `syncWorkflowToVersion` / `listWorkflowsForAgent` / `removeWorkflowFromVersion` / `workflowContentMatches` and the staleness detector are generic over it |
-| `renderGooseRecipeYaml()` | workflows.ts | Render the Goose recipe YAML the `goose` target writes and the drift check compares |
-| `transformWorkflowForOpenClaw()` | workflows.ts | Convert workflows into Lobster `.lobster` files |

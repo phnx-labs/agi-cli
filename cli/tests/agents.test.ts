@@ -54,8 +54,6 @@ describe('droid (Factory AI)', () => {
     expect(capableAgents('hooks')).toContain('droid');
     expect(capableAgents('plugins')).toContain('droid');
     expect(capableAgents('skills')).toContain('droid');
-    expect(capableAgents('workflows')).not.toContain('droid');
-    expect(AGENTS.droid.capabilities.workflows).toBe(false);
   });
 
   it('resolves MCP config to ~/.factory/mcp.json and parses the written shape back', () => {
@@ -109,7 +107,6 @@ describe('warp (Warp Agent CLI)', () => {
     expect(capableAgents('commands')).not.toContain('warp');
     expect(capableAgents('plugins')).not.toContain('warp');
     expect(capableAgents('subagents')).not.toContain('warp');
-    expect(capableAgents('workflows')).not.toContain('warp');
     expect(capableAgents('memory')).not.toContain('warp');
     expect(AGENTS.warp.cliCommand).toBe('warp');
     expect(AGENTS.warp.supportsHooks).toBe(false);

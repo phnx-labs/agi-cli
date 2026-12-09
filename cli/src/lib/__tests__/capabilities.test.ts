@@ -76,9 +76,8 @@ describe('supports() capability gate', () => {
   });
 });
 
-describe('goose workflows support', () => {
-  it('passes the workflow capability check and reports no allowlist', () => {
-    expect(supports('goose', 'workflows')).toEqual({ ok: true });
+describe('goose allowlist', () => {
+  it('reports no allowlist', () => {
     expect(supports('goose', 'allowlist')).toEqual({ ok: false, reason: 'unsupported' });
     expect(capableAgents('allowlist')).not.toContain('goose');
   });
@@ -332,24 +331,6 @@ describe('cursor subagents version gate', () => {
   });
 });
 
-describe('workflow capability gates', () => {
-  it('includes Antigravity, Claude, Goose, Grok, Kimi, and OpenClaw for workflow sync', () => {
-    expect(supports('claude', 'workflows')).toEqual({ ok: true });
-    expect(supports('antigravity', 'workflows')).toEqual({ ok: true });
-    expect(supports('goose', 'workflows')).toEqual({ ok: true });
-    expect(supports('grok', 'workflows')).toEqual({ ok: true });
-    expect(supports('kimi', 'workflows')).toEqual({ ok: true });
-    expect(supports('openclaw', 'workflows')).toEqual({ ok: true });
-    expect(capableAgents('workflows').sort()).toEqual(['antigravity', 'claude', 'goose', 'grok', 'kimi', 'openclaw']);
-  });
-
-  it('gates Antigravity workflows at >= 1.0.6', () => {
-    expect(supports('antigravity', 'workflows', '1.0.5')).toEqual({ ok: false, reason: 'too_old', need: '>= 1.0.6' });
-    expect(supports('antigravity', 'workflows', '1.0.6')).toEqual({ ok: true });
-    expect(supports('antigravity', 'workflows', '1.1.0')).toEqual({ ok: true });
-  });
-});
-
 describe('explainSkip()', () => {
   it('formats unsupported message', () => {
     const r = supports('amp', 'hooks');
@@ -365,21 +346,4 @@ describe('explainSkip()', () => {
   it('returns empty string when ok', () => {
     expect(explainSkip('claude', 'hooks', { ok: true })).toBe('');
   });
-});
-
-describe('grok workflows version gate', () => {
-  it('gates versions below 0.2.111 as too_old', () => {
-    const result = supports('grok', 'workflows', '0.2.110');
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.reason).toBe('too_old');
-      expect(result.need).toBe('>= 0.2.111');
-    }
-  });
-
-  it('passes 0.2.111 and above', () => {
-    expect(supports('grok', 'workflows', '0.2.111')).toEqual({ ok: true });
-    expect(supports('grok', 'workflows', '0.2.120')).toEqual({ ok: true });
-  });
-
 });

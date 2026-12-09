@@ -8,8 +8,7 @@ export type FleetResourceKind =
   | 'permissions'
   | 'subagents'
   | 'plugins'
-  | 'promptcuts'
-  | 'workflows';
+  | 'promptcuts';
 
 export const FLEET_RESOURCE_KINDS: FleetResourceKind[] = [
   'commands',
@@ -21,7 +20,6 @@ export const FLEET_RESOURCE_KINDS: FleetResourceKind[] = [
   'subagents',
   'plugins',
   'promptcuts',
-  'workflows',
 ];
 
 export interface RepoState {

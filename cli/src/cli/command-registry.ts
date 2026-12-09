@@ -21,7 +21,6 @@ const loadMcp: ModuleLoader = async () => (await import('../commands/mcp.js')).r
 const loadCli: ModuleLoader = async () => (await import('../commands/cli.js')).registerCliCommands;
 const loadSubagents: ModuleLoader = async () => (await import('../commands/subagents.js')).registerSubagentsCommands;
 const loadPlugins: ModuleLoader = async () => (await import('../commands/plugins.js')).registerPluginsCommands;
-const loadWorkflows: ModuleLoader = async () => (await import('../commands/workflows.js')).registerWorkflowsCommands;
 export const loadVersions: ModuleLoader = async () => (await import('../commands/versions.js')).registerVersionsCommands;
 export const loadUpdate: ModuleLoader = async () => (await import('../commands/update.js')).registerUpdateCommand;
 const loadImport: ModuleLoader = async () => (await import('../commands/import.js')).registerImportCommand;
@@ -76,7 +75,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   clis: [loadCli],
   subagents: [loadSubagents],
   plugins: [loadPlugins],
-  workflows: [loadWorkflows],
   add: [loadVersions],
   use: [loadVersions],
   remove: [loadVersions],
