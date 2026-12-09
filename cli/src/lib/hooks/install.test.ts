@@ -565,6 +565,29 @@ describe('repairManagedHookRuntimeArtifacts', () => {
     expect(r.wiring.runtimeBroken).toEqual([]);
   });
 
+  it('accepts a shared wrapper whose SOURCE is an identical copy in another home, and flags a differing one', () => {
+    seedClaudeVersionWithGeneratedShim('2.0.0', 'runtime-guard', 'PreToolUse');
+    const defaultScript = path.join(userDir, '.history', 'versions', 'claude', '2.0.0', 'home', '.claude', 'hooks', 'runtime-guard.sh');
+    const slotScript = path.join(userDir, '.history', 'accounts', 'claude', 'slot-b', '.claude', 'hooks', 'runtime-guard.sh');
+    fs.mkdirSync(path.dirname(slotScript), { recursive: true });
+    fs.copyFileSync(defaultScript, slotScript);
+
+    const slotShim = `#!/bin/sh\nSOURCE='${slotScript}'\n`;
+    const run = () => runRuntime(`
+      const fs = await import('node:fs');
+      const shim = process.env.AGENTS_HOOK_SHIMS_DIR + '/runtime-guard.sh';
+      fs.mkdirSync(process.env.AGENTS_HOOK_SHIMS_DIR!, { recursive: true });
+      fs.writeFileSync(shim, ${JSON.stringify(slotShim)}, { mode: 0o755 });
+      const broken = mod.inspectBrokenManagedHookRuntimeArtifacts({ agent: 'claude', version: '2.0.0' });
+      console.log(JSON.stringify(broken.map((entry) => entry.reason)));
+    `);
+
+    expect(JSON.parse(run())).toEqual([]);
+
+    fs.writeFileSync(slotScript, '#!/bin/sh\necho STALE\n', { mode: 0o755 });
+    expect(JSON.parse(run())).toEqual(['source mismatch']);
+  });
+
   it('rewrites an executable wrapper whose SOURCE points to a removed old version', () => {
     seedClaudeVersionWithGeneratedShim('1.0.0', 'runtime-guard', 'PreToolUse');
     seedClaudeVersionWithGeneratedShim('2.0.0', 'runtime-guard', 'PreToolUse');
