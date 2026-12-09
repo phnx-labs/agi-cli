@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.83
+
+- **`agents doctor` stops reporting working hooks as "cannot run".** One hook wrapper in `~/.agents/.cache/shims/hooks/` serves every home that installs that hook: each Claude account slot, each version and Antigravity. Each sync points the wrapper at its own copy of the script, and doctor accepted only one of those paths. On a machine with 8 Claude account slots it reported 9 critical "source mismatch" errors even though all 23 shared wrappers ran byte-identical scripts, and `agents sync`, the fix it suggested, could not clear them. Doctor now accepts a wrapper whose script is identical to the expected one; a wrapper pointing at a missing or different script is still flagged.
+
 ## 1.23.82
 
 - **`agents ps topic` works for a session started on another machine.** A session launched from one box onto another (for example from a laptop onto a worker) failed with "not indexed on this machine yet" when moved from the box that launched it, or from a third box, so dragging its card to another group in AGI EXT always failed. The topic is now written on the machine where the session runs. Source: cli/src/commands/ps-topic.ts, cli/src/lib/session/active.ts
