@@ -583,6 +583,20 @@ function shellQuoteForHookShim(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+// One shim per hook name serves every home that installs the hook, so each
+// account slot's sync points SOURCE at its own copy. A shim whose SOURCE is a
+// byte-identical copy of the expected script runs the same code.
+function shimRunsSameScript(body: string, scriptPath: string): boolean {
+  const match = body.match(/^SOURCE='((?:[^']|'\\'')*)'$/m);
+  if (!match) return false;
+  const source = match[1].replace(/'\\''/g, "'");
+  try {
+    return fs.readFileSync(source).equals(fs.readFileSync(scriptPath));
+  } catch {
+    return false;
+  }
+}
+
 function hookRuntimeProblem(
   artifact: ManagedHookRuntimeArtifact,
   platform: NodeJS.Platform = process.platform,
@@ -610,7 +624,8 @@ function hookRuntimeProblem(
   if (platform !== 'win32' && (target.mode & 0o111) === 0) return 'not executable';
   try {
     const body = fs.readFileSync(shimPath, 'utf-8');
-    if (!body.includes(`SOURCE=${shellQuoteForHookShim(artifact.scriptPath)}`)) {
+    if (!body.includes(`SOURCE=${shellQuoteForHookShim(artifact.scriptPath)}`) &&
+        !shimRunsSameScript(body, artifact.scriptPath)) {
       return 'source mismatch';
     }
   } catch (err) {
