@@ -96,18 +96,14 @@ export function markDetachedSyncComplete(fetchDir?: string): void {
   }
 }
 
-export function spawnDetachedSync(fetchDir?: string): void {
-  if (process.env.AGENTS_NO_AUTOPULL === '1') return;
-
-  if (shouldSkipDetachedSync(fetchDir)) return;
-
+function spawnWorker(args: string[]): void {
   const here = path.dirname(fileURLToPath(import.meta.url));
   const workerPath = path.join(here, 'auto-pull-worker.js');
   if (!fs.existsSync(workerPath)) return;
 
   try {
     const { AGENTS_BRAND: _brand, ...unbrandedEnv } = process.env;
-    const child = spawn(process.execPath, [workerPath], {
+    const child = spawn(process.execPath, [workerPath, ...args], {
       ...backgroundSpawnOptions(),
       stdio: 'ignore',
       env: unbrandedEnv,
@@ -115,6 +111,25 @@ export function spawnDetachedSync(fetchDir?: string): void {
     child.unref();
   } catch {
   }
+}
+
+export function spawnDetachedSync(fetchDir?: string): void {
+  if (process.env.AGENTS_NO_AUTOPULL === '1') return;
+  if (shouldSkipDetachedSync(fetchDir)) return;
+  spawnWorker([]);
+}
+
+/**
+ * Rebase a repo the CLI just committed to onto origin and push it, once, in a
+ * detached child. This is what keeps `agents.yaml` from forking per machine: the
+ * commit reaches origin seconds after it is made, instead of piling up locally.
+ * It runs only because a commit happened; nothing watches or polls the repo.
+ */
+export const SYNC_REPO_ARG = '--sync-repo';
+
+export function spawnRepoSync(dir: string): void {
+  if (process.env.AGENTS_NO_AUTOPULL === '1') return;
+  spawnWorker([SYNC_REPO_ARG, dir]);
 }
 
 export function readRepoBehindMarkers(fetchDir?: string): FetchStatusMarker[] {

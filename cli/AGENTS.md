@@ -791,6 +791,15 @@ remote code execution on the next command that loads a system hook. Never widen 
 system-repo pull to bypass this guard; a legitimate alternate upstream is
 expressed through `AGENTS_SYSTEM_REPO`, not an unverified pull.
 
+**A CLI commit to the user repo is pushed right after it is made.** `commitCentralConfig`
+(`src/lib/state.ts`) commits `agents.yaml` on every central write; when the repo has an
+`origin`, it then spawns one detached `auto-pull-worker.js --sync-repo <dir>`, which runs
+`syncRepoGit(dir, {push: true})` (rebase onto origin, push) and exits. Without that push each
+machine kept its own `agents.yaml` history and every later merge conflicted. Nothing watches
+or polls the repo: the commit is the only trigger. A refused sync (uncommitted tracked
+edits, or a real conflict, whose rebase `syncRepoGit` always undoes) stays as local commits
+and shows as ahead/behind in `agents doctor`. `AGENTS_NO_AUTOPULL=1` turns it off.
+
 Extra repos register via `agents repo add <source>` → clone into `~/.agents-<alias>/`
 and participate after the user repo. The companion extras repo
 `phnx-labs/.agents-extras` keeps its name but is now **private and opt-in**: it is
