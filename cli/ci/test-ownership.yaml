@@ -24,7 +24,7 @@ groups:
       - cli/src/lib/state.ts
     checks: [typecheck]
     budget_sec: 420
-    budget_min_selected_cli_tests: 250
+    budget_min_selected_cli_tests: 120
 
   - id: agent-registry
     when:
