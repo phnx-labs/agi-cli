@@ -30,7 +30,6 @@ function extractAntigravityCatalog(binaryPath: string): ExtractedCatalog {
   return { models: parseAntigravityModels(stdout), aliases: {} };
 }
 
-// `agy models` prints `<id>\t<display name>` per line; older releases printed the display name alone.
 export function parseAntigravityModels(stdout: string): ModelInfo[] {
   const models: ModelInfo[] = [];
   const seen = new Set<string>();
