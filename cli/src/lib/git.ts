@@ -1042,8 +1042,6 @@ export async function syncRepoGit(
       try {
         await git.pull('origin', branch, { '--rebase': 'true' });
       } catch (err) {
-        // Nothing was in progress before this pull, so a rebase now is this pull's own.
-        // A background caller cannot resolve a conflict, so it is undone, never left open.
         if (gitOperationInProgress(dir) !== 'rebase') throw err;
         await git.raw(['rebase', '--abort']).catch(() => {});
         throw new Error(
