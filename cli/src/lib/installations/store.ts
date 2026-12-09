@@ -354,7 +354,6 @@ export function invalidateLiveVersionCache(agent?: AgentId): void {
   else liveVersionCache.clear();
 }
 
-// Official install scripts write to ~/.local/bin, which a clean shell (a container, CI) often lacks on PATH.
 export function findInstallScriptBinary(agent: AgentId): string | null {
   return findInPath(AGENTS[agent].cliCommand, { extraDirs: [localBinDir(getHomeDir())] });
 }

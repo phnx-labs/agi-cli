@@ -455,7 +455,6 @@ export function registerVersionsCommands(program: Command): void {
 
         let installedAsVersion = version;
         const managed = isIsolated ? null : resolveManagedInstallation(agent);
-        // On a harness with no pinnable releases, the release it already runs names that installation too.
         const namesManagedLabel = version === MANAGED_INSTALLATION_LABEL
           || (managed !== null && (version === managed.label || (!supportsPinnedUpdate(agent) && version === managed.releaseVersion)));
         const addPlan = planManagedAdd({ explicitPin: spec.includes('@') && !namesManagedLabel, managedInstalled: managed !== null });
