@@ -102,6 +102,18 @@ describe('agents add — managed-installation branches', () => {
     expect(fs.readdirSync(path.join(home, '.agents', '.history', 'versions', 'droid'))).toEqual(['main']);
   });
 
+  it('a failed install exits 1 so a script or image build stops', async () => {
+    const savedPath = process.env.PATH;
+    process.env.PATH = path.join(home, 'empty-bin');
+    try {
+      const result = await run(['add', 'codex@0.147.0']);
+      expect(result.out + result.err).toMatch(/npm is not installed/);
+      expect(result.exitCode).toBe(1);
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  });
+
   it('add <harness>@main names the managed installation itself — reuse, never an npm tag lookup', async () => {
     makeManagedInstall('claude', 'main', '2.1.0');
     vi.resetModules();

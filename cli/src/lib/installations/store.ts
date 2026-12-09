@@ -359,7 +359,9 @@ export function findInstallScriptBinary(agent: AgentId): string | null {
   return findInPath(AGENTS[agent].cliCommand, { extraDirs: [localBinDir(getHomeDir())] });
 }
 
-export async function getCliVersionFromPath(agent: AgentId, binary: string = AGENTS[agent].cliCommand): Promise<string | null> {
+export async function getCliVersionFromPath(agent: AgentId): Promise<string | null> {
+  const binary = AGENTS[agent].npmPackage ? AGENTS[agent].cliCommand : findInstallScriptBinary(agent);
+  if (!binary) return null;
   try {
     const { stdout } = await execFileAsync(binary, ['--version'], { timeout: 3000, shell: process.platform === 'win32' });
     const match = stdout.match(/(\d+\.\d+\.\d+)/);
