@@ -586,6 +586,9 @@ describe('repairManagedHookRuntimeArtifacts', () => {
 
     fs.writeFileSync(slotScript, '#!/bin/sh\necho STALE\n', { mode: 0o755 });
     expect(JSON.parse(run())).toEqual(['source mismatch']);
+
+    fs.rmSync(slotScript);
+    expect(JSON.parse(run())).toEqual(['source mismatch']);
   });
 
   it('rewrites an executable wrapper whose SOURCE points to a removed old version', () => {
