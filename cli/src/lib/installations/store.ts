@@ -11,6 +11,7 @@ import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
 import type { AgentId } from '../types.js';
 import { AGENTS, findInPath, isSelfUpdatingAgent } from '../agents.js';
 import { IS_WINDOWS } from '../platform/index.js';
+import { localBinDir } from '../platform/posixpath.js';
 import { getConfigSymlinkVersion } from './shims.js';
 import { INSTALLATION_RECORD_FILE, INSTALLATION_SCHEMA, type Installation } from './types.js';
 
@@ -353,10 +354,14 @@ export function invalidateLiveVersionCache(agent?: AgentId): void {
   else liveVersionCache.clear();
 }
 
-export async function getCliVersionFromPath(agent: AgentId): Promise<string | null> {
-  const agentConfig = AGENTS[agent];
+// Official install scripts write to ~/.local/bin, which a clean shell (a container, CI) often lacks on PATH.
+export function findInstallScriptBinary(agent: AgentId): string | null {
+  return findInPath(AGENTS[agent].cliCommand, { extraDirs: [localBinDir(getHomeDir())] });
+}
+
+export async function getCliVersionFromPath(agent: AgentId, binary: string = AGENTS[agent].cliCommand): Promise<string | null> {
   try {
-    const { stdout } = await execFileAsync(agentConfig.cliCommand, ['--version'], { timeout: 3000, shell: process.platform === 'win32' });
+    const { stdout } = await execFileAsync(binary, ['--version'], { timeout: 3000, shell: process.platform === 'win32' });
     const match = stdout.match(/(\d+\.\d+\.\d+)/);
     return match ? match[1] : null;
   } catch {

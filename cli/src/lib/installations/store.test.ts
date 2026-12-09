@@ -271,3 +271,32 @@ describe('refreshSelfUpdatedRelease', () => {
     expect(store.installedReleaseFor('claude', '2.0.65')).toBe('2.0.65');
   });
 });
+
+describe.skipIf(process.platform === 'win32')('findInstallScriptBinary', () => {
+  const savedPath = process.env.PATH;
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-install-script-'));
+    process.env.HOME = home;
+    process.env.PATH = '/usr/bin:/bin';
+  });
+
+  afterEach(() => {
+    process.env.PATH = savedPath;
+    delete process.env.HOME;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('finds the binary the installer wrote to ~/.local/bin when PATH lacks it, and reads its version', async () => {
+    const store = await load();
+    expect(store.findInstallScriptBinary('antigravity')).toBeNull();
+
+    const agy = path.join(home, '.local', 'bin', 'agy');
+    fs.mkdirSync(path.dirname(agy), { recursive: true });
+    fs.writeFileSync(agy, '#!/bin/sh\necho 1.5.27\n', { mode: 0o755 });
+
+    const found = store.findInstallScriptBinary('antigravity');
+    expect(found).toBe(fs.realpathSync(agy));
+    expect(await store.getCliVersionFromPath('antigravity', found!)).toBe('1.5.27');
+  });
+});

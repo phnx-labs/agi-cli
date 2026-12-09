@@ -90,6 +90,18 @@ describe('agents add — managed-installation branches', () => {
     expect(fs.readdirSync(path.join(home, '.agents', '.history', 'versions', 'droid'))).toEqual(['main']);
   });
 
+  it('an explicit @release on an unpinnable harness that matches the installed release reuses it', async () => {
+    makeManagedInstall('droid', 'main', '0.19.3');
+    vi.resetModules();
+    const { createInstallation } = await import('../lib/installations/index.js');
+    createInstallation('droid', 'main', '0.19.3');
+
+    const result = await run(['add', 'droid@0.19.3']);
+    expect(result.out).toContain('already installed');
+    expect(result.exitCode).toBeUndefined();
+    expect(fs.readdirSync(path.join(home, '.agents', '.history', 'versions', 'droid'))).toEqual(['main']);
+  });
+
   it('add <harness>@main names the managed installation itself — reuse, never an npm tag lookup', async () => {
     makeManagedInstall('claude', 'main', '2.1.0');
     vi.resetModules();

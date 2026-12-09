@@ -27,22 +27,25 @@ function extractAntigravityCatalog(binaryPath: string): ExtractedCatalog {
     return emptyCatalog();
   }
 
-  const plain = stripAnsi(stdout);
+  return { models: parseAntigravityModels(stdout), aliases: {} };
+}
+
+// `agy models` prints `<id>\t<display name>` per line; older releases printed the display name alone.
+export function parseAntigravityModels(stdout: string): ModelInfo[] {
   const models: ModelInfo[] = [];
   const seen = new Set<string>();
 
-  for (const raw of plain.split('\n')) {
-    const name = raw.trim();
-    if (!name) continue;
-    if (!/^[A-Za-z0-9].*\([^)]+\)\s*$/.test(name)) continue;
-    if (seen.has(name)) continue;
-    seen.add(name);
-    models.push({
-      id: name,
-      displayName: name,
-      isDefault: models.length === 0,
-    });
+  for (const raw of stripAnsi(stdout).split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const tab = line.indexOf('\t');
+    const id = (tab === -1 ? line : line.slice(0, tab)).trim();
+    const displayName = (tab === -1 ? line : line.slice(tab + 1)).trim() || id;
+    if (tab === -1 && !/^[A-Za-z0-9].*\([^)]+\)\s*$/.test(line)) continue;
+    if (!/^[A-Za-z0-9]/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    models.push({ id, displayName, isDefault: models.length === 0 });
   }
 
-  return { models, aliases: {} };
+  return models;
 }
