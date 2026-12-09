@@ -1001,6 +1001,19 @@ async function dirtyTreeRefusal(
   return null;
 }
 
+function gitOperationInProgress(dir: string): 'rebase' | 'merge' | 'cherry-pick' | null {
+  let gitDir: string;
+  try {
+    gitDir = execFileSync('git', ['-C', dir, 'rev-parse', '--absolute-git-dir'], { encoding: 'utf-8' }).trim();
+  } catch {
+    return null;
+  }
+  if (fs.existsSync(path.join(gitDir, 'rebase-merge')) || fs.existsSync(path.join(gitDir, 'rebase-apply'))) return 'rebase';
+  if (fs.existsSync(path.join(gitDir, 'MERGE_HEAD'))) return 'merge';
+  if (fs.existsSync(path.join(gitDir, 'CHERRY_PICK_HEAD'))) return 'cherry-pick';
+  return null;
+}
+
 export async function syncRepoGit(
   dir: string,
   opts: { push: boolean },
@@ -1014,13 +1027,24 @@ export async function syncRepoGit(
 
     const branch = status.current || 'main';
     assertValidBranchName(branch);
+    const inProgress = gitOperationInProgress(dir);
+    if (inProgress) {
+      return {
+        success: false,
+        commit: '',
+        pushed: false,
+        error: `A ${inProgress} is in progress in ${dir}; finish or abort it first.`,
+      };
+    }
     await git.fetch('origin');
 
     if (status.isClean()) {
       try {
         await git.pull('origin', branch, { '--rebase': 'true' });
       } catch (err) {
-        // A background caller cannot resolve a conflict, so a rebase is never left in progress.
+        // Nothing was in progress before this pull, so a rebase now is this pull's own.
+        // A background caller cannot resolve a conflict, so it is undone, never left open.
+        if (gitOperationInProgress(dir) !== 'rebase') throw err;
         await git.raw(['rebase', '--abort']).catch(() => {});
         throw new Error(
           `Local and remote commits conflict, so the rebase was undone and nothing was lost: ${(err as Error).message}`,

@@ -145,6 +145,9 @@ async function syncRepoOnce(dir: string): Promise<void> {
   const alias = `sync-${path.basename(dir).replace(/[^\w.-]/g, '_')}`;
   if (!tryAcquireLock(alias)) return;
   try {
+    // Push only a branch that already tracks origin, never a local branch the remote lacks.
+    const upstream = await simpleGit(dir).raw(['rev-parse', '--abbrev-ref', '@{u}']).catch(() => '');
+    if (!upstream.trim()) return;
     for (let pass = 0; pass < SYNC_REPO_PASSES; pass++) {
       const result = await syncRepoGit(dir, { push: true });
       if (!result.success) break;
