@@ -455,7 +455,9 @@ export function registerVersionsCommands(program: Command): void {
 
         let installedAsVersion = version;
         const managed = isIsolated ? null : resolveManagedInstallation(agent);
-        const namesManagedLabel = version === MANAGED_INSTALLATION_LABEL || (managed !== null && version === managed.label);
+        // On a harness with no pinnable releases, the release it already runs names that installation too.
+        const namesManagedLabel = version === MANAGED_INSTALLATION_LABEL
+          || (managed !== null && (version === managed.label || (!supportsPinnedUpdate(agent) && version === managed.releaseVersion)));
         const addPlan = planManagedAdd({ explicitPin: spec.includes('@') && !namesManagedLabel, managedInstalled: managed !== null });
 
         if (addPlan === 'pin' && managed) {
@@ -526,6 +528,7 @@ export function registerVersionsCommands(program: Command): void {
           if (!result.success) {
             spinner.fail(`Failed to install ${agentLabel(agentConfig.id)}@${version}`);
             console.error(chalk.gray(redactSecrets(result.error || 'Unknown error')));
+            process.exitCode = 1;
             continue;
           }
           finalizeIsolatedInstall(agent, result.installedVersion || version);
@@ -543,6 +546,7 @@ export function registerVersionsCommands(program: Command): void {
           } catch (err) {
             spinner.fail(`Failed to install ${agentLabel(agentConfig.id)}@${installRelease}`);
             console.error(chalk.gray(redactSecrets((err as Error).message)));
+            process.exitCode = 1;
             continue;
           }
 

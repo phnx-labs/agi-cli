@@ -14,7 +14,7 @@ import { defaultPatterns, expandPatterns } from '../resource-patterns.js';
 import { resolveResource, listResources, isDirectoryDoc } from '../resources.js';
 import { activeRulesPreset, filterNamesForActiveResourceProfile } from '../resource-profiles.js';
 import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
-import { AGENTS, agentConfigDirName, agentResourceDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, findInPath, isSelfUpdatingAgent, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
+import { AGENTS, agentConfigDirName, agentResourceDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, isSelfUpdatingAgent, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
 import { getDefaultPermissionSet, applyPermissionsToVersion as applyPermsToVersion, discoverPermissionGroups, getTotalPermissionRuleCount, buildPermissionsFromGroups, CODEX_RULES_FILENAME, getActivePermissionPresetName, readPermissionPresetRecipe, PERMISSION_PRESET_ENV_VAR } from '../permissions.js';
 import { installMcpServers, parseMcpConfigForScan, isProjectMcpTrusted } from '../mcp.js';
 import { markdownToToml } from '../convert.js';
@@ -33,6 +33,7 @@ import {
   readInstallation,
   getBinaryPath,
   getCliVersionFromPath,
+  findInstallScriptBinary,
   getGlobalDefault,
   getIsolatedDefault,
   getLiveVersion,
@@ -1248,10 +1249,14 @@ export async function installVersion(
       }
 
       if (version === 'latest') {
-        let probed = await getCliVersionFromPath(agent);
+        const probeInstalled = async () => {
+          const binary = findInstallScriptBinary(agent);
+          return binary ? getCliVersionFromPath(agent, binary) : null;
+        };
+        let probed = await probeInstalled();
         for (let attempt = 0; !probed && attempt < 2; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 1000));
-          probed = await getCliVersionFromPath(agent);
+          probed = await probeInstalled();
         }
         if (!probed) {
           return {
@@ -1287,7 +1292,7 @@ export async function installVersion(
     }
 
     if (agent !== 'grok' && agent !== 'droid' && agent !== 'muse' && agent !== 'warp') {
-      const installedBinary = findInPath(agentConfig.cliCommand);
+      const installedBinary = findInstallScriptBinary(agent);
       if (installedBinary) {
         importInstallScriptBinary(
           { agentId: agent, npmPackage: agentConfig.npmPackage, cliCommand: agentConfig.cliCommand },

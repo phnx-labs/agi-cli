@@ -25,7 +25,7 @@ export interface ModelCatalog {
 
 const CACHE_PATH = getModelsCachePath();
 
-const CACHE_SCHEMA_VERSION = 4;
+const CACHE_SCHEMA_VERSION = 5;
 
 const EMPTY_CATALOG_RETRY_MS = 24 * 60 * 60 * 1000;
 

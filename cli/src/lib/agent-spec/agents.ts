@@ -65,6 +65,7 @@ function saveCliVersionCache(): void {
 
 interface NativeBinaryResolutionOptions {
   accept?: (candidate: string) => boolean;
+  extraDirs?: string[];
   shimsDir?: string;
   historyDir?: string;
 }
@@ -117,7 +118,7 @@ export function findInPath(command: string, options: NativeBinaryResolutionOptio
   const pathEnv = process.env.PATH || '';
   const pathExt = process.platform === 'win32' ? (process.env.PATHEXT || '').split(';') : [''];
   const shimsDir = options.shimsDir ?? getShimsDir();
-  for (const dir of pathEnv.split(path.delimiter)) {
+  for (const dir of [...pathEnv.split(path.delimiter), ...(options.extraDirs ?? [])]) {
     if (!dir) continue;
     if (path.resolve(dir) === path.resolve(shimsDir)) continue;
     for (const ext of pathExt) {
