@@ -18,7 +18,6 @@ import {
   isAccountSlotDir,
   missingSlotHint,
   resolveNativeSpawnHome,
-  symlinkAdoptedAccountError,
 } from './exec-account-home.js';
 
 const suffix = `t5-${Date.now()}`;
@@ -174,11 +173,8 @@ describe('resolveNativeSpawnHome', () => {
   });
 });
 
-describe('symlinkAdoptedAccountError', () => {
-  it('names the one-active-slot rule and the default command', () => {
-    expect(symlinkAdoptedAccountError('droid', 'work', 'personal')).toMatch(/one active account per device/);
-    expect(symlinkAdoptedAccountError('droid', 'work', 'personal')).toMatch(/accounts default droid work/);
-    expect(symlinkAdoptedAccountError('droid', 'work', undefined)).toMatch(/Set the default first/);
+describe('adoptedSymlinkMismatchError', () => {
+  it('names the home the adopted symlink does not point at', () => {
     expect(adoptedSymlinkMismatchError('droid', 'work', '/slot')).toMatch(/does not point at that account's home/);
   });
 });

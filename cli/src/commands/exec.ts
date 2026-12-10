@@ -2025,17 +2025,9 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 durableSlotEnv,
                 isSymlinkAdoptedHarness,
                 resolveNativeSpawnHome,
-                symlinkAdoptedAccountError,
               } = await import('../lib/exec-account-home.js');
               const { readMeta } = await import('../lib/state.js');
               const meta = readMeta();
-              if (isSymlinkAdoptedHarness(agent)) {
-                const defaultName = meta.accounts?.defaults?.[agent];
-                if (spawnAccount.name !== defaultName) {
-                  console.error(chalk.red(symlinkAdoptedAccountError(agent, spawnAccount.name, defaultName)));
-                  process.exit(1);
-                }
-              }
               try {
                 const resolved = await resolveNativeSpawnHome(agent, spawnAccount, meta);
                 if (isSymlinkAdoptedHarness(agent) && !adoptedConfigPointsAtHome(agent, resolved.execHome)) {

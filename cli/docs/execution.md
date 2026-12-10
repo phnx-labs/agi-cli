@@ -40,10 +40,11 @@ account (OpenRouter, an Anthropic or OpenAI API key, a gateway) bills per token,
 so rotation never picks it: it runs only when named with `--account`, a binding
 or `accounts default`. Harnesses that isolate by
 adopting `~/.<config>` (no slotEnv / no config-dir env) hold one active slot
-per device — `accounts default` repoints the symlink; a run of a non-default
-account fails loud, and after HOME resolution a default whose adopted symlink
-does not point at that account's home also fails loud rather than launching
-into the wrong config. Remote `--device` forwards `#name` unchanged; the peer
+per device. The adopted symlink is the authority: `accounts default` repoints
+it, and after HOME resolution a run of any account whose home the symlink does
+not name fails loud rather than launching into the wrong config. A recorded
+default is not required, so an account the symlink already names launches even
+when no default was ever set. Remote `--device` forwards `#name` unchanged; the peer
 resolves its own slot. Account, model, mode, project, resource snapshot, actor, and parent-session
 lineage are resolved before spawn. The launch identifier correlates hooks and
 remote boundaries even when the harness does not reveal its eventual conversation
