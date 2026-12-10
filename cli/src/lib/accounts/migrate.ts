@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { ALL_AGENT_IDS, credentialPresence, getAccountInfo, type AccountInfo } from '../agents.js';
+import { AGENTS, ALL_AGENT_IDS, credentialPresence, getAccountInfo, readAuthAccountIdentity, type AccountInfo } from '../agents.js';
 import { nativeAccountCapability, nativeIdentityKey } from '../account-capabilities.js';
 import {
   addNativeAccount,
@@ -27,8 +28,8 @@ import { removeVersionedAlias } from '../installations/shims.js';
 import { countSessionsWithFilePrefix, reindexMovedSessionPaths } from '../session/db.js';
 import { atomicWriteFileSync } from '../fs-atomic.js';
 import { getHistoryDir, readMeta, updateMeta } from '../state.js';
-import type { AgentId, DeviceAccountSlot } from '../types.js';
-import { recordSlot, slotDir } from './slots.js';
+import type { AgentId, DeviceAccountSlot, NativeAccountRecord } from '../types.js';
+import { readSlots, recordSlot, slotDir } from './slots.js';
 
 const ACCOUNT_MIGRATION_SCHEMA = 1;
 
@@ -759,4 +760,42 @@ export async function reportAccountSlotMigrationOnUpgrade(): Promise<void> {
     + `${summary}\n`
     + `Dry-run (this upgrade does not move anything). Apply with: agents accounts migrate --apply\n`,
   );
+}
+
+/**
+ * Antigravity identity used to be a hash of the refresh token, which Google rotates,
+ * so a registered row stopped matching its own slot's login and the catalog showed a
+ * second, token-less account. Identity is now the account email; this moves each
+ * antigravity row whose slot holds a login onto the key that login reads as today.
+ */
+export function rekeyAntigravitySlotIdentities(): number {
+  const meta = readMeta();
+  const slots = readSlots(meta);
+  const configRel = path.relative(os.homedir(), AGENTS.antigravity.configDir);
+  const rekeys = new Map<string, string>();
+  for (const row of listNativeAccounts(meta)) {
+    if (row.agent !== 'antigravity') continue;
+    const slot = slots[row.id];
+    if (!slot || !fs.existsSync(slot.slotDir)) continue;
+    const live = readAuthAccountIdentity('antigravity', path.join(slot.slotDir, configRel));
+    if (!live || live === row.identityKey) continue;
+    const taken = listNativeAccounts(meta).some((other) => other.id !== row.id && other.agent === 'antigravity' && other.identityKey === live);
+    if (taken) continue;
+    rekeys.set(row.id, live);
+  }
+  if (rekeys.size === 0) return 0;
+  updateMeta((current) => {
+    const rekey = <T extends Record<string, NativeAccountRecord> | undefined>(rows: T): T => {
+      if (!rows) return rows;
+      const next = { ...rows } as Record<string, NativeAccountRecord>;
+      for (const [id, key] of rekeys) if (next[id]) next[id] = { ...next[id]!, identityKey: key };
+      return next as T;
+    };
+    return {
+      ...current,
+      accounts: current.accounts ? { ...current.accounts, native: rekey(current.accounts.native) } : current.accounts,
+      deviceAccounts: current.deviceAccounts ? { ...current.deviceAccounts, native: rekey(current.deviceAccounts.native) } : current.deviceAccounts,
+    };
+  });
+  return rekeys.size;
 }

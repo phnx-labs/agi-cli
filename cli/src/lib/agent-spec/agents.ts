@@ -1154,6 +1154,9 @@ export function readAuthAccountIdentity(agent: AgentId, configDir: string): stri
         );
         const refreshToken = data?.token?.refresh_token;
         if (typeof refreshToken !== 'string' || !refreshToken) return null;
+        // Google rotates the opaque refresh token, so a hash of it is not a stable identity.
+        const email = normalizeIdentityPart(data?.id_token_email)?.toLowerCase() ?? null;
+        if (email) return buildIdentityKey(agent, [['email', email]]);
         const claims = decodeJwtPayload(refreshToken);
         const sub = normalizeIdentityPart(claims?.sub ?? claims?.user_id);
         const fallback = crypto.createHash('sha256').update(refreshToken).digest('hex').slice(0, 16);
@@ -1628,7 +1631,8 @@ export async function getAccountInfo(
           const data = JSON.parse(await fs.promises.readFile(tokenPath, 'utf-8'));
           if (typeof data?.token?.refresh_token === 'string' && data.token.refresh_token) {
             const identity = readAuthAccountIdentity('antigravity', path.dirname(tokenPath));
-            return { ...empty, signedIn: true, lastActive, accountKey: identity, usageKey: identity };
+            const email = normalizeIdentityPart(data?.id_token_email)?.toLowerCase() ?? null;
+            return { ...empty, email, signedIn: true, lastActive, accountKey: identity, usageKey: identity };
           }
         }
         if (await antigravityKeychainSignedIn()) {

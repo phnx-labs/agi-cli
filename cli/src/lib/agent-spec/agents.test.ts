@@ -572,6 +572,30 @@ describe('getAccountInfo — token-only agents (no local email)', () => {
     expect(info.usageKey).toBe(info.accountKey);
   });
 
+  it('keys Antigravity on the account email so a rotated refresh token keeps the identity', async () => {
+    const home = makeTempDir();
+    const dir = path.join(home, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(dir, { recursive: true });
+    const write = (refresh: string) => fs.writeFileSync(
+      path.join(dir, 'antigravity-oauth-token'),
+      JSON.stringify({
+        token: { access_token: 'ya29.x', refresh_token: refresh, token_type: 'Bearer' },
+        auth_method: 'consumer',
+        id_token_email: 'Person@Example.com',
+      }),
+      'utf-8'
+    );
+
+    write('1//first');
+    const before = await getAccountInfo('antigravity', home);
+    write('1//rotated');
+    const after = await getAccountInfo('antigravity', home);
+
+    expect(before.accountKey).toBe('antigravity:email=person@example.com');
+    expect(after.accountKey).toBe(before.accountKey);
+    expect(after.email).toBe('person@example.com');
+  });
+
   it('treats Antigravity as signed out when the token file is missing', async () => {
     const info = await getAccountInfo('antigravity', makeTempDir());
     expect(info.signedIn).toBe(false);

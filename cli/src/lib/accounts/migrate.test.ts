@@ -6,6 +6,7 @@ import {
   applyAccountMigration,
   formatMigrationPlan,
   planAccountMigration,
+  rekeyAntigravitySlotIdentities,
   type AccountMigrationPlan,
 } from './migrate.js';
 import {
@@ -18,7 +19,7 @@ import {
 } from '../installations/versions.js';
 import { getAccountInfo } from '../agents.js';
 import { getDB } from '../session/db.js';
-import { readSlots, slotDir } from './slots.js';
+import { readSlots, recordSlot, slotDir } from './slots.js';
 import { addNativeAccount, bindAccount, listNativeAccounts, removeAccount, unbindAccount } from '../account-registry.js';
 import { getHistoryDir, getVersionsDir, readMeta, updateMeta } from '../state.js';
 import { restoreVersion } from '../../commands/prune-trash.js';
@@ -502,5 +503,31 @@ describe('accounts migrate (PHNX-3940 T7)', () => {
       .rejects.toThrow(/Identity mismatch for claude@.*: home is '.*' but account row '.*' is 'claude:account=other:org=other'/);
     await expect(applyAccountMigration(['claude'], { isActive: async () => false }))
       .rejects.toThrow(/Identity mismatch/);
+  });
+});
+
+describe('rekeyAntigravitySlotIdentities', () => {
+  it('moves a row keyed on a rotated refresh-token hash onto its slot login, once', () => {
+    const name = `agy-${suffix}`;
+    const row = addNativeAccount(name, 'antigravity', 'antigravity:sub=0123456789abcdef', undefined, 'device');
+    const dir = slotDir('antigravity', row.id);
+    try {
+      const cfg = path.join(dir, '.gemini', 'antigravity-cli');
+      fs.mkdirSync(cfg, { recursive: true });
+      fs.writeFileSync(path.join(cfg, 'antigravity-oauth-token'), JSON.stringify({
+        token: { access_token: 'ya29.x', refresh_token: '1//rotated' },
+        id_token_email: `agy-${suffix}@example.com`,
+      }));
+      recordSlot(row.id, { accountId: row.id, slotDir: dir, authMode: 'per-device', verdict: 'unverified' });
+
+      expect(rekeyAntigravitySlotIdentities()).toBe(1);
+      const after = listNativeAccounts(readMeta()).find((r) => r.id === row.id);
+      expect(after?.identityKey).toBe(`antigravity:email=agy-${suffix}@example.com`);
+      expect(after?.name).toBe(name);
+      expect(rekeyAntigravitySlotIdentities()).toBe(0);
+    } finally {
+      try { removeAccount(`antigravity#${name}`); } catch {  }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
