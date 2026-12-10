@@ -555,6 +555,7 @@ export const AGENT_COMMANDS: Record<AgentId, AgentCommandTemplate> = {
     modeFlags: {
       plan: ['--mode', 'plan'],
       edit: ['--mode', 'accept-edits'],
+      auto: ['--mode', 'auto'],
       skip: ['--dangerously-skip-permissions'],
     },
     jsonFlags: ['--output-format', 'stream-json'],
