@@ -854,7 +854,7 @@ if (
 if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isReadOnlyUpdatePreview) {
   try {
     const sentinel = getMigratedSentinelPath();
-    const sentinelValue = 'v21';
+    const sentinelValue = 'v22';
     let needRun = true;
     try {
       if (fs.existsSync(sentinel) && fs.readFileSync(sentinel, 'utf-8').trim() === sentinelValue) {

@@ -44,7 +44,7 @@ const REAL_PATH = process.env.PATH || '';
 const SYSTEM_DIR = getAgentsDir();
 const LEGACY_SYSTEM_DIR = getLegacySystemAgentsDir();
 const MIGRATED_SENTINEL_FILE = getMigratedSentinelPath();
-const MIGRATION_SENTINEL_VALUE = 'v21';
+const MIGRATION_SENTINEL_VALUE = 'v22';
 
 describe('checkForUpdates — maybeWarnMultiInstall (index.ts:535-575): the PATH + known-install-root scan', () => {
   bench('resolveRunningPackageRoot(__dirname) — walks up from the module dir to the package.json naming this package (a few stat/read calls, bounded by nesting depth)', () => {
