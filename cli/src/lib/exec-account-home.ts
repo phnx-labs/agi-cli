@@ -56,7 +56,7 @@ export function missingSlotHint(agent: AgentId, name: string): string {
 }
 
 export function adoptedSymlinkMismatchError(agent: AgentId, name: string, execHome: string): string {
-  return `${agent} default is '${name}' but the adopted ~/.<config> does not point at that account's home (${execHome}). `
+  return `${agent} account '${name}' is not the login the adopted ~/.<config> points at, so it does not point at that account's home (${execHome}). `
     + `Switch with: agents accounts default ${agent} ${name}`;
 }
 
