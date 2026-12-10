@@ -530,4 +530,32 @@ describe('rekeyAntigravitySlotIdentities', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('rekeys only one of two rows whose slots hold the same login', () => {
+    const names = [`agy-a-${suffix}`, `agy-b-${suffix}`];
+    const dirs: string[] = [];
+    try {
+      names.forEach((name, i) => {
+        const row = addNativeAccount(name, 'antigravity', `antigravity:sub=${i}${'0'.repeat(15)}`, undefined, 'device');
+        const dir = slotDir('antigravity', row.id);
+        dirs.push(dir);
+        const cfg = path.join(dir, '.gemini', 'antigravity-cli');
+        fs.mkdirSync(cfg, { recursive: true });
+        fs.writeFileSync(path.join(cfg, 'antigravity-oauth-token'), JSON.stringify({
+          token: { access_token: 'ya29.x', refresh_token: `1//r${i}` },
+          id_token_email: `shared-${suffix}@example.com`,
+        }));
+        recordSlot(row.id, { accountId: row.id, slotDir: dir, authMode: 'per-device', verdict: 'unverified' });
+      });
+
+      expect(rekeyAntigravitySlotIdentities()).toBe(1);
+      const keys = listNativeAccounts(readMeta())
+        .filter((r) => names.includes(r.name))
+        .map((r) => r.identityKey);
+      expect(keys.filter((k) => k === `antigravity:email=shared-${suffix}@example.com`)).toHaveLength(1);
+    } finally {
+      for (const name of names) { try { removeAccount(`antigravity#${name}`); } catch {  } }
+      for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
