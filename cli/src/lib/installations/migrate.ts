@@ -415,7 +415,7 @@ function migratePermissionSetsToPresets(): void {
   }
 }
 
-function repairAgentConfigSymlinks(): void {
+export function repairAgentConfigSymlinks(): void {
   const defaults: Array<{ agent: string; version: string }> = [];
   const seen = new Set<string>();
   const collectJsonPins = (file: string): void => {
@@ -456,6 +456,7 @@ function repairAgentConfigSymlinks(): void {
       try { current = fs.readlinkSync(symlinkPath); } catch { continue; }
       const resolved = path.resolve(path.dirname(symlinkPath), current);
       if (resolved === path.resolve(userTarget)) continue;
+      if (resolved.startsWith(path.join(HISTORY_DIR, 'accounts') + path.sep)) continue;
       try {
         fs.unlinkSync(symlinkPath);
         createLink(userTarget, symlinkPath);

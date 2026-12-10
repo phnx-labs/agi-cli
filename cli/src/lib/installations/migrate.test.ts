@@ -4,7 +4,7 @@ import * as path from 'path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { fileURLToPath } from 'url';
 
-import { detrackUserChangelog, migrateCliDirToClis, migrateExtrasExtrasToAgentsExtras, migrateKimiSubagentsToMarkdown, migrateMachineLocalBrowserProfileOutOfCentral, migrateMenubarSentinelToConfig, repairSelfReferentialBinShims, seedActiveCursorLoginPerVersion } from './migrate.js';
+import { detrackUserChangelog, migrateCliDirToClis, migrateExtrasExtrasToAgentsExtras, migrateKimiSubagentsToMarkdown, migrateMachineLocalBrowserProfileOutOfCentral, migrateMenubarSentinelToConfig, repairAgentConfigSymlinks, repairSelfReferentialBinShims, seedActiveCursorLoginPerVersion } from './migrate.js';
 import { execFileSync } from 'child_process';
 import { toPosix } from '../platform/index.js';
 import * as yaml from 'yaml';
@@ -729,5 +729,43 @@ describe('detrackUserChangelog', () => {
     const plain = path.join(makeTempHistoryDir(), '.agents');
     fs.mkdirSync(plain, { recursive: true });
     expect(() => detrackUserChangelog(plain)).not.toThrow();
+  });
+});
+
+describe('repairAgentConfigSymlinks', () => {
+  it('repoints a stale version link to the pinned home but leaves an account-slot link alone', async () => {
+    const { machineId } = await import('../machine-id.js');
+    const home = process.env.HOME!;
+    const history = path.join(home, '.agents', '.history');
+    const rel = path.join('.gemini', 'antigravity-cli');
+    const pinned = path.join(history, 'versions', 'antigravity', '9.9.9-pin', 'home', rel);
+    const stale = path.join(history, 'versions', 'antigravity', '9.9.8-old', 'home', rel);
+    const slot = path.join(history, 'accounts', 'antigravity', 'acct-repair-test', rel);
+    const link = path.join(home, rel);
+    const pins = path.join(history, 'devices', `pins-${machineId()}.json`);
+    const pinsBefore = fs.existsSync(pins) ? fs.readFileSync(pins, 'utf-8') : null;
+    const linkBefore = fs.existsSync(link) || (() => { try { fs.lstatSync(link); return true; } catch { return false; } })()
+      ? fs.readlinkSync(link) : null;
+    try {
+      for (const dir of [pinned, stale, slot]) fs.mkdirSync(dir, { recursive: true });
+      fs.mkdirSync(path.dirname(pins), { recursive: true });
+      fs.writeFileSync(pins, JSON.stringify({ agents: { antigravity: '9.9.9-pin' } }));
+      fs.mkdirSync(path.dirname(link), { recursive: true });
+
+      try { fs.unlinkSync(link); } catch {  }
+      fs.symlinkSync(stale, link);
+      repairAgentConfigSymlinks();
+      expect(path.resolve(path.dirname(link), fs.readlinkSync(link))).toBe(pinned);
+
+      fs.unlinkSync(link);
+      fs.symlinkSync(slot, link);
+      repairAgentConfigSymlinks();
+      expect(path.resolve(path.dirname(link), fs.readlinkSync(link))).toBe(slot);
+    } finally {
+      try { fs.unlinkSync(link); } catch {  }
+      if (linkBefore) fs.symlinkSync(linkBefore, link);
+      if (pinsBefore === null) fs.rmSync(pins, { force: true }); else fs.writeFileSync(pins, pinsBefore);
+      for (const dir of [pinned, stale, slot]) fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
