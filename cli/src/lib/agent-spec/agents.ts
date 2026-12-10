@@ -493,7 +493,7 @@ export const AGENTS: Record<AgentId, AgentRegistryConfig> = {
     variableSyntax: '{{args}}',
     supportsHooks: true,
     cloudProvider: 'antigravity',
-    capabilities: { hooks: true, mcp: true, mcpHttp: true, mcpHeaders: true, allowlist: true, ask: true, skills: true, commands: false, plugins: true, subagents: { since: '1.0.16' }, rules: { file: 'AGENTS.md' }, memory: false, modes: ['plan', 'edit', 'skip'], rulesImports: false, interactiveRepl: true },
+    capabilities: { hooks: true, mcp: true, mcpHttp: true, mcpHeaders: true, allowlist: true, ask: true, skills: true, commands: false, plugins: true, subagents: { since: '1.0.16' }, rules: { file: 'AGENTS.md' }, memory: false, modes: ['plan', 'edit', 'auto', 'skip'], rulesImports: false, interactiveRepl: true },
   },
   grok: {
     id: 'grok',
