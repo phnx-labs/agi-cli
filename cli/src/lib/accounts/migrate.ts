@@ -28,7 +28,7 @@ import { removeVersionedAlias } from '../installations/shims.js';
 import { countSessionsWithFilePrefix, reindexMovedSessionPaths } from '../session/db.js';
 import { atomicWriteFileSync } from '../fs-atomic.js';
 import { getHistoryDir, readMeta, updateMeta } from '../state.js';
-import type { AgentId, DeviceAccountSlot, NativeAccountRecord } from '../types.js';
+import type { AgentId, DeviceAccountSlot } from '../types.js';
 import { readSlots, recordSlot, slotDir } from './slots.js';
 
 const ACCOUNT_MIGRATION_SCHEMA = 1;
@@ -766,30 +766,22 @@ export function rekeyAntigravitySlotIdentities(): number {
   const meta = readMeta();
   const slots = readSlots(meta);
   const configRel = path.relative(os.homedir(), AGENTS.antigravity.configDir);
+  const rows = listNativeAccounts(meta).filter((row) => row.agent === 'antigravity');
+  const claimed = new Set(rows.map((row) => row.identityKey));
   const rekeys = new Map<string, string>();
-  for (const row of listNativeAccounts(meta)) {
-    if (row.agent !== 'antigravity') continue;
+  for (const row of rows) {
     const slot = slots[row.id];
     if (!slot || !fs.existsSync(slot.slotDir)) continue;
     const live = readAuthAccountIdentity('antigravity', path.join(slot.slotDir, configRel));
-    if (!live || live === row.identityKey) continue;
-    const taken = listNativeAccounts(meta).some((other) => other.id !== row.id && other.agent === 'antigravity' && other.identityKey === live);
-    if (taken) continue;
+    if (!live || claimed.has(live)) continue;
+    claimed.add(live);
     rekeys.set(row.id, live);
   }
   if (rekeys.size === 0) return 0;
   updateMeta((current) => {
-    const rekey = <T extends Record<string, NativeAccountRecord> | undefined>(rows: T): T => {
-      if (!rows) return rows;
-      const next = { ...rows } as Record<string, NativeAccountRecord>;
-      for (const [id, key] of rekeys) if (next[id]) next[id] = { ...next[id]!, identityKey: key };
-      return next as T;
-    };
-    return {
-      ...current,
-      accounts: current.accounts ? { ...current.accounts, native: rekey(current.accounts.native) } : current.accounts,
-      deviceAccounts: current.deviceAccounts ? { ...current.deviceAccounts, native: rekey(current.deviceAccounts.native) } : current.deviceAccounts,
-    };
+    const native = { ...current.deviceAccounts?.native };
+    for (const [id, key] of rekeys) if (native[id]) native[id] = { ...native[id]!, identityKey: key };
+    return { ...current, deviceAccounts: { ...current.deviceAccounts, native } };
   });
   return rekeys.size;
 }
