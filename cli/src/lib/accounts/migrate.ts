@@ -762,12 +762,6 @@ export async function reportAccountSlotMigrationOnUpgrade(): Promise<void> {
   );
 }
 
-/**
- * Antigravity identity used to be a hash of the refresh token, which Google rotates,
- * so a registered row stopped matching its own slot's login and the catalog showed a
- * second, token-less account. Identity is now the account email; this moves each
- * antigravity row whose slot holds a login onto the key that login reads as today.
- */
 export function rekeyAntigravitySlotIdentities(): number {
   const meta = readMeta();
   const slots = readSlots(meta);
