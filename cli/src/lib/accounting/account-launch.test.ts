@@ -99,3 +99,54 @@ describe('resolveLocalAccountLaunch', () => {
     expect(resolved.account).toMatchObject({ id: 'acct-work', name: 'work' });
   });
 });
+
+describe('resolveLocalAccountLaunch for a symlink-adopted harness', () => {
+  const prevRealHome = process.env.AGENTS_REAL_HOME;
+
+  afterEach(() => {
+    if (prevRealHome === undefined) delete process.env.AGENTS_REAL_HOME;
+    else process.env.AGENTS_REAL_HOME = prevRealHome;
+  });
+
+  function adoptedSetup(): { root: string; slotDir: string; configPath: string; candidate: RotateCandidate; meta: Pick<Meta, 'accounts' | 'deviceAccounts'> } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'account-launch-adopted-'));
+    roots.push(root);
+    process.env.AGENTS_REAL_HOME = root;
+    const slotDir = path.join(root, 'slots', 'acct-agy');
+    fs.mkdirSync(path.join(slotDir, '.gemini', 'antigravity-cli'), { recursive: true });
+    const configPath = path.join(root, '.gemini', 'antigravity-cli');
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    const candidate: RotateCandidate = { ...slotCandidate('account', 'acct-agy', 'agy', slotDir), agent: 'antigravity' };
+    const meta: Pick<Meta, 'accounts' | 'deviceAccounts'> = {
+      accounts: {
+        native: {
+          'acct-agy': { id: 'acct-agy', name: 'account', agent: 'antigravity', identityKey: 'antigravity:sub=stale', scope: 'device' },
+        },
+      },
+      deviceAccounts: {
+        slots: { 'acct-agy': { accountId: 'acct-agy', slotDir, authMode: 'per-device', verdict: 'unverified' } },
+      },
+    };
+    return { root, slotDir, configPath, candidate, meta };
+  }
+
+  it('launches the account the adopted symlink names even when no default is recorded', async () => {
+    const { slotDir, configPath, candidate, meta } = adoptedSetup();
+    fs.symlinkSync(path.join(slotDir, '.gemini', 'antigravity-cli'), configPath);
+
+    const resolved = await resolveLocalAccountLaunch({ agent: 'antigravity', executableVersion: 'agy', candidate, meta });
+
+    expect(resolved.execHome).toBe(slotDir);
+    expect(resolved.account).toMatchObject({ id: 'acct-agy', name: 'account' });
+  });
+
+  it('refuses an account the adopted symlink does not name', async () => {
+    const { root, configPath, candidate, meta } = adoptedSetup();
+    const other = path.join(root, 'other-login', '.gemini', 'antigravity-cli');
+    fs.mkdirSync(other, { recursive: true });
+    fs.symlinkSync(other, configPath);
+
+    await expect(resolveLocalAccountLaunch({ agent: 'antigravity', executableVersion: 'agy', candidate, meta }))
+      .rejects.toThrow(/does not point at that account's home/);
+  });
+});

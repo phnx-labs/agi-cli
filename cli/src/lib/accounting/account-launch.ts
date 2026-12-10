@@ -15,7 +15,6 @@ import {
   durableSlotEnv,
   isSymlinkAdoptedHarness,
   resolveNativeSpawnHome,
-  symlinkAdoptedAccountError,
 } from '../exec-account-home.js';
 import { getVersionHomePath } from '../installations/versions.js';
 import { readMeta } from '../state.js';
@@ -148,12 +147,6 @@ export async function resolveLocalAccountLaunch(
     };
   }
 
-  if (isSymlinkAdoptedHarness(options.agent)) {
-    const defaultName = meta.accounts?.defaults?.[options.agent];
-    if (spawnAccount.name !== defaultName) {
-      throw new Error(symlinkAdoptedAccountError(options.agent, spawnAccount.name, defaultName));
-    }
-  }
   const home = await resolveNativeSpawnHome(options.agent, spawnAccount, meta);
   if (isSymlinkAdoptedHarness(options.agent)
       && !adoptedConfigPointsAtHome(options.agent, home.execHome)) {

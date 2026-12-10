@@ -55,16 +55,6 @@ export function missingSlotHint(agent: AgentId, name: string): string {
   return `${agent}#${name} has no slot on this device. Sign in with: agents accounts login ${agent}#${name}`;
 }
 
-export function symlinkAdoptedAccountError(agent: AgentId, name: string, defaultName: string | undefined): string {
-  if (!defaultName) {
-    return `${agent} holds one active account per device (adopted ~/.<config> symlink). `
-      + `Set the default first: agents accounts default ${agent} ${name}`;
-  }
-  return `${agent} holds one active account per device (adopted ~/.<config> symlink). `
-    + `'${name}' is not the default ('${defaultName}'). `
-    + `Switch with: agents accounts default ${agent} ${name}`;
-}
-
 export function adoptedSymlinkMismatchError(agent: AgentId, name: string, execHome: string): string {
   return `${agent} default is '${name}' but the adopted ~/.<config> does not point at that account's home (${execHome}). `
     + `Switch with: agents accounts default ${agent} ${name}`;
