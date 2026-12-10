@@ -744,8 +744,8 @@ describe('repairAgentConfigSymlinks', () => {
     const link = path.join(home, rel);
     const pins = path.join(history, 'devices', `pins-${machineId()}.json`);
     const pinsBefore = fs.existsSync(pins) ? fs.readFileSync(pins, 'utf-8') : null;
-    const linkBefore = fs.existsSync(link) || (() => { try { fs.lstatSync(link); return true; } catch { return false; } })()
-      ? fs.readlinkSync(link) : null;
+    let linkBefore: string | null = null;
+    try { linkBefore = fs.readlinkSync(link); } catch {  }
     try {
       for (const dir of [pinned, stale, slot]) fs.mkdirSync(dir, { recursive: true });
       fs.mkdirSync(path.dirname(pins), { recursive: true });
@@ -761,6 +761,10 @@ describe('repairAgentConfigSymlinks', () => {
       fs.symlinkSync(slot, link);
       repairAgentConfigSymlinks();
       expect(path.resolve(path.dirname(link), fs.readlinkSync(link))).toBe(slot);
+
+      fs.rmSync(slot, { recursive: true, force: true });
+      repairAgentConfigSymlinks();
+      expect(path.resolve(path.dirname(link), fs.readlinkSync(link))).toBe(pinned);
     } finally {
       try { fs.unlinkSync(link); } catch {  }
       if (linkBefore) fs.symlinkSync(linkBefore, link);
