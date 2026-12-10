@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.86
+
+- **Antigravity and Droid launch the account their adopted login names (PHNX-4750).**
+  A run no longer fails with "Set the default first" when the adopted
+  `~/.<config>` symlink already points at the chosen account's slot but no default
+  was ever recorded; that guard turned every `agents run antigravity` on a worker
+  into an immediate exit. The symlink check still refuses an account it does not
+  name. Source: `cli/src/lib/accounting/account-launch.ts`, `cli/src/commands/exec.ts`.
+
 ## 1.23.85
 
 - **`agents.yaml` changes reach your other machines in seconds instead of forking per machine.** The CLI commits `agents.yaml` in `~/.agents` on every settings write (an account pause, a menu-bar tab, a hook), but nothing pushed those commits, so each machine grew its own history of the file and every later merge conflicted: one box was 1,581 commits ahead and 13,779 behind, another 2 ahead and 28 behind. Now that commit spawns one detached sync, which rebases onto origin, pushes, and exits. The command that wrote the setting does not wait (19 ms for the commit; the push landed about 2 s later in a two-clone test). Nothing watches or polls the repo. A machine with uncommitted tracked edits, or a real conflict, keeps its commits and shows ahead/behind in `agents doctor`. `syncRepoGit` now undoes a conflicting rebase instead of leaving it in progress, which also protects `agents sync`. Turn it off with `AGENTS_NO_AUTOPULL=1`. Source: `cli/src/lib/state.ts`, `cli/src/lib/auto-pull.ts`, `cli/src/lib/auto-pull-worker.ts`, `cli/src/lib/git.ts`.
