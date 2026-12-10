@@ -456,7 +456,7 @@ export function repairAgentConfigSymlinks(): void {
       try { current = fs.readlinkSync(symlinkPath); } catch { continue; }
       const resolved = path.resolve(path.dirname(symlinkPath), current);
       if (resolved === path.resolve(userTarget)) continue;
-      if (resolved.startsWith(path.join(HISTORY_DIR, 'accounts') + path.sep)) continue;
+      if (resolved.startsWith(path.join(HISTORY_DIR, 'accounts') + path.sep) && fs.existsSync(resolved)) continue;
       try {
         fs.unlinkSync(symlinkPath);
         createLink(userTarget, symlinkPath);
