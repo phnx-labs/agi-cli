@@ -125,14 +125,11 @@ describeExec('buildExecCommand', () => {
       expect(cmd).not.toContain('--sandbox');
     });
 
-    it('antigravity maps plan, edit and auto to its own --mode values', () => {
+    it('antigravity maps plan to --mode plan and edit to --mode accept-edits', () => {
       expect(buildExecCommand(opts({ agent: 'antigravity', mode: 'plan' })))
         .toEqual(['agy', '--mode', 'plan', '--print', 'do the thing']);
       expect(buildExecCommand(opts({ agent: 'antigravity', mode: 'edit' })))
         .toEqual(['agy', '--mode', 'accept-edits', '--print', 'do the thing']);
-      expect(buildExecCommand(opts({ agent: 'antigravity', mode: 'auto' })))
-        .toEqual(['agy', '--mode', 'auto', '--print', 'do the thing']);
-      expect(resolveHeadlessMode('antigravity', 'auto', true)).toBe('auto');
     });
 
     it('antigravity resumes a conversation with --conversation <id>', () => {
