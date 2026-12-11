@@ -1603,6 +1603,108 @@ function openCodeSessionStamp(
   return { fileMtimeMs: known.length === 0 ? 0 : Math.floor(Math.max(...known)), fileSize: size };
 }
 
+const OPENCODE_TOKEN_STATS = `
+          SUM(CASE WHEN json_valid(data) THEN
+            COALESCE(json_extract(data, '$.tokens.input'), 0) +
+            COALESCE(json_extract(data, '$.tokens.output'), 0) +
+            COALESCE(json_extract(data, '$.tokens.reasoning'), 0) +
+            COALESCE(json_extract(data, '$.tokens.cache.read'), 0) +
+            COALESCE(json_extract(data, '$.tokens.cache.write'), 0)
+          ELSE 0 END) AS token_count,
+          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.output'), 0) ELSE 0 END) AS output_tokens,
+          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.input'), 0) ELSE 0 END) AS input_tokens,
+          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.cache.read'), 0) ELSE 0 END) AS cache_read_tokens,
+          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.cache.write'), 0) ELSE 0 END) AS cache_write_tokens,
+          MAX(CASE WHEN json_valid(data) AND json_type(data, '$.tokens') IS NOT NULL THEN 1 ELSE 0 END) AS has_token_data`;
+
+const OPENCODE_SESSION_COLUMNS = `
+        COALESCE(stats.message_count, 0) AS message_count,
+        COALESCE(stats.last_message_at, 0) AS last_message_at,
+        COALESCE(stats.message_bytes, 0) AS message_bytes,
+        COALESCE(parts.last_part_at, 0) AS last_part_at,
+        COALESCE(parts.part_bytes, 0) AS part_bytes,
+        COALESCE(parts.tool_call_count, 0) AS tool_call_count,
+        stats.token_count AS token_count,
+        stats.output_tokens AS output_tokens,
+        stats.input_tokens AS input_tokens,
+        stats.cache_read_tokens AS cache_read_tokens,
+        stats.cache_write_tokens AS cache_write_tokens,
+        COALESCE(stats.has_token_data, 0) AS has_token_data`;
+
+// OpenCode 2.x stores sessions in session_v2 / session_message / session_part. A DB
+// that 1.x created keeps its session / message / part tables beside them, and 1.19+
+// mirrors those sessions into session_v2, so v2 rows win and v1 rows fill the rest.
+function openCodeV2SessionQuery(extractorUpgrade: boolean): string {
+  return `
+      SELECT
+        s.id AS id, 'v2' AS schema, s.title AS title, s.directory AS directory, s.version AS version,
+        s.cost AS cost, s.model AS model, s.time_created AS time_created, s.time_updated AS time_updated,
+        ${OPENCODE_SESSION_COLUMNS}
+      FROM session_v2 s
+      LEFT JOIN (
+        SELECT
+          session_id,
+          MAX(time_created) AS last_part_at,
+          SUM(LENGTH(CAST(data AS BLOB))) AS part_bytes,
+          SUM(CASE WHEN type = 'tool' THEN 1 ELSE 0 END) AS tool_call_count
+        FROM session_part
+        GROUP BY session_id
+      ) parts ON parts.session_id = s.id
+      LEFT JOIN (
+        SELECT
+          session_id,
+          SUM(CASE WHEN type IN ('user', 'assistant') THEN 1 ELSE 0 END) AS message_count,
+          MAX(time_created) AS last_message_at,
+          SUM(LENGTH(CAST(data AS BLOB))) AS message_bytes,
+          ${OPENCODE_TOKEN_STATS}
+        FROM session_message
+        GROUP BY session_id
+      ) stats ON stats.session_id = s.id
+      WHERE s.parent_id IS NULL
+      ORDER BY time_created DESC
+      ${extractorUpgrade ? '' : 'LIMIT 1000'};
+    `.replace(/\n/g, ' ');
+}
+
+function openCodeV1SessionQuery(db: Database.Database, hasV2: boolean, extractorUpgrade: boolean): string {
+  const sessionCols = new Set(
+    (db.prepare('PRAGMA table_info(session);').all() as Array<{ name?: unknown }>)
+      .map(c => (typeof c.name === 'string' ? c.name : '')),
+  );
+  const costExpr = sessionCols.has('cost') ? 's.cost' : 'NULL';
+  const modelExpr = sessionCols.has('model') ? 's.model' : 'NULL';
+  return `
+      SELECT
+        s.id AS id, 'v1' AS schema, s.title AS title, s.directory AS directory, s.version AS version,
+        ${costExpr} AS cost, ${modelExpr} AS model, s.time_created AS time_created, s.time_updated AS time_updated,
+        ${OPENCODE_SESSION_COLUMNS}
+      FROM session s
+      LEFT JOIN (
+        SELECT
+          session_id,
+          MAX(time_created) AS last_part_at,
+          SUM(LENGTH(CAST(data AS BLOB))) AS part_bytes,
+          SUM(CASE WHEN json_valid(data) AND json_extract(data, '$.type') = 'tool' THEN 1 ELSE 0 END) AS tool_call_count
+        FROM part
+        GROUP BY session_id
+      ) parts ON parts.session_id = s.id
+      LEFT JOIN (
+        SELECT
+          session_id,
+          COUNT(*) AS message_count,
+          MAX(time_created) AS last_message_at,
+          SUM(LENGTH(CAST(data AS BLOB))) AS message_bytes,
+          ${OPENCODE_TOKEN_STATS}
+        FROM message
+        GROUP BY session_id
+      ) stats ON stats.session_id = s.id
+      WHERE s.parent_id IS NULL
+        ${hasV2 ? 'AND s.id NOT IN (SELECT id FROM session_v2)' : ''}
+      ORDER BY time_created DESC
+      ${extractorUpgrade ? '' : 'LIMIT 1000'};
+    `.replace(/\n/g, ' ');
+}
+
 async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): Promise<void> {
   if (!fs.existsSync(OPENCODE_DB)) return;
 
@@ -1629,73 +1731,19 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
   let db: Database.Database | undefined;
   try {
     db = new Database(OPENCODE_DB);
-    const sessionCols = new Set(
-      (db.prepare('PRAGMA table_info(session);').all() as Array<{ name?: unknown }>)
-        .map(c => (typeof c.name === 'string' ? c.name : '')),
+    const tables = new Set(
+      (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table';`).all() as Array<{ name?: unknown }>)
+        .map(t => (typeof t.name === 'string' ? t.name : '')),
     );
-    const costExpr = sessionCols.has('cost') ? 's.cost' : 'NULL';
-    const modelExpr = sessionCols.has('model') ? 's.model' : 'NULL';
-    const query = `
-      SELECT
-        s.id AS id,
-        s.title AS title,
-        s.directory AS directory,
-        s.version AS version,
-        ${costExpr} AS cost,
-        ${modelExpr} AS model,
-        s.time_created AS time_created,
-        s.time_updated AS time_updated,
-        COALESCE(stats.message_count, 0) AS message_count,
-        COALESCE(stats.last_message_at, 0) AS last_message_at,
-        COALESCE(stats.message_bytes, 0) AS message_bytes,
-        COALESCE(parts.last_part_at, 0) AS last_part_at,
-        COALESCE(parts.part_bytes, 0) AS part_bytes,
-        COALESCE(parts.tool_call_count, 0) AS tool_call_count,
-        stats.token_count AS token_count,
-        stats.output_tokens AS output_tokens,
-        stats.input_tokens AS input_tokens,
-        stats.cache_read_tokens AS cache_read_tokens,
-        stats.cache_write_tokens AS cache_write_tokens,
-        COALESCE(stats.has_token_data, 0) AS has_token_data
-      FROM session s
-      LEFT JOIN (
-        SELECT
-          session_id,
-          MAX(time_created) AS last_part_at,
-          SUM(LENGTH(CAST(data AS BLOB))) AS part_bytes,
-          SUM(CASE WHEN json_valid(data) AND json_extract(data, '$.type') = 'tool' THEN 1 ELSE 0 END) AS tool_call_count
-        FROM part
-        GROUP BY session_id
-      ) parts ON parts.session_id = s.id
-      LEFT JOIN (
-        SELECT
-          session_id,
-          COUNT(*) AS message_count,
-          MAX(time_created) AS last_message_at,
-          SUM(LENGTH(CAST(data AS BLOB))) AS message_bytes,
-          SUM(CASE WHEN json_valid(data) THEN
-            COALESCE(json_extract(data, '$.tokens.input'), 0) +
-            COALESCE(json_extract(data, '$.tokens.output'), 0) +
-            COALESCE(json_extract(data, '$.tokens.reasoning'), 0) +
-            COALESCE(json_extract(data, '$.tokens.cache.read'), 0) +
-            COALESCE(json_extract(data, '$.tokens.cache.write'), 0)
-          ELSE 0 END) AS token_count,
-          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.output'), 0) ELSE 0 END) AS output_tokens,
-          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.input'), 0) ELSE 0 END) AS input_tokens,
-          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.cache.read'), 0) ELSE 0 END) AS cache_read_tokens,
-          SUM(CASE WHEN json_valid(data) THEN COALESCE(json_extract(data, '$.tokens.cache.write'), 0) ELSE 0 END) AS cache_write_tokens,
-          MAX(CASE WHEN json_valid(data) AND json_type(data, '$.tokens') IS NOT NULL THEN 1 ELSE 0 END) AS has_token_data
-        FROM message
-        GROUP BY session_id
-      ) stats ON stats.session_id = s.id
-      WHERE s.parent_id IS NULL
-      ORDER BY time_created DESC
-      ${extractorUpgrade ? '' : 'LIMIT 1000'};
-    `.replace(/\n/g, ' ');
+    const queries = [
+      ...(tables.has('session_v2') ? [openCodeV2SessionQuery(extractorUpgrade)] : []),
+      ...(tables.has('session') ? [openCodeV1SessionQuery(db, tables.has('session_v2'), extractorUpgrade)] : []),
+    ];
 
     const account = getOpenCodeAccount();
-    const rows = db.prepare(query).all() as Array<{
+    const rows = queries.flatMap(query => db!.prepare(query).all()) as Array<{
       id: unknown;
+      schema: unknown;
       title: unknown;
       directory: unknown;
       version: unknown;
@@ -1748,23 +1796,33 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
         || prevStamp.extractorVersion !== CONTENT_INDEX_VERSION;
     });
 
-    const firstUserStmt = db.prepare(`
-      SELECT json_extract(p.data, '$.text') AS text
-      FROM part p
-      WHERE p.message_id = (
-        SELECT m.id FROM message m
-        WHERE m.session_id = ?
-          AND json_valid(m.data) AND json_extract(m.data, '$.role') = 'user'
-        ORDER BY m.time_created ASC
+    const firstUserStmts = {
+      v2: tables.has('session_v2') ? db.prepare(`
+        SELECT json_extract(m.data, '$.text') AS text
+        FROM session_message m
+        WHERE m.session_id = ? AND m.type = 'user' AND json_valid(m.data)
+        ORDER BY m.seq ASC
         LIMIT 1
-      )
-      AND json_valid(p.data) AND json_extract(p.data, '$.type') = 'text'
-      ORDER BY p.time_created ASC
-    `);
+      `) : undefined,
+      v1: tables.has('session') ? db.prepare(`
+        SELECT json_extract(p.data, '$.text') AS text
+        FROM part p
+        WHERE p.message_id = (
+          SELECT m.id FROM message m
+          WHERE m.session_id = ?
+            AND json_valid(m.data) AND json_extract(m.data, '$.role') = 'user'
+          ORDER BY m.time_created ASC
+          LIMIT 1
+        )
+        AND json_valid(p.data) AND json_extract(p.data, '$.type') = 'text'
+        ORDER BY p.time_created ASC
+      `) : undefined,
+    };
 
     const entries: ScanEntry[] = [];
     for (const { row, id, filePath, scan } of changed) {
       const title = typeof row.title === 'string' ? row.title : '';
+      const firstUserStmt = row.schema === 'v2' ? firstUserStmts.v2! : firstUserStmts.v1!;
       const firstUserMessage = (firstUserStmt.all(id) as Array<{ text: unknown }>)
         .map((part) => (typeof part.text === 'string' ? part.text : ''))
         .join('')
