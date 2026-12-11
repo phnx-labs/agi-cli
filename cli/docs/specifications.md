@@ -668,12 +668,15 @@ SSH access (§7); rendering sessions that no harness produced.
   the record only says "this session was detached"; `background` vs `parked` is
   decided live from the recorded pid + start-time fingerprint
   (`lib/session/detached.ts:61-74,101-105`; test `detached.test.ts:75-109,160-181`). Detaching a session
-  that has finished its turn (status not `running`/`queued`/`input_required`)
-  MUST park it without a headless run, since a nudge would only make it repeat
-  itself (`hasWorkToContinue`, `commands/detach-core.ts`). A parked session
+  that has finished its turn (status `idle` and its last meaningful transcript
+  event is its own reply, `turnEnded`) MUST park it without a headless run,
+  since a nudge would only make it repeat itself; a quiet or unknown session
+  MUST still continue headless (`finishedTurn`, `commands/detach-core.ts`). The
+  record MUST be written before the terminal is stopped. A parked session
   MUST keep `presence: parked` on its previous (history) row, so a consumer can
-  keep its card until it is resumed, and a live row for a parked session means a
-  new process resumed it: it MUST read `attached` and its record MUST be cleared
+  keep its card until it is resumed, and a live row for a parked session whose
+  process started after the detach means it was resumed: it MUST read
+  `attached` and its record MUST be cleared
   (`foldPresence`, `lib/session/active.ts`; tests `previous-rows.test.ts`,
   `detached.test.ts`, `detach.test.ts`).
 - **SES-20 (MUST).** `agents ps migrate` MUST NOT kill the source before the transcript is
