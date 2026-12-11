@@ -1,3 +1,4 @@
+import { machineId } from '../lib/machine-id.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
 import { runFork, type ForkDeps } from './fork.js';
@@ -55,24 +56,28 @@ describe('agents sessions fork (recap-seeded sibling)', () => {
     expect(args).not.toContain('--cwd');
   });
 
-  it('starts the sibling in the source cwd only on the machine that holds the source', async () => {
+  it('starts the sibling in the source cwd, and reads the source without --host, only on the machine that holds it', async () => {
     const remote = { id: '11111111-aaaa-3333-4444-555555555555', shortId: '11111111', agent: 'claude', cwd: '/home/u/prix', machine: 'yosemite-m5', label: 'x' };
     const onDevice = fakeDeps({ stdout: previewJson(remote, null) });
     await runFork(remote.id, { device: 'yosemite-m5' }, onDevice.deps);
     expect(onDevice.launched[0][onDevice.launched[0].indexOf('--cwd') + 1]).toBe('/home/u/prix');
+    expect(onDevice.launched[0][2]).not.toContain('--host');
 
     const elsewhere = fakeDeps({ stdout: previewJson(remote, null) });
     await runFork(remote.id, { device: 'yosemite-m1' }, elsewhere.deps);
     expect(elsewhere.launched[0]).not.toContain('--cwd');
+    expect(elsewhere.launched[0][2]).toContain('--markdown --host yosemite-m5`');
 
     const local = { ...remote, machine: undefined };
     const here = fakeDeps({ stdout: previewJson(local, null) });
     await runFork(remote.id, {}, here.deps);
     expect(here.launched[0][here.launched[0].indexOf('--cwd') + 1]).toBe('/home/u/prix');
+    expect(here.launched[0][2]).not.toContain('--host');
 
     const toOtherBox = fakeDeps({ stdout: previewJson(local, null) });
     await runFork(remote.id, { device: 'yosemite-m1' }, toOtherBox.deps);
     expect(toOtherBox.launched[0]).not.toContain('--cwd');
+    expect(toOtherBox.launched[0][2]).toContain(`--markdown --host ${machineId()}\``);
   });
 
   it('forks a CROSS-DEVICE, non-claude source where the old transcript copy threw "transcript not found"', async () => {

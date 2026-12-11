@@ -13,6 +13,7 @@ interface ForkRecapInput {
   cwd?: string;
   ticketId?: string;
   machine?: string;
+  readHost?: string;
   shortId: string;
   id: string;
   lastAssistant?: string;
@@ -31,8 +32,8 @@ export function forkLabelFor(session: Pick<SessionMeta, 'label' | 'generatedTitl
   return sessionHeadline(session) || session.shortId;
 }
 
-const FORK_OPENING_RE = /^(?:Catch up on|Continue) a prior \S+ session \("(.+)"\)\. /;
-const FORK_SOURCE_RE = /(?:read it with `sessions ([^`\s]+) --markdown`|run `\/continue ([^`\s]+)` if you need the full transcript\.$)/m;
+const FORK_OPENING_RE = /^(?:Catch up on a prior \S+ session \("(.+)"\)\. Don't carry on its work|Continue a prior \S+ session \("(.+)"\)\. Pick up where it left off)/;
+const FORK_SOURCE_RE = /^Source session \S+(?: on \S+)?(?:: read it with `sessions ([^`\s]+) --markdown(?: --host [^`\s]+)?`| — run `\/continue ([^`\s]+)` if you need the full transcript\.$)/m;
 
 export interface ForkSource {
   label: string;
@@ -40,7 +41,8 @@ export interface ForkSource {
 }
 
 export function forkSourceOf(firstUserMessage: string | null | undefined): ForkSource | undefined {
-  const label = firstUserMessage ? FORK_OPENING_RE.exec(firstUserMessage)?.[1] : undefined;
+  const open = firstUserMessage ? FORK_OPENING_RE.exec(firstUserMessage) : null;
+  const label = open?.[1] ?? open?.[2];
   if (!label) return undefined;
   const m = FORK_SOURCE_RE.exec(firstUserMessage!);
   const id = m?.[1] ?? m?.[2];
@@ -63,7 +65,7 @@ export function buildForkRecap(input: ForkRecapInput): string {
 
   const origin = input.machine ? ` on ${input.machine}` : '';
   lines.push(
-    `Source session ${input.shortId}${origin}: read it with \`sessions ${input.id} --markdown\`, then tell me in two lines what you know and wait for my question.`,
+    `Source session ${input.shortId}${origin}: read it with \`sessions ${input.id} --markdown${input.readHost ? ` --host ${input.readHost}` : ''}\`, then tell me in two lines what you know and wait for my question.`,
   );
   return lines.join('\n');
 }

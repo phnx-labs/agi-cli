@@ -184,10 +184,10 @@ agents feed post <text...>          Post a status update to the fleet activity s
 agents feed watch                   Stream the canonical agent, attention, tool, and activity projection as NDJSON
 ```
 
-## fork: Branch a session into a new same-harness sibling, seeded with a recap so it continues the work. The original is untouched.
+## fork: Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
 
 ```
-agents fork <session>  Branch a session into a new same-harness sibling, seeded with a recap so it continues the work. The original is untouched.
+agents fork <session>  Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
 ```
 
 ## harness: Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.
