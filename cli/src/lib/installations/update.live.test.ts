@@ -47,4 +47,30 @@ describe.runIf(process.env.AGENTS_LIVE_UPDATE_TEST === '1')('real npm account-ho
     expect(new Set(identities).size).toBe(2);
     expect(versions.listInstalledVersions('codex').sort()).toEqual(['personal', 'work']);
   }, 600_000);
+
+  it('moves an OpenCode 1.x installation from opencode-ai onto @opencode/cli 2.x', async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencode-live-update-'));
+    vi.stubEnv('HOME', root);
+    vi.resetModules();
+    const versions = await import('./versions.js');
+    const store = await import('./store.js');
+    const policy = await import('./update-policy.js');
+    const { updateInstallation } = await import('./update.js');
+    const latest = await versions.getLatestNpmVersion('opencode');
+    expect(Number(latest!.split('.')[0])).toBeGreaterThanOrEqual(2);
+    const installed = await versions.installVersion('opencode', '1.19.6', undefined, { installationLabel: '1.18.15' });
+    expect(installed.success, installed.error).toBe(true);
+    const dir = store.installationDir('opencode', '1.18.15');
+    expect(fs.existsSync(path.join(dir, 'node_modules', 'opencode-ai', 'package.json'))).toBe(true);
+    await policy.setInstallationUpdatePolicy('opencode', '1.18.15', 'latest');
+    const updated = await updateInstallation(store.readInstallation('opencode', '1.18.15')!, { to: latest! });
+    expect(updated.installation.label).toBe('1.18.15');
+    expect(updated.installation.releaseVersion).toBe(latest);
+    expect(fs.existsSync(path.join(dir, 'node_modules', '@opencode', 'cli', 'package.json'))).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'node_modules', 'opencode-ai'))).toBe(false);
+    expect(store.isVersionInstalled('opencode', '1.18.15')).toBe(true);
+    const actual = execFileSync(versions.getBinaryPath('opencode', '1.18.15'), ['--version'], { encoding: 'utf8', timeout: 20_000 });
+    expect(actual).toContain(latest!);
+    console.log(`LIVE PROOF: opencode 1.18.15: 1.19.6 (opencode-ai) -> ${latest} (@opencode/cli); binary: ${actual.trim()}`);
+  }, 600_000);
 });
