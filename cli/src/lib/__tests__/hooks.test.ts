@@ -786,7 +786,6 @@ describe('registerHooksToSettings - OpenCode', () => {
     fs.rmSync(homeScopedDir, { recursive: true, force: true });
   });
 
-  // Set AGENTS_LIVE_OPENCODE_BIN to an installed opencode binary (1.x or 2.x) to run it.
   it.runIf(!!process.env.AGENTS_LIVE_OPENCODE_BIN)('blocks a tool call and fires PostToolUse inside a real OpenCode run', () => {
     const logPath = path.join(tmpDir, 'guard.log');
     const scriptPath = path.join(agentsDir, 'hooks', 'guard.sh');

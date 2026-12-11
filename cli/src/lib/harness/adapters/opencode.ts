@@ -19,7 +19,6 @@ export const opencodeAdapter: HarnessAdapter = {
     }
     stripForeignConfigDir(result, ['OPENCODE_CONFIG_DIR', 'XDG_DATA_HOME']);
     if (ctx.interactive && isOpenCode2(ctx.version)) {
-      // The 2.x TUI rejects --agent and --model; inline config content sets both.
       const config = parseConfigContent(result.OPENCODE_CONFIG_CONTENT);
       if (ctx.mode) config.default_agent = ctx.mode === 'plan' ? 'plan' : 'build';
       const model = ctx.resolveModel();
@@ -28,9 +27,6 @@ export const opencodeAdapter: HarnessAdapter = {
     }
   },
 
-  // 2.x otherwise attaches to one background service per machine on a fixed port, started
-  // with whichever HOME, data dir, credentials and plugins launched it first. A private
-  // server per run keeps each version home and account slot isolated and dies with the run.
   execPreModeArgs(ctx) {
     return isOpenCode2(ctx.version) ? ['--standalone'] : undefined;
   },
@@ -168,9 +164,14 @@ function isOpenCode2(version: string | null): boolean {
 
 function parseConfigContent(raw: string | undefined): Record<string, unknown> {
   if (!raw) return {};
-  const parsed: unknown = JSON.parse(raw);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    throw new Error(`OPENCODE_CONFIG_CONTENT is not valid JSON (${(err as Error).message}); fix or unset it.`);
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('OPENCODE_CONFIG_CONTENT must be a JSON object.');
+    throw new Error('OPENCODE_CONFIG_CONTENT must be a JSON object; fix or unset it.');
   }
   return parsed as Record<string, unknown>;
 }

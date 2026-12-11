@@ -1531,8 +1531,6 @@ const OPENCODE_LIFECYCLE_EVENT_MAP: Record<string, string[]> = {
   Notification: ['permission.asked'],
 };
 
-// OpenCode 2.x publishes no session.created / session.idle on the plugin event bus;
-// SessionStart fires on a session's first execution in this process.
 const OPENCODE_V2_LIFECYCLE_EVENT_MAP: Record<string, string[]> = {
   SessionStart: ['session.execution.started'],
   SessionEnd: ['session.deleted'],
@@ -1669,8 +1667,10 @@ async function runHooks(hooks, payload, matchTool = false) {
         child.kill()
       }
     }, hook.timeout * 1000)
-    const exitCode = await child.exited.finally(() => clearTimeout(timer))
-    const stderr = await new Response(child.stderr).text()
+    const [exitCode, stderr] = await Promise.all([
+      child.exited.finally(() => clearTimeout(timer)),
+      new Response(child.stderr).text(),
+    ])
     if (timedOut) {
       recordTimeoutSample(hook, payload)
       throw new Error(\`\${hook.name} timed out after \${hook.timeout} seconds\`)
@@ -1681,7 +1681,6 @@ async function runHooks(hooks, payload, matchTool = false) {
   }
 }
 
-// OpenCode 1.x loads this named export and calls its hook map.
 export const AgentsCliHooks = async () => ({
   event: async ({ event }) => {
     await runHooks(lifecycleHooks[event.type], { hook_event_name: event.type, ...event })
@@ -1697,19 +1696,16 @@ export const AgentsCliHooks = async () => ({
   },
 })
 
-// OpenCode 2.x dropped the 1.x hook map: it loads the default export and runs setup().
-// A throw from an execute.before hook fails the tool call, which is how PreToolUse denies.
+// 2.x runs setup() from the default export (1.19 requires server() there); a throw in execute.before denies the call.
 const v2LifecycleHooks = ${serializedV2Lifecycle}
 const startedSessions = new Set()
 
-// 2.x renamed the bash tool to shell; tool_name keeps the 1.x name so matchers and
-// hook scripts written for "bash" keep guarding, and tool carries the native name.
+// 2.x calls the bash tool shell; tool_name keeps "bash" so existing matchers keep guarding.
 function toolPayload(hookEventName, event) {
   const tool_name = event.tool === "shell" ? "bash" : event.tool
   return { hook_event_name: hookEventName, tool_name, tool_input: event.input, tool: event.tool, sessionID: event.sessionID, callID: event.id, agent: event.agent }
 }
 
-// OpenCode 1.19 requires a default export to carry server(), the 1.x hook map.
 export default {
   id: "agents-cli-hooks",
   server: AgentsCliHooks,
@@ -1746,7 +1742,7 @@ export default {
       for await (const event of ctx.event.subscribe({ types, signal: controller.signal })) {
         await onEvent(event).catch((error) => console.error(\`agents-cli hook: \${error.message}\`))
       }
-    })()
+    })().catch((error) => console.error(\`agents-cli hook: event subscription ended: \${error.message}\`))
     return () => controller.abort()
   },
 }
