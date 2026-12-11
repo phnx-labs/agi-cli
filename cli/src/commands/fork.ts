@@ -111,6 +111,7 @@ export async function runFork(
     ticketId: source.ticketId,
     machine: source.machine,
     readHost: landsOnSource ? undefined : source.machine || machineId(),
+    readHostIfMissing: options.device === 'auto',
     shortId: source.shortId,
     id: source.id,
     lastAssistant: digest?.lastAssistant,

@@ -95,5 +95,6 @@ describe('buildForkRecap read host: `sessions` reads only the local index unless
     const base = { agent: 'claude', label: 'x', shortId: 'abcd1234', id: 'abcd1234-0000-0000-0000-000000000000', machine: 'yosemite-m1' };
     expect(buildForkRecap({ ...base, readHost: 'yosemite-m1' })).toContain('`sessions abcd1234-0000-0000-0000-000000000000 --markdown --host yosemite-m1`');
     expect(buildForkRecap(base)).toContain('`sessions abcd1234-0000-0000-0000-000000000000 --markdown`,');
+    expect(buildForkRecap({ ...base, readHost: 'yosemite-m1', readHostIfMissing: true })).toContain('--markdown` (not found here? add `--host yosemite-m1`), then');
   });
 });
