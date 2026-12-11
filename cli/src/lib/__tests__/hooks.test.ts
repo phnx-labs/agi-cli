@@ -601,14 +601,18 @@ describe('registerHooksToSettings - OpenCode', () => {
       versionHome, '.config', 'opencode', 'plugins', 'agents-cli-hooks.ts'
     );
     const plugin = fs.readFileSync(pluginPath, 'utf-8');
-    expect(plugin).toContain('export const AgentsCliHooks = async ({ $ })');
+    expect(plugin).toContain('export const AgentsCliHooks = async ()');
     expect(plugin).toContain('"tool.execute.before": async (input, output)');
     expect(plugin).toContain('"tool.execute.after": async (input, output)');
     expect(plugin).toContain('"session.created"');
     expect(plugin).toContain('"session.idle"');
     expect(plugin).toContain('"session.error"');
+    expect(plugin).toContain('server: AgentsCliHooks');
+    expect(plugin).toContain('ctx.tool.hook("execute.before"');
+    expect(plugin).toContain('ctx.tool.hook("execute.after"');
+    expect(plugin).toContain('"session.execution.started"');
+    expect(plugin).toContain('"session.execution.succeeded"');
     expect(plugin).toContain('const input = JSON.stringify(payload)');
-    expect(plugin).toContain('await $`${shell} -c ${\'exec "$1"\'} ${"agents-hook"} ${command} < ${new Response(input)}`.nothrow().quiet()');
     expect(plugin).toContain('"matcher": "Bash|bash"');
   });
 
@@ -781,6 +785,40 @@ describe('registerHooksToSettings - OpenCode', () => {
     });
     fs.rmSync(homeScopedDir, { recursive: true, force: true });
   });
+
+  // Set AGENTS_LIVE_OPENCODE_BIN to an installed opencode binary (1.x or 2.x) to run it.
+  it.runIf(!!process.env.AGENTS_LIVE_OPENCODE_BIN)('blocks a tool call and fires PostToolUse inside a real OpenCode run', () => {
+    const logPath = path.join(tmpDir, 'guard.log');
+    const scriptPath = path.join(agentsDir, 'hooks', 'guard.sh');
+    fs.writeFileSync(scriptPath, [
+      '#!/bin/bash',
+      'input=$(cat)',
+      `printf '%s\\n' "$input" >> ${JSON.stringify(logPath)}`,
+      `case "$input" in *'"PreToolUse"'*forbidden*) echo "guard: forbidden command blocked" >&2; exit 2;; esac`,
+      '',
+    ].join('\n'), 'utf-8');
+    fs.chmodSync(scriptPath, 0o755);
+    const home = path.join(tmpDir, 'home');
+    registerHooksToSettings('opencode', home, {
+      guard: { script: 'guard.sh', events: ['PreToolUse', 'PostToolUse'], matcher: '^bash$' },
+    }, agentsDir);
+    const bin = process.env.AGENTS_LIVE_OPENCODE_BIN!;
+    const v2 = /^(?:opencode )?v?([2-9]|\d{2,})\./.test(execFileSync(bin, ['--version'], { encoding: 'utf-8' }).trim());
+    const project = fs.mkdtempSync(path.join(tmpDir, 'project-'));
+    const run = (prompt: string) => execFileSync(bin, ['run', ...(v2 ? ['--standalone'] : []), '--format', 'json', '-m', 'opencode/big-pickle', prompt], {
+      cwd: project, env: { ...process.env, HOME: home }, encoding: 'utf-8', timeout: 180_000,
+    });
+
+    const blocked = run('Run exactly this shell command: echo forbidden-word. If it fails, reply with the exact error text.');
+    expect(blocked).toContain('guard: forbidden command blocked');
+    run('Run exactly this shell command: echo allowed-word. Then reply done.');
+
+    const events = fs.readFileSync(logPath, 'utf-8').trim().split('\n').map((line) => JSON.parse(line));
+    const commands = (event: string) => events.filter((e) => e.hook_event_name === event).map((e) => e.tool_input.command);
+    expect(commands('PreToolUse')).toEqual(expect.arrayContaining(['echo forbidden-word', 'echo allowed-word']));
+    expect(commands('PostToolUse')).toContain('echo allowed-word');
+    expect(commands('PostToolUse')).not.toContain('echo forbidden-word');
+  }, 400_000);
 
   it('reports missing scripts without registering an event', () => {
     const manifest: Record<string, ManifestHook> = {
