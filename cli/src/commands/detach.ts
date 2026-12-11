@@ -9,7 +9,7 @@ import { killSession } from '../lib/tmux/index.js';
 import { getDefaultSocketPath } from '../lib/tmux/paths.js';
 import { getAgentsInvocation } from '../lib/daemon/daemon.js';
 import { captureProcessStartTime } from '../lib/platform/process.js';
-import { writeDetachRecord } from '../lib/session/detached.js';
+import { clearDetachRecord, writeDetachRecord } from '../lib/session/detached.js';
 import { getLogsDir } from '../lib/state.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { buildBackgroundArgv, finishedTurn, resolveDetachTarget, resolveOne } from './detach-core.js';
@@ -134,7 +134,10 @@ async function detachAction(id: string, opts: { local?: boolean } = {}): Promise
 
   const logFile = backgroundLogPath(sessionId);
   const inv = getAgentsInvocation(buildBackgroundArgv(agent, sessionId, s.cwd));
-  const pid = await spawnHeadless(inv.command, inv.args, logFile);
+  const pid = await spawnHeadless(inv.command, inv.args, logFile).catch((err: unknown) => {
+    clearDetachRecord(sessionId);
+    throw err;
+  });
 
   writeDetachRecord({
     sessionId,
