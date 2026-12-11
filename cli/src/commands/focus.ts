@@ -33,6 +33,7 @@ import {
   type LaunchBackendChoice,
 } from '../lib/terminal/index.js';
 import { stopInteractive } from './detach.js';
+import { clearDetachRecord } from '../lib/session/detached.js';
 import { localizeHome, localProjectFolder } from '../lib/project-root.js';
 import { addressabilityRecoveryHint } from '../lib/terminal/resolve.js';
 import { isInteractiveTerminal, isPromptCancelled } from './utils.js';
@@ -756,6 +757,7 @@ async function stopHeadlessCopy(s: ActiveSession, id: string, remote: string | u
   if (!remote) {
     console.log(chalk.gray(`${shortId(s)} is running headless (pid ${s.pid}); stopping it so the tab is its only writer.`));
     await stopInteractive(s);
+    if (s.sessionId) clearDetachRecord(s.sessionId);
     return true;
   }
   console.log(chalk.gray(`${shortId(s)} is running headless on ${remote}; stopping it there so the tab is its only writer.`));

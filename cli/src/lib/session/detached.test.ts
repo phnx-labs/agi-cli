@@ -128,9 +128,18 @@ describe('foldPresence', () => {
   it('a parked session that a new process resumed reads attached and loses its park', async () => {
     const { foldPresence } = await import('./active.js');
     writeDetachRecord({ sessionId: 'resumed', agent: 'claude', headlessPid: 0, headlessStartTime: null, detachedAtMs: 0 });
-    const live = { context: 'terminal', kind: 'claude', sessionId: 'resumed', status: 'running', pidAlive: true } as never;
+    const live = { context: 'terminal', kind: 'claude', sessionId: 'resumed', status: 'running', pid: process.pid, pidAlive: true } as never;
     foldPresence([live]);
     expect((live as { presence?: string }).presence).toBe('attached');
     expect(readDetachRecord('resumed')).toBeUndefined();
+  });
+
+  it('the process being detached, still exiting, does not clear the park', async () => {
+    const { foldPresence } = await import('./active.js');
+    writeDetachRecord({ sessionId: 'exiting', agent: 'claude', headlessPid: 0, headlessStartTime: null, detachedAtMs: Date.now() });
+    const dying = { context: 'terminal', kind: 'claude', sessionId: 'exiting', status: 'idle', pid: process.pid, pidAlive: true } as never;
+    foldPresence([dying]);
+    expect((dying as { presence?: string }).presence).toBe('parked');
+    expect(readDetachRecord('exiting')).toBeDefined();
   });
 });

@@ -99,6 +99,7 @@ export const IMMUTABLE_FIELD_KEYS = [
 export const LIVE_STATUS_KEYS = [
   'status',
   'activity',
+  'turnEnded',
   'model',
   'failures',
   'activityHistogram',

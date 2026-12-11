@@ -12,8 +12,8 @@ export function buildBackgroundArgv(agent: string, sessionId: string, cwd?: stri
   return argv;
 }
 
-export function hasWorkToContinue(s: Pick<ActiveSession, 'status'>): boolean {
-  return s.status === 'running' || s.status === 'queued' || s.status === 'input_required';
+export function finishedTurn(s: Pick<ActiveSession, 'status' | 'turnEnded'>): boolean {
+  return s.status === 'idle' && s.turnEnded === true;
 }
 
 type DetachTarget =
