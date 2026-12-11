@@ -1623,7 +1623,7 @@ const OPENCODE_SESSION_COLUMNS = `
         COALESCE(stats.message_bytes, 0) AS message_bytes,
         COALESCE(parts.last_part_at, 0) AS last_part_at,
         COALESCE(parts.part_bytes, 0) AS part_bytes,
-        COALESCE(parts.tool_call_count, 0) AS tool_call_count,
+        COALESCE(parts.tool_call_count, 0) + COALESCE(stats.content_tool_count, 0) AS tool_call_count,
         stats.token_count AS token_count,
         stats.output_tokens AS output_tokens,
         stats.input_tokens AS input_tokens,
@@ -1631,9 +1631,6 @@ const OPENCODE_SESSION_COLUMNS = `
         stats.cache_write_tokens AS cache_write_tokens,
         COALESCE(stats.has_token_data, 0) AS has_token_data`;
 
-// OpenCode 2.x stores sessions in session_v2 / session_message / session_part. A DB
-// that 1.x created keeps its session / message / part tables beside them, and 1.19+
-// mirrors those sessions into session_v2, so v2 rows win and v1 rows fill the rest.
 function openCodeV2SessionQuery(extractorUpgrade: boolean): string {
   return `
       SELECT
@@ -1656,6 +1653,9 @@ function openCodeV2SessionQuery(extractorUpgrade: boolean): string {
           SUM(CASE WHEN type IN ('user', 'assistant') THEN 1 ELSE 0 END) AS message_count,
           MAX(time_created) AS last_message_at,
           SUM(LENGTH(CAST(data AS BLOB))) AS message_bytes,
+          SUM(CASE WHEN json_valid(data) AND json_type(data, '$.content') = 'array'
+            THEN (SELECT COUNT(*) FROM json_each(data, '$.content') c WHERE json_extract(c.value, '$.type') = 'tool')
+            ELSE 0 END) AS content_tool_count,
           ${OPENCODE_TOKEN_STATS}
         FROM session_message
         GROUP BY session_id
@@ -1694,6 +1694,7 @@ function openCodeV1SessionQuery(db: Database.Database, hasV2: boolean, extractor
           COUNT(*) AS message_count,
           MAX(time_created) AS last_message_at,
           SUM(LENGTH(CAST(data AS BLOB))) AS message_bytes,
+          0 AS content_tool_count,
           ${OPENCODE_TOKEN_STATS}
         FROM message
         GROUP BY session_id

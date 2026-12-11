@@ -22,9 +22,6 @@ type DB = typeof import('./db.js');
 let discover: Discover;
 let db: DB;
 
-// Column sets copied from an OpenCode 2.5.1 DB that 1.x created: the 1.x
-// session / message / part tables sit beside 2.x's session_v2 / session_message /
-// session_part, and 1.19+ mirrored the 1.x sessions into session_v2.
 beforeAll(async () => {
   db = await import('./db.js');
   discover = await import('./discover.js');
@@ -65,7 +62,6 @@ beforeAll(async () => {
   const v1Message = oc.prepare('INSERT INTO message (id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?)');
   const v1Part = oc.prepare('INSERT INTO part (id, message_id, session_id, time_created, time_updated, data) VALUES (?, ?, ?, ?, ?, ?)');
 
-  // A session OpenCode 2.x created: the user turn carries its text on the message.
   v2Session.run(V2_ONLY, 'v2-only', CWD, 'Echo a word', '2.5.1', model, 0.5, T0, T0 + 5000);
   v2Message.run('msg_v2_user', V2_ONLY, 'user', 4, T0, T0, JSON.stringify({ time: { created: T0 }, text: 'Run echo hi then say ok', files: [] }));
   v2Message.run('msg_v2_asst', V2_ONLY, 'assistant', 7, T0 + 100, T0 + 100, JSON.stringify({
@@ -78,14 +74,19 @@ beforeAll(async () => {
   }));
   v2Part.run('msg_v2_asst', V2_ONLY, 1, 'text', null, T0 + 300, T0 + 300, JSON.stringify({ type: 'text', text: 'ok' }));
 
-  // A 1.x session 1.19 mirrored into session_v2 and 2.x continued: the v2 rows are current.
   v1Session.run(MIGRATED, 'migrated', CWD, 'Stale v1 title', '1.18.15', model, 0.1, T0 - 10_000, T0 - 9000);
   v1Message.run('msg_m_v1', MIGRATED, T0 - 10_000, T0 - 10_000, JSON.stringify({ role: 'user' }));
   v2Session.run(MIGRATED, 'migrated', CWD, 'Continued in v2', '2.5.1', model, 0.9, T0 - 10_000, T0 + 9000);
   v2Message.run('msg_m_user', MIGRATED, 'user', 1, T0 - 10_000, T0 - 10_000, JSON.stringify({ text: 'first ask' }));
-  v2Message.run('msg_m_asst', MIGRATED, 'assistant', 2, T0 + 9000, T0 + 9000, JSON.stringify({ tokens: { input: 10, output: 5, cache: { read: 0, write: 0 } } }));
+  v2Message.run('msg_m_asst', MIGRATED, 'assistant', 2, T0 + 9000, T0 + 9000, JSON.stringify({
+    tokens: { input: 10, output: 5, cache: { read: 0, write: 0 } },
+    content: [
+      { type: 'text', text: 'checking' },
+      { type: 'tool', id: 'call_m1', name: 'shell', state: { status: 'completed', input: { command: 'ls' } } },
+      { type: 'tool', id: 'call_m2', name: 'read', state: { status: 'completed', input: { filePath: 'a.ts' } } },
+    ],
+  }));
 
-  // A 1.x session never mirrored into session_v2.
   v1Session.run(V1_ONLY, 'v1-only', CWD, 'Old session', '1.18.15', model, 0.2, T0 - 20_000, T0 - 19_000);
   v1Message.run('msg_v1_user', V1_ONLY, T0 - 20_000, T0 - 20_000, JSON.stringify({ role: 'user' }));
   v1Part.run('prt_v1_text', 'msg_v1_user', V1_ONLY, T0 - 20_000, T0 - 20_000, JSON.stringify({ type: 'text', text: 'legacy ask' }));
@@ -122,6 +123,7 @@ describe('OpenCode 2.x session discovery', () => {
     expect(rows[0].topic).toBe('Continued in v2');
     expect(rows[0].firstUserMessage).toBe('first ask');
     expect(rows[0].costUsd).toBe(0.9);
+    expect(rows[0].toolCallCount).toBe(2);
   });
 
   it('still lists a 1.x session that was never mirrored', () => {
