@@ -347,6 +347,10 @@ export function buildExecEnv(options: ExecOptions): NodeJS.ProcessEnv {
       interactive: resolveInteractive(options),
       deviceRole: selfConfiguredDeviceRole(),
       resolveClaudeSetupToken,
+      mode: inheritsHarnessMode(options)
+        ? null
+        : resolveHeadlessMode(options.agent, normalizeMode(options.mode), resolveInteractive(options), undefined, { quiet: true }),
+      resolveModel: () => forwardedModel(options, resolveModelSelection(options)),
     });
   } else {
     stripForeignConfigDir(result);
@@ -658,6 +662,48 @@ export function resolveLaunchBinary(agent: AgentId, version?: string): string | 
   return findInPath(command, { shimsDir: path.join(getShimsDir(), '.no-such-dir') });
 }
 
+interface ModelSelection {
+  effectiveModel: string | undefined;
+  modelVersion: string | null;
+  tierResolved: ReturnType<typeof resolveTier> | null;
+}
+
+function resolveModelSelection(options: ExecOptions): ModelSelection {
+  const template = AGENT_COMMANDS[options.agent];
+  const effectiveModel = options.model
+    ?? (options.agent === 'codex' ? readCodexConfiguredModel() : undefined)
+    ?? (options.agent === 'opencode' ? options.env?.OPENCODE_MODEL : undefined);
+  const modelVersion = effectiveModel && template.modelFlag
+    ? (options.version || resolveVersion(options.agent, options.cwd || process.cwd()))
+    : null;
+  const tierResolved = effectiveModel && modelVersion && isTierToken(effectiveModel)
+    ? resolveTier(options.agent, modelVersion, effectiveModel)
+    : null;
+  return { effectiveModel, modelVersion, tierResolved };
+}
+
+function forwardedModel(options: ExecOptions, { effectiveModel, modelVersion, tierResolved }: ModelSelection): string | undefined {
+  if (!effectiveModel || !AGENT_COMMANDS[options.agent].modelFlag) return undefined;
+  if (tierResolved) {
+    if (tierResolved.model) {
+      if (tierResolved.note) process.stderr.write(`[agents] --model ${effectiveModel} -> ${tierResolved.model} (${tierResolved.note})\n`);
+      return tierResolved.model;
+    }
+    process.stderr.write(`[agents] no model for tier "${effectiveModel}" on ${options.agent}@${modelVersion}; using harness default\n`);
+    return undefined;
+  }
+  if (modelVersion) {
+    const resolved = resolveModel(options.agent, modelVersion, effectiveModel);
+    if (resolved.warning) {
+      process.stderr.write(`[agents] ${resolved.warning}\n`);
+    }
+    return resolved.forwarded;
+  }
+  if (!isTierToken(effectiveModel)) return effectiveModel;
+  process.stderr.write(`[agents] cannot resolve tier "${effectiveModel}" without a version; using harness default\n`);
+  return undefined;
+}
+
 export function buildExecCommand(options: ExecOptions): string[] {
   const template = AGENT_COMMANDS[options.agent];
   const cmd: string[] = [...template.base];
@@ -696,15 +742,8 @@ export function buildExecCommand(options: ExecOptions): string[] {
     }
   }
 
-  const effectiveModel = options.model
-    ?? (options.agent === 'codex' ? readCodexConfiguredModel() : undefined)
-    ?? (options.agent === 'opencode' ? options.env?.OPENCODE_MODEL : undefined);
-  const modelVersion = effectiveModel && template.modelFlag
-    ? (options.version || resolveVersion(options.agent, options.cwd || process.cwd()))
-    : null;
-  const tierResolved = effectiveModel && modelVersion && isTierToken(effectiveModel)
-    ? resolveTier(options.agent, modelVersion, effectiveModel)
-    : null;
+  const modelSelection = resolveModelSelection(options);
+  const { tierResolved } = modelSelection;
   const effortLevel = options.effort !== 'auto' ? options.effort : (tierResolved?.effort ?? options.effort);
 
   if (effortLevel !== 'auto') {
@@ -733,6 +772,7 @@ export function buildExecCommand(options: ExecOptions): string[] {
   }
   const launchAdapter = resolveHarnessAdapter(options.agent);
   const launchArgsCtx = {
+    version: options.version || resolveVersion(options.agent, options.cwd || process.cwd()),
     resolvedMode,
     interactive,
     cwd: options.cwd ?? process.cwd(),
@@ -774,25 +814,9 @@ export function buildExecCommand(options: ExecOptions): string[] {
     cmd.push(template.nameFlag, options.name);
   }
 
-  if (effectiveModel && template.modelFlag) {
-    if (tierResolved) {
-      if (tierResolved.model) {
-        cmd.push(template.modelFlag, tierResolved.model);
-        if (tierResolved.note) process.stderr.write(`[agents] --model ${effectiveModel} -> ${tierResolved.model} (${tierResolved.note})\n`);
-      } else {
-        process.stderr.write(`[agents] no model for tier "${effectiveModel}" on ${options.agent}@${modelVersion}; using harness default\n`);
-      }
-    } else if (modelVersion) {
-      const resolved = resolveModel(options.agent, modelVersion, effectiveModel);
-      if (resolved.warning) {
-        process.stderr.write(`[agents] ${resolved.warning}\n`);
-      }
-      cmd.push(template.modelFlag, resolved.forwarded);
-    } else if (!isTierToken(effectiveModel)) {
-      cmd.push(template.modelFlag, effectiveModel);
-    } else {
-      process.stderr.write(`[agents] cannot resolve tier "${effectiveModel}" without a version; using harness default\n`);
-    }
+  if (template.modelFlag && !launchAdapter.execModelInEnv?.(launchArgsCtx)) {
+    const model = forwardedModel(options, modelSelection);
+    if (model) cmd.push(template.modelFlag, model);
   }
 
   if (options.json && template.jsonFlags) {

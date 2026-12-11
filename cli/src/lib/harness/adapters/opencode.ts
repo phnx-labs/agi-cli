@@ -4,6 +4,8 @@ import { stripForeignConfigDir, slotAwareConfigEnvBash } from '../adapter.js';
 import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import { resolveOpenCodeXdgPath } from '../../agents.js';
+import { compareVersions } from '../../agent-spec/primitives.js';
+import { installedReleaseFor } from '../../installations/store.js';
 import { emptyCatalog, locateNodeBinOrPath, type ExtractedCatalog, type ModelInfo } from '../models.js';
 
 // home so two accounts in one install never share a credential (PHNX-3940 T5).
@@ -16,6 +18,29 @@ export const opencodeAdapter: HarnessAdapter = {
       result.XDG_DATA_HOME = path.join(ctx.versionHome, '.local', 'share');
     }
     stripForeignConfigDir(result, ['OPENCODE_CONFIG_DIR', 'XDG_DATA_HOME']);
+    if (ctx.interactive && isOpenCode2(ctx.version)) {
+      // The 2.x TUI rejects --agent and --model; inline config content sets both.
+      const config = parseConfigContent(result.OPENCODE_CONFIG_CONTENT);
+      if (ctx.mode) config.default_agent = ctx.mode === 'plan' ? 'plan' : 'build';
+      const model = ctx.resolveModel();
+      if (model) config.model = model;
+      if (Object.keys(config).length > 0) result.OPENCODE_CONFIG_CONTENT = JSON.stringify(config);
+    }
+  },
+
+  // 2.x otherwise attaches to one background service per machine on a fixed port, started
+  // with whichever HOME, data dir, credentials and plugins launched it first. A private
+  // server per run keeps each version home and account slot isolated and dies with the run.
+  execPreModeArgs(ctx) {
+    return isOpenCode2(ctx.version) ? ['--standalone'] : undefined;
+  },
+
+  execModeArgs(ctx) {
+    return ctx.interactive && isOpenCode2(ctx.version) ? [] : undefined;
+  },
+
+  execModelInEnv(ctx) {
+    return ctx.interactive && isOpenCode2(ctx.version);
   },
 
   shimConfigEnvBash() {
@@ -135,4 +160,17 @@ function readOpenCodeSelectedModel(versionHome: string): string | null {
   } catch {
     return null;
   }
+}
+
+function isOpenCode2(version: string | null): boolean {
+  return !!version && compareVersions(installedReleaseFor('opencode', version), '2.0.0') >= 0;
+}
+
+function parseConfigContent(raw: string | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  const parsed: unknown = JSON.parse(raw);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('OPENCODE_CONFIG_CONTENT must be a JSON object.');
+  }
+  return parsed as Record<string, unknown>;
 }
