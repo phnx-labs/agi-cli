@@ -76,7 +76,7 @@
     "multi-agent"
   ],
   "author": "Phoenix Labs",
-  "license": "FSL-1.1-Apache-2.0",
+  "license": "FSL-1.1-ALv2",
   "engines": {
     "node": ">=22.5.0",
     "npm": ">=9"
