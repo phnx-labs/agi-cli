@@ -9,7 +9,7 @@ import { installationLockTarget, INSTALLATION_LOCK_OPTIONS } from './installatio
 import { getHomeDir, getUserAgentsDir, getVersionsDir, readMeta } from '../state.js';
 import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
 import type { AgentId } from '../types.js';
-import { AGENTS, findInPath, isSelfUpdatingAgent, npmPackageFor } from '../agents.js';
+import { AGENTS, findInPath, isSelfUpdatingAgent } from '../agents.js';
 import { IS_WINDOWS } from '../platform/index.js';
 import { localBinDir } from '../platform/posixpath.js';
 import { getConfigSymlinkVersion } from './shims.js';
@@ -391,14 +391,19 @@ export function getVersionHomePath(agent: AgentId, version: string): string {
 function getPackageBinaryPath(agent: AgentId, version: string): string | null {
   const agentConfig = AGENTS[agent];
   if (!agentConfig.npmPackage) return null;
-  const pkgRoot = path.join(getVersionDir(agent, version), 'node_modules', npmPackageFor(agent, installedReleaseFor(agent, version)));
+  let pkgRoot = '';
   let bin: unknown;
-  try {
-    const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf-8'));
-    bin = pkg.bin;
-  } catch {
-    return null;
+  for (const name of [agentConfig.npmPackage, agentConfig.legacyNpmPackage?.name]) {
+    if (!name) continue;
+    pkgRoot = path.join(getVersionDir(agent, version), 'node_modules', name);
+    try {
+      bin = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf-8')).bin;
+      break;
+    } catch {
+      pkgRoot = '';
+    }
   }
+  if (!pkgRoot) return null;
   let rel: string | undefined;
   if (typeof bin === 'string') {
     rel = bin;
