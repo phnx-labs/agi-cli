@@ -345,15 +345,6 @@ touches the endpoint.
     `done` (`--done`), `started` (`--pickup`), `moved to Todo` (`--todo`),
     `moved to <state>` (`--status`), else `commented` (`--comment`/`--proof`),
     else `updated`. `linear tasks <ID>` is a read and does not count.
-  - **`sharedLinks`**, `[{ url, atMs }]`, the shared pages its replies link:
-    a Rush artifact (`https://share.getrush.ai/<owner>/<slug>`) or a Claude
-    artifact (`claude.ai/artifact/…`, `claude.ai/code/artifact/…`,
-    `claude.ai/public/artifacts/…`). `atMs` is the reply that last linked it,
-    so a republished page moves back to the front; links in one reply keep
-    their reading order. Only the agent's own reply text is read, so a link the
-    user pasted counts only once the agent repeats it, and a link inside a code
-    block counts like any other. A trailing `.`, `,`, `_` or `-` is not part
-    of the link.
 
   A Bash call counts when its `tool_result` came back without `is_error`, and
   only for a command whose exit status is the call's: every operator after it
@@ -379,6 +370,25 @@ touches the endpoint.
   next change) and `applySessionNames` puts them on the row beside `recap`.
   Codex sessions do not carry them yet: their newer rollouts run commands
   inside `exec` scripts the index scan does not read.
+- A live row carries **`sharedLinks`**, `[{ url, atMs }]`, the shared pages
+  its agent's replies link, newest first, at most 50, and no field when there
+  are none. This holds for every indexed harness (PHNX-4775): Claude, Codex,
+  Kimi and Grok record them in their own resumable parse; Antigravity,
+  OpenCode, OpenClaw, Rush, Hermes, Droid, Cursor and Muse through
+  `sharedLinksFromEvents` over the reader's events when the session is indexed.
+  Either way the list rides `scan_ledger.parser_state.sharedLinks` to the row.
+  A link is a Rush artifact (`https://share.getrush.ai/<owner>/<slug>`) or a
+  Claude artifact (`claude.ai/artifact/…`, `claude.ai/code/artifact/…`,
+  `claude.ai/public/artifacts/…`). `atMs` is the reply that last linked it,
+  so a republished page moves back to the front; links in one reply keep
+  their reading order. Only the agent's own reply text is read, never a user
+  turn, reasoning or tool output, so a link the user pasted counts only once
+  the agent repeats it, and a link inside a code block counts like any other.
+  A trailing `.`, `,`, `_` or `-` is not part of the link. Grok's
+  `chat_history.jsonl` records no times, so its replies are read from the
+  timed `agent_message_chunk` updates in `updates.jsonl`, a reply's chunks
+  joined before matching. Cursor's transcript records no reply time, so a
+  Cursor link carries the transcript's last write.
 - On `agents feed watch --json`, a row carries **`prFacts`**, one fact per PR it
   opened (`pr`, `prs`) or touched (`touchedPrs`), opened first, deduplicated by
   URL, at most 50, and no field until one is read (`src/lib/feed/pr-facts.ts`):

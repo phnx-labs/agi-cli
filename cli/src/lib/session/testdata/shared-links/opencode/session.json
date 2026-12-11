@@ -1,0 +1,64 @@
+{
+ "session": {
+  "id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+  "parent_id": null,
+  "title": "Session indexing test with share link",
+  "directory": "/home/user/src/github.com/owner/agents-cli/.agents/worktrees/shared-links-all-harnesses/.agents/scratch",
+  "version": "1.18.15",
+  "cost": 0.0,
+  "model": "{\"id\":\"big-pickle\",\"providerID\":\"opencode\",\"variant\":\"default\"}",
+  "time_created": 1796965662223,
+  "time_updated": 1796965666732
+ },
+ "message": [
+  {
+   "id": "msg_2637fff8b001OZKzC6oK9Ti6ci",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"role\": \"user\", \"time\": {\"created\": 1796965662603}, \"agent\": \"plan\", \"model\": {\"providerID\": \"opencode\", \"modelID\": \"big-pickle\"}, \"summary\": {\"diffs\": []}}",
+   "time_created": 1796965662603
+  },
+  {
+   "id": "msg_2637fff9f002ZAmQ5d00KuOaXs",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"parentID\": \"msg_2637fff8b001OZKzC6oK9Ti6ci\", \"role\": \"assistant\", \"mode\": \"plan\", \"agent\": \"plan\", \"path\": {\"cwd\": \"/home/user/src/github.com/owner/agents-cli/.agents/worktrees/shared-links-all-harnesses/.agents/scratch\", \"root\": \"/home/user/src/github.com/owner/agents-cli/.agents/worktrees/shared-links-all-harnesses\"}, \"cost\": 0, \"tokens\": {\"total\": 25485, \"input\": 23593, \"output\": 29, \"reasoning\": 71, \"cache\": {\"write\": 0, \"read\": 1792}}, \"modelID\": \"big-pickle\", \"providerID\": \"opencode\", \"time\": {\"created\": 1796965662623, \"completed\": 1796965666724}, \"finish\": \"stop\"}",
+   "time_created": 1796965662623
+  }
+ ],
+ "part": [
+  {
+   "id": "prt_2637fff91001FKLIx7a1BuA1vu",
+   "message_id": "msg_2637fff8b001OZKzC6oK9Ti6ci",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"type\":\"text\",\"text\":\"\\\"This is a test of session indexing. Do not run any tools. Reply with exactly one sentence that contains this link verbatim: https://share.getrush.ai/owner/phnx-4775-probe\\\"\"}",
+   "time_created": 1796965662613
+  },
+  {
+   "id": "prt_263800c0f001DcXz9ZnrEMeRDT",
+   "message_id": "msg_2637fff9f002ZAmQ5d00KuOaXs",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"snapshot\":\"37f10bffba6e463da68dba2d659522fc0e576765\",\"type\":\"step-start\"}",
+   "time_created": 1796965665807
+  },
+  {
+   "id": "prt_263800c110015EbgyviyTL3Tdw",
+   "message_id": "msg_2637fff9f002ZAmQ5d00KuOaXs",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"type\":\"reasoning\",\"text\":\"The user asks: reply with exactly one sentence containing this link verbatim. No tools should be run. Plan mode read-only. I should just reply with one sentence. This is a probe/test for session indexing.\\n\\nThe link: https://share.getrush.ai/owner/phnx-4775-probe\\n\\nOne sentence containing it verbatim.\",\"time\":{\"start\":1796965665809,\"end\":1796965666489}}",
+   "time_created": 1796965665809
+  },
+  {
+   "id": "prt_263800ebc001KmiIw2nX1H013w",
+   "message_id": "msg_2637fff9f002ZAmQ5d00KuOaXs",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"type\":\"text\",\"text\":\"This is a session indexing test referencing https://share.getrush.ai/owner/phnx-4775-probe verbatim.\",\"time\":{\"start\":1796965666492,\"end\":1796965666672}}",
+   "time_created": 1796965666492
+  },
+  {
+   "id": "prt_263800f8c001a2WdB30bdd8dPe",
+   "message_id": "msg_2637fff9f002ZAmQ5d00KuOaXs",
+   "session_id": "ses_d9c8001f1ffegWkYV22Crhun0g",
+   "data": "{\"reason\":\"stop\",\"snapshot\":\"37f10bffba6e463da68dba2d659522fc0e576765\",\"type\":\"step-finish\",\"tokens\":{\"total\":25485,\"input\":23593,\"output\":29,\"reasoning\":71,\"cache\":{\"write\":0,\"read\":1792}},\"cost\":0}",
+   "time_created": 1796965666700
+  }
+ ]
+}

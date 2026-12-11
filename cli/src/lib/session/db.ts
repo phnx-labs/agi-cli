@@ -8,7 +8,7 @@ import { parseSession, sessionFilePathContainer } from '@phnx-labs/sessions-cli/
 import { extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
 import { getSessionsDir, getSessionsDbPath } from '../state.js';
 import type { SessionRecap } from './title.js';
-import type { SharedLink, TouchedPr, TouchedTicket } from './touched.js';
+import { sharedLinksFromEvents, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
 import { query as queryEvents, queryToolUsageForSessions } from '../feed/events.js';
 import { machineForSessionFile } from '../origin-machine.js';
 import { loadSessionActorIndex, readSessionActorRecord } from './actor-sidecar.js';
@@ -33,7 +33,7 @@ const DB_PATH = getSessionsDbPath();
 
 export const SCHEMA_VERSION = 56;
 
-export const CONTENT_INDEX_VERSION = 10;
+export const CONTENT_INDEX_VERSION = 11;
 
 const RESOURCE_INDEX_VERSION = 2;
 
@@ -2164,8 +2164,10 @@ export function upsertSessionsBatch(
         ? planEventToolResume(db, entry.meta.id, toolSourcePath, toolScan, events.length)
         : null;
       const scanned = scanEventToolCalls(events, prior ?? undefined);
+      const sharedLinks = sharedLinksFromEvents(events);
       return {
         ...entry,
+        parserState: entry.parserState ?? (sharedLinks.length > 0 ? JSON.stringify({ sharedLinks }) : undefined),
         meta: enrichMetaFromEvents(entry.meta, events),
         toolCalls: scanned.calls,
         toolScan,

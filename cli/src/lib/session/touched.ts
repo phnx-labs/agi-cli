@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { linearIssueKeys, tokenizeBash } from '@phnx-labs/sessions-cli/reader';
+import { linearIssueKeys, tokenizeBash, type SessionEvent } from '@phnx-labs/sessions-cli/reader';
 import { repoFromRemote } from '../github/gh-overload.js';
 
 export type TouchedPrAction = 'merged' | 'reviewed' | 'commented' | 'checked out' | 'edited' | 'closed';
@@ -319,4 +319,14 @@ export function recordSharedLinks(ledger: { sharedLinks: SharedLink[] }, text: s
     ledger.sharedLinks = [{ url, atMs }, ...ledger.sharedLinks.filter(l => l.url.toLowerCase() !== key)];
   }
   ledger.sharedLinks = ledger.sharedLinks.sort((a, b) => b.atMs - a.atMs).slice(0, TOUCHED_MAX);
+}
+
+export function sharedLinksFromEvents(events: SessionEvent[]): SharedLink[] {
+  const ledger = { sharedLinks: [] as SharedLink[] };
+  for (const e of events) {
+    if (e.type !== 'message' || e.role !== 'assistant' || !e.content) continue;
+    const atMs = Date.parse(e.timestamp);
+    if (atMs > 0) recordSharedLinks(ledger, e.content, atMs);
+  }
+  return ledger.sharedLinks;
 }
