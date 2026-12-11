@@ -14,6 +14,7 @@ interface ForkRecapInput {
   ticketId?: string;
   machine?: string;
   readHost?: string;
+  readHostIfMissing?: boolean;
   shortId: string;
   id: string;
   lastAssistant?: string;
@@ -65,7 +66,7 @@ export function buildForkRecap(input: ForkRecapInput): string {
 
   const origin = input.machine ? ` on ${input.machine}` : '';
   lines.push(
-    `Source session ${input.shortId}${origin}: read it with \`sessions ${input.id} --markdown${input.readHost ? ` --host ${input.readHost}` : ''}\`, then tell me in two lines what you know and wait for my question.`,
+    `Source session ${input.shortId}${origin}: read it with \`sessions ${input.id} --markdown${input.readHost && !input.readHostIfMissing ? ` --host ${input.readHost}` : ''}\`${input.readHost && input.readHostIfMissing ? ` (not found here? add \`--host ${input.readHost}\`)` : ''}, then tell me in two lines what you know and wait for my question.`,
   );
   return lines.join('\n');
 }
