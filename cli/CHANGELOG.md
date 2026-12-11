@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.23.90
+
+- **A page any agent shares shows on its session's card, not only Claude's (PHNX-4775).** A
+  row's `sharedLinks` now fills for Codex, Kimi, Grok, Antigravity, OpenCode, Cursor, Droid,
+  Muse, Rush, OpenClaw and Hermes sessions from the agent's own reply text, with the reply's
+  time, through the same scan ledger the Claude row uses. Grok links are read from the timed
+  `updates.jsonl` stream. Each session re-indexes once. Source: `cli/src/lib/session/touched.ts`,
+  `cli/src/lib/session/discover.ts`, `cli/src/lib/session/db.ts`.
+
 ## 1.23.89
 
 - **Upgrading no longer moves an adopted login off its account slot (PHNX-4750).**
