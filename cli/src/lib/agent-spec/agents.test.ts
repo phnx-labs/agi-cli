@@ -895,18 +895,16 @@ describe('getAccountInfo — OpenCode provider credentials', () => {
     expect(info.signedIn).toBe(false);
   });
 
-  // Columns of OpenCode 2.x's credential table (opencode.db), which 2.x fills from
-  // auth.json on its first run and reads exclusively afterwards.
-  async function writeOpenCodeCredentialTable(home: string, rows: Array<[string, Record<string, unknown>]>): Promise<void> {
+  async function writeOpenCodeCredentialTable(home: string, rows: Array<[string, Record<string, unknown>, (0 | 1 | null)?]>): Promise<void> {
     const Database = (await import('../sqlite.js')).default;
     const dir = path.join(home, '.local', 'share', 'opencode');
     fs.mkdirSync(dir, { recursive: true });
     const db = new Database(path.join(dir, 'opencode.db'));
     db.exec(`CREATE TABLE credential (id text PRIMARY KEY, integration_id text, label text NOT NULL, value text NOT NULL,
       connector_id text, method_id text, active integer, time_created integer NOT NULL, time_updated integer NOT NULL);`);
-    rows.forEach(([integration, value], i) => {
-      db.prepare('INSERT INTO credential (id, integration_id, label, value, time_created, time_updated) VALUES (?, ?, ?, ?, 0, 0)')
-        .run(`cred_${i}`, integration, 'API key', JSON.stringify(value));
+    rows.forEach(([integration, value, active = null], i) => {
+      db.prepare('INSERT INTO credential (id, integration_id, label, value, active, time_created, time_updated) VALUES (?, ?, ?, ?, ?, 0, 0)')
+        .run(`cred_${i}`, integration, 'API key', JSON.stringify(value), active);
     });
     db.close();
   }
@@ -923,6 +921,18 @@ describe('getAccountInfo — OpenCode provider credentials', () => {
     expect(info.signedIn).toBe(true);
     expect(info.accountId).toBe('openai+opencode-go');
     expect(credentialPresence('opencode', home).perVersion).toBe(true);
+  });
+
+  it('takes the OpenCode 2.x identity from the active credential, not an inactive alternate', async () => {
+    const home = makeTempDir();
+    await writeOpenCodeCredentialTable(home, [
+      ['openai', { type: 'oauth', access: jwt({ email: 'alternate@example.com' }) }, 0],
+      ['openai', { type: 'oauth', access: jwt({ email: 'active@example.com' }) }, 1],
+    ]);
+
+    const info = await getAccountInfo('opencode', home);
+    expect(info.accountId).toBe('openai');
+    expect(info.email).toBe('active@example.com');
   });
 
   it('treats an OpenCode 2.x credential table with no rows as signed out even beside auth.json', async () => {

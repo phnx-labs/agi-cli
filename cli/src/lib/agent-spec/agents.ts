@@ -1267,7 +1267,7 @@ function openCodeXdgDirs(base: string, kind: keyof typeof OPENCODE_XDG_DIRS): st
 }
 
 function isValidOpenCodeCredential(value: unknown): boolean {
-  // Only complete credentials establish a login: auth.json's union (1.x) or a credential row's value (2.x, `key` for an API key).
+  // Only complete auth.json discriminated-union credentials establish a login.
   if (!value || typeof value !== 'object') return false;
   const cred = value as Record<string, unknown>;
   const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
@@ -1280,9 +1280,6 @@ function isValidOpenCodeCredential(value: unknown): boolean {
   }
 }
 
-// OpenCode 2.x imports auth.json into the database's credential table on its first run
-// and reads only that table afterwards, so once the table exists it is the login.
-// Returns null when the data dir holds neither store.
 function readOpenCodeCredentials(dataDir: string): Array<[string, unknown]> | null {
   const dbPath = path.join(dataDir, 'opencode.db');
   if (fs.existsSync(dbPath)) {
@@ -1291,7 +1288,7 @@ function readOpenCodeCredentials(dataDir: string): Array<[string, unknown]> | nu
       db = new Database(dbPath, { readOnly: true });
       const hasTable = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'credential';`).all().length > 0;
       if (hasTable) {
-        const rows = db.prepare('SELECT integration_id, value FROM credential WHERE integration_id IS NOT NULL;').all() as Array<{ integration_id: string; value: string }>;
+        const rows = db.prepare('SELECT integration_id, value FROM credential WHERE integration_id IS NOT NULL AND (active IS NULL OR active != 0);').all() as Array<{ integration_id: string; value: string }>;
         return rows.flatMap((row) => {
           try { return [[row.integration_id, JSON.parse(row.value)] as [string, unknown]]; } catch { return []; }
         });
