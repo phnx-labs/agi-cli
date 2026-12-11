@@ -3287,6 +3287,7 @@ interface CodexParseState {
   prUrls: string[];
   createdTickets: Set<string>;
   pendingTicketTools: Set<string>;
+  sharedLinks: SharedLink[];
   spawnedTeam?: string;
   checklistEvents: SessionEvent[];
   recentDirectoriesTouched: string[];
@@ -3318,6 +3319,7 @@ export function initCodexParseState(): CodexParseState {
     prUrls: [],
     createdTickets: new Set<string>(),
     pendingTicketTools: new Set<string>(),
+    sharedLinks: [],
     spawnedTeam: undefined,
     checklistEvents: [],
     recentDirectoriesTouched: [],
@@ -3404,6 +3406,8 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
       if (!state.topic) state.topic = extractSessionTopic(genuine);
     } else {
       state.assistantTexts.push(text);
+      const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
+      if (atMs > 0) recordSharedLinks(state, text, atMs);
     }
     return;
   }
@@ -3513,7 +3517,7 @@ async function scanCodexSession(filePath: string): Promise<CodexSessionScan> {
 }
 
 export interface CodexParserState {
-  v: 5;
+  v: 6;
   offset: number;
   jsonlDroppingOversizedLine?: boolean;
   sessionId?: string;
@@ -3535,6 +3539,7 @@ export interface CodexParserState {
   prUrls: string[];
   pendingTicketTools: string[];
   createdTickets: string[];
+  sharedLinks: SharedLink[];
   spawnedTeam?: string;
   ticketId?: string;
   contentText?: string;
@@ -3551,7 +3556,7 @@ export function serializeCodexParserState(
 ): CodexParserState {
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 5,
+    v: 6,
     offset,
     jsonlDroppingOversizedLine: jsonlDroppingOversizedLine || undefined,
     sessionId: state.sessionId,
@@ -3573,6 +3578,7 @@ export function serializeCodexParserState(
     prUrls: state.prUrls,
     pendingTicketTools: [...state.pendingTicketTools],
     createdTickets: [...state.createdTickets],
+    sharedLinks: state.sharedLinks,
     spawnedTeam: state.spawnedTeam,
     ticketId: ticket?.id,
     contentText: state.userTexts.length > 0 ? state.userTexts.join('\n') : undefined,
@@ -3608,6 +3614,7 @@ export function hydrateCodexParseState(prior: CodexParserState): CodexParseState
     prUrls: prior.prUrls,
     createdTickets: new Set<string>(prior.createdTickets),
     pendingTicketTools: new Set<string>(prior.pendingTicketTools),
+    sharedLinks: prior.sharedLinks,
     spawnedTeam: prior.spawnedTeam,
     checklistEvents: prior.checklistEvents ?? [],
     recentDirectoriesTouched: prior.recentDirectoriesTouched ?? [],
@@ -3700,7 +3707,7 @@ function parsePriorCodexState(row: { parserState: string | null } | undefined): 
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as CodexParserState;
-    if (parsed?.v !== 5 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 6 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
@@ -4162,13 +4169,14 @@ export function readKimiMeta(
 }
 
 export interface KimiParserState {
-  v: 3;
+  v: 4;
   offset: number;
   messageCount: number;
   tokenCount: number;
   outputTokens: number;
   firstUserMessage?: string;
   model?: string;
+  sharedLinks: SharedLink[];
 }
 
 function kimiWireUserText(event: any): string | undefined {
@@ -4182,11 +4190,12 @@ function kimiWireUserText(event: any): string | undefined {
   return cleanFirstUserMessage(raw);
 }
 
-function applyKimiWireEvent(
-  acc: { messageCount: number; tokenCount: number; outputTokens: number; firstUserMessage?: string; model?: string },
-  event: any,
-): void {
-  if (event.type === 'llm.request' && typeof (event.modelAlias || event.model) === 'string') {
+type KimiWireAcc = Omit<KimiParserState, 'v' | 'offset'>;
+
+function applyKimiWireEvent(acc: KimiWireAcc, event: any): void {
+  if (event.type === 'context.append_loop_event' && event.event?.type === 'content.part' && event.event.part?.type === 'text') {
+    if (typeof event.event.part.text === 'string' && typeof event.time === 'number') recordSharedLinks(acc, event.event.part.text, event.time);
+  } else if (event.type === 'llm.request' && typeof (event.modelAlias || event.model) === 'string') {
     acc.model = event.modelAlias || event.model;
   } else if (event.type === 'context.append_message') {
     acc.messageCount++;
@@ -4206,14 +4215,14 @@ export function parseKimiWireMetricsIncremental(
 
   const stat = safeStatSync(wirePath);
   if (!stat) {
-    return { messageCount: 0, tokenCount: 0, outputTokens: 0, newState: { v: 3, offset: 0, messageCount: 0, tokenCount: 0, outputTokens: 0 } };
+    return { messageCount: 0, tokenCount: 0, outputTokens: 0, newState: { v: 4, offset: 0, messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [] } };
   }
 
   const canIncrement = prior !== null && stat.size > prior.offset;
   const fromOffset = canIncrement ? prior!.offset : 0;
-  const acc = canIncrement
-    ? { messageCount: prior!.messageCount, tokenCount: prior!.tokenCount, outputTokens: prior!.outputTokens, firstUserMessage: prior!.firstUserMessage, model: prior!.model }
-    : { messageCount: 0, tokenCount: 0, outputTokens: 0, firstUserMessage: undefined as string | undefined, model: undefined as string | undefined };
+  const acc: KimiWireAcc = canIncrement
+    ? { messageCount: prior!.messageCount, tokenCount: prior!.tokenCount, outputTokens: prior!.outputTokens, firstUserMessage: prior!.firstUserMessage, model: prior!.model, sharedLinks: prior!.sharedLinks }
+    : { messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [] };
 
   let consumedBytes = 0;
   let fd: number | undefined;
@@ -4253,7 +4262,7 @@ export function parseKimiWireMetricsIncremental(
     tokenCount: acc.tokenCount,
     outputTokens: acc.outputTokens,
     model: acc.model,
-    newState: { v: 3, offset: fromOffset + consumedBytes, messageCount: acc.messageCount, tokenCount: acc.tokenCount, outputTokens: acc.outputTokens, firstUserMessage: acc.firstUserMessage, model: acc.model },
+    newState: { v: 4, offset: fromOffset + consumedBytes, ...acc },
   };
 }
 
@@ -4261,7 +4270,7 @@ function parsePriorKimiState(row: { parserState: string | null } | undefined): K
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as KimiParserState;
-    if (parsed?.v !== 3 || typeof parsed.offset !== 'number') return null;
+    if (parsed?.v !== 4 || typeof parsed.offset !== 'number') return null;
     return parsed;
   } catch {
     return null;
@@ -4303,6 +4312,8 @@ async function scanGrokIncremental(onProgress?: (p: ScanProgress) => void): Prom
 
   onProgress?.({ agent: 'grok', parsed: 0, total: changed.length });
 
+  const priorStates = getParserStatesForPaths(changed.map(c => c.filePath));
+
   const scanEntries: ScanEntry[] = [];
   const touched: Array<{ filePath: string; scan: ScanStamp }> = [];
   const seen = new Set<string>();
@@ -4312,7 +4323,8 @@ async function scanGrokIncremental(onProgress?: (p: ScanProgress) => void): Prom
       const result = readGrokMeta(filePath, currentVersion);
       if (result && !seen.has(result.meta.id)) {
         seen.add(result.meta.id);
-        scanEntries.push({ meta: result.meta, content: result.content, scan });
+        const updates = await scanGrokUpdates(path.dirname(filePath), parsePriorGrokState(priorStates.get(filePath)));
+        scanEntries.push({ meta: result.meta, content: result.content, scan, parserState: JSON.stringify(updates) });
       } else {
         touched.push({ filePath, scan });
       }
@@ -4325,6 +4337,55 @@ async function scanGrokIncremental(onProgress?: (p: ScanProgress) => void): Prom
 
   upsertSessionsBatch(scanEntries);
   recordScans(touched);
+}
+
+export interface GrokParserState {
+  v: 1;
+  offset: number;
+  droppingOversizedLine?: boolean;
+  sharedLinks: SharedLink[];
+  /** Agent text streamed so far for a message whose chunks have not all landed yet. */
+  pendingText?: string;
+  pendingAtMs?: number;
+}
+
+/**
+ * Grok's chat_history.jsonl carries no times, so agent text is read from the
+ * timed ACP stream in updates.jsonl. A reply can arrive as several
+ * agent_message_chunk updates; links are read from the joined reply once any
+ * other update ends it, so a URL split across chunks is never cut short.
+ */
+export async function scanGrokUpdates(sessionDir: string, prior: GrokParserState | null): Promise<GrokParserState> {
+  const updatesPath = path.join(sessionDir, 'updates.jsonl');
+  const size = safeStatSync(updatesPath)?.size ?? 0;
+  const state: GrokParserState = prior && size >= prior.offset ? { ...prior } : { v: 1, offset: 0, sharedLinks: [] };
+  if (size <= state.offset) return state;
+  const flush = () => {
+    if (state.pendingText && state.pendingAtMs) recordSharedLinks(state, state.pendingText, state.pendingAtMs);
+    state.pendingText = undefined;
+    state.pendingAtMs = undefined;
+  };
+  const append = await applyJsonlAppend(updatesPath, state.offset, state.droppingOversizedLine === true, (line) => {
+    const update = line?.params?.update;
+    if (update?.sessionUpdate !== 'agent_message_chunk') return flush();
+    const text = update.content?.type === 'text' ? update.content.text : undefined;
+    if (typeof text !== 'string' || typeof line.timestamp !== 'number') return;
+    state.pendingText = (state.pendingText ?? '') + text;
+    state.pendingAtMs = line.timestamp * 1000;
+  });
+  state.offset += append.consumedBytes;
+  state.droppingOversizedLine = append.droppingOversizedLine || undefined;
+  return state;
+}
+
+function parsePriorGrokState(row: { parserState: string | null } | undefined): GrokParserState | null {
+  if (!row?.parserState) return null;
+  try {
+    const parsed = JSON.parse(row.parserState) as GrokParserState;
+    return parsed?.v === 1 && typeof parsed.offset === 'number' ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 function readGrokFirstUserMessage(sessionDir: string, maxBytes = 262_144): string | undefined {

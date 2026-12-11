@@ -1,0 +1,20 @@
+{
+  "info": {
+    "id": "01a0ff8b-6931-7d71-ad4e-16c1e1be8530",
+    "cwd": "/tmp"
+  },
+  "session_summary": "User requests simple OK-only reply",
+  "created_at": "2026-10-03T02:15:21.692231497Z",
+  "updated_at": "2026-10-03T02:15:27.693116104Z",
+  "num_messages": 8,
+  "num_chat_messages": 7,
+  "current_model_id": "grok-4.7",
+  "next_trace_turn": 1,
+  "chat_format_version": 1,
+  "session_kind": "headless",
+  "last_active_at": "2026-10-03T02:15:27.693116104Z",
+  "generated_title": "User requests simple OK-only reply",
+  "agent_name": "grok-build-plan",
+  "sandbox_profile": "off",
+  "reasoning_effort": "high"
+}
