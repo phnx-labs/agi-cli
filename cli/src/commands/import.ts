@@ -11,7 +11,7 @@ import * as path from 'path';
 import { confirm } from '@inquirer/prompts';
 
 import { MANAGED_AGENT_IDS } from '../lib/agents.js';
-import { AGENTS, getCliPath, getCliVersion, agentLabel, resolveAgentName, isAgentHardDeprecated, hardDeprecationError } from '../lib/agents.js';
+import { AGENTS, getCliPath, getCliVersion, agentLabel, resolveAgentName, isAgentHardDeprecated, hardDeprecationError, npmPackageFor } from '../lib/agents.js';
 import { getVersionDir } from '../lib/installations/versions.js';
 import {
   finalizeImport,
@@ -219,13 +219,13 @@ async function runImport(agentArg: string, opts: ImportOptions): Promise<void> {
   const binSpinner = ora(`Registering ${agentLabel(agentId)} v${version} binary...`).start();
   const binResult = useDirectBinaryImport
     ? importInstallScriptBinary(
-        { agentId, npmPackage: agent.npmPackage, cliCommand: agent.cliCommand },
+        { agentId, npmPackage: npmPackageFor(agentId, version), cliCommand: agent.cliCommand },
         version,
         installScriptBinary as string,
         versionDir
       )
     : importAgentBinary(
-        { agentId, npmPackage: agent.npmPackage, cliCommand: agent.cliCommand },
+        { agentId, npmPackage: npmPackageFor(agentId, version), cliCommand: agent.cliCommand },
         version,
         globalPath as string,
         versionDir

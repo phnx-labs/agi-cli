@@ -895,6 +895,45 @@ describe('getAccountInfo — OpenCode provider credentials', () => {
     expect(info.signedIn).toBe(false);
   });
 
+  // Columns of OpenCode 2.x's credential table (opencode.db), which 2.x fills from
+  // auth.json on its first run and reads exclusively afterwards.
+  async function writeOpenCodeCredentialTable(home: string, rows: Array<[string, Record<string, unknown>]>): Promise<void> {
+    const Database = (await import('../sqlite.js')).default;
+    const dir = path.join(home, '.local', 'share', 'opencode');
+    fs.mkdirSync(dir, { recursive: true });
+    const db = new Database(path.join(dir, 'opencode.db'));
+    db.exec(`CREATE TABLE credential (id text PRIMARY KEY, integration_id text, label text NOT NULL, value text NOT NULL,
+      connector_id text, method_id text, active integer, time_created integer NOT NULL, time_updated integer NOT NULL);`);
+    rows.forEach(([integration, value], i) => {
+      db.prepare('INSERT INTO credential (id, integration_id, label, value, time_created, time_updated) VALUES (?, ?, ?, ?, 0, 0)')
+        .run(`cred_${i}`, integration, 'API key', JSON.stringify(value));
+    });
+    db.close();
+  }
+
+  it('reads an OpenCode 2.x login from the credential table, ignoring a stale auth.json', async () => {
+    const home = makeTempDir();
+    writeOpenCodeAuth(home, { anthropic: { type: 'api', key: 'sk-stale' } });
+    await writeOpenCodeCredentialTable(home, [
+      ['opencode-go', { type: 'key', key: 'sk-live' }],
+      ['openai', { type: 'oauth', access: 'at', refresh: 'rt', expires: 0 }],
+    ]);
+
+    const info = await getAccountInfo('opencode', home);
+    expect(info.signedIn).toBe(true);
+    expect(info.accountId).toBe('openai+opencode-go');
+    expect(credentialPresence('opencode', home).perVersion).toBe(true);
+  });
+
+  it('treats an OpenCode 2.x credential table with no rows as signed out even beside auth.json', async () => {
+    const home = makeTempDir();
+    writeOpenCodeAuth(home, { anthropic: { type: 'api', key: 'sk-logged-out' } });
+    await writeOpenCodeCredentialTable(home, []);
+
+    expect((await getAccountInfo('opencode', home)).signedIn).toBe(false);
+    expect(credentialPresence('opencode', home).perVersion).toBe(false);
+  });
+
   function jwt(claims: Record<string, unknown>): string {
     const part = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
     return `${part({ alg: 'RS256', typ: 'JWT' })}.${part(claims)}.signature`;

@@ -102,6 +102,8 @@ export interface AgentConfig {
   color: ChalkColor;
   cliCommand: string;
   npmPackage: string;
+  /** The npm package that published releases below `before`, for a harness that changed packages. */
+  legacyNpmPackage?: { name: string; before: string };
   installScript?: string;
   configDir: string;
   resourceDir?: string;

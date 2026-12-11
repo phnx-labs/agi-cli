@@ -18,8 +18,9 @@ import { resolveVersion, getVersionHomePath, getBinaryPath } from '../installati
 import { supports } from '../capabilities.js';
 import { MCP_TARGETS } from '../mcp-registry.js';
 import { HARNESS_AUTH } from '../harness-auth-capabilities.js';
-import { VERSION_RE } from './primitives.js';
+import { VERSION_RE, compareVersions } from './primitives.js';
 import { stripJsonComments } from '../permissions-registry.js';
+import Database from '../sqlite.js';
 
 export interface CliState {
   installed: boolean;
@@ -349,7 +350,8 @@ export const AGENTS: Record<AgentId, AgentRegistryConfig> = {
     mcpConfigWrite: 'json-mcpServers',
     color: 'yellowBright',
     cliCommand: 'opencode',
-    npmPackage: 'opencode-ai',
+    npmPackage: '@opencode/cli',
+    legacyNpmPackage: { name: 'opencode-ai', before: '2.0.0' },
     configDir: path.join(HOME, '.opencode'),
     commandsDir: path.join(HOME, '.opencode', 'commands'),
     commandsSubdir: 'commands',
@@ -766,6 +768,12 @@ export function isSelfUpdatingAgent(agent: AgentId): boolean {
   return !cfg.npmPackage && !!cfg.installScript && !cfg.installScript.includes('VERSION');
 }
 
+export function npmPackageFor(agent: AgentId, version: string): string {
+  const cfg = AGENTS[agent];
+  const legacy = cfg.legacyNpmPackage;
+  return legacy && /^\d+\.\d+\.\d+/.test(version) && compareVersions(version, legacy.before) < 0 ? legacy.name : cfg.npmPackage;
+}
+
 export function isAgentHardDeprecated(agent: AgentId): boolean {
   return AGENTS[agent]?.deprecated?.hard === true;
 }
@@ -1061,6 +1069,7 @@ const CREDENTIAL_FILE_SEGMENTS: Partial<Record<AgentId, string[][]>> = {
 };
 
 function credentialFileExistsUnder(agentId: AgentId, home: string): boolean {
+  if (agentId === 'opencode') return (validOpenCodeCredentials(path.join(home, ...OPENCODE_XDG_DIRS.data.fallback, 'opencode'))?.length ?? 0) > 0;
   const alternatives = CREDENTIAL_FILE_SEGMENTS[agentId];
   if (!alternatives) return false;
   const hasSegment = alternatives.some((segments) => {
@@ -1240,33 +1249,71 @@ export function resolveOpenCodeXdgPath(
   kind: keyof typeof OPENCODE_XDG_DIRS,
   file: string,
 ): string | null {
-  const { env, fallback } = OPENCODE_XDG_DIRS[kind];
-  const candidates = [path.join(base, ...fallback, 'opencode', file)];
-  const override = process.env[env];
-  if (override) candidates.push(path.join(override, 'opencode', file));
-  const realHome = process.env.AGENTS_REAL_HOME || os.homedir();
-  candidates.push(path.join(realHome, ...fallback, 'opencode', file));
-  for (const candidate of candidates) {
+  for (const dir of openCodeXdgDirs(base, kind)) {
+    const candidate = path.join(dir, file);
     try { if (fs.existsSync(candidate)) return candidate; } catch {  }
   }
   return null;
 }
 
-function resolveOpenCodeAuthPath(base: string): string | null {
-  return resolveOpenCodeXdgPath(base, 'data', 'auth.json');
+function openCodeXdgDirs(base: string, kind: keyof typeof OPENCODE_XDG_DIRS): string[] {
+  const { env, fallback } = OPENCODE_XDG_DIRS[kind];
+  const dirs = [path.join(base, ...fallback, 'opencode')];
+  const override = process.env[env];
+  if (override) dirs.push(path.join(override, 'opencode'));
+  const realHome = process.env.AGENTS_REAL_HOME || os.homedir();
+  dirs.push(path.join(realHome, ...fallback, 'opencode'));
+  return dirs;
 }
 
 function isValidOpenCodeCredential(value: unknown): boolean {
-  // Only complete auth.json discriminated-union credentials establish a login.
+  // Only complete credentials establish a login: auth.json's union (1.x) or a credential row's value (2.x, `key` for an API key).
   if (!value || typeof value !== 'object') return false;
   const cred = value as Record<string, unknown>;
   const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
   switch (cred.type) {
     case 'oauth': return nonEmpty(cred.access) || nonEmpty(cred.refresh);
-    case 'api': return nonEmpty(cred.key);
+    case 'api':
+    case 'key': return nonEmpty(cred.key);
     case 'wellknown': return nonEmpty(cred.key) && nonEmpty(cred.token);
     default: return false;
   }
+}
+
+// OpenCode 2.x imports auth.json into the database's credential table on its first run
+// and reads only that table afterwards, so once the table exists it is the login.
+// Returns null when the data dir holds neither store.
+function readOpenCodeCredentials(dataDir: string): Array<[string, unknown]> | null {
+  const dbPath = path.join(dataDir, 'opencode.db');
+  if (fs.existsSync(dbPath)) {
+    let db: Database.Database | undefined;
+    try {
+      db = new Database(dbPath, { readOnly: true });
+      const hasTable = db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'credential';`).all().length > 0;
+      if (hasTable) {
+        const rows = db.prepare('SELECT integration_id, value FROM credential WHERE integration_id IS NOT NULL;').all() as Array<{ integration_id: string; value: string }>;
+        return rows.flatMap((row) => {
+          try { return [[row.integration_id, JSON.parse(row.value)] as [string, unknown]]; } catch { return []; }
+        });
+      }
+    } catch {
+      return null;
+    } finally {
+      try { db?.close(); } catch {  }
+    }
+  }
+  const authPath = path.join(dataDir, 'auth.json');
+  if (!fs.existsSync(authPath)) return null;
+  try {
+    const data = JSON.parse(fs.readFileSync(authPath, 'utf-8'));
+    return data && typeof data === 'object' ? Object.entries(data as Record<string, unknown>) : [];
+  } catch {
+    return [];
+  }
+}
+
+function validOpenCodeCredentials(dataDir: string): Array<[string, unknown]> | null {
+  return readOpenCodeCredentials(dataDir)?.filter(([, cred]) => isValidOpenCodeCredential(cred)) ?? null;
 }
 
 function openCodeOauthIdentity(cred: unknown): { email: string | null; plan: string | null } {
@@ -1293,29 +1340,24 @@ export interface OpenCodeIdentity {
 }
 
 export function resolveOpenCodeIdentity(base: string): OpenCodeIdentity | undefined {
-  // auth.json, not empty SQLite account tables, is authoritative; sorted providers form the stable key.
-  const authPath = resolveOpenCodeAuthPath(base);
-  if (!authPath) return undefined;
-  try {
-    const data = JSON.parse(fs.readFileSync(authPath, 'utf-8'));
-    if (!data || typeof data !== 'object') return undefined;
-    const valid = Object.entries(data as Record<string, unknown>)
-      .filter(([, cred]) => isValidOpenCodeCredential(cred))
-      .sort(([a], [b]) => a.localeCompare(b));
-    if (valid.length === 0) return undefined;
-
-    let email: string | null = null;
-    let plan: string | null = null;
-    for (const [, cred] of valid) {
-      const claimed = openCodeOauthIdentity(cred);
-      email ??= claimed.email;
-      plan ??= claimed.plan;
-      if (email && plan) break;
-    }
-    return { providers: valid.map(([id]) => id).join('+'), email, plan };
-  } catch {
-    return undefined;
+  // The credential store, not empty SQLite account tables, is authoritative; sorted providers form the stable key.
+  let valid: Array<[string, unknown]> | null = null;
+  for (const dir of openCodeXdgDirs(base, 'data')) {
+    valid = validOpenCodeCredentials(dir);
+    if (valid) break;
   }
+  if (!valid || valid.length === 0) return undefined;
+  valid.sort(([a], [b]) => a.localeCompare(b));
+
+  let email: string | null = null;
+  let plan: string | null = null;
+  for (const [, cred] of valid) {
+    const claimed = openCodeOauthIdentity(cred);
+    email ??= claimed.email;
+    plan ??= claimed.plan;
+    if (email && plan) break;
+  }
+  return { providers: [...new Set(valid.map(([id]) => id))].join('+'), email, plan };
 }
 
 export function resolveOpenCodeAccountId(base: string): string | undefined {

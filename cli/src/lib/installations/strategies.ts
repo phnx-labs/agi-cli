@@ -3,7 +3,7 @@ import { promisify } from 'util';
 import { exec, execFile } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AGENTS, findInPath, isSelfUpdatingAgent } from '../agents.js';
+import { AGENTS, findInPath, isSelfUpdatingAgent, npmPackageFor } from '../agents.js';
 import { VERSION_RE } from '../agent-spec/primitives.js';
 import { importInstallScriptBinary } from '../import.js';
 import {
@@ -84,7 +84,7 @@ const npmPackageStrategy: UpdateStrategy = {
   },
 
   async stage(ctx, target) {
-    const pkg = AGENTS[ctx.agent].npmPackage;
+    const pkg = npmPackageFor(ctx.agent, target);
     const dir = installationDir(ctx.agent, ctx.installation.label);
     const stagingDir = path.join(dir, `.staging-${runId()}`);
     fs.mkdirSync(stagingDir, { recursive: true });

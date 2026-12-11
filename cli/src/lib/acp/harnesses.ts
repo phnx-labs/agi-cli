@@ -34,7 +34,7 @@ const ACP_HARNESSES: Partial<Record<AgentId, AcpHarnessSpec>> = {
   opencode: {
     command: 'opencode',
     args: ['acp'],
-    installHint: 'npm i -g opencode-ai',
+    installHint: 'npm i -g @opencode/cli',
     confidence: 'documented',
     source: 'https://opencode.ai/docs/acp/',
   },
