@@ -16,9 +16,6 @@ const Database = (await import('../sqlite.js')).default;
 type ActiveSession = import('./active.js').ActiveSession;
 type AgentId = import('../types.js').AgentId;
 
-// codex, antigravity, cursor and opencode are real PHNX-4775 runs whose reply links this page.
-// kimi, grok, droid, muse and rush are real sessions trimmed to prompt and reply, with this page
-// appended to the reply: no session of theirs on reach links a page, and none could be run.
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata', 'shared-links');
 const PAGE = 'https://share.getrush.ai/owner/phnx-4775-probe';
 

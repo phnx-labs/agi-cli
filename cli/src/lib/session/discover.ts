@@ -4344,17 +4344,10 @@ export interface GrokParserState {
   offset: number;
   droppingOversizedLine?: boolean;
   sharedLinks: SharedLink[];
-  /** Agent text streamed so far for a message whose chunks have not all landed yet. */
   pendingText?: string;
   pendingAtMs?: number;
 }
 
-/**
- * Grok's chat_history.jsonl carries no times, so agent text is read from the
- * timed ACP stream in updates.jsonl. A reply can arrive as several
- * agent_message_chunk updates; links are read from the joined reply once any
- * other update ends it, so a URL split across chunks is never cut short.
- */
 export async function scanGrokUpdates(sessionDir: string, prior: GrokParserState | null): Promise<GrokParserState> {
   const updatesPath = path.join(sessionDir, 'updates.jsonl');
   const size = safeStatSync(updatesPath)?.size ?? 0;
