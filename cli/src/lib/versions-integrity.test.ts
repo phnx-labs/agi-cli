@@ -15,6 +15,11 @@ describe('isMissingBinarySignature (gutted-install detector)', () => {
     expect(isMissingBinarySignature(blob)).toBe(true);
   });
 
+  it('flags the opencode-ai wrapper whose postinstall never copied the native binary', () => {
+    const blob = "Error: opencode-ai's postinstall script was not run.";
+    expect(isMissingBinarySignature(blob)).toBe(true);
+  });
+
   it('flags the other missing-file phrasings', () => {
     expect(isMissingBinarySignature('bash: codex: command not found')).toBe(true);
     expect(isMissingBinarySignature('dyld: no such file or directory')).toBe(true);

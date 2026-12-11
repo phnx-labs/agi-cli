@@ -14,7 +14,7 @@ import { defaultPatterns, expandPatterns } from '../resource-patterns.js';
 import { resolveResource, listResources, isDirectoryDoc } from '../resources.js';
 import { activeRulesPreset, filterNamesForActiveResourceProfile } from '../resource-profiles.js';
 import { VERSION_RE, compareVersions } from '../agent-spec/primitives.js';
-import { AGENTS, agentConfigDirName, agentResourceDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, isSelfUpdatingAgent, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
+import { AGENTS, agentConfigDirName, agentResourceDirName, getAccountEmail, getMcpConfigPathForHome, parseMcpConfig, resolveAgentName, formatAgentError, isSelfUpdatingAgent, npmPackageFor, isAgentHardDeprecated, hardDeprecationError } from '../agents.js';
 import { getDefaultPermissionSet, applyPermissionsToVersion as applyPermsToVersion, discoverPermissionGroups, getTotalPermissionRuleCount, buildPermissionsFromGroups, CODEX_RULES_FILENAME, getActivePermissionPresetName, readPermissionPresetRecipe, PERMISSION_PRESET_ENV_VAR } from '../permissions.js';
 import { installMcpServers, parseMcpConfigForScan, isProjectMcpTrusted } from '../mcp.js';
 import { markdownToToml } from '../convert.js';
@@ -1032,7 +1032,8 @@ export async function getOldestNpmVersion(agent: AgentId): Promise<string | null
   if (!agentConfig.npmPackage) return null;
 
   try {
-    const { stdout } = await execFileAsync('npm', ['view', agentConfig.npmPackage, 'versions', '--json'], { shell: process.platform === 'win32' });
+    const pkg = agentConfig.legacyNpmPackage?.name ?? agentConfig.npmPackage;
+    const { stdout } = await execFileAsync('npm', ['view', pkg, 'versions', '--json'], { shell: process.platform === 'win32' });
     const parsed = JSON.parse(stdout.trim());
     const versions: string[] = Array.isArray(parsed) ? parsed : [parsed];
     const sorted = versions.filter((v) => VERSION_RE.test(v)).sort(compareVersions);
@@ -1349,7 +1350,8 @@ export async function installVersion(
   };
   fs.writeFileSync(path.join(versionDir, 'package.json'), JSON.stringify(packageJson, null, 2));
 
-  const packageSpec = `${agentConfig.npmPackage}@${version}`;
+  const npmPackage = npmPackageFor(agent, version);
+  const packageSpec = `${npmPackage}@${version}`;
 
   let healthyVersion: string;
 
@@ -1379,17 +1381,15 @@ export async function installVersion(
       }
     }
 
-    if (agentConfig.npmPackage) {
-      const pkgRoot = path.join(versionDir, 'node_modules', agentConfig.npmPackage);
-      try {
-        const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf-8'));
-        const postinstall = pkg?.scripts?.postinstall;
-        if (typeof postinstall === 'string' && postinstall.trim()) {
-          onProgress?.(`Running ${agentConfig.name} postinstall...`);
-          await execFileAsync(postinstall, [], { cwd: pkgRoot, shell: true });
-        }
-      } catch {
+    const pkgRoot = path.join(versionDir, 'node_modules', npmPackage);
+    try {
+      const pkg = JSON.parse(fs.readFileSync(path.join(pkgRoot, 'package.json'), 'utf-8'));
+      const postinstall = pkg?.scripts?.postinstall;
+      if (typeof postinstall === 'string' && postinstall.trim()) {
+        onProgress?.(`Running ${agentConfig.name} postinstall...`);
+        await execFileAsync(postinstall, [], { cwd: pkgRoot, shell: true });
       }
+    } catch {
     }
 
     const health = await verifyInstalledBinaryLaunches(agent, installedVersion);
@@ -1726,7 +1726,7 @@ export async function getInstalledVersion(agent: AgentId, version: string): Prom
 }
 
 export function isMissingBinarySignature(output: string): boolean {
-  return /\bENOENT\b|no such file|cannot find|command not found|is not recognized|native binary not installed|postinstall did not run|optional dependency was not downloaded|missing optional dependency/i.test(output);
+  return /\bENOENT\b|no such file|cannot find|command not found|is not recognized|native binary not installed|postinstall (?:script )?(?:did|was) not run|optional dependency was not downloaded|missing optional dependency/i.test(output);
 }
 
 export function probeSpawnSpec(binary: string, isWin: boolean): { command: string; args: string[]; shell: boolean } {
