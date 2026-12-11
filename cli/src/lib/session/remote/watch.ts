@@ -19,6 +19,7 @@ import { readMeta } from '../../state.js';
 import { getSessionWorkstream, querySessions, readSessionSummaryAny, readSessionTimelineAny } from '../db.js';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { sessionAgentSupportsResume } from '../recovery.js';
+import { presenceFromStore } from '../detached.js';
 import { SESSION_AGENTS, type SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import {
   activeSessionsJournalPath,
@@ -164,6 +165,7 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
   const workstream = getSessionWorkstream(session.id);
   const model = folded?.model ?? session.model;
   const card = previousRowCard(session, folded?.request, folded?.attachments);
+  const presence = presenceFromStore(session.id);
   return {
     context: 'recent',
     kind: session.agent,
@@ -212,6 +214,7 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
     rowKey: previousSessionWatchRowKey(scope, session.id),
     sourceDevice,
     previous: true,
+    ...(presence ? { presence } : {}),
     resumable,
     unwatched: true,
     viewingIn: null,
@@ -223,8 +226,11 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
 
 function demoteWatchRow(scope: string, row: SessionWatchRow): SessionWatchRow | null {
   if (!row.sessionId || row.rowKey === previousSessionWatchRowKey(scope, row.sessionId)) return null;
+  const { presence: _livePresence, ...rest } = row;
+  const presence = presenceFromStore(row.sessionId);
   return {
-    ...row,
+    ...rest,
+    ...(presence ? { presence } : {}),
     context: 'recent',
     status: 'closed',
     phase: 'done',

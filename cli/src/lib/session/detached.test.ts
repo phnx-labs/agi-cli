@@ -123,3 +123,14 @@ describe('presenceFromStore', () => {
     expect(presenceFromStore('pk')).toBe('parked');
   });
 });
+
+describe('foldPresence', () => {
+  it('a parked session that a new process resumed reads attached and loses its park', async () => {
+    const { foldPresence } = await import('./active.js');
+    writeDetachRecord({ sessionId: 'resumed', agent: 'claude', headlessPid: 0, headlessStartTime: null, detachedAtMs: 0 });
+    const live = { context: 'terminal', kind: 'claude', sessionId: 'resumed', status: 'running', pidAlive: true } as never;
+    foldPresence([live]);
+    expect((live as { presence?: string }).presence).toBe('attached');
+    expect(readDetachRecord('resumed')).toBeUndefined();
+  });
+});

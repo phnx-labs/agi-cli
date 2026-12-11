@@ -667,7 +667,15 @@ SSH access (§7); rendering sessions that no harness produced.
 - **SES-19 (MUST).** Detach/attach presence MUST be **derived, never asserted**:
   the record only says "this session was detached"; `background` vs `parked` is
   decided live from the recorded pid + start-time fingerprint
-  (`lib/session/detached.ts:61-74,101-105`; test `detached.test.ts:75-109,160-181`).
+  (`lib/session/detached.ts:61-74,101-105`; test `detached.test.ts:75-109,160-181`). Detaching a session
+  that has finished its turn (status not `running`/`queued`/`input_required`)
+  MUST park it without a headless run, since a nudge would only make it repeat
+  itself (`hasWorkToContinue`, `commands/detach-core.ts`). A parked session
+  MUST keep `presence: parked` on its previous (history) row, so a consumer can
+  keep its card until it is resumed, and a live row for a parked session means a
+  new process resumed it: it MUST read `attached` and its record MUST be cleared
+  (`foldPresence`, `lib/session/active.ts`; tests `previous-rows.test.ts`,
+  `detached.test.ts`, `detach.test.ts`).
 - **SES-20 (MUST).** `agents ps migrate` MUST NOT kill the source before the transcript is
   on the target and its session is confirmed live
   (`commands/sessions-migrate.ts:473-496`; the invariant is also stated in the command help,

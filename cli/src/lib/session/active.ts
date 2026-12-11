@@ -40,7 +40,7 @@ import { canonicalProjectName, confirmedProjectForCwd, listProjectDefsCached, ty
 import { detectProvenance, type SessionProvenance } from './provenance.js';
 import { loadDevices, type DeviceRegistry } from '../devices/registry.js';
 import { machineId, normalizeHost } from '../machine-id.js';
-import { presenceFromStore, type Presence } from './detached.js';
+import { clearDetachRecord, presenceFromStore, type Presence } from './detached.js';
 import { classifyHostLink, hostWindowLost, HOST_HEARTBEAT_STALE_MS, type HostLink } from './host-link.js';
 import { mapBounded } from '../concurrency.js';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
@@ -1889,11 +1889,13 @@ export function annotateOrchestratorLabels(sessions: ActiveSession[]): void {
   }
 }
 
-function foldPresence(rows: ActiveSession[]): void {
+export function foldPresence(rows: ActiveSession[]): void {
   for (const s of rows) {
     if (!s.sessionId) continue;
     const stored = presenceFromStore(s.sessionId);
-    if (stored) s.presence = stored;
+    const resumed = stored === 'parked' && s.pidAlive !== false;
+    if (resumed) clearDetachRecord(s.sessionId);
+    if (stored && !resumed) s.presence = stored;
     else if (s.context === 'terminal') s.presence = 'attached';
   }
 }

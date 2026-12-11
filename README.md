@@ -463,7 +463,7 @@ agents ps detach a1b2c3d4           # go headless in the background, keep workin
 agents ps focus a1b2c3d4            # bring it back interactively, right here
 ```
 
-Both are agent-agnostic -- they route through the same `agents run <agent> --resume` path (native resume for Claude/Codex, `/continue` replay for the rest). `agents ps` shows each session's **owner** (the human who launched it, resolved from the tailnet identity, or `-` for an unresolved local run) and its `presence` -- `attached` (you're watching it), `background` (running headless), or `parked` (its background run finished) -- so the menu bar and AGI EXT show who is running what, and where. In AGI EXT, **Agents: Detach** (`Cmd/Ctrl+K B`) and **Agents: Attach** (`Cmd/Ctrl+K A`) do the same over the focused terminal.
+Both are agent-agnostic -- they route through the same `agents run <agent> --resume` path (native resume for Claude/Codex, `/continue` replay for the rest). `agents ps` shows each session's **owner** (the human who launched it, resolved from the tailnet identity, or `-` for an unresolved local run) and its `presence` -- `attached` (you're watching it), `background` (running headless), or `parked` (sent to the background after it finished its turn, or its background run finished; it stays parked until you resume it) -- so the menu bar and AGI EXT show who is running what, and where. In AGI EXT, **Agents: Detach** (`Cmd/Ctrl+K B`) and **Agents: Attach** (`Cmd/Ctrl+K A`) do the same over the focused terminal.
 
 ---
 

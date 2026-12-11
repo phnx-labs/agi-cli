@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildBackgroundArgv, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
+import { buildBackgroundArgv, hasWorkToContinue, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
 import { localLiveSelectorMatches, shouldSkipRemoteSweep } from './go.js';
 import type { ActiveSession } from '../lib/session/active.js';
 
@@ -35,6 +35,15 @@ describe('buildBackgroundArgv', () => {
   it('the nudge tells the agent it is unattended and not to ask', () => {
     expect(BACKGROUND_NUDGE).toMatch(/background/i);
     expect(BACKGROUND_NUDGE).toMatch(/don'?t ask/i);
+  });
+});
+
+describe('hasWorkToContinue', () => {
+  it('parks a session that finished its turn instead of nudging it into a new one', () => {
+    expect(hasWorkToContinue({ status: 'running' })).toBe(true);
+    expect(hasWorkToContinue({ status: 'input_required' })).toBe(true);
+    expect(hasWorkToContinue({ status: 'idle' })).toBe(false);
+    expect(hasWorkToContinue({ status: 'closed' })).toBe(false);
   });
 });
 

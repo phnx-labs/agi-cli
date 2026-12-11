@@ -12,6 +12,10 @@ export function buildBackgroundArgv(agent: string, sessionId: string, cwd?: stri
   return argv;
 }
 
+export function hasWorkToContinue(s: Pick<ActiveSession, 'status'>): boolean {
+  return s.status === 'running' || s.status === 'queued' || s.status === 'input_required';
+}
+
 type DetachTarget =
   | { kind: 'local'; sessionId: string }
   | { kind: 'remote'; machine: string; sessionId: string }

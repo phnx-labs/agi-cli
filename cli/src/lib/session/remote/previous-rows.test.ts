@@ -74,4 +74,14 @@ describe('toPreviousSessionWatchRow', () => {
     expect(db.readSessionTimelineAny('grok-unfolded')).toBeUndefined();
     expect(toPreviousSessionWatchRow(scope, indexed, []).model).toBe('grok-4.7');
   });
+
+  it('keeps a parked session parked after its process is gone, so it stays rejoinable', async () => {
+    const { writeDetachRecord, clearDetachRecord } = await import('../detached.js');
+    seed({ id: 'parked-after-detach', agent: 'claude' }, true);
+    const indexed = db.getSessionById('parked-after-detach')!;
+    expect(toPreviousSessionWatchRow(scope, indexed, []).presence).toBeUndefined();
+    writeDetachRecord({ sessionId: indexed.id, agent: 'claude', headlessPid: 0, headlessStartTime: null, detachedAtMs: now });
+    expect(toPreviousSessionWatchRow(scope, indexed, []).presence).toBe('parked');
+    clearDetachRecord(indexed.id);
+  });
 });
