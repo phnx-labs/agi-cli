@@ -31,8 +31,6 @@ export function forkLabelFor(session: Pick<SessionMeta, 'label' | 'generatedTitl
   return sessionHeadline(session) || session.shortId;
 }
 
-// Older forks opened with "Continue a prior … Pick up where it left off" and named
-// `/continue <id>`; their rows still carry that first message, so both seeds read back.
 const FORK_OPENING_RE = /^(?:Catch up on|Continue) a prior \S+ session \("(.+)"\)\. /;
 const FORK_SOURCE_RE = /(?:read it with `sessions ([^`\s]+) --markdown`|run `\/continue ([^`\s]+)` if you need the full transcript\.$)/m;
 
@@ -51,7 +49,6 @@ export function forkSourceOf(firstUserMessage: string | null | undefined): ForkS
 
 export function buildForkRecap(input: ForkRecapInput): string {
   const lines: string[] = [];
-  // A fork catches up and waits: you fork to ask something new about the work, not to repeat it (owner, 2026-12-10).
   lines.push(`Catch up on a prior ${input.agent} session ("${input.label}"). Don't carry on its work: I'll ask you something about it next.`);
   if (input.cwd) lines.push(`Working directory: ${input.cwd}`);
   if (input.ticketId) lines.push(`Ticket: ${input.ticketId}`);
