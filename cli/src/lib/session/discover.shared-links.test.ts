@@ -10,7 +10,7 @@ process.env.USERPROFILE = TEST_HOME;
 
 const { scanGrokUpdates, scanSessionsIncremental } = await import('./discover.js');
 const { applySessionNames } = await import('./active.js');
-const { closeDB } = await import('./db.js');
+const { closeDB, getDB } = await import('./db.js');
 const { agentConfigDirName } = await import('../agents.js');
 const Database = (await import('../sqlite.js')).default;
 type ActiveSession = import('./active.js').ActiveSession;
@@ -108,6 +108,37 @@ describe('a page an agent links in its reply reaches its row, whatever the harne
     fs.appendFileSync(file, [chunk(text.slice(cut)), ...lines.slice(at + 1)].join('\n') + '\n');
     const resumed = await scanGrokUpdates(dir, JSON.parse(JSON.stringify(first)));
     expect(resumed.sharedLinks).toEqual([{ url: PAGE, atMs: 1790993726_000 }]);
+  });
+
+  it('grok: a file that ends inside a reply records its finished links and keeps the reply for the next scan', async () => {
+    const lines = fs.readFileSync(path.join(FIXTURES, 'grok', '%2Ftmp', '01a0ff8b-6931-7d71-ad4e-16c1e1be8530', 'updates.jsonl'), 'utf-8').split('\n').filter(Boolean);
+    const reply = JSON.parse(lines[1]);
+    const chunk = (t: string) => JSON.stringify({ ...reply, params: { ...reply.params, update: { ...reply.params.update, content: { type: 'text', text: t } } } });
+    const dir = fs.mkdtempSync(path.join(TEST_HOME, 'grok-eof-'));
+    const file = path.join(dir, 'updates.jsonl');
+    fs.writeFileSync(file, [lines[0], chunk(`Shared page: ${PAGE} is live, and the next one: ${PAGE}-two`)].join('\n') + '\n');
+    const first = await scanGrokUpdates(dir, null);
+    expect(first.sharedLinks).toEqual([{ url: PAGE, atMs: 1790993726_000 }]);
+    fs.appendFileSync(file, [chunk('.'), lines[2]].join('\n') + '\n');
+    const done = await scanGrokUpdates(dir, JSON.parse(JSON.stringify(first)));
+    expect(done.sharedLinks.map((l) => l.url).sort()).toEqual([PAGE, `${PAGE}-two`]);
+  });
+
+  it('grok: a reply appended to updates.jsonl is read even when summary.json does not change', async () => {
+    const src = path.join(FIXTURES, 'grok', '%2Ftmp', '01a0ff8b-6931-7d71-ad4e-16c1e1be8530');
+    const id = '01a0ff8b-6931-7d71-ad4e-16c1e1be8531';
+    const session = path.join(TEST_HOME, agentConfigDirName('grok'), 'sessions', '%2Fsrv', id);
+    fs.mkdirSync(session, { recursive: true });
+    const summary = path.join(session, 'summary.json');
+    fs.writeFileSync(summary, fs.readFileSync(path.join(src, 'summary.json'), 'utf-8').replace('16c1e1be8530', '16c1e1be8531'));
+    const lines = fs.readFileSync(path.join(src, 'updates.jsonl'), 'utf-8').split('\n').filter(Boolean);
+    fs.writeFileSync(path.join(session, 'updates.jsonl'), lines[0] + '\n');
+    expect(await sharedLinksOf('grok', id)).toBeUndefined();
+    const { atime, mtime } = fs.statSync(summary);
+    fs.appendFileSync(path.join(session, 'updates.jsonl'), lines.slice(1).join('\n') + '\n');
+    fs.utimesSync(summary, atime, mtime);
+    getDB().prepare('UPDATE scan_ledger SET scanned_at = ?').run(Date.now() - 60_000);
+    expect(await sharedLinksOf('grok', id)).toEqual([{ url: PAGE, atMs: 1790993726_000 }]);
   });
 
   it('droid: from the assistant message', async () => {

@@ -4307,7 +4307,13 @@ async function scanGrokIncremental(onProgress?: (p: ScanProgress) => void): Prom
     }
   }
 
-  const changed = filterChangedFiles(filePaths);
+  const entries = filePaths.flatMap((filePath) => {
+    const summary = safeStatSync(filePath);
+    if (!summary) return [];
+    const updates = safeStatSync(path.join(path.dirname(filePath), 'updates.jsonl'));
+    return [{ filePath, fileMtimeMs: Math.max(summary.mtimeMs, updates?.mtimeMs ?? 0), fileSize: summary.size + (updates?.size ?? 0) }];
+  });
+  const changed = filterChangedEntries(entries);
   if (changed.length === 0) return;
 
   onProgress?.({ agent: 'grok', parsed: 0, total: changed.length });
@@ -4368,6 +4374,7 @@ export async function scanGrokUpdates(sessionDir: string, prior: GrokParserState
   });
   state.offset += append.consumedBytes;
   state.droppingOversizedLine = append.droppingOversizedLine || undefined;
+  if (state.pendingText && state.pendingAtMs) recordSharedLinks(state, state.pendingText.replace(/\S+$/, ''), state.pendingAtMs);
   return state;
 }
 

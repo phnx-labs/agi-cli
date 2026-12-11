@@ -387,7 +387,9 @@ touches the endpoint.
   A trailing `.`, `,`, `_` or `-` is not part of the link. Grok's
   `chat_history.jsonl` records no times, so its replies are read from the
   timed `agent_message_chunk` updates in `updates.jsonl`, a reply's chunks
-  joined before matching. Cursor's transcript records no reply time, so a
+  joined before matching. A Grok session is rescanned when either
+  `summary.json` or `updates.jsonl` changes, and a file that ends inside a
+  reply records that reply's finished links at once. Cursor's transcript records no reply time, so a
   Cursor link carries the transcript's last write.
 - On `agents feed watch --json`, a row carries **`prFacts`**, one fact per PR it
   opened (`pr`, `prs`) or touched (`touchedPrs`), opened first, deduplicated by
