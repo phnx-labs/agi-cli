@@ -42,6 +42,14 @@ describe('OpenCode 2.x launches', () => {
     });
   });
 
+  it('names OPENCODE_CONFIG_CONTENT when the inherited value is not JSON', async () => {
+    const { exec } = await load();
+    vi.stubEnv('OPENCODE_CONFIG_CONTENT', '{not json');
+    expect(() => exec.buildExecEnv({
+      agent: 'opencode', version: '2.5.1', mode: 'edit', effort: 'auto', prompt: 'go', interactive: true,
+    })).toThrow(/OPENCODE_CONFIG_CONTENT is not valid JSON/);
+  });
+
   it('keeps the 1.x command line unchanged', async () => {
     const { exec } = await load();
     const options = {
