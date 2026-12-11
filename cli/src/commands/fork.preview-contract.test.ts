@@ -68,7 +68,7 @@ describe('fork ↔ preview --json contract (real path)', () => {
       changes: data.preview.changes,
     });
 
-    expect(recap).toContain('Continue a prior claude session ("wire up the evals console")');
+    expect(recap).toContain('Catch up on a prior claude session ("wire up the evals console")');
     expect(recap).not.toContain('("c0ffee00")');
     expect(recap).toContain('insight widgets need gaps 1 and 2 closed');
   });
