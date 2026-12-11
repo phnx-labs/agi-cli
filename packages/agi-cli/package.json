@@ -27,7 +27,7 @@
     "gemini cli",
     "cli"
   ],
-  "license": "FSL-1.1-Apache-2.0",
+  "license": "FSL-1.1-ALv2",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/phnx-labs/agi-cli.git",
