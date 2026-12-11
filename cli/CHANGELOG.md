@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.92
+
+- **Detaching a finished agent parks it instead of restarting it.** `agents ps detach` on a session that had ended its turn no longer starts a headless run that repeats its last answer and exits; it stops the terminal and records the session as parked. A parked session now keeps `presence: parked` on its history row in `agents ps watch --json`, so AGI EXT keeps its card until you resume it. Source: `cli/src/commands/detach.ts`, `cli/src/lib/session/remote/watch.ts`.
+
 ## 1.23.91
 
 - **A fork catches up and waits instead of carrying on.** `agents fork` (and AGI EXT's ⌘⇧S)
