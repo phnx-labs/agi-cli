@@ -40,7 +40,7 @@ import { canonicalProjectName, confirmedProjectForCwd, listProjectDefsCached, ty
 import { detectProvenance, type SessionProvenance } from './provenance.js';
 import { loadDevices, type DeviceRegistry } from '../devices/registry.js';
 import { machineId, normalizeHost } from '../machine-id.js';
-import { clearDetachRecord, presenceFromStore, type Presence } from './detached.js';
+import { clearDetachRecord, presenceOf, readDetachRecord, type Presence } from './detached.js';
 import { classifyHostLink, hostWindowLost, HOST_HEARTBEAT_STALE_MS, type HostLink } from './host-link.js';
 import { mapBounded } from '../concurrency.js';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
@@ -351,6 +351,7 @@ export interface ActiveSession {
   preview?: string;
   importantMessage?: SessionImportantMessage;
   activity?: SessionActivity;
+  turnEnded?: boolean;
   model?: string;
   failures?: import('@phnx-labs/sessions-cli/reader').SessionFailure[];
   activityHistogram?: import('@phnx-labs/sessions-cli/reader').SessionActivityHistogram;
@@ -856,6 +857,7 @@ function applyState(base: Omit<ActiveSession, 'status'>, state: LiveState | unde
     pidAlive,
     status: life ?? statusFromActivity(state.activity),
     activity: state.activity,
+    ...(state.activity === 'idle' && state.lastEventKind === 'message' && state.lastRole === 'assistant' ? { turnEnded: true } : {}),
     model: state.model,
     failures: state.failures,
     userTurns: state.userTurns,
@@ -1892,8 +1894,9 @@ export function annotateOrchestratorLabels(sessions: ActiveSession[]): void {
 export function foldPresence(rows: ActiveSession[]): void {
   for (const s of rows) {
     if (!s.sessionId) continue;
-    const stored = presenceFromStore(s.sessionId);
-    const resumed = stored === 'parked' && s.pidAlive !== false;
+    const rec = readDetachRecord(s.sessionId);
+    const stored = rec ? presenceOf(rec) : undefined;
+    const resumed = stored === 'parked' && !!s.pid && s.pidAlive !== false && (processStartMs(s.pid) ?? 0) > rec!.detachedAtMs;
     if (resumed) clearDetachRecord(s.sessionId);
     if (stored && !resumed) s.presence = stored;
     else if (s.context === 'terminal') s.presence = 'attached';

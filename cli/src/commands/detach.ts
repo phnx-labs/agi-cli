@@ -9,10 +9,10 @@ import { killSession } from '../lib/tmux/index.js';
 import { getDefaultSocketPath } from '../lib/tmux/paths.js';
 import { getAgentsInvocation } from '../lib/daemon/daemon.js';
 import { captureProcessStartTime } from '../lib/platform/process.js';
-import { clearDetachRecord, writeDetachRecord } from '../lib/session/detached.js';
+import { writeDetachRecord } from '../lib/session/detached.js';
 import { getLogsDir } from '../lib/state.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
-import { buildBackgroundArgv, hasWorkToContinue, resolveDetachTarget, resolveOne } from './detach-core.js';
+import { buildBackgroundArgv, finishedTurn, resolveDetachTarget, resolveOne } from './detach-core.js';
 import { setHelpSections } from '../lib/help.js';
 
 export function registerDetachCommand(program: Command): void {
@@ -43,12 +43,10 @@ export async function stopInteractive(s: ActiveSession, socket: string = getDefa
     try {
       process.kill(s.pid, 'SIGTERM');
     } catch {
-      if (s.sessionId) clearDetachRecord(s.sessionId);
       return;
     }
   }
   if (s.pid && s.pid > 0) await waitForExit(s.pid);
-  if (s.sessionId) clearDetachRecord(s.sessionId);
 }
 
 async function waitForExit(pid: number, timeoutMs = 5000): Promise<void> {
@@ -123,10 +121,10 @@ async function detachAction(id: string, opts: { local?: boolean } = {}): Promise
 
   const sessionId = target.sessionId;
   const agent = s.kind;
+  writeDetachRecord({ sessionId, agent, cwd: s.cwd, headlessPid: 0, headlessStartTime: null, detachedAtMs: Date.now() });
   await stopInteractive(s);
 
-  if (!hasWorkToContinue(s)) {
-    writeDetachRecord({ sessionId, agent, cwd: s.cwd, headlessPid: 0, headlessStartTime: null, detachedAtMs: Date.now() });
+  if (finishedTurn(s)) {
     console.log(
       chalk.green(`◒ Parked ${agent} ${short}`) +
         chalk.gray(` — it had finished its turn, so nothing runs. Bring it back: agents ps focus ${short}`),

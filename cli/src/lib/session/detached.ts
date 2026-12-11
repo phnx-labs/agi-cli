@@ -5,7 +5,7 @@ import { captureProcessStartTime } from '../platform/process.js';
 
 export type Presence = 'attached' | 'background' | 'parked';
 
-interface DetachRecord {
+export interface DetachRecord {
   sessionId: string;
   agent: string;
   cwd?: string;
@@ -57,8 +57,11 @@ export function isHeadlessAlive(rec: DetachRecord): boolean {
   return true;
 }
 
+export function presenceOf(rec: DetachRecord): Presence {
+  return isHeadlessAlive(rec) ? 'background' : 'parked';
+}
+
 export function presenceFromStore(sessionId: string): Presence | undefined {
   const rec = readDetachRecord(sessionId);
-  if (!rec) return undefined;
-  return isHeadlessAlive(rec) ? 'background' : 'parked';
+  return rec ? presenceOf(rec) : undefined;
 }

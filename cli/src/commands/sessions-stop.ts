@@ -3,6 +3,7 @@ import chalk from 'chalk';
 import { gatherLiveTargets } from './go.js';
 import { resolveDetachTarget, resolveOne } from './detach-core.js';
 import { stopInteractive } from './detach.js';
+import { clearDetachRecord } from '../lib/session/detached.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { setHelpSections } from '../lib/help.js';
 
@@ -62,5 +63,6 @@ async function stopSessionAction(id: string, opts: { local?: boolean } = {}): Pr
   }
 
   await stopInteractive(s);
+  if (s.sessionId) clearDetachRecord(s.sessionId);
   console.log(chalk.green(`■ Stopped ${s.kind} ${short}`) + chalk.gray(' — process ended, session closed.'));
 }

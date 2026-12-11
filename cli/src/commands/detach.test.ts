@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildBackgroundArgv, hasWorkToContinue, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
+import { buildBackgroundArgv, finishedTurn, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
 import { localLiveSelectorMatches, shouldSkipRemoteSweep } from './go.js';
 import type { ActiveSession } from '../lib/session/active.js';
 
@@ -38,12 +38,12 @@ describe('buildBackgroundArgv', () => {
   });
 });
 
-describe('hasWorkToContinue', () => {
-  it('parks a session that finished its turn instead of nudging it into a new one', () => {
-    expect(hasWorkToContinue({ status: 'running' })).toBe(true);
-    expect(hasWorkToContinue({ status: 'input_required' })).toBe(true);
-    expect(hasWorkToContinue({ status: 'idle' })).toBe(false);
-    expect(hasWorkToContinue({ status: 'closed' })).toBe(false);
+describe('finishedTurn', () => {
+  it('parks only an agent whose last word was its own reply, never a quiet one mid-turn', () => {
+    expect(finishedTurn({ status: 'idle', turnEnded: true })).toBe(true);
+    expect(finishedTurn({ status: 'idle' })).toBe(false);
+    expect(finishedTurn({ status: 'unknown' })).toBe(false);
+    expect(finishedTurn({ status: 'running', turnEnded: true })).toBe(false);
   });
 });
 
