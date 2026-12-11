@@ -6,6 +6,7 @@ import { setHelpSections } from '../lib/help.js';
 import { getCliLaunch } from '../lib/cli-entry.js';
 import { buildForkRecap, forkLabelFor } from '../lib/session/fork.js';
 import { isSelfHost } from '../lib/devices/self-host.js';
+import { machineId } from '../lib/machine-id.js';
 
 interface ForkOptions {
   name?: string;
@@ -95,6 +96,13 @@ export async function runFork(
   }
   const digest = data?.preview ?? undefined;
 
+  const sourceIsHere = !source.machine || isSelfHost(source.machine);
+  const landsOnSource = !options.device
+    ? sourceIsHere
+    : sourceIsHere
+      ? isSelfHost(options.device)
+      : options.device.toLowerCase() === source.machine.toLowerCase();
+
   const label = forkLabelFor(source);
   const recap = buildForkRecap({
     agent: source.agent,
@@ -102,6 +110,7 @@ export async function runFork(
     cwd: source.cwd,
     ticketId: source.ticketId,
     machine: source.machine,
+    readHost: landsOnSource ? undefined : source.machine || machineId(),
     shortId: source.shortId,
     id: source.id,
     lastAssistant: digest?.lastAssistant,
@@ -110,12 +119,6 @@ export async function runFork(
 
   const runArgs = ['run', source.agent, recap, '-i', '--strategy', 'balanced'];
   if (options.name) runArgs.push('--name', options.name);
-  const sourceIsHere = !source.machine || isSelfHost(source.machine);
-  const landsOnSource = !options.device
-    ? sourceIsHere
-    : sourceIsHere
-      ? isSelfHost(options.device)
-      : options.device.toLowerCase() === source.machine.toLowerCase();
   if (source.cwd && landsOnSource) runArgs.push('--cwd', source.cwd);
   if (options.device) runArgs.push('--device', options.device);
   if (options.terminal !== undefined) {
