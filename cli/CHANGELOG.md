@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.23.91
+
+- **A fork catches up and waits instead of carrying on.** `agents fork` (and AGI EXT's ⌘⇧S)
+  now seeds the sibling to read the source session with `sessions <id> --markdown`, say in
+  two lines what it knows and wait for your question; it no longer picks up the source's work.
+  Forks seeded the old way still read back their source. Source: `cli/src/lib/session/fork.ts`.
+
 ## 1.23.90
 
 - **A page any agent shares shows on its session's card, not only Claude's (PHNX-4775).** A
