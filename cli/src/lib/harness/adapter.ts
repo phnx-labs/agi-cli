@@ -9,6 +9,10 @@ export interface ExecConfigEnvCtx {
   interactive: boolean;
   deviceRole?: ConfiguredDeviceRole;
   resolveClaudeSetupToken: (versionHome: string) => string | null;
+  /** The run's mode, or null when the harness keeps its own. */
+  mode: Mode | null;
+  /** The model the run forwards, resolved on demand. */
+  resolveModel: () => string | undefined;
 }
 
 export interface ShimConfigEnvCtx {
@@ -16,6 +20,7 @@ export interface ShimConfigEnvCtx {
 }
 
 export interface ExecLaunchArgsCtx {
+  version: string | null;
   resolvedMode: Mode;
   interactive: boolean;
   cwd: string;
@@ -38,6 +43,9 @@ export interface HarnessAdapter {
   execPreModeArgs?(ctx: ExecLaunchArgsCtx): string[] | undefined;
 
   execModeArgs?(ctx: ExecLaunchArgsCtx): string[] | undefined;
+
+  /** True when the launch carries its model in the environment instead of a model flag. */
+  execModelInEnv?(ctx: ExecLaunchArgsCtx): boolean;
 
   models?: HarnessModelHooks;
 }
