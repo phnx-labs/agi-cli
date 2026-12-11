@@ -35,7 +35,7 @@ function defaultDeps(): ForkDeps {
 
 const FORK_HELP = {
   examples: `
-    # Fork a session by (partial) id — launches a same-harness sibling seeded with a recap
+    # Fork a session by (partial) id — a same-harness sibling catches up on it and waits
     agents fork 4f3a9c21
 
     # Name the fork's session label
@@ -52,8 +52,9 @@ const FORK_HELP = {
       session seeded with a recap of the source, so the two diverge.
     - Works cross-device and cross-harness: the source is resolved across the fleet
       and the sibling gets a plain-text recap, so it never reaches the source transcript.
-    - The recap carries the source id — the sibling can run '/continue <id>' for the
-      full history if it needs more than the recap.
+    - The recap carries the source id: the sibling reads the full session with
+      'sessions <id> --markdown', says in two lines what it knows and waits for your
+      question. It does not carry on the source's work.
     - Resolve the source the same way as resume: an exact or prefix id fragment.
     - Without --name the fork's row carries forkOf (the source id) and the source's
       name as its title until the harness gives the fork a name of its own.
@@ -132,7 +133,7 @@ export async function runFork(
 export function registerForkCommand(program: Command): void {
   const cmd = program
     .command('fork <session>')
-    .description('Branch a session into a new same-harness sibling, seeded with a recap so it continues the work. The original is untouched.')
+    .description('Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.')
     .option('--name <label>', 'Session label for the fork (default: the source\'s name until the fork names itself)')
     .option('--device <host>', 'Place the sibling on a fleet device (name or "auto"); defaults to here')
     .option('--terminal [backend]', 'Open the sibling in a real terminal tab (iterm | ghostty | terminal | tmux | vscodium-agent) instead of in-place');

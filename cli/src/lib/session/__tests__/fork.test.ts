@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildForkRecap, forkLabelFor } from '../fork.js';
+import { buildForkRecap, forkLabelFor, forkSourceOf } from '../fork.js';
 
 describe('forkLabelFor', () => {
   it('prefers label, then topic, then short id', () => {
@@ -11,7 +11,7 @@ describe('forkLabelFor', () => {
 });
 
 describe('buildForkRecap', () => {
-  it('folds label, cwd, ticket, last line, and changes into a seed with a /continue escape hatch', () => {
+  it('folds label, cwd, ticket, last line, and changes into a seed that catches up and waits', () => {
     const recap = buildForkRecap({
       agent: 'claude',
       label: 'Prix Evals',
@@ -24,13 +24,14 @@ describe('buildForkRecap', () => {
       changes: { created: 3, modified: 3, deleted: 7 },
     });
 
-    expect(recap).toContain('Continue a prior claude session ("Prix Evals")');
+    expect(recap).toContain('Catch up on a prior claude session ("Prix Evals"). Don\'t carry on its work');
     expect(recap).toContain('Working directory: /home/u/src/prix');
     expect(recap).toContain('Ticket: PHNX-3397');
     expect(recap).toContain('insight widgets need gaps 1 & 2 closed');
     expect(recap).toContain('Changes so far: +3 ~3 -7.');
     expect(recap).toContain('Source session b61cad38 on yosemite-m1');
-    expect(recap).toContain('/continue b61cad38-ede2-4c1d-93de-9b8eef14607d');
+    expect(recap).toContain('read it with `sessions b61cad38-ede2-4c1d-93de-9b8eef14607d --markdown`, then tell me in two lines what you know and wait for my question.');
+    expect(recap).not.toContain('/continue');
   });
 
   it('omits optional lines when their data is absent (minimal source)', () => {
@@ -40,12 +41,12 @@ describe('buildForkRecap', () => {
       shortId: 'deadbeef',
       id: 'deadbeef-0000-0000-0000-000000000000',
     });
-    expect(recap).toContain('Continue a prior codex session ("quick thing")');
+    expect(recap).toContain('Catch up on a prior codex session ("quick thing")');
     expect(recap).not.toContain('Working directory:');
     expect(recap).not.toContain('Ticket:');
     expect(recap).not.toContain('It last said:');
     expect(recap).not.toContain('Changes so far:');
-    expect(recap).toContain('Source session deadbeef — run');
+    expect(recap).toContain('Source session deadbeef: read it with');
   });
 
   it('drops an all-zero change tally rather than printing "+0 ~0 -0"', () => {
@@ -66,5 +67,15 @@ describe('buildForkRecap', () => {
     expect(lastLine.length).toBeLessThan(430);
     expect(lastLine).toContain('…');
     expect(lastLine).not.toContain('\n');
+  });
+});
+
+describe('forkSourceOf', () => {
+  it('reads the source back from a new seed and from one written before forks caught up and waited', () => {
+    const id = 'b61cad38-ede2-4c1d-93de-9b8eef14607d';
+    expect(forkSourceOf(buildForkRecap({ agent: 'claude', label: 'Prix Evals', shortId: 'b61cad38', id }))).toEqual({ label: 'Prix Evals', id });
+    const older = `Continue a prior claude session ("Prix Evals"). Pick up where it left off — do not restart it.\nSource session b61cad38 — run \`/continue ${id}\` if you need the full transcript.`;
+    expect(forkSourceOf(older)).toEqual({ label: 'Prix Evals', id });
+    expect(forkSourceOf('Continue working on the evals')).toBeUndefined();
   });
 });

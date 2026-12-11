@@ -31,8 +31,10 @@ export function forkLabelFor(session: Pick<SessionMeta, 'label' | 'generatedTitl
   return sessionHeadline(session) || session.shortId;
 }
 
-const FORK_OPENING_RE = /^Continue a prior \S+ session \("(.+)"\)\. Pick up where it left off/;
-const FORK_SOURCE_RE = /run `\/continue ([^`\s]+)` if you need the full transcript\.$/m;
+// Older forks opened with "Continue a prior … Pick up where it left off" and named
+// `/continue <id>`; their rows still carry that first message, so both seeds read back.
+const FORK_OPENING_RE = /^(?:Catch up on|Continue) a prior \S+ session \("(.+)"\)\. /;
+const FORK_SOURCE_RE = /(?:read it with `sessions ([^`\s]+) --markdown`|run `\/continue ([^`\s]+)` if you need the full transcript\.$)/m;
 
 export interface ForkSource {
   label: string;
@@ -42,13 +44,15 @@ export interface ForkSource {
 export function forkSourceOf(firstUserMessage: string | null | undefined): ForkSource | undefined {
   const label = firstUserMessage ? FORK_OPENING_RE.exec(firstUserMessage)?.[1] : undefined;
   if (!label) return undefined;
-  const id = FORK_SOURCE_RE.exec(firstUserMessage!)?.[1];
+  const m = FORK_SOURCE_RE.exec(firstUserMessage!);
+  const id = m?.[1] ?? m?.[2];
   return id ? { label, id } : { label };
 }
 
 export function buildForkRecap(input: ForkRecapInput): string {
   const lines: string[] = [];
-  lines.push(`Continue a prior ${input.agent} session ("${input.label}"). Pick up where it left off — do not restart it.`);
+  // A fork catches up and waits: you fork to ask something new about the work, not to repeat it (owner, 2026-12-10).
+  lines.push(`Catch up on a prior ${input.agent} session ("${input.label}"). Don't carry on its work: I'll ask you something about it next.`);
   if (input.cwd) lines.push(`Working directory: ${input.cwd}`);
   if (input.ticketId) lines.push(`Ticket: ${input.ticketId}`);
 
@@ -62,7 +66,7 @@ export function buildForkRecap(input: ForkRecapInput): string {
 
   const origin = input.machine ? ` on ${input.machine}` : '';
   lines.push(
-    `Source session ${input.shortId}${origin} — run \`/continue ${input.id}\` if you need the full transcript.`,
+    `Source session ${input.shortId}${origin}: read it with \`sessions ${input.id} --markdown\`, then tell me in two lines what you know and wait for my question.`,
   );
   return lines.join('\n');
 }

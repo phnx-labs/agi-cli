@@ -48,9 +48,9 @@ describe('agents sessions fork (recap-seeded sibling)', () => {
     expect(args).toContain('-i');
     expect(args.slice(args.indexOf('--strategy'))).toEqual(expect.arrayContaining(['--strategy', 'balanced']));
     const recap = args[2];
-    expect(recap).toContain('Continue a prior claude session ("Prix Evals")');
+    expect(recap).toContain('Catch up on a prior claude session ("Prix Evals")');
     expect(recap).toContain('insight widgets need gaps closed');
-    expect(recap).toContain('/continue 11111111-2222-3333-4444-555555555555');
+    expect(recap).toContain('sessions 11111111-2222-3333-4444-555555555555 --markdown');
     expect(args, 'an unnamed fork is titled after its source by the row, never pinned to "fork of …"').not.toContain('--name');
     expect(args).not.toContain('--cwd');
   });
@@ -103,7 +103,7 @@ describe('agents sessions fork (recap-seeded sibling)', () => {
 
     await runFork('eeeeeeee', {}, deps);
 
-    expect(launched[0][2]).toContain('Continue a prior claude session ("ship the recap row")');
+    expect(launched[0][2]).toContain('Catch up on a prior claude session ("ship the recap row")');
   });
 
   it('falls back to the source topic (not the raw short id) when it has no explicit label', async () => {

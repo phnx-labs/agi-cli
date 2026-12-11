@@ -679,7 +679,9 @@ SSH access (§7); rendering sessions that no harness produced.
   reached here via `agents ps preview <id> --json`, `commands/fork.ts:23`), then launch a **new same-harness
   session seeded with a recap** of the source (`agents run <harness> "<recap>" -i
   --strategy balanced`), leaving the original untouched. The recap is built from the
-  source's preview digest (`buildForkRecap`, `lib/session/fork.ts`). Because the seed
+  source's preview digest (`buildForkRecap`, `lib/session/fork.ts`) and tells the sibling to
+  catch up, not carry on: read the source with `sessions <id> --markdown`, say in two lines
+  what it knows and wait for the user's question. Because the seed
   is plain text, fork MUST work for a source on any device and in any REPL harness (no
   transcript copy, no Claude-only gate). It MUST fail loud — never launch a
   context-less sibling — when the source cannot be resolved (`commands/fork.ts`
