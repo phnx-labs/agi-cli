@@ -8,7 +8,7 @@ import { parseSession, sessionFilePathContainer, splitSessionFilePath } from '@p
 import { extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
 import { getSessionsDir, getSessionsDbPath } from '../state.js';
 import type { SessionRecap } from './title.js';
-import { sharedLinksFromEvents, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
+import { replyMentionsFromEvents, type NamedPath, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
 import { query as queryEvents, queryToolUsageForSessions } from '../feed/events.js';
 import { machineForSessionFile } from '../origin-machine.js';
 import { loadSessionActorIndex, readSessionActorRecord } from './actor-sidecar.js';
@@ -33,7 +33,7 @@ const DB_PATH = getSessionsDbPath();
 
 export const SCHEMA_VERSION = 56;
 
-export const CONTENT_INDEX_VERSION = 11;
+export const CONTENT_INDEX_VERSION = 12;
 
 const RESOURCE_INDEX_VERSION = 2;
 
@@ -2177,10 +2177,10 @@ export function upsertSessionsBatch(
         ? planEventToolResume(db, entry.meta.id, toolSourcePath, toolScan, events.length)
         : null;
       const scanned = scanEventToolCalls(events, prior ?? undefined);
-      const sharedLinks = sharedLinksFromEvents(events);
+      const { sharedLinks, namedPaths } = replyMentionsFromEvents(events);
       return {
         ...entry,
-        parserState: entry.parserState ?? (sharedLinks.length > 0 ? JSON.stringify({ sharedLinks }) : undefined),
+        parserState: entry.parserState ?? (sharedLinks.length > 0 || namedPaths.length > 0 ? JSON.stringify({ sharedLinks, namedPaths }) : undefined),
         meta: enrichMetaFromEvents(entry.meta, events),
         toolCalls: scanned.calls,
         toolScan,
@@ -2340,6 +2340,7 @@ export interface IndexedSessionNames {
   touchedPrs?: TouchedPr[];
   touchedTickets?: TouchedTicket[];
   sharedLinks?: SharedLink[];
+  namedPaths?: NamedPath[];
   workstream?: string;
 }
 
@@ -2373,8 +2374,8 @@ export function getIndexedSessionNames(
   for (let i = 0; i < keys.length; i += CHUNK) {
     const chunk = keys.slice(i, i + CHUNK);
     const fromState = db
-      .prepare(`SELECT file_path, json_extract(parser_state, '$.customTitle') AS custom_title, json_extract(parser_state, '$.recap') AS recap, json_extract(parser_state, '$.touchedPrs') AS touched_prs, json_extract(parser_state, '$.touchedTickets') AS touched_tickets, json_extract(parser_state, '$.sharedLinks') AS shared_links FROM scan_ledger WHERE file_path IN (${chunk.map(() => '?').join(',')}) AND json_valid(parser_state)`)
-      .all(...chunk) as Array<{ file_path: string; custom_title: string | null; recap: string | null; touched_prs: string | null; touched_tickets: string | null; shared_links: string | null }>;
+      .prepare(`SELECT file_path, json_extract(parser_state, '$.customTitle') AS custom_title, json_extract(parser_state, '$.recap') AS recap, json_extract(parser_state, '$.touchedPrs') AS touched_prs, json_extract(parser_state, '$.touchedTickets') AS touched_tickets, json_extract(parser_state, '$.sharedLinks') AS shared_links, json_extract(parser_state, '$.namedPaths') AS named_paths FROM scan_ledger WHERE file_path IN (${chunk.map(() => '?').join(',')}) AND json_valid(parser_state)`)
+      .all(...chunk) as Array<{ file_path: string; custom_title: string | null; recap: string | null; touched_prs: string | null; touched_tickets: string | null; shared_links: string | null; named_paths: string | null }>;
     for (const row of fromState) {
       const id = idByLedgerKey.get(row.file_path)!;
       const customTitle = typeof row.custom_title === 'string' && row.custom_title ? row.custom_title : undefined;
@@ -2382,7 +2383,8 @@ export function getIndexedSessionNames(
       const touchedPrs = nonEmptyJsonArray<TouchedPr>(row.touched_prs);
       const touchedTickets = nonEmptyJsonArray<TouchedTicket>(row.touched_tickets);
       const sharedLinks = nonEmptyJsonArray<SharedLink>(row.shared_links);
-      if (customTitle || recap || touchedPrs || touchedTickets || sharedLinks) out.set(id, { ...out.get(id), customTitle, recap, touchedPrs, touchedTickets, sharedLinks });
+      const namedPaths = nonEmptyJsonArray<NamedPath>(row.named_paths);
+      if (customTitle || recap || touchedPrs || touchedTickets || sharedLinks || namedPaths) out.set(id, { ...out.get(id), customTitle, recap, touchedPrs, touchedTickets, sharedLinks, namedPaths });
     }
   }
   return out;

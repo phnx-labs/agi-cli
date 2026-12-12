@@ -375,7 +375,7 @@ touches the endpoint.
   are none. This holds for every indexed harness (PHNX-4775): Claude, Codex,
   Kimi and Grok record them in their own resumable parse; Antigravity,
   OpenCode, OpenClaw, Rush, Hermes, Droid, Cursor and Muse through
-  `sharedLinksFromEvents` over the reader's events when the session is indexed.
+  `replyMentionsFromEvents` over the reader's events when the session is indexed.
   Either way the list rides `scan_ledger.parser_state.sharedLinks` to the row.
   A link is a Rush artifact (`https://share.getrush.ai/<owner>/<slug>`) or a
   Claude artifact (`claude.ai/artifact/…`, `claude.ai/code/artifact/…`,
@@ -391,6 +391,22 @@ touches the endpoint.
   `summary.json` or `updates.jsonl` changes, and a file that ends inside a
   reply records that reply's finished links at once. Cursor's transcript records no reply time, so a
   Cursor link carries the transcript's last write.
+- A live row's **`artifacts`** also lists the files its agent named in a reply,
+  not only the ones it wrote with Write/Edit: an agent that renders
+  `~/Desktop/reel.mp4` with ffmpeg in a shell call and says where it is gets
+  that file on its row, with `kind: "video"`. The same per-harness scan that
+  records `sharedLinks` records `namedPaths`, `[{ path, atMs }]`, newest first,
+  at most 50 (`recordReplyMentions`, `src/lib/session/touched.ts`), in
+  `scan_ledger.parser_state.namedPaths`. `applySessionNames` resolves them with
+  the reader's `resolveNamedOutputs`, the rule `extractProducedArtifacts` uses:
+  the 12 most recently named paths that exist under this machine's home and
+  have a viewable extension, outside a git checkout unless under an agent
+  output folder, a named folder listed one level deep, `editedAtMs` the file's
+  mtime. Only a row whose session runs on this machine resolves them, so a
+  peer's paths are never checked against this disk. `withProducedArtifacts`
+  then sets each entry's `kind` and orders the list newest first. Adding the
+  field moved the resumable parse states to Claude v9, Codex v7, Kimi v5 and
+  Grok v2, and the content index to v12, so each transcript is read again once.
 - On `agents feed watch --json`, a row carries **`prFacts`**, one fact per PR it
   opened (`pr`, `prs`) or touched (`touchedPrs`), opened first, deduplicated by
   URL, at most 50, and no field until one is read (`src/lib/feed/pr-facts.ts`):

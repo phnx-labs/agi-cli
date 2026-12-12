@@ -420,7 +420,11 @@ export function withProducedArtifacts(s: ActiveSession): ActiveSession {
     .map((c) => ({ path: path.isAbsolute(c.path) || !s.cwd ? c.path : path.resolve(s.cwd, c.path), op: c.op }));
   const produced = written.length > 0 ? reviewedArtifacts(extractArtifacts(written)) : [];
   const merged = produced.length > 0 ? mergeArtifacts(produced, s.artifacts ?? []) : (s.artifacts ?? []);
-  if (merged.length > 0) s.artifacts = merged.map((a) => ({ ...a, kind: artifactKind(a.path) }));
+  if (merged.length > 0) {
+    s.artifacts = merged
+      .map((a) => ({ ...a, kind: artifactKind(a.path) }))
+      .sort((a, b) => (b.editedAtMs ?? 0) - (a.editedAtMs ?? 0));
+  }
   return s;
 }
 
