@@ -383,7 +383,8 @@ SSH access (§7); rendering sessions that no harness produced.
   left there does not bind (`findSessionFileForKind`, `lib/session/active.ts`).
   Every other harness never binds by cwd. An agent binary with no session id, no
   launch record and no such binding is a harness helper (an app-server, a daemon,
-  an embedded child) or a TUI not yet prompted, and MUST NOT become a row. A composite transcript path (`<container>#<record>`, an OpenCode
+  an embedded child) or a TUI not yet prompted, and MUST NOT become a row. A
+  composite transcript path (`<container>#<record>`, an OpenCode
   session inside `opencode.db`) takes its change stamp from the indexer's
   per-session scan ledger, never from the container's stat
   (`sessionSourceStamp`, `lib/session/db.ts`), and the OpenCode store's stamp
