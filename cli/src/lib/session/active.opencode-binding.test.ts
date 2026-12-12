@@ -5,12 +5,10 @@ import * as path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import Database from '../sqlite.js';
 import { clearActiveScanCachesForTest, listUnattributedActive, processStartMs, sessionFileTimes } from './active.js';
-import { getSessionById } from './db.js';
+import { getSessionById, upsertSessionsBatch } from './db.js';
 import { scanSessionsIncremental } from './discover.js';
 import { runTimelinePassSync } from './timeline-pass.js';
 
-// testdata/opencode-live/opencode.db is a real OpenCode 1.18 store: one
-// `opencode run` that wrote hello.txt, with home paths rewritten to /work.
 const FIXTURE = path.join(import.meta.dirname, 'testdata', 'opencode-live', 'opencode.db');
 const FIXTURE_SESSION = 'ses_d974f486effegUSfAAzur9DMN8';
 const LIVE_SESSION = 'ses_live0000000000000000000001';
@@ -44,9 +42,8 @@ function tmpDir(): string {
   return dir;
 }
 
-// A process whose comm is `opencode`, idling in `cwd`, like the TUI waiting for input.
-function spawnOpenCode(cwd: string): ChildProcess {
-  const bin = path.join(tmpDir(), 'opencode');
+function spawnOpenCode(cwd: string, name = 'opencode'): ChildProcess {
+  const bin = path.join(tmpDir(), name);
   fs.copyFileSync('/bin/sleep', bin);
   fs.chmodSync(bin, 0o755);
   const child = spawn(bin, ['600'], { cwd, stdio: 'ignore' });
@@ -54,9 +51,6 @@ function spawnOpenCode(cwd: string): ChildProcess {
   return child;
 }
 
-// What OpenCode does when the user sends a prompt: copy the fixture session's
-// rows under a new id in `directory`, through a held WAL connection, so the
-// write sits in opencode.db-wal and the main file is untouched (no checkpoint).
 function openWalWriter(): Database.Database {
   writer ??= new Database(OPENCODE_DB);
   writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
@@ -132,6 +126,23 @@ describe('OpenCode live session binding', () => {
     await scanSessionsIncremental();
     const child = spawnOpenCode(cwd);
     for (let i = 0; i < 100 && processStartMs(child.pid!) == null; i++) await new Promise(r => setTimeout(r, 20));
+
+    const rows = await listUnattributedActive(new Set());
+    expect(rows.find(r => r.pid === child.pid)).toBeUndefined();
+  });
+
+  posixOnly('does not bind an id-less process of a harness that records its own ids', async () => {
+    const cwd = tmpDir();
+    const child = spawnOpenCode(cwd, 'codex');
+    for (let i = 0; i < 100 && processStartMs(child.pid!) == null; i++) await new Promise(r => setTimeout(r, 20));
+    const transcript = path.join(cwd, 'rollout.jsonl');
+    fs.writeFileSync(transcript, '{}\n');
+    const at = new Date(Date.now() + 2000).toISOString();
+    upsertSessionsBatch([{
+      meta: { id: '0193a7c2-0000-7000-8000-000000000001', shortId: '0193a7c2', agent: 'codex', timestamp: at, lastActivity: at, cwd, filePath: transcript },
+      content: '',
+      scan: { fileMtimeMs: Date.now(), fileSize: 3 },
+    }]);
 
     const rows = await listUnattributedActive(new Set());
     expect(rows.find(r => r.pid === child.pid)).toBeUndefined();

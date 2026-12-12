@@ -1706,8 +1706,6 @@ function openCodeV1SessionQuery(db: Database.Database, hasV2: boolean, extractor
     `.replace(/\n/g, ' ');
 }
 
-// OpenCode runs SQLite in WAL mode: new sessions land in `-wal` and the main
-// file's mtime and size stay put until a checkpoint, so the stamp covers both.
 export function openCodeDbStamp(dbPath: string): ScanStamp | undefined {
   const db = safeStatSync(dbPath);
   if (!db) return undefined;
