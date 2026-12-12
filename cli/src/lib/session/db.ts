@@ -1487,10 +1487,6 @@ export function getScanStampByPath(filePath: string): ScanStamp | null {
     : null;
 }
 
-// The change stamp of one session's transcript. A composite path
-// (`<container>#<record>`, e.g. an OpenCode session inside opencode.db) is a
-// record, not a file: its stamp is the per-session one the indexer recorded,
-// since the container's own stat moves with every other session in it.
 export function sessionSourceStamp(filePath: string): { mtimeMs: number; size: number } | undefined {
   if (splitSessionFilePath(filePath).fragment !== undefined) {
     const stamp = getScanStampByPath(filePath);

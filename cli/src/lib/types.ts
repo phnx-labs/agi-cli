@@ -118,6 +118,7 @@ export interface AgentConfig {
   format: 'markdown' | 'toml';
   variableSyntax: string;
   supportsHooks: boolean;
+  liveSessionByCwd?: true;
   nativeAgentsSkillsDir?: boolean;
   nativePluginSkills?: boolean;
   ownedSkillDirs?: readonly string[];
