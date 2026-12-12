@@ -1580,14 +1580,29 @@ export function readAntigravityMeta(
 }
 
 
-const OPENCODE_DB = path.join(HOME, '.local', 'share', 'opencode', 'opencode.db');
+const OPENCODE_DB_REL = ['.local', 'share', 'opencode', 'opencode.db'];
 
-let cachedOpenCodeAccount: string | undefined;
+function openCodeHomes(): string[] {
+  const homes = [HOME];
+  for (const root of VERSIONS_ROOTS) {
+    const versionsBase = path.join(root, 'versions', 'opencode');
+    let versions: string[];
+    try { versions = fs.readdirSync(versionsBase); } catch { continue; }
+    for (const version of versions) homes.push(path.join(versionsBase, version, 'home'));
+  }
+  const seen = new Set<string>();
+  return homes.filter((home) => {
+    let real: string;
+    try { real = fs.realpathSync(path.join(home, ...OPENCODE_DB_REL)); } catch { return false; }
+    return !seen.has(real) && !!seen.add(real);
+  });
+}
 
-function getOpenCodeAccount(): string | undefined {
-  if (cachedOpenCodeAccount !== undefined) return cachedOpenCodeAccount || undefined;
-  cachedOpenCodeAccount = resolveOpenCodeAccountId(HOME) ?? '';
-  return cachedOpenCodeAccount || undefined;
+const cachedOpenCodeAccounts = new Map<string, string | undefined>();
+
+function getOpenCodeAccount(home: string): string | undefined {
+  if (!cachedOpenCodeAccounts.has(home)) cachedOpenCodeAccounts.set(home, resolveOpenCodeAccountId(home));
+  return cachedOpenCodeAccounts.get(home);
 }
 
 function openCodeSessionStamp(
@@ -1717,11 +1732,14 @@ export function openCodeDbStamp(dbPath: string): ScanStamp | undefined {
 }
 
 async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): Promise<void> {
-  if (!fs.existsSync(OPENCODE_DB)) return;
+  for (const home of openCodeHomes()) await scanOpenCodeDb(home, onProgress);
+}
 
-  const currentScan = openCodeDbStamp(OPENCODE_DB);
+async function scanOpenCodeDb(home: string, onProgress?: (p: ScanProgress) => void): Promise<void> {
+  const dbPath = path.join(home, ...OPENCODE_DB_REL);
+  const currentScan = openCodeDbStamp(dbPath);
   if (!currentScan) return;
-  const prev = getScanStampByPath(OPENCODE_DB);
+  const prev = getScanStampByPath(dbPath);
   const extractorUpgrade = prev != null && prev.extractorVersion !== CONTENT_INDEX_VERSION;
   if (
     prev &&
@@ -1736,7 +1754,7 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
 
   let db: Database.Database | undefined;
   try {
-    db = new Database(OPENCODE_DB);
+    db = new Database(dbPath);
     const tables = new Set(
       (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table';`).all() as Array<{ name?: unknown }>)
         .map(t => (typeof t.name === 'string' ? t.name : '')),
@@ -1746,7 +1764,7 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
       ...(tables.has('session') ? [openCodeV1SessionQuery(db, tables.has('session_v2'), extractorUpgrade)] : []),
     ];
 
-    const account = getOpenCodeAccount();
+    const account = getOpenCodeAccount(home);
     const rows = queries.flatMap(query => db!.prepare(query).all()) as Array<{
       id: unknown;
       schema: unknown;
@@ -1776,7 +1794,7 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
     const candidates = rows.flatMap(row => {
       const id = typeof row.id === 'string' ? row.id : '';
       if (!id) return [];
-      const filePath = `${OPENCODE_DB}#${id}`;
+      const filePath = `${dbPath}#${id}`;
       return [{
         row,
         id,
@@ -1875,7 +1893,7 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
         project: directory ? path.basename(directory) : undefined,
         cwd,
         filePath,
-        version: resolveSessionVersion('opencode', OPENCODE_DB, version || undefined, currentVersion),
+        version: resolveSessionVersion('opencode', dbPath, version || undefined, currentVersion),
         account,
         topic,
         firstUserMessage,
@@ -1897,7 +1915,7 @@ async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): 
 
     upsertSessionsBatch(entries);
     onProgress?.({ agent: 'opencode', parsed: entries.length, total: entries.length });
-    recordScans([{ filePath: OPENCODE_DB, scan: currentScan }]);
+    recordScans([{ filePath: dbPath, scan: currentScan }]);
   } catch (err: any) {
     if (process.stderr.isTTY) {
       console.error(`Warning: Could not query OpenCode sessions: ${err.message}`);
