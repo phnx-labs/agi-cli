@@ -1185,8 +1185,14 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   `model` (the model id its latest reply reports) and `prompt` (its first
   genuine user turn, whitespace-collapsed, at most 400 characters), read in the
   same bounded incremental fold as its tool count and never by a second read
-  of the transcript. A Previous row's children come from the persisted timeline
-  and do not carry them. `subAgentCount` MUST use that file count
+  of the transcript. A child MAY also carry `messages`, up to six entries
+  in transcript order with `atMs`, `kind` and `text`. Assistant text (`said`)
+  is limited to 400 characters. Consecutive tools form one summary (`did`)
+  dated at the last call. `SubagentHandback` supplies the final `report`
+  instead of counting as a tool. Without a handback, the last assistant text
+  becomes the report when done. Reports keep up to 1200 characters and stay
+  in the six entries even when the child resumes. Previous rows use the
+  persisted timeline and may lack these optional fields. `subAgentCount` MUST use that file count
   when the directory contains transcripts, and MUST keep the tool-call count when
   the directory is missing or empty. Pasted images are written once under
   `~/.agents/.cache/attachments/<sessionId>/` and the inline bytes MUST NOT

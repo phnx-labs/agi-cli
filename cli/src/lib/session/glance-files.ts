@@ -10,7 +10,20 @@ export const SUBAGENT_PROMPT_MAX_CHARS = 400;
 
 const directoryCache = new Map<string, { mtimeMs: number; files: string[] }>();
 
+type ChildMessage = NonNullable<WatchSubagent['messages']>[number];
+
+const toolGroups = [
+  ['read', 'file', ['Read', 'NotebookRead']],
+  ['edited', 'file', ['Edit', 'Write', 'NotebookEdit', 'MultiEdit']],
+  ['ran', 'command', ['Bash', 'BashOutput']],
+  ['searched', 'time', ['Grep', 'Glob', 'WebSearch']],
+  ['fetched', 'page', ['WebFetch']],
+  ['used', 'other tool', []],
+] satisfies [string, string, string[]][];
+
 interface ChildFold {
+  messages: ChildMessage[];
+  tools?: { counts: number[]; atMs: number };
   offset: number;
   pending: string;
   size: number;
@@ -57,6 +70,51 @@ export function claudeSubagentFiles(sessionFile: string): string[] | undefined {
   }
 }
 
+function toolSummary(run: NonNullable<ChildFold['tools']>): ChildMessage {
+  const text = toolGroups.flatMap(([verb, noun], i) => {
+    const n = run.counts[i];
+    return n ? [`${verb} ${n} ${noun}${n === 1 ? '' : 's'}`] : [];
+  }).join(', ');
+  return { kind: 'did', atMs: run.atMs, text: text[0].toUpperCase() + text.slice(1) };
+}
+
+function appendMessage(messages: ChildMessage[], message: ChildMessage): void {
+  messages.push(message);
+  if (messages.length > 6) messages.splice(messages[0].kind === 'report' ? 1 : 0, 1);
+}
+
+export function projectChildMessages(messages: ChildMessage[], status: WatchSubagent['status']): ChildMessage[] {
+  // A quiet child can resume. Promote its last text only on the returned snapshot.
+  const promote = status === 'done' && !messages.some(m => m.kind === 'report');
+  const last = promote ? messages.map(m => m.kind).lastIndexOf('said') : -1;
+  return messages.map((m, i) => {
+    if (m.kind !== 'said') return m;
+    if (i === last) return { ...m, kind: 'report' };
+    return { ...m, text: m.text.slice(0, 400) };
+  });
+}
+
+function foldChildMessage(fold: ChildFold, event: SessionEvent, atMs: number): void {
+  const handback = event.type === 'tool_use' && event.tool === 'SubagentHandback';
+  if (event.type === 'tool_use' && !handback) {
+    const run = fold.tools ??= { counts: toolGroups.map(() => 0), atMs };
+    const group = toolGroups.findIndex(([, , names]) => names.includes(event.tool ?? ''));
+    run.counts[group < 0 ? toolGroups.length - 1 : group]++;
+    run.atMs = atMs;
+    return;
+  }
+  const raw = handback ? event.args?.message : event.content;
+  if (typeof raw !== 'string') return;
+  const text = raw.replace(/\s+/g, ' ').trim().slice(0, 1200);
+  if (!text) return;
+  if (fold.tools) {
+    appendMessage(fold.messages, toolSummary(fold.tools));
+    fold.tools = undefined;
+  }
+  if (handback) fold.messages = fold.messages.filter(m => m.kind !== 'report');
+  appendMessage(fold.messages, { atMs, kind: handback ? 'report' : 'said', text });
+}
+
 function foldChildEvents(fold: ChildFold, events: SessionEvent[]): void {
   for (const event of events) {
     const atMs = Date.parse(event.timestamp);
@@ -64,10 +122,14 @@ function foldChildEvents(fold: ChildFold, events: SessionEvent[]): void {
       fold.startedAtMs = Math.min(fold.startedAtMs ?? atMs, atMs);
       fold.endedAtMs = Math.max(fold.endedAtMs ?? atMs, atMs);
     }
-    if (event.type === 'tool_use' && !event._local) fold.toolCount++;
+    if (event.type === 'tool_use' && !event._local) {
+      if (event.tool !== 'SubagentHandback') fold.toolCount++;
+      if (Number.isFinite(atMs)) foldChildMessage(fold, event, atMs);
+    }
     if (event.role === 'assistant' && event.model && (event.type === 'message' || event.type === 'usage')) fold.model = event.model;
     if (event.type === 'message' && event.role === 'assistant' && event.content) {
       fold.resultExcerpt = event.content.slice(0, 200);
+      if (Number.isFinite(atMs)) foldChildMessage(fold, event, atMs);
     }
     if (event.type === 'message' && event.role === 'user' && !fold.promptDone) foldPrompt(fold, event);
   }
@@ -89,6 +151,8 @@ function advanceChild(file: string, fold: ChildFold, size: number): void {
     fold.offset = 0;
     fold.pending = '';
     fold.toolCount = 0;
+    fold.messages = [];
+    fold.tools = undefined;
     fold.startedAtMs = undefined;
     fold.endedAtMs = undefined;
     fold.resultExcerpt = undefined;
@@ -123,6 +187,7 @@ export function readSessionSubagents(
   parentLive: boolean,
   failedCalls: readonly string[] = [],
   nowMs = Date.now(),
+  failedIds?: ReadonlySet<string>,
 ): WatchSubagent[] | undefined {
   const files = claudeSubagentFiles(sessionFile);
   if (!files) return undefined;
@@ -149,6 +214,8 @@ export function readSessionSubagents(
           metaStamp,
           mtimeMs: stat.mtimeMs,
           toolCount: fold?.toolCount ?? 0,
+          messages: fold?.messages ?? [],
+          tools: fold?.tools,
           startedAtMs: fold?.startedAtMs,
           endedAtMs: fold?.endedAtMs,
           resultExcerpt: fold?.resultExcerpt,
@@ -168,11 +235,15 @@ export function readSessionSubagents(
         fold.size = stat.size;
         fold.mtimeMs = stat.mtimeMs;
       }
-      const status: SessionSubagent['status'] = fold.toolUseId && failedCalls.includes(fold.toolUseId)
+      const id = path.basename(file, '.jsonl');
+      const status: SessionSubagent['status'] = failedIds?.has(id) || (fold.toolUseId && failedCalls.includes(fold.toolUseId))
         ? 'failed'
         : parentLive && nowMs - fold.mtimeMs < 120_000 ? 'running' : 'done';
+      const messages = fold.messages.slice();
+      if (fold.tools) appendMessage(messages, toolSummary(fold.tools));
       rows.push({
-        id: path.basename(file, '.jsonl'),
+        ...(messages.length ? { messages: projectChildMessages(messages, status) } : {}),
+        id,
         agentType: fold.agentType,
         description: fold.description,
         status,
@@ -282,12 +353,10 @@ export function enrichGlanceFiles(rows: ActiveSession[], nowMs = Date.now()): vo
     const plan = row.artifacts?.find(artifact => artifact.bucket === 'plans')?.path;
     if (plan) row.planFile = plan;
     if (row.kind === 'claude' && row.sessionFile) {
-      const files = claudeSubagentFiles(row.sessionFile);
-      if (!files || files.length === 0) continue;
-      const subagents = readSessionSubagents(row.sessionFile, row.pidAlive === true, [], nowMs);
-      if (!subagents?.length) continue;
       const failed = new Set(row.subagents?.filter(agent => agent.status === 'failed').map(agent => agent.id));
-      row.subagents = subagents.map(agent => failed.has(agent.id) ? { ...agent, status: 'failed' as const } : agent);
+      const subagents = readSessionSubagents(row.sessionFile, row.pidAlive === true, [], nowMs, failed);
+      if (!subagents?.length) continue;
+      row.subagents = subagents;
       row.subAgentCount = row.subagents.length;
     }
   }

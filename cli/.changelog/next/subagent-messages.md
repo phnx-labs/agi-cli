@@ -1,0 +1,1 @@
+- **Show what each Claude subagent said and did.** Session watch rows include up to six recent messages per child, with consecutive tool calls summarized in one line and the final report retained. Source: `cli/src/lib/session/glance-files.ts`.

@@ -1,3 +1,4 @@
+import { projectChildMessages } from '../glance-files.js';
 import { SessionProjection } from '../projection.js';
 import { isLeadCwd } from '../../lead/visibility.js';
 import { canonicalProjectName, confirmedProjectForCwd, listProjectDefsCached, type ProjectDef } from '../../projects.js';
@@ -11,7 +12,7 @@ import { shellQuote } from '../../ssh-exec.js';
 import { streamFromPeer } from './peer-stream.js';
 import { watchRemoteTabConnections } from '../../hosts/session-index.js';
 import { buildWindowsAgentsCommand, remoteShellFor } from '../../hosts/remote-cmd.js';
-import { artifactKind, deriveImportantMessage, deriveSessionRecap, isReapableOrphan, prsFromUrls, sessionAccountLabel, type ActiveSession } from '../active.js';
+import { artifactKind, deriveImportantMessage, deriveSessionRecap, isReapableOrphan, prsFromUrls, sessionAccountLabel, type ActiveSession, type WatchSubagent } from '../active.js';
 import { loadSessionPreviewDigest, readCachedPreviewDigest } from '../preview-digest.js';
 import { indexArtifactSidecars, mergeArtifacts } from '@phnx-labs/sessions-cli/reader';
 import { listNativeAccounts } from '../../account-registry.js';
@@ -112,6 +113,15 @@ function epochMs(value: string | undefined): number {
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
+function previousSubagent(agent: WatchSubagent) {
+  if (agent.status !== 'running') return agent;
+  return {
+    ...agent,
+    status: 'done' as const,
+    ...(agent.messages ? { messages: projectChildMessages(agent.messages, 'done') } : {}),
+  };
+}
+
 function previousSessionWatchRowKey(scope: string, sessionId: string): string {
   return createHash('sha256').update(`${scope}\0previous\0${sessionId}`).digest('base64url').slice(0, 22);
 }
@@ -205,7 +215,7 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
     ...(folded?.activityHistogram ? { activityHistogram: folded.activityHistogram } : {}),
     ...(folded?.userTurns ? { userTurns: folded.userTurns } : {}),
     ...(folded?.attachments ? { attachments: folded.attachments } : {}),
-    ...(folded?.subagents ? { subagents: folded.subagents.map(agent => ({ ...agent, status: agent.status === 'running' ? 'done' as const : agent.status })), subAgentCount: folded.subagents.length } : {}),
+    ...(folded?.subagents ? { subagents: folded.subagents.map(previousSubagent), subAgentCount: folded.subagents.length } : {}),
     startedAtMs,
     lastActivityMs,
     status: 'closed',
@@ -230,6 +240,7 @@ function demoteWatchRow(scope: string, row: SessionWatchRow): SessionWatchRow | 
   const presence = presenceFromStore(row.sessionId);
   return {
     ...rest,
+    ...(row.subagents ? { subagents: row.subagents.map(previousSubagent) } : {}),
     ...(presence ? { presence } : {}),
     context: 'recent',
     status: 'closed',

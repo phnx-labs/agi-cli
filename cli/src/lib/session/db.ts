@@ -2,7 +2,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import Database from '../sqlite.js';
-import type { SessionAgentId, SessionCheckpoint, SessionChecklistItem, SessionEvent, SessionFiles, SessionGlance, SessionMeta, SessionRequest, SessionRunMode, SessionSubagent, SessionTimeline, SummaryState } from '@phnx-labs/sessions-cli/reader';
+import type { SessionAgentId, SessionCheckpoint, SessionChecklistItem, SessionEvent, SessionFiles, SessionGlance, SessionMeta, SessionRequest, SessionRunMode, SessionTimeline, SummaryState } from '@phnx-labs/sessions-cli/reader';
+import type { WatchSubagent } from './active.js';
 import { claudeSubagentFiles, resolvedSubAgentCount } from './glance-files.js';
 import { parseSession, sessionFilePathContainer, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
@@ -3212,7 +3213,7 @@ export function writeSessionSummary(entry: {
 }
 
 export interface SessionTimelineProjection extends SessionGlance {
-  subagents?: SessionSubagent[];
+  subagents?: WatchSubagent[];
   timeline: SessionTimeline;
   request?: SessionRequest;
   files?: SessionFiles;
