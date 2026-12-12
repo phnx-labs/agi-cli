@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.98
+
+- **Show what each Claude subagent said and did.** Session watch rows include up to six recent messages per child, with consecutive tool calls summarized in one line and the final report retained. Source: `cli/src/lib/session/glance-files.ts`.
+
 ## 1.23.97
 
 - **OpenCode sessions started with `agents run` show up in `agents ps` and AGI EXT.** `agents run opencode` keeps OpenCode's data in the version home, but session discovery only read `~/.local/share/opencode/opencode.db`, so those sessions were never indexed and a running OpenCode tab had no session id, title or status (AGI EXT's overview stayed empty). Discovery now scans every version home's `opencode.db` too. Source: `cli/src/lib/session/discover.ts`
