@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.94
+
+- **Live OpenCode sessions show as full rows in `agents ps`.** A running OpenCode TUI or `agents run opencode` now carries its `ses_…` session id, timeline, user turns, request and file changes. OpenCode records no session id the CLI can read, so a live process binds to the newest session in its working directory that was active since the process started. New sessions were also never indexed while OpenCode held them in `opencode.db-wal`, because the index only watched the main file. Source: `cli/src/lib/session/active.ts`, `cli/src/lib/session/discover.ts`, `cli/src/lib/session/db.ts`.
+
 ## 1.23.93
 
 - **`agents update opencode` moves to OpenCode 2.x.** OpenCode 2 is published as
