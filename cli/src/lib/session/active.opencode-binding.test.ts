@@ -8,6 +8,7 @@ import { clearActiveScanCachesForTest, listUnattributedActive, processStartMs, s
 import { getSessionById, upsertSessionsBatch } from './db.js';
 import { scanSessionsIncremental } from './discover.js';
 import { runTimelinePassSync } from './timeline-pass.js';
+import { getHistoryDir } from '../state.js';
 
 const FIXTURE = path.join(import.meta.dirname, 'testdata', 'opencode-live', 'opencode.db');
 const FIXTURE_SESSION = 'ses_d974f486effegUSfAAzur9DMN8';
@@ -51,14 +52,14 @@ function spawnOpenCode(cwd: string, name = 'opencode'): ChildProcess {
   return child;
 }
 
-function openWalWriter(): Database.Database {
-  writer ??= new Database(OPENCODE_DB);
+function openWalWriter(dbPath = OPENCODE_DB): Database.Database {
+  writer ??= new Database(dbPath);
   writer.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
   return writer;
 }
 
-function writeLiveSession(directory: string, atMs: number): void {
-  openWalWriter();
+function writeLiveSession(directory: string, atMs: number, dbPath = OPENCODE_DB): void {
+  openWalWriter(dbPath);
   const ids = new Map<string, string>();
   const remap = (id: string) => {
     if (!ids.has(id)) ids.set(id, `${id.slice(0, 4)}live${String(ids.size).padStart(4, '0')}${id.slice(12)}`);
@@ -118,6 +119,26 @@ describe('OpenCode live session binding', () => {
     expect(sessionFileTimes(row!.sessionFile).mtimeMs).toBeGreaterThanOrEqual(startedAt!);
 
     expect(runTimelinePassSync({ sessions: [row!] }).computed).toBe(1);
+  });
+
+  posixOnly('binds a process launched by agents run, whose sessions live in the version home', async () => {
+    const versionDb = path.join(getHistoryDir(), 'versions', 'opencode', '2.5.1', 'home', '.local', 'share', 'opencode', 'opencode.db');
+    tmpDirs.push(path.join(getHistoryDir(), 'versions', 'opencode'));
+    fs.mkdirSync(path.dirname(versionDb), { recursive: true });
+    fs.renameSync(OPENCODE_DB, versionDb);
+    const cwd = tmpDir();
+    const child = spawnOpenCode(cwd);
+    let startedAt: number | null = null;
+    for (let i = 0; i < 100 && startedAt == null; i++) {
+      startedAt = processStartMs(child.pid!);
+      if (startedAt == null) await new Promise(r => setTimeout(r, 20));
+    }
+    writeLiveSession(cwd, Math.max(Date.now(), startedAt! + 1000), versionDb);
+    await scanSessionsIncremental();
+
+    const row = (await listUnattributedActive(new Set())).find(r => r.pid === child.pid);
+    expect(row?.sessionId).toBe(LIVE_SESSION);
+    expect(row?.sessionFile).toBe(`${versionDb}#${LIVE_SESSION}`);
   });
 
   posixOnly('leaves a process unlisted when its cwd has no session since it started', async () => {
