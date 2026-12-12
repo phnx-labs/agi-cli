@@ -83,9 +83,10 @@ function appendMessage(messages: ChildMessage[], message: ChildMessage): void {
   if (messages.length > 6) messages.splice(messages[0].kind === 'report' ? 1 : 0, 1);
 }
 
-export function projectChildMessages(messages: ChildMessage[], status: WatchSubagent['status']): ChildMessage[] {
-  // A quiet child can resume. Promote its last text only on the returned snapshot.
-  const promote = status === 'done' && !messages.some(m => m.kind === 'report');
+export function projectChildMessages(messages: ChildMessage[], status: WatchSubagent['status'], caughtUp: boolean): ChildMessage[] {
+  // A quiet child can resume, and a long transcript is read in chunks, so the last text
+  // becomes the report only on the returned snapshot and only once the whole file is read.
+  const promote = status === 'done' && caughtUp && !messages.some(m => m.kind === 'report');
   const last = promote ? messages.map(m => m.kind).lastIndexOf('said') : -1;
   return messages.map((m, i) => {
     if (m.kind !== 'said') return m;
@@ -242,7 +243,7 @@ export function readSessionSubagents(
       const messages = fold.messages.slice();
       if (fold.tools) appendMessage(messages, toolSummary(fold.tools));
       rows.push({
-        ...(messages.length ? { messages: projectChildMessages(messages, status) } : {}),
+        ...(messages.length ? { messages: projectChildMessages(messages, status, fold.offset >= stat.size) } : {}),
         id,
         agentType: fold.agentType,
         description: fold.description,

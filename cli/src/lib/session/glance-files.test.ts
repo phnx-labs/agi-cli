@@ -112,6 +112,18 @@ describe('subagent messages', () => {
     expect(read().messages?.[1]).toMatchObject({ kind: 'said', text: 'x'.repeat(400) });
   });
 
+  it('names no report for a finished child until its transcript has been read to the end', () => {
+    const { child, read } = transcript('chunked');
+    const filler = assistant({ type: 'tool_use', name: 'Read', id: 'r', input: { file_path: 'a.ts' } });
+    fs.writeFileSync(child, assistant({ type: 'text', text: 'EARLY' }) +
+      filler.repeat(Math.ceil((600 * 1024) / Buffer.byteLength(filler))) +
+      assistant({ type: 'text', text: 'FINAL' }));
+    const reports: string[][] = [];
+    for (let i = 0; i < 4; i++) reports.push(read(false).messages!.filter(m => m.kind === 'report').map(m => m.text));
+    expect(reports.slice(0, 2)).toEqual([[], []]);
+    expect(reports.at(-1)).toEqual(['FINAL']);
+  });
+
   it('keeps the report and newest five entries when a child resumes', () => {
     const { child, read } = transcript('resumed');
     const report = (message: string) => assistant({ type: 'tool_use', name: 'SubagentHandback', id: 'end', input: { message } });
