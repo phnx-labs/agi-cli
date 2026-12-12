@@ -294,6 +294,31 @@ describe.skipIf(IS_WINDOWS)('MCP CLI execution', () => {
     expect(result.error).toBe('skipped: HTTP MCP headers are only supported for Claude registration');
   });
 
+  // OpenCode 2.x `mcp add` exits 0 without writing anything, so registration writes the config itself.
+  it('registers and removes OpenCode MCP servers in opencode.jsonc, keeping other keys', async () => {
+    const dir = makeTempDir();
+    const configPath = path.join(dir, '.config', 'opencode', 'opencode.jsonc');
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, '{\n  // managed\n  "permission": {"bash": {"ls": "allow"}}\n}\n', 'utf-8');
+
+    const added = runAgentsModule(
+      `registerMcp('opencode', 'buffer', '/usr/local/bin/buffer-mcp --stdio', 'user', 'stdio', { home: ${JSON.stringify(dir)} })`
+    ) as { success: boolean };
+    expect(added.success).toBe(true);
+    const written = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    expect(written.mcp.buffer).toEqual({ type: 'local', command: ['/usr/local/bin/buffer-mcp', '--stdio'] });
+    expect(written.permission).toEqual({ bash: { ls: 'allow' } });
+    expect(written.mcpServers).toBeUndefined();
+
+    const removed = runAgentsModule(
+      `unregisterMcp('opencode', 'buffer', { home: ${JSON.stringify(dir)} })`
+    ) as { success: boolean };
+    expect(removed.success).toBe(true);
+    const after = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
+    expect(after.mcp).toEqual({});
+    expect(after.permission).toEqual({ bash: { ls: 'allow' } });
+  });
+
 });
 
 describe('AGENTS capability matrix', () => {
@@ -346,6 +371,8 @@ describe('AGENTS capability matrix', () => {
     expect(AGENTS.grok.unmanagedBinary).toBe('grok-downloads');
     expect(AGENTS.hermes.mcpRegister).toBe('config');
     expect(AGENTS.hermes.mcpConfigWrite).toBe('yaml-mcp_servers');
+    expect(AGENTS.opencode.mcpRegister).toBe('config');
+    expect(AGENTS.opencode.mcpConfigWrite).toBe('jsonc-mcp');
     expect(AGENTS.codex.mcpAddHttp).toBe('url');
     expect(AGENTS.claude.mcpAddStdio).toBe('scope');
     expect(AGENTS.claude.sessionDir).toEqual(['.claude', 'projects']);
