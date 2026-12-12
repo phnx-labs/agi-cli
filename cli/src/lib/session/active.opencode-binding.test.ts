@@ -44,9 +44,9 @@ function tmpDir(): string {
 
 function spawnOpenCode(cwd: string, name = 'opencode'): ChildProcess {
   const bin = path.join(tmpDir(), name);
-  fs.copyFileSync('/bin/sleep', bin);
+  fs.copyFileSync('/bin/sh', bin);
   fs.chmodSync(bin, 0o755);
-  const child = spawn(bin, ['600'], { cwd, stdio: 'ignore' });
+  const child = spawn(bin, ['-c', 'read line'], { cwd, stdio: ['pipe', 'ignore', 'ignore'] });
   children.push(child);
   return child;
 }
@@ -128,6 +128,7 @@ describe('OpenCode live session binding', () => {
     for (let i = 0; i < 100 && processStartMs(child.pid!) == null; i++) await new Promise(r => setTimeout(r, 20));
 
     const rows = await listUnattributedActive(new Set());
+    expect(child.exitCode).toBeNull();
     expect(rows.find(r => r.pid === child.pid)).toBeUndefined();
   });
 
@@ -145,6 +146,7 @@ describe('OpenCode live session binding', () => {
     }]);
 
     const rows = await listUnattributedActive(new Set());
+    expect(child.exitCode).toBeNull();
     expect(rows.find(r => r.pid === child.pid)).toBeUndefined();
   });
 });
