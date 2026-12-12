@@ -859,6 +859,13 @@ describe('routing refuses to decide on usage it cannot verify', () => {
     snapshotAt(new Date(NOW - 60_000), [{ key: 'week', usedPercent }]);
   const dayOld = (usedPercent: number) =>
     snapshotAt(new Date(NOW - 26 * 3600 * 1000), [{ key: 'week', usedPercent }]);
+  const pickShare = (pool: RotateCandidate[], version: string, rolls = 2000) => {
+    let hits = 0;
+    for (let i = 0; i < rolls; i++) {
+      if (pickBalancedCandidate(pool, NOW)!.picked.version === version) hits++;
+    }
+    return hits / rolls;
+  };
 
   it('a last-known window the VIEW renders (staleWindows) stays unverified and never rate-limits routing', () => {
     const staleSession: UsageWindow = {
@@ -884,19 +891,17 @@ describe('routing refuses to decide on usage it cannot verify', () => {
     expect(readinessFromCandidate(c)).toEqual({ ready: true });
 
     const verified = candidate({ version: '2.1.219', usageSnapshot: fresh(90) });
-    const result = pickBalancedCandidate([c, verified], NOW)!;
-    expect(result.picked.version).toBe('2.1.219');
-    expect(result.usageUnverified).toBe(false);
+    expect(pickShare([c, verified], '2.1.219')).toBeGreaterThan(0.85);
   });
 
-  it('never picks a day-old candidate while a verified one exists — even when the stale one looks emptier', () => {
+  it('a day-old candidate only gets a probe share while a verified one exists — even when the stale one looks emptier', () => {
     const stale = candidate({ version: '2.1.181', usageSnapshot: dayOld(48) });
     const verified = candidate({ version: '2.1.219', usageSnapshot: fresh(90) });
 
-    const result = pickBalancedCandidate([stale, verified], NOW)!;
+    expect(pickShare([stale, verified], '2.1.219')).toBeGreaterThan(0.85);
 
-    expect(result.picked.version).toBe('2.1.219');
-    expect(result.usageUnverified).toBe(false);
+    const result = pickBalancedCandidate([stale, verified], NOW)!;
+    expect(result.usageUnverified).toBe(result.picked.version === '2.1.181');
     expect(result.healthy.map((c) => c.version).sort()).toEqual(['2.1.181', '2.1.219']);
     expect(result.excluded.map((c) => c.version)).not.toContain('2.1.181');
   });
@@ -942,7 +947,6 @@ describe('routing refuses to decide on usage it cannot verify', () => {
     const result = pickBalancedCandidate([stale, verified], NOW)!;
 
     expect(result.noVerifiedUsage).toBe(false);
-    expect(result.picked.version).toBe('2.1.219');
   });
 
   it('does NOT flag noVerifiedUsage for a BLIND pool with no snapshots — the worker-box case still draws a pick', () => {
@@ -1017,17 +1021,36 @@ describe('routing refuses to decide on usage it cannot verify', () => {
     expect(freshPicks / ROLLS).toBeGreaterThan(0.8);
   });
 
-  it('verified coverage of half the pool still narrows to the verified set', () => {
+  it('a lone verified account in a two-account pool does not starve the stale one — it still gets probed', () => {
+    const inUse = candidate({ version: '2.1.252', usageSnapshot: fresh(78) });
+    const idle = candidate({
+      version: '2.1.253',
+      usageSnapshot: snapshotAt(new Date(NOW - 209 * 60_000), [{ key: 'week', usedPercent: 5 }]),
+    });
+
+    let idlePicks = 0;
+    for (let i = 0; i < 2000; i++) {
+      const result = pickBalancedCandidate([inUse, idle], NOW)!;
+      if (result.picked.version === '2.1.253') {
+        idlePicks++;
+        expect(result.usageUnverified).toBe(true);
+      }
+    }
+
+    expect(idlePicks).toBeGreaterThan(0);
+    expect(idlePicks / 2000).toBeLessThan(0.2);
+  });
+
+  it('verified coverage of half the pool carries the draw, stale accounts keep a probe share', () => {
     const verifiedA = candidate({ version: '2.1.219', usageSnapshot: fresh(10) });
     const verifiedB = candidate({ version: '2.1.220', usageSnapshot: fresh(20) });
     const staleA = candidate({ version: '2.1.181', usageSnapshot: dayOld(0) });
     const staleB = candidate({ version: '2.1.207', usageSnapshot: dayOld(0) });
+    const pool = [staleA, verifiedA, staleB, verifiedB];
 
-    for (let i = 0; i < 50; i++) {
-      const result = pickBalancedCandidate([staleA, verifiedA, staleB, verifiedB], NOW)!;
-      expect(['2.1.219', '2.1.220']).toContain(result.picked.version);
-      expect(result.usageUnverified).toBe(false);
-    }
+    const staleShare = pickShare(pool, '2.1.181') + pickShare(pool, '2.1.207');
+    expect(staleShare).toBeGreaterThan(0);
+    expect(staleShare).toBeLessThan(0.05);
   });
 
   it('a verified rate-limited account is still excluded outright, not merely deprioritized', () => {
