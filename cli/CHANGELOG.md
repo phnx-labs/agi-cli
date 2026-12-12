@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.96
+
+- **MCP servers reach OpenCode 2.x again.** agents-cli registered an OpenCode MCP server by running `opencode mcp add <name> -- <cmd>`, which on OpenCode 2.x exits 0 without writing anything, so `agents sync --mcp` printed `+ buffer -> OpenCode@…` while `opencode.jsonc` gained no `mcp` key and the server never loaded (`agents mcp list opencode` kept reading `missing`). OpenCode now registers through its config like Hermes: the entry is written to `~/.config/opencode/opencode.jsonc` as `mcp.<name> = {type: "local", command: [...]}` (or `{type: "remote", url}`), other keys such as `permission` are kept, and `agents mcp remove` deletes it from the same key. Run `agents sync --mcp` once to write servers that earlier syncs missed. Source: `cli/src/lib/agent-spec/agents.ts`, `cli/src/lib/agent-spec/agents.test.ts`.
+
 ## 1.23.95
 
 - **A live row lists the media its agent named, not only the files it wrote with
