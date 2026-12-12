@@ -294,8 +294,7 @@ describe.skipIf(IS_WINDOWS)('MCP CLI execution', () => {
     expect(result.error).toBe('skipped: HTTP MCP headers are only supported for Claude registration');
   });
 
-  // OpenCode 2.x `mcp add` exits 0 without writing anything, so registration writes the config itself.
-  it('registers and removes OpenCode MCP servers in opencode.jsonc, keeping other keys', async () => {
+  it('registers OpenCode MCP servers in opencode.jsonc, not via the no-op `opencode mcp add`, keeping other keys', async () => {
     const dir = makeTempDir();
     const configPath = path.join(dir, '.config', 'opencode', 'opencode.jsonc');
     fs.mkdirSync(path.dirname(configPath), { recursive: true });
