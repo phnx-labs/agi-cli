@@ -28,10 +28,10 @@ import { buildRunNameMap } from './run-names.js';
 import { cleanDisplayTitle, isPlaceholderSessionName, goalAskFromUserTurn, resolveSessionName, startedAsFromUserTurn, type SessionRecap } from './title.js';
 import type { SharedLink, TouchedPr, TouchedTicket } from './touched.js';
 import { forkSourceOf } from './fork.js';
-import { getIndexedSessionNames, latestSessionFileForCwd, indexedSessionIdForFile, findSessionsByShortIds, findSessionMachinesByIds, getSessionById } from './db.js';
+import { getIndexedSessionNames, latestSessionFileForCwd, indexedSessionIdForFile, findSessionsByShortIds, findSessionMachinesByIds, getSessionById, sessionSourceStamp } from './db.js';
 import { extractSessionTopic, classifyUserPrompt, tidyRequest, type UserPromptKind } from '@phnx-labs/sessions-cli/reader';
 import { readSessionTailWithRaw } from '@phnx-labs/sessions-cli/reader';
-import { parseSession, extractPrUrl } from '@phnx-labs/sessions-cli/reader';
+import { parseSession, extractPrUrl, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { computeTokPerSec } from './throughput.js';
 import { inferSessionState, readHarnessStatus, type SessionState, type SessionActivity, type AwaitingReason, type StructuredQuestion, type TodoProgress, type DetectedPr, type DetectedWorktree, type DetectedTicket } from '@phnx-labs/sessions-cli/reader';
 import { isSessionTrackedAgent, SESSION_AGENTS, AG_TMUX_NAME_RE, type SessionAgentId, type SessionAttachment, type SessionEvent, type SessionFiles, type SessionMeta, type SessionRequest, type SessionTimeline } from '@phnx-labs/sessions-cli/reader';
@@ -723,6 +723,9 @@ export function pickSessionFile(projectDir: string, sessionId?: string): string 
 
 export function sessionFileTimes(sessionFile: string | undefined): { birthtimeMs?: number; mtimeMs?: number } {
   if (!sessionFile) return {};
+  if (splitSessionFilePath(sessionFile).fragment !== undefined) {
+    return { mtimeMs: sessionSourceStamp(sessionFile)?.mtimeMs || undefined };
+  }
   try {
     const st = fs.statSync(sessionFile);
     return { birthtimeMs: st.birthtimeMs || undefined, mtimeMs: st.mtimeMs || undefined };
@@ -750,12 +753,19 @@ export function resolveFallbackStatus(
   return lifecycleStatus(pidAlive, mtimeMs, nowMs) ?? 'unknown';
 }
 
-export function findSessionFileForKind(kind: string, cwd?: string, sessionId?: string): string | undefined {
+// Without a recorded id, a live process binds to the newest indexed session in
+// its cwd; `activeSinceMs` (the process start) keeps it from claiming a session
+// an earlier process left there before this one said anything.
+export function findSessionFileForKind(kind: string, cwd?: string, sessionId?: string, activeSinceMs?: number): string | undefined {
   if (!cwd) return undefined;
-  if (kind === 'claude') return findClaudeSessionFile(cwd, sessionId);
+  if (kind === 'claude') {
+    const file = findClaudeSessionFile(cwd, sessionId);
+    if (file && activeSinceMs != null && (sessionFileTimes(file).mtimeMs ?? 0) < activeSinceMs) return undefined;
+    return file;
+  }
   if (!isSessionTrackedAgent(kind)) return undefined;
   if (sessionId) return indexedSessionFileForId(kind, sessionId);
-  return latestSessionFileForCwd(kind, cwd, { maxAgeMs: ACTIVE_SESSION_STALE_MS });
+  return latestSessionFileForCwd(kind, cwd, { maxAgeMs: ACTIVE_SESSION_STALE_MS, activeSinceMs });
 }
 
 function indexedSessionFileForId(kind: string, sessionId: string): string | undefined {
@@ -824,8 +834,7 @@ export function computeLiveSignals(
   nowMs: number = Date.now(),
 ): LiveSignals {
   if (!sessionFile) return {};
-  let mtimeMs: number | undefined;
-  try { mtimeMs = fs.statSync(sessionFile).mtimeMs; } catch {  }
+  const mtimeMs = sessionFileTimes(sessionFile).mtimeMs;
 
   const cacheKey = `${kind}\0${sessionFile}\0${cwd ?? ''}`;
   let tail = liveTailCache.get(cacheKey);
@@ -1006,7 +1015,9 @@ export async function listTerminalsActive(): Promise<ActiveSession[]> {
     const cwd = pidEntry?.cwd ?? t.cwd ?? undefined;
     const sessionKind = pidEntry?.agent ?? t.kind;
     if (!resolvedId && !isSessionTrackedAgent(sessionKind)) return [];
-    const sessionFile = resolvedId ? findSessionFileForKind(sessionKind, cwd, resolvedId) : undefined;
+    const sessionFile = resolvedId
+      ? findSessionFileForKind(sessionKind, cwd, resolvedId)
+      : findSessionFileForKind(sessionKind, cwd, undefined, pidEntry?.startedAtMs ?? t.startedAtMs ?? Date.now());
     const { topic, startedAs } = sessionFile ? readTranscriptHead(sessionFile) : {};
     const pidAlive = isPidAlive(t.pid, t.startedAtMs);
     const { state, tokPerSec } = computeLiveSignals(sessionKind, sessionFile, cwd, pidAlive);
@@ -1394,9 +1405,10 @@ async function listUnattributedActiveLive(attributed: Set<number>): Promise<{ se
       if (stateRec) exactId = stateRec.session_id;
     }
     const launchId = entry?.launchId ?? hookRec?.launch_id;
-    if (!exactId && !launchId) continue;
     const cwd = cwds[i] ?? entry?.cwd ?? undefined;
-    const sessionFile = findSessionFileForKind(kind, cwd, exactId);
+    const processStartedAtMs = parseStartMs(procByPid.get(pid)?.startTime ?? '') ?? undefined;
+    const sessionFile = findSessionFileForKind(kind, cwd, exactId, exactId ? undefined : processStartedAtMs ?? Date.now());
+    if (!exactId && !launchId && !sessionFile) continue;
     const { topic, startedAs } = sessionFile ? readTranscriptHead(sessionFile) : {};
     const host = detectHost(pid, procByPid);
     const tty = procByPid.get(pid)?.tty;
@@ -1418,7 +1430,7 @@ async function listUnattributedActiveLive(attributed: Set<number>): Promise<{ se
       tokPerSec,
       sessionFile,
       startedAtMs: hookRec?.ts ?? birthtimeMs,
-      processStartedAtMs: parseStartMs(procByPid.get(pid)?.startTime ?? '') ?? undefined,
+      processStartedAtMs,
       lastActivityMs: mtimeMs,
       pidCount: 1 + (foldedByRoot.get(pid) ?? 0),
       owner: resolveOwner(entry?.actor, resolvedId),

@@ -1,7 +1,7 @@
 
 import * as fs from 'fs';
 import type { ActiveSession } from './active.js';
-import { readSessionTimelineEntry, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
+import { readSessionTimelineEntry, sessionSourceStamp, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
 import { parseClaudeContent, parseCodexItemsContent, parseSession } from '@phnx-labs/sessions-cli/reader';
 import { toolEvidenceSourcePath } from './tool-store.js';
 import type { SessionAgentId, SessionEvent } from '@phnx-labs/sessions-cli/reader';
@@ -354,8 +354,9 @@ export function runTimelinePassSync(
 
   const now = opts.nowMs ?? Date.now();
   const stat = opts.statFile ?? ((p: string) => {
-    const s = fs.statSync(p);
-    return { mtimeMs: s.mtimeMs, size: s.size };
+    const s = sessionSourceStamp(p);
+    if (!s) throw new Error(`no transcript stamp for ${p}`);
+    return s;
   });
 
   let budget = opts.budget ?? TIMELINE_PASS_MAX_PER_TICK;
