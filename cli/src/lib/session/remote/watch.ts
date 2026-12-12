@@ -114,8 +114,6 @@ function epochMs(value: string | undefined): number {
 
 function previousSubagent(agent: WatchSubagent) {
   if (agent.status !== 'running') return agent;
-  // Its messages were read while it ran, so the read may not have reached the end.
-  // Leave them unpromoted rather than call an early line its report.
   return { ...agent, status: 'done' as const };
 }
 
