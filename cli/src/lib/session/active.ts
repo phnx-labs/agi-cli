@@ -188,7 +188,6 @@ export function applySessionNames(sessions: ActiveSession[]): void {
     if (stored?.touchedPrs) s.touchedPrs = stored.touchedPrs;
     if (stored?.touchedTickets) s.touchedTickets = stored.touchedTickets;
     if (stored?.sharedLinks) s.sharedLinks = stored.sharedLinks;
-    // A named path resolves only on the machine whose disk the agent wrote to.
     if (stored?.namedPaths && runsHere) {
       const named = reviewedArtifacts(resolveNamedOutputs(stored.namedPaths.map((n) => n.path)));
       if (named.length > 0) s.artifacts = mergeArtifacts(named, s.artifacts ?? []);

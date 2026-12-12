@@ -24,7 +24,6 @@ export interface SharedLink {
   atMs: number;
 }
 
-/** A local path a reply named, resolved under this machine's home. */
 export interface NamedPath {
   path: string;
   atMs: number;
@@ -324,7 +323,6 @@ export function sharedLinksFromText(text: string): string[] {
   return out;
 }
 
-/** What a reply pointed the person at: the shared pages it linked and the local paths it named, newest first. */
 export function recordReplyMentions(ledger: ReplyMentions, text: string, atMs: number): void {
   for (const url of sharedLinksFromText(text).reverse()) {
     const key = url.toLowerCase();
