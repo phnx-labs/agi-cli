@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { linearIssueKeys, tokenizeBash, type SessionEvent } from '@phnx-labs/sessions-cli/reader';
+import { linearIssueKeys, namedPathsInText, tokenizeBash, type SessionEvent } from '@phnx-labs/sessions-cli/reader';
 import { repoFromRemote } from '../github/gh-overload.js';
 
 export type TouchedPrAction = 'merged' | 'reviewed' | 'commented' | 'checked out' | 'edited' | 'closed';
@@ -22,6 +22,17 @@ export interface TouchedTicket {
 export interface SharedLink {
   url: string;
   atMs: number;
+}
+
+/** A local path a reply named, resolved under this machine's home. */
+export interface NamedPath {
+  path: string;
+  atMs: number;
+}
+
+export interface ReplyMentions {
+  sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
 }
 
 export interface CommandTouches {
@@ -313,20 +324,25 @@ export function sharedLinksFromText(text: string): string[] {
   return out;
 }
 
-export function recordSharedLinks(ledger: { sharedLinks: SharedLink[] }, text: string, atMs: number): void {
+/** What a reply pointed the person at: the shared pages it linked and the local paths it named, newest first. */
+export function recordReplyMentions(ledger: ReplyMentions, text: string, atMs: number): void {
   for (const url of sharedLinksFromText(text).reverse()) {
     const key = url.toLowerCase();
     ledger.sharedLinks = [{ url, atMs }, ...ledger.sharedLinks.filter(l => l.url.toLowerCase() !== key)];
   }
   ledger.sharedLinks = ledger.sharedLinks.sort((a, b) => b.atMs - a.atMs).slice(0, TOUCHED_MAX);
+  for (const p of namedPathsInText(text).reverse()) {
+    ledger.namedPaths = [{ path: p, atMs }, ...ledger.namedPaths.filter(n => n.path !== p)];
+  }
+  ledger.namedPaths = ledger.namedPaths.sort((a, b) => b.atMs - a.atMs).slice(0, TOUCHED_MAX);
 }
 
-export function sharedLinksFromEvents(events: SessionEvent[]): SharedLink[] {
-  const ledger = { sharedLinks: [] as SharedLink[] };
+export function replyMentionsFromEvents(events: SessionEvent[]): ReplyMentions {
+  const ledger: ReplyMentions = { sharedLinks: [], namedPaths: [] };
   for (const e of events) {
     if (e.type !== 'message' || e.role !== 'assistant' || !e.content) continue;
     const atMs = Date.parse(e.timestamp);
-    if (atMs > 0) recordSharedLinks(ledger, e.content, atMs);
+    if (atMs > 0) recordReplyMentions(ledger, e.content, atMs);
   }
-  return ledger.sharedLinks;
+  return ledger;
 }

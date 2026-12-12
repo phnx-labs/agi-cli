@@ -44,7 +44,7 @@ import { machineId, normalizeHost } from '../machine-id.js';
 import { clearDetachRecord, presenceOf, readDetachRecord, type Presence } from './detached.js';
 import { classifyHostLink, hostWindowLost, HOST_HEARTBEAT_STALE_MS, type HostLink } from './host-link.js';
 import { mapBounded } from '../concurrency.js';
-import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
+import { linearIssueUrl, mergeArtifacts, resolveNamedOutputs, reviewedArtifacts } from '@phnx-labs/sessions-cli/reader';
 import { viewingInLabel } from './viewing-in.js';
 import { claudeProjectDirName, realCwd } from '../project-key.js';
 import { gatherRemoteActive, NO_FANOUT_ENV } from './remote-active.js';
@@ -188,6 +188,11 @@ export function applySessionNames(sessions: ActiveSession[]): void {
     if (stored?.touchedPrs) s.touchedPrs = stored.touchedPrs;
     if (stored?.touchedTickets) s.touchedTickets = stored.touchedTickets;
     if (stored?.sharedLinks) s.sharedLinks = stored.sharedLinks;
+    // A named path resolves only on the machine whose disk the agent wrote to.
+    if (stored?.namedPaths && runsHere) {
+      const named = reviewedArtifacts(resolveNamedOutputs(stored.namedPaths.map((n) => n.path)));
+      if (named.length > 0) s.artifacts = mergeArtifacts(named, s.artifacts ?? []);
+    }
     if (stored?.workstream) s.workstream = stored.workstream;
   }
 }

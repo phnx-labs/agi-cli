@@ -59,7 +59,7 @@ import {
   type QueryOptions,
 } from './db.js';
 import { buildRunNameMap } from './run-names.js';
-import { recordSharedLinks, recordTouches, touchesFromCommand, trackPendingTouches, type CommandTouches, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
+import { recordReplyMentions, recordTouches, touchesFromCommand, trackPendingTouches, type CommandTouches, type NamedPath, type SharedLink, type TouchedPr, type TouchedTicket } from './touched.js';
 import { claudeRecapFromLine, goalAskFromUserTurn, resolveSessionName, type LiveSessionName, type SessionNameSources, type SessionRecap } from './title.js';
 import { resolveLinearApiKey } from '../linear-cache.js';
 import {
@@ -2693,6 +2693,7 @@ interface ClaudeParseState {
   touchedPrs: TouchedPr[];
   touchedTickets: TouchedTicket[];
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
   pendingTouches: Map<string, CommandTouches>;
   spawnedTeam?: string;
   plan?: string;
@@ -2745,6 +2746,7 @@ export function initClaudeParseState(): ClaudeParseState {
     touchedPrs: [],
     touchedTickets: [],
     sharedLinks: [],
+    namedPaths: [],
     pendingTouches: new Map<string, CommandTouches>(),
     spawnedTeam: undefined,
     plan: undefined,
@@ -2802,7 +2804,7 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
   if (parsed.type === 'assistant' && Array.isArray(parsed.message?.content)) {
     const said = extractClaudeAssistantText(parsed);
     const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
-    if (said && atMs > 0) recordSharedLinks(state, said, atMs);
+    if (said && atMs > 0) recordReplyMentions(state, said, atMs);
     for (const b of parsed.message.content) {
       if (b?.type !== 'tool_use') continue;
       state.toolCallCount++;
@@ -3043,7 +3045,7 @@ export async function scanClaudeSession(filePath: string): Promise<ClaudeSession
 }
 
 export interface ClaudeParserState {
-  v: 8;
+  v: 9;
   subAgents: number;
   backgroundShells: number | undefined;
   offset: number;
@@ -3084,6 +3086,7 @@ export interface ClaudeParserState {
   touchedPrs: TouchedPr[];
   touchedTickets: TouchedTicket[];
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
   pendingTouches: Array<[string, CommandTouches]>;
   spawnedTeam?: string;
   ticketId?: string;
@@ -3109,7 +3112,7 @@ export function serializeClaudeParserState(
     : allIds;
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 8,
+    v: 9,
     subAgents: state.subAgents,
     backgroundShells: state.backgroundShells,
     offset,
@@ -3150,6 +3153,7 @@ export function serializeClaudeParserState(
     touchedPrs: state.touchedPrs,
     touchedTickets: state.touchedTickets,
     sharedLinks: state.sharedLinks,
+    namedPaths: state.namedPaths,
     pendingTouches: [...state.pendingTouches],
     spawnedTeam: state.spawnedTeam,
     ticketId: ticket?.id,
@@ -3209,6 +3213,7 @@ export function hydrateClaudeParseState(prior: ClaudeParserState): ClaudeParseSt
     touchedPrs: prior.touchedPrs,
     touchedTickets: prior.touchedTickets,
     sharedLinks: prior.sharedLinks,
+    namedPaths: prior.namedPaths,
     pendingTouches: new Map(prior.pendingTouches),
     pendingTicketTools: new Set<string>(prior.pendingTicketTools),
     spawnedTeam: prior.spawnedTeam,
@@ -3310,7 +3315,7 @@ function parsePriorClaudeState(row: { parserState: string | null } | undefined):
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as ClaudeParserState;
-    if (parsed?.v !== 8 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 9 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
@@ -3352,6 +3357,7 @@ interface CodexParseState {
   createdTickets: Set<string>;
   pendingTicketTools: Set<string>;
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
   spawnedTeam?: string;
   checklistEvents: SessionEvent[];
   recentDirectoriesTouched: string[];
@@ -3384,6 +3390,7 @@ export function initCodexParseState(): CodexParseState {
     createdTickets: new Set<string>(),
     pendingTicketTools: new Set<string>(),
     sharedLinks: [],
+    namedPaths: [],
     spawnedTeam: undefined,
     checklistEvents: [],
     recentDirectoriesTouched: [],
@@ -3471,7 +3478,7 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
     } else {
       state.assistantTexts.push(text);
       const atMs = typeof parsed.timestamp === 'string' ? Date.parse(parsed.timestamp) : NaN;
-      if (atMs > 0) recordSharedLinks(state, text, atMs);
+      if (atMs > 0) recordReplyMentions(state, text, atMs);
     }
     return;
   }
@@ -3581,7 +3588,7 @@ async function scanCodexSession(filePath: string): Promise<CodexSessionScan> {
 }
 
 export interface CodexParserState {
-  v: 6;
+  v: 7;
   offset: number;
   jsonlDroppingOversizedLine?: boolean;
   sessionId?: string;
@@ -3604,6 +3611,7 @@ export interface CodexParserState {
   pendingTicketTools: string[];
   createdTickets: string[];
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
   spawnedTeam?: string;
   ticketId?: string;
   contentText?: string;
@@ -3620,7 +3628,7 @@ export function serializeCodexParserState(
 ): CodexParserState {
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 6,
+    v: 7,
     offset,
     jsonlDroppingOversizedLine: jsonlDroppingOversizedLine || undefined,
     sessionId: state.sessionId,
@@ -3643,6 +3651,7 @@ export function serializeCodexParserState(
     pendingTicketTools: [...state.pendingTicketTools],
     createdTickets: [...state.createdTickets],
     sharedLinks: state.sharedLinks,
+    namedPaths: state.namedPaths,
     spawnedTeam: state.spawnedTeam,
     ticketId: ticket?.id,
     contentText: state.userTexts.length > 0 ? state.userTexts.join('\n') : undefined,
@@ -3679,6 +3688,7 @@ export function hydrateCodexParseState(prior: CodexParserState): CodexParseState
     createdTickets: new Set<string>(prior.createdTickets),
     pendingTicketTools: new Set<string>(prior.pendingTicketTools),
     sharedLinks: prior.sharedLinks,
+    namedPaths: prior.namedPaths,
     spawnedTeam: prior.spawnedTeam,
     checklistEvents: prior.checklistEvents ?? [],
     recentDirectoriesTouched: prior.recentDirectoriesTouched ?? [],
@@ -3771,7 +3781,7 @@ function parsePriorCodexState(row: { parserState: string | null } | undefined): 
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as CodexParserState;
-    if (parsed?.v !== 6 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 7 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
@@ -4233,7 +4243,7 @@ export function readKimiMeta(
 }
 
 export interface KimiParserState {
-  v: 4;
+  v: 5;
   offset: number;
   messageCount: number;
   tokenCount: number;
@@ -4241,6 +4251,7 @@ export interface KimiParserState {
   firstUserMessage?: string;
   model?: string;
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
 }
 
 function kimiWireUserText(event: any): string | undefined {
@@ -4258,7 +4269,7 @@ type KimiWireAcc = Omit<KimiParserState, 'v' | 'offset'>;
 
 function applyKimiWireEvent(acc: KimiWireAcc, event: any): void {
   if (event.type === 'context.append_loop_event' && event.event?.type === 'content.part' && event.event.part?.type === 'text') {
-    if (typeof event.event.part.text === 'string' && typeof event.time === 'number') recordSharedLinks(acc, event.event.part.text, event.time);
+    if (typeof event.event.part.text === 'string' && typeof event.time === 'number') recordReplyMentions(acc, event.event.part.text, event.time);
   } else if (event.type === 'llm.request' && typeof (event.modelAlias || event.model) === 'string') {
     acc.model = event.modelAlias || event.model;
   } else if (event.type === 'context.append_message') {
@@ -4279,14 +4290,14 @@ export function parseKimiWireMetricsIncremental(
 
   const stat = safeStatSync(wirePath);
   if (!stat) {
-    return { messageCount: 0, tokenCount: 0, outputTokens: 0, newState: { v: 4, offset: 0, messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [] } };
+    return { messageCount: 0, tokenCount: 0, outputTokens: 0, newState: { v: 5, offset: 0, messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [], namedPaths: [] } };
   }
 
   const canIncrement = prior !== null && stat.size > prior.offset;
   const fromOffset = canIncrement ? prior!.offset : 0;
   const acc: KimiWireAcc = canIncrement
-    ? { messageCount: prior!.messageCount, tokenCount: prior!.tokenCount, outputTokens: prior!.outputTokens, firstUserMessage: prior!.firstUserMessage, model: prior!.model, sharedLinks: prior!.sharedLinks }
-    : { messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [] };
+    ? { messageCount: prior!.messageCount, tokenCount: prior!.tokenCount, outputTokens: prior!.outputTokens, firstUserMessage: prior!.firstUserMessage, model: prior!.model, sharedLinks: prior!.sharedLinks, namedPaths: prior!.namedPaths }
+    : { messageCount: 0, tokenCount: 0, outputTokens: 0, sharedLinks: [], namedPaths: [] };
 
   let consumedBytes = 0;
   let fd: number | undefined;
@@ -4326,7 +4337,7 @@ export function parseKimiWireMetricsIncremental(
     tokenCount: acc.tokenCount,
     outputTokens: acc.outputTokens,
     model: acc.model,
-    newState: { v: 4, offset: fromOffset + consumedBytes, ...acc },
+    newState: { v: 5, offset: fromOffset + consumedBytes, ...acc },
   };
 }
 
@@ -4334,7 +4345,7 @@ function parsePriorKimiState(row: { parserState: string | null } | undefined): K
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as KimiParserState;
-    if (parsed?.v !== 4 || typeof parsed.offset !== 'number') return null;
+    if (parsed?.v !== 5 || typeof parsed.offset !== 'number') return null;
     return parsed;
   } catch {
     return null;
@@ -4410,10 +4421,11 @@ async function scanGrokIncremental(onProgress?: (p: ScanProgress) => void): Prom
 }
 
 export interface GrokParserState {
-  v: 1;
+  v: 2;
   offset: number;
   droppingOversizedLine?: boolean;
   sharedLinks: SharedLink[];
+  namedPaths: NamedPath[];
   pendingText?: string;
   pendingAtMs?: number;
 }
@@ -4421,10 +4433,10 @@ export interface GrokParserState {
 export async function scanGrokUpdates(sessionDir: string, prior: GrokParserState | null): Promise<GrokParserState> {
   const updatesPath = path.join(sessionDir, 'updates.jsonl');
   const size = safeStatSync(updatesPath)?.size ?? 0;
-  const state: GrokParserState = prior && size >= prior.offset ? { ...prior } : { v: 1, offset: 0, sharedLinks: [] };
+  const state: GrokParserState = prior && size >= prior.offset ? { ...prior } : { v: 2, offset: 0, sharedLinks: [], namedPaths: [] };
   if (size <= state.offset) return state;
   const flush = () => {
-    if (state.pendingText && state.pendingAtMs) recordSharedLinks(state, state.pendingText, state.pendingAtMs);
+    if (state.pendingText && state.pendingAtMs) recordReplyMentions(state, state.pendingText, state.pendingAtMs);
     state.pendingText = undefined;
     state.pendingAtMs = undefined;
   };
@@ -4438,7 +4450,7 @@ export async function scanGrokUpdates(sessionDir: string, prior: GrokParserState
   });
   state.offset += append.consumedBytes;
   state.droppingOversizedLine = append.droppingOversizedLine || undefined;
-  if (state.pendingText && state.pendingAtMs) recordSharedLinks(state, state.pendingText.replace(/\S+$/, ''), state.pendingAtMs);
+  if (state.pendingText && state.pendingAtMs) recordReplyMentions(state, state.pendingText.replace(/\S+$/, ''), state.pendingAtMs);
   return state;
 }
 
@@ -4446,7 +4458,7 @@ function parsePriorGrokState(row: { parserState: string | null } | undefined): G
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as GrokParserState;
-    return parsed?.v === 1 && typeof parsed.offset === 'number' ? parsed : null;
+    return parsed?.v === 2 && typeof parsed.offset === 'number' ? parsed : null;
   } catch {
     return null;
   }
