@@ -238,7 +238,7 @@ type UnmanagedBinaryResolver = 'path' | 'grok-downloads';
 type McpRegisterPath = 'cli' | 'config';
 type McpAddHttpStyle = 'transport' | 'url';
 type McpAddStdioStyle = 'scope' | 'simple';
-type McpConfigWriteStyle = 'json-mcpServers' | 'yaml-mcp_servers';
+type McpConfigWriteStyle = 'json-mcpServers' | 'yaml-mcp_servers' | 'jsonc-mcp';
 
 interface AgentRegistryConfig extends AgentConfig {
   sessionDir: string[] | null;
@@ -344,10 +344,10 @@ export const AGENTS: Record<AgentId, AgentRegistryConfig> = {
     sessionFileExt: null,
     versionStdoutMatch: 'semver',
     unmanagedBinary: 'path',
-    mcpRegister: 'cli',
+    mcpRegister: 'config',
     mcpAddHttp: 'transport',
     mcpAddStdio: 'simple',
-    mcpConfigWrite: 'json-mcpServers',
+    mcpConfigWrite: 'jsonc-mcp',
     color: 'yellowBright',
     cliCommand: 'opencode',
     npmPackage: '@opencode/cli',
@@ -2109,6 +2109,19 @@ function writeMcpToConfig(
   const configPath = scopedMcpConfigPath(agentId, scope, home);
   const entry = mcpEntryFromCommand(command, transport);
 
+  if (AGENTS[agentId].mcpConfigWrite === 'jsonc-mcp') {
+    const config = readJsonConfig(configPath);
+    if (!config.mcp || typeof config.mcp !== 'object' || Array.isArray(config.mcp)) {
+      config.mcp = {};
+    }
+    (config.mcp as Record<string, unknown>)[name] = entry.url
+      ? { type: 'remote', url: entry.url }
+      : { type: 'local', command: [entry.command, ...(entry.args ?? [])] };
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+    return;
+  }
+
   if (AGENTS[agentId].mcpConfigWrite === 'yaml-mcp_servers') {
     const config = readYamlConfig(configPath);
     if (!config.mcp_servers || typeof config.mcp_servers !== 'object' || Array.isArray(config.mcp_servers)) {
@@ -2144,7 +2157,7 @@ function removeMcpFromConfig(agentId: AgentId, name: string, home?: string): voi
   }
 
   const config = readJsonConfig(configPath);
-  const servers = config.mcpServers;
+  const servers = AGENTS[agentId].mcpConfigWrite === 'jsonc-mcp' ? config.mcp : config.mcpServers;
   if (servers && typeof servers === 'object' && !Array.isArray(servers)) {
     delete (servers as Record<string, unknown>)[name];
     fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
