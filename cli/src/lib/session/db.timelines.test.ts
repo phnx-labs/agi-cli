@@ -21,6 +21,7 @@ const {
 const { emptyTimelineState, foldTimeline, projectSessionFiles, projectTimeline } = await import('@phnx-labs/sessions-cli/reader');
 const { mergeSessionTimeline } = await import('./session-cache.js');
 const { toPreviousSessionWatchRow, toSessionWatchRow } = await import('./remote/watch.js');
+import type { SessionTimelineEntry } from './db.js';
 import type { ActiveSession } from './active.js';
 import type { SessionEvent, SessionMeta } from '@phnx-labs/sessions-cli/reader';
 
@@ -145,7 +146,12 @@ describe('the folded timeline reaches every row surface (PHNX-3939)', () => {
 
   it('projects onto a history row and titles it from the request, not the raw topic', () => {
     const id = 'row-history';
-    writeSessionTimeline({ id, fileMtimeMs: 6, fileSize: 4096, timeline: entry() });
+    const timeline: SessionTimelineEntry = entry();
+    timeline.subagents = [{
+      id: 'child', agentType: 'reviewer', status: 'running', description: 'Review', toolCount: 0,
+      transcriptPath: '/sessions/child.jsonl', messages: [{ atMs: 123, kind: 'said', text: 'Finished.' }],
+    }];
+    writeSessionTimeline({ id, fileMtimeMs: 6, fileSize: 4096, timeline });
     const meta: SessionMeta = {
       id, shortId: id, agent: 'claude', timestamp: AT(0), lastActivity: AT(3),
       filePath: '/sessions/row-history.jsonl', cwd: '/repo', machine: 'worker-1',
@@ -156,6 +162,9 @@ describe('the folded timeline reaches every row surface (PHNX-3939)', () => {
     expect(projected.request?.headline).toBe('Ship the timeline card.');
     expect(projected.timeline?.steps.length).toBeGreaterThan(0);
     expect(projected.files?.total).toBe(1);
+    expect(projected.subagents?.[0]).toMatchObject({
+      status: 'done', messages: [{ atMs: 123, kind: 'report', text: 'Finished.' }],
+    });
   });
 
   it('leaves a history row with no folded timeline on its topic', () => {

@@ -326,7 +326,11 @@ export type SessionPr = DetectedPr & {
   checkItems?: PrCheckItem[];
 };
 
-export type WatchSubagent = import('@phnx-labs/sessions-cli/reader').SessionSubagent & { model?: string; prompt?: string };
+export type WatchSubagent = import('@phnx-labs/sessions-cli/reader').SessionSubagent & {
+  model?: string;
+  prompt?: string;
+  messages?: { atMs: number; kind: 'said' | 'did' | 'report'; text: string }[];
+};
 
 export interface ActiveSession {
   context: ActiveContext;

@@ -64,6 +64,65 @@ describe('subagent counts', () => {
   });
 });
 
+describe('subagent messages', () => {
+  function transcript(name: string) {
+    const file = sessionWith(name);
+    const dir = path.join(path.dirname(file), 'session', 'subagents');
+    fs.mkdirSync(dir, { recursive: true });
+    const child = path.join(dir, 'agent-review.jsonl');
+    const read = (live = true) => readSessionSubagents(file, live, [], 1_000)![0];
+    return { child, read };
+  }
+
+  function assistant(...content: object[]): string {
+    return JSON.stringify({ type: 'assistant', timestamp: '2026-12-10T00:00:00Z', message: { role: 'assistant', content } }) + '\n';
+  }
+
+  it('continues a tool run across reads and metadata changes, ignoring thinking and excluding handback from counts', () => {
+    const { child, read } = transcript('handback');
+    const lines = fs.readFileSync(path.join(__dirname, 'testdata', 'claude-subagent-handback.jsonl'), 'utf8').split('\n');
+    fs.writeFileSync(child, lines.slice(0, 3).join('\n') + '\n');
+    const before = read();
+    fs.writeFileSync(child.replace('.jsonl', '.meta.json'), '{"agentType":"reviewer"}');
+    fs.appendFileSync(child, lines.slice(3).join('\n'));
+    const row = read();
+    expect(row.toolCount).toBe(3);
+    expect(row.messages).toEqual([
+      { atMs: 1797053016871, kind: 'did', text: 'Ran 1 command' },
+      { atMs: 1797053018120, kind: 'said', text: 'Need to read in chunks.' },
+      { atMs: 1797053020963, kind: 'did', text: 'Ran 2 commands' },
+      { atMs: 1797053210065, kind: 'report', text: '## Verdict: APPROVE (no blocking findings)' },
+    ]);
+    expect(before.messages?.at(-1)?.text).toBe('Ran 1 command');
+    fs.writeFileSync(child, toolLine('new'));
+    expect(read().messages?.map(m => m.text)).toEqual(['Read 1 file']);
+  });
+
+  it('promotes only the last text on completion, retaining the longer report before trailing tools', () => {
+    const { child, read } = transcript('fallback');
+    const tools = ['NotebookRead', 'Write', 'MultiEdit', 'NotebookEdit', 'Edit', 'BashOutput', 'Grep', 'Glob', 'WebSearch', 'WebFetch', 'Unknown'];
+    fs.writeFileSync(child, assistant({ type: 'text', text: ' Checking\n  now ' }) +
+      assistant({ type: 'text', text: 'x'.repeat(1300) }) +
+      assistant(...tools.map(name => ({ type: 'tool_use', name, id: name, input: {} }))));
+    expect(read(false).messages?.map(m => [m.kind, m.text])).toEqual([
+      ['said', 'Checking now'],
+      ['report', 'x'.repeat(1200)],
+      ['did', 'Read 1 file, edited 4 files, ran 1 command, searched 3 times, fetched 1 page, used 1 other tool'],
+    ]);
+    expect(read().messages?.[1]).toMatchObject({ kind: 'said', text: 'x'.repeat(400) });
+  });
+
+  it('keeps the report and newest five entries when a child resumes', () => {
+    const { child, read } = transcript('resumed');
+    const report = (message: string) => assistant({ type: 'tool_use', name: 'SubagentHandback', id: 'end', input: { message } });
+    fs.writeFileSync(child, report('Done\n\n' + 'x'.repeat(1300)) +
+      Array.from({ length: 7 }, (_, i) => assistant({ type: 'text', text: String(i) })).join(''));
+    expect(read(false).messages?.map(m => m.text)).toEqual(['Done ' + 'x'.repeat(1195), '2', '3', '4', '5', '6']);
+    fs.appendFileSync(child, report('Rechecked.'));
+    expect(read(false).messages?.filter(m => m.kind === 'report').map(m => m.text)).toEqual(['Rechecked.']);
+  });
+});
+
 describe('subagent model and prompt', () => {
   function line(record: Record<string, unknown>): string {
     return JSON.stringify({ timestamp: '2026-10-07T00:00:00.000Z', ...record }) + '\n';
