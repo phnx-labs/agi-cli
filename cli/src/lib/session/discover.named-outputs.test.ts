@@ -23,7 +23,6 @@ afterAll(() => {
   fs.rmSync(TEST_HOME, { recursive: true, force: true });
 });
 
-/** The clip and frame the session rendered with ffmpeg in a shell call, the clip written last. */
 function media(folder: string): { clip: string; frame: string } {
   const dir = path.join(TEST_HOME, 'Desktop', folder);
   fs.mkdirSync(dir, { recursive: true });
