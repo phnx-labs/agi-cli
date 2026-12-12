@@ -1587,7 +1587,7 @@ function openCodeHomes(): string[] {
   for (const root of VERSIONS_ROOTS) {
     const versionsBase = path.join(root, 'versions', 'opencode');
     let versions: string[];
-    try { versions = fs.readdirSync(versionsBase); } catch { continue; }
+    try { versions = fs.readdirSync(versionsBase).sort(); } catch { continue; }
     for (const version of versions) homes.push(path.join(versionsBase, version, 'home'));
   }
   const seen = new Set<string>();
