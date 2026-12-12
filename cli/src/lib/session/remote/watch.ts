@@ -1,3 +1,4 @@
+import { projectChildMessages } from '../glance-files.js';
 import { SessionProjection } from '../projection.js';
 import { isLeadCwd } from '../../lead/visibility.js';
 import { canonicalProjectName, confirmedProjectForCwd, listProjectDefsCached, type ProjectDef } from '../../projects.js';
@@ -114,7 +115,11 @@ function epochMs(value: string | undefined): number {
 
 function previousSubagent(agent: WatchSubagent) {
   if (agent.status !== 'running') return agent;
-  return { ...agent, status: 'done' as const };
+  return {
+    ...agent,
+    status: 'done' as const,
+    ...(agent.messages ? { messages: projectChildMessages(agent.messages, 'done', true) } : {}),
+  };
 }
 
 function previousSessionWatchRowKey(scope: string, sessionId: string): string {
