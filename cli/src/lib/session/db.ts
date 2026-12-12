@@ -4,7 +4,7 @@ import * as path from 'path';
 import Database from '../sqlite.js';
 import type { SessionAgentId, SessionCheckpoint, SessionChecklistItem, SessionEvent, SessionFiles, SessionGlance, SessionMeta, SessionRequest, SessionRunMode, SessionSubagent, SessionTimeline, SummaryState } from '@phnx-labs/sessions-cli/reader';
 import { claudeSubagentFiles, resolvedSubAgentCount } from './glance-files.js';
-import { parseSession, sessionFilePathContainer } from '@phnx-labs/sessions-cli/reader';
+import { parseSession, sessionFilePathContainer, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { extractRecentDirectoriesTouched, extractTodoProgressFromEvents } from '@phnx-labs/sessions-cli/reader';
 import { getSessionsDir, getSessionsDbPath } from '../state.js';
 import type { SessionRecap } from './title.js';
@@ -1487,6 +1487,23 @@ export function getScanStampByPath(filePath: string): ScanStamp | null {
     : null;
 }
 
+// The change stamp of one session's transcript. A composite path
+// (`<container>#<record>`, e.g. an OpenCode session inside opencode.db) is a
+// record, not a file: its stamp is the per-session one the indexer recorded,
+// since the container's own stat moves with every other session in it.
+export function sessionSourceStamp(filePath: string): { mtimeMs: number; size: number } | undefined {
+  if (splitSessionFilePath(filePath).fragment !== undefined) {
+    const stamp = getScanStampByPath(filePath);
+    return stamp ? { mtimeMs: stamp.fileMtimeMs, size: stamp.fileSize } : undefined;
+  }
+  try {
+    const st = fs.statSync(filePath);
+    return { mtimeMs: st.mtimeMs, size: st.size };
+  } catch {
+    return undefined;
+  }
+}
+
 export function getScanStampsForPaths(filePaths: string[]): Map<string, ScanStamp> {
   const result = new Map<string, ScanStamp>();
   if (filePaths.length === 0) return result;
@@ -2548,7 +2565,7 @@ export function cacheLinearProject(sessionId: string, project: string, projectUr
     .run(project, projectUrl, sessionId);
 }
 
-export function latestSessionFileForCwd(agent: SessionAgentId, cwd: string, options?: { maxAgeMs?: number; nowMs?: number }): string | undefined {
+export function latestSessionFileForCwd(agent: SessionAgentId, cwd: string, options?: { maxAgeMs?: number; nowMs?: number; activeSinceMs?: number }): string | undefined {
   if (!cwd) return undefined;
   let normalized = cwd;
   try { normalized = fs.realpathSync(cwd); } catch {  }
@@ -2563,6 +2580,10 @@ export function latestSessionFileForCwd(agent: SessionAgentId, cwd: string, opti
   if (!row) return undefined;
   if (options?.maxAgeMs != null) {
     if (!isSessionActivityFresh(row, options.maxAgeMs, options.nowMs ?? Date.now())) return undefined;
+  }
+  if (options?.activeSinceMs != null) {
+    const nowMs = options.nowMs ?? Date.now();
+    if (!isSessionActivityFresh(row, nowMs - options.activeSinceMs, nowMs)) return undefined;
   }
   return row.file_path;
 }

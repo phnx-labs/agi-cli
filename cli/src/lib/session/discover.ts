@@ -1706,16 +1706,23 @@ function openCodeV1SessionQuery(db: Database.Database, hasV2: boolean, extractor
     `.replace(/\n/g, ' ');
 }
 
+// OpenCode runs SQLite in WAL mode: new sessions land in `-wal` and the main
+// file's mtime and size stay put until a checkpoint, so the stamp covers both.
+export function openCodeDbStamp(dbPath: string): ScanStamp | undefined {
+  const db = safeStatSync(dbPath);
+  if (!db) return undefined;
+  const wal = safeStatSync(`${dbPath}-wal`);
+  return {
+    fileMtimeMs: Math.floor(Math.max(db.mtimeMs, wal?.mtimeMs ?? 0)),
+    fileSize: db.size + (wal?.size ?? 0),
+  };
+}
+
 async function scanOpenCodeIncremental(onProgress?: (p: ScanProgress) => void): Promise<void> {
   if (!fs.existsSync(OPENCODE_DB)) return;
 
-  const stat = safeStatSync(OPENCODE_DB);
-  if (!stat) return;
-
-  const currentScan: ScanStamp = {
-    fileMtimeMs: Math.floor(stat.mtimeMs),
-    fileSize: stat.size,
-  };
+  const currentScan = openCodeDbStamp(OPENCODE_DB);
+  if (!currentScan) return;
   const prev = getScanStampByPath(OPENCODE_DB);
   const extractorUpgrade = prev != null && prev.extractorVersion !== CONTENT_INDEX_VERSION;
   if (

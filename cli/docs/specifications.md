@@ -375,9 +375,18 @@ SSH access (§7); rendering sessions that no harness produced.
   from the session start (`startedAtMs`), and the cached rescan's PID-reuse check
   compares against the process start only. A `--resume`d session's process starts
   days after its session did, so comparing against the session start dropped every
-  resumed session on each cached pass (2026-10-11). An agent binary with no
-  session id and no launch record is a harness helper (an app-server, a daemon, an
-  embedded child) and MUST NOT become a row.
+  resumed session on each cached pass (2026-10-11). A process with no recorded
+  session id (OpenCode records none: no hook, no `--session` argv) binds to the
+  newest indexed session of its harness in its cwd whose last activity is at or
+  after the process start; a session an earlier process left there does not bind
+  (`findSessionFileForKind`, `lib/session/active.ts`). An agent binary with no
+  session id, no launch record and no such session is a harness helper (an
+  app-server, a daemon, an embedded child) or a TUI not yet prompted, and MUST NOT
+  become a row. A composite transcript path (`<container>#<record>`, an OpenCode
+  session inside `opencode.db`) takes its change stamp from the indexer's
+  per-session scan ledger, never from the container's stat
+  (`sessionSourceStamp`, `lib/session/db.ts`), and the OpenCode store's stamp
+  covers its `-wal` file, where new sessions live until a checkpoint.
 
   Live/watch rows carry optional `accountLabel`, the human native account-slot name
   (such as `gmail` in `claude#gmail`). Index backfill resolves recorded `accountId`
