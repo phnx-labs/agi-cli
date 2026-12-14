@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.99
+
+- **`agents ps detach` parks a session that is waiting on you, and detaches a `--device` session on the machine that runs it.** A session at `input_required` got a headless run whose nudge cannot answer its question, so it only replied that it could not continue; it is now parked like a finished turn and nothing runs. A session launched with `--device <peer>` and detached from the launching machine was handled there: the launcher killed its own SSH relay, wrote the detach record and started the headless resume locally, while the agent kept running on the peer with no record, so `agents ps` still showed it `attached`. `ps detach` and `ps stop` now act on the execution host (`agents ps detach|stop <id> --local` over SSH), where the record, the process and the headless run live. Source: `cli/src/commands/detach-core.ts`, `cli/src/commands/detach.ts`.
+
 ## 1.23.98
 
 - **Show what each Claude subagent said and did.** Session watch rows include up to six recent messages per child, with consecutive tool calls summarized in one line and the final report retained. Source: `cli/src/lib/session/glance-files.ts`.
