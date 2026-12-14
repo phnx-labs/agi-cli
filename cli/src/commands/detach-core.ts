@@ -39,8 +39,6 @@ export function resolveDetachTarget(s: ActiveSession, self: string): DetachTarge
   if (!sessionId) {
     return { kind: 'refuse', reason: 'That session has no id to resume, so it cannot be detached.' };
   }
-  // The agent, its tmux pane and its transcript live on the execution host; a relayed
-  // row's local process is only the SSH relay, so stopping or detaching it here strands the agent.
   const execHost = sessionIndexHost(s, self);
   if (execHost) {
     return { kind: 'remote', machine: execHost, sessionId };
