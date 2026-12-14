@@ -680,9 +680,14 @@ SSH access (§7); rendering sessions that no harness produced.
   decided live from the recorded pid + start-time fingerprint
   (`lib/session/detached.ts:61-74,101-105`; test `detached.test.ts:75-109,160-181`). Detaching a session
   that has finished its turn (status `idle` and its last meaningful transcript
-  event is its own reply, `turnEnded`) MUST park it without a headless run,
-  since a nudge would only make it repeat itself; a quiet or unknown session
-  MUST still continue headless (`finishedTurn`, `commands/detach-core.ts`). The
+  event is its own reply, `turnEnded`) or that is waiting on the user (status
+  `input_required`) MUST park it without a headless run, since a nudge would
+  only make it repeat itself or say it cannot continue; a quiet or unknown session
+  MUST still continue headless (`parkReason`, `commands/detach-core.ts`).
+  Detach and stop MUST run on the session's execution host (`machine`), never on
+  the box holding a `--device` relay (`offloadedFrom`): the record, the process
+  and the headless run all live where the agent runs, and that host's row is the
+  one the roster keeps (`resolveDetachTarget`). The
   record MUST be written before the terminal is stopped. A parked session
   MUST keep `presence: parked` on its previous (history) row, so a consumer can
   keep its card until it is resumed, and a live row for a parked session whose
