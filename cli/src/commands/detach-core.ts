@@ -1,4 +1,4 @@
-import { sessionProcessHost, type ActiveSession } from '../lib/session/active.js';
+import { sessionIndexHost, type ActiveSession } from '../lib/session/active.js';
 
 export const BACKGROUND_NUDGE =
   "You've been sent to the background — nobody is watching this session now. " +
@@ -12,8 +12,12 @@ export function buildBackgroundArgv(agent: string, sessionId: string, cwd?: stri
   return argv;
 }
 
-export function finishedTurn(s: Pick<ActiveSession, 'status' | 'turnEnded'>): boolean {
-  return s.status === 'idle' && s.turnEnded === true;
+export type ParkReason = 'waiting-on-you' | 'turn-finished';
+
+export function parkReason(s: Pick<ActiveSession, 'status' | 'turnEnded'>): ParkReason | undefined {
+  if (s.status === 'input_required') return 'waiting-on-you';
+  if (s.status === 'idle' && s.turnEnded === true) return 'turn-finished';
+  return undefined;
 }
 
 type DetachTarget =
@@ -35,9 +39,11 @@ export function resolveDetachTarget(s: ActiveSession, self: string): DetachTarge
   if (!sessionId) {
     return { kind: 'refuse', reason: 'That session has no id to resume, so it cannot be detached.' };
   }
-  const processHost = sessionProcessHost(s, self);
-  if (processHost) {
-    return { kind: 'remote', machine: processHost, sessionId };
+  // The agent, its tmux pane and its transcript live on the execution host; a relayed
+  // row's local process is only the SSH relay, so stopping or detaching it here strands the agent.
+  const execHost = sessionIndexHost(s, self);
+  if (execHost) {
+    return { kind: 'remote', machine: execHost, sessionId };
   }
   return { kind: 'local', sessionId };
 }

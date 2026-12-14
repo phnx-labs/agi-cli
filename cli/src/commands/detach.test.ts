@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildBackgroundArgv, finishedTurn, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
+import { buildBackgroundArgv, parkReason, resolveDetachTarget, resolveOne, BACKGROUND_NUDGE } from './detach-core.js';
 import { localLiveSelectorMatches, shouldSkipRemoteSweep } from './go.js';
 import type { ActiveSession } from '../lib/session/active.js';
 
@@ -38,12 +38,17 @@ describe('buildBackgroundArgv', () => {
   });
 });
 
-describe('finishedTurn', () => {
-  it('parks only an agent whose last word was its own reply, never a quiet one mid-turn', () => {
-    expect(finishedTurn({ status: 'idle', turnEnded: true })).toBe(true);
-    expect(finishedTurn({ status: 'idle' })).toBe(false);
-    expect(finishedTurn({ status: 'unknown' })).toBe(false);
-    expect(finishedTurn({ status: 'running', turnEnded: true })).toBe(false);
+describe('parkReason', () => {
+  it('parks an agent whose last word was its own reply, never a quiet one mid-turn', () => {
+    expect(parkReason({ status: 'idle', turnEnded: true })).toBe('turn-finished');
+    expect(parkReason({ status: 'idle' })).toBeUndefined();
+    expect(parkReason({ status: 'unknown' })).toBeUndefined();
+    expect(parkReason({ status: 'running', turnEnded: true })).toBeUndefined();
+  });
+
+  it('parks an agent waiting on the user: a headless nudge cannot answer its question', () => {
+    expect(parkReason({ status: 'input_required' })).toBe('waiting-on-you');
+    expect(parkReason({ status: 'input_required', turnEnded: true })).toBe('waiting-on-you');
   });
 });
 
@@ -127,6 +132,28 @@ describe('resolveDetachTarget', () => {
       machine: 'yosemite-s0',
       sessionId: 'abc-3',
     });
+  });
+
+  it('sends a relayed session to its execution host, not the box holding the relay', () => {
+    const s = {
+      context: 'terminal',
+      kind: 'claude',
+      sessionId: 'abc-6',
+      machine: 'yosemite-s0',
+      offloadedFrom: 'zion',
+    } as ActiveSession;
+    expect(resolveDetachTarget(s, 'zion')).toEqual({ kind: 'remote', machine: 'yosemite-s0', sessionId: 'abc-6' });
+  });
+
+  it('sends a relayed session seen from a third box to the execution host, not the launcher', () => {
+    const s = {
+      context: 'terminal',
+      kind: 'claude',
+      sessionId: 'abc-7',
+      machine: 'yosemite-m6',
+      offloadedFrom: 'yosemite-s1',
+    } as ActiveSession;
+    expect(resolveDetachTarget(s, 'zion')).toEqual({ kind: 'remote', machine: 'yosemite-m6', sessionId: 'abc-7' });
   });
 
   it('refuses cloud sessions (they run remotely with their own lifecycle)', () => {

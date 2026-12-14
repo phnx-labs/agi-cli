@@ -12,7 +12,7 @@ import { captureProcessStartTime } from '../lib/platform/process.js';
 import { clearDetachRecord, writeDetachRecord } from '../lib/session/detached.js';
 import { getLogsDir } from '../lib/state.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
-import { buildBackgroundArgv, finishedTurn, resolveDetachTarget, resolveOne } from './detach-core.js';
+import { buildBackgroundArgv, parkReason, resolveDetachTarget, resolveOne } from './detach-core.js';
 import { setHelpSections } from '../lib/help.js';
 
 export function registerDetachCommand(program: Command): void {
@@ -124,10 +124,12 @@ async function detachAction(id: string, opts: { local?: boolean } = {}): Promise
   writeDetachRecord({ sessionId, agent, cwd: s.cwd, headlessPid: 0, headlessStartTime: null, detachedAtMs: Date.now() });
   await stopInteractive(s);
 
-  if (finishedTurn(s)) {
+  const parked = parkReason(s);
+  if (parked) {
+    const why = parked === 'waiting-on-you' ? 'it is waiting on your answer' : 'it had finished its turn';
     console.log(
       chalk.green(`◒ Parked ${agent} ${short}`) +
-        chalk.gray(` — it had finished its turn, so nothing runs. Bring it back: agents ps focus ${short}`),
+        chalk.gray(` — ${why}, so nothing runs. Bring it back: agents ps focus ${short}`),
     );
     return;
   }
