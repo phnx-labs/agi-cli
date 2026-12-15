@@ -2132,6 +2132,32 @@ describePlugins('cleanOrphanedPluginSkills across marketplaces (PHNX-2618 shadow
       expect(fs.existsSync(installedPluginDir('agents-extras', 'code'))).toBe(true);
     });
   });
+
+  it('leaves project plugins installed when a sync runs outside their project', async () => {
+    const projectDir = path.join(tmpDir, 'project', '.agents', 'plugins');
+    writePlugin(projectDir, 'proj');
+    writePlugin(projectDir, 'gone');
+    writePlugin(userDir, 'keeper');
+    const inProject = { getProjectPluginsDir: () => projectDir };
+
+    await withState(inProject, ({ discoverPlugins, syncPluginToVersion }) => {
+      for (const p of discoverPlugins()) {
+        expect(syncPluginToVersion(p, 'claude', versionHome, { version: '1.0.0' }).success).toBe(true);
+      }
+    });
+
+    await withState({}, ({ discoverPlugins, cleanOrphanedPluginSkills }) => {
+      expect(cleanOrphanedPluginSkills('claude', versionHome, discoverPlugins(), '1.0.0')).toEqual([]);
+      expect(fs.existsSync(installedPluginDir('agents-project', 'proj'))).toBe(true);
+      expect(fs.existsSync(trashDir)).toBe(false);
+    });
+
+    fs.rmSync(path.join(projectDir, 'gone'), { recursive: true, force: true });
+    await withState(inProject, ({ discoverPlugins, cleanOrphanedPluginSkills }) => {
+      expect(cleanOrphanedPluginSkills('claude', versionHome, discoverPlugins(), '1.0.0')).toEqual(['gone']);
+      expect(fs.existsSync(installedPluginDir('agents-project', 'proj'))).toBe(true);
+    });
+  });
 });
 
 describePlugins('syncPluginToVersion (antigravity plugin layout)', () => {
