@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.100
+
+- **`agents sync` outside a project no longer trashes that project's plugins.** A sync from any other folder could not see the project's `.agents/plugins`, treated every installed copy as abandoned and moved it to `~/.agents/.history/trash/plugins`, and the next agent launched in the project copied it all back. With a 1.5 GB plugin folder, each round left another 1.5 GB per agent version in the trash. Installed project plugins now stay until a sync inside a project finds them gone from its `.agents/plugins`. Existing trash is not emptied (#4162). Source: `cli/src/lib/plugins/plugins.ts`.
+
 ## 1.23.99
 
 - **`agents ps detach` parks a session that is waiting on you, and detaches a `--device` session on the machine that runs it.** A session at `input_required` got a headless run whose nudge cannot answer its question, so it only replied that it could not continue; it is now parked like a finished turn and nothing runs. A session launched with `--device <peer>` and detached from the launching machine was handled there: the launcher killed its own SSH relay, wrote the detach record and started the headless resume locally, while the agent kept running on the peer with no record, so `agents ps` still showed it `attached`. `ps detach` and `ps stop` now act on the execution host (`agents ps detach|stop <id> --local` over SSH), where the record, the process and the headless run live. Source: `cli/src/commands/detach-core.ts`, `cli/src/commands/detach.ts`.
