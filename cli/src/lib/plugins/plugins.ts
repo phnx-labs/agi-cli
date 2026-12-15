@@ -1366,7 +1366,6 @@ function isOrphanMarketplacePlugin(
   if (active.pairs === null) return !active.names.has(pluginName);
   if (active.pairs.has(pairKey(marketplaceName, pluginName))) return false;
   if (marketplaceSourceRepoExists(marketplaceName, cwd)) return true;
-  // Outside its project a source is out of sight, not deleted.
   if (marketplaceName === PROJECT_MARKETPLACE_NAME) return false;
   return !active.names.has(pluginName);
 }
