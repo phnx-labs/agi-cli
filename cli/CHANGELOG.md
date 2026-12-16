@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.101
+
+- **Leave plugins from other marketplaces alone (#4198).** `agents sync` no longer moves plugins to trash when they came from a marketplace agents-cli didn't create, such as one added with Claude Code's `/plugin marketplace add`. Source: `cli/src/lib/plugins/plugins.ts`.
+
 ## 1.23.100
 
 - **`agents sync` outside a project no longer trashes that project's plugins.** A sync from any other folder could not see the project's `.agents/plugins`, treated every installed copy as abandoned and moved it to `~/.agents/.history/trash/plugins`, and the next agent launched in the project copied it all back. With a 1.5 GB plugin folder, each round left another 1.5 GB per agent version in the trash. Installed project plugins now stay until a sync inside a project finds them gone from its `.agents/plugins`. Existing trash is not emptied (#4162). Source: `cli/src/lib/plugins/plugins.ts`.
