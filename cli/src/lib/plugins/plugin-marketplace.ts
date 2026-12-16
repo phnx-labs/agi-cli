@@ -9,6 +9,7 @@ export const MARKETPLACE_NAME = 'agents-cli';
 export const SYSTEM_MARKETPLACE_NAME = 'agents-system';
 
 export const PROJECT_MARKETPLACE_NAME = 'agents-project';
+const MARKETPLACE_OWNER = 'agents-cli';
 
 interface KnownMarketplaceEntry {
   source: { source: 'directory' | 'local'; path: string };
@@ -158,6 +159,16 @@ export function pluginInstallDir(plugin: DiscoveredPlugin, specOrName: Marketpla
 
 export function knownMarketplacesPath(agent: AgentId, versionHome: string): string {
   return path.join(pluginsRootForVersion(agent, versionHome), 'known_marketplaces.json');
+}
+
+export function isManagedMarketplace(name: string, agent: AgentId, versionHome: string): boolean {
+  if ([MARKETPLACE_NAME, SYSTEM_MARKETPLACE_NAME, PROJECT_MARKETPLACE_NAME].includes(name)) return true;
+  try {
+    const manifest = JSON.parse(fs.readFileSync(marketplaceManifestPath(name, agent, versionHome), 'utf-8')) as MarketplaceManifest;
+    return manifest.owner?.name === MARKETPLACE_OWNER;
+  } catch {
+    return false;
+  }
 }
 
 function settingsPath(agent: AgentId, versionHome: string): string {
@@ -352,7 +363,7 @@ export function syncMarketplaceManifest(spec: MarketplaceSpec, agent: AgentId, v
     $schema: 'https://anthropic.com/claude-code/marketplace.schema.json',
     name,
     description: descriptionFor(spec),
-    owner: { name: 'agents-cli' },
+    owner: { name: MARKETPLACE_OWNER },
     plugins: entries.sort((a, b) => a.name.localeCompare(b.name)),
   };
 

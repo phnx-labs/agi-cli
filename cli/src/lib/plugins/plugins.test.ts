@@ -2133,6 +2133,40 @@ describePlugins('cleanOrphanedPluginSkills across marketplaces (PHNX-2618 shadow
     });
   });
 
+  it('leaves marketplaces agents-cli did not create alone, while still cleaning its own', async () => {
+    writePlugin(userDir, 'gone');
+    const foreign = ['composio', 'agents-vendor'];
+    const settingsFile = path.join(versionHome, '.claude', 'settings.json');
+    const manifestFile = (m: string) =>
+      path.join(versionHome, '.claude', 'plugins', 'marketplaces', m, '.claude-plugin', 'marketplace.json');
+
+    await withState({}, ({ discoverPlugins, syncPluginToVersion, cleanOrphanedPluginSkills, removePluginFromVersion }) => {
+      for (const p of discoverPlugins()) {
+        expect(syncPluginToVersion(p, 'claude', versionHome, { version: '1.0.0' }).success).toBe(true);
+      }
+      for (const m of foreign) {
+        writePlugin(path.dirname(installedPluginDir(m, 'tool')), 'tool');
+        fs.mkdirSync(path.dirname(manifestFile(m)), { recursive: true });
+        fs.writeFileSync(manifestFile(m), JSON.stringify({ name: m, owner: { name: 'Vendor' }, plugins: [] }));
+      }
+      const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf-8'));
+      settings.enabledPlugins = { ...settings.enabledPlugins, 'tool@composio': true, 'tool@agents-vendor': true };
+      fs.writeFileSync(settingsFile, JSON.stringify(settings));
+      const manifests = foreign.map((m) => fs.readFileSync(manifestFile(m), 'utf-8'));
+
+      fs.rmSync(path.join(userDir, 'gone'), { recursive: true, force: true });
+      expect(cleanOrphanedPluginSkills('claude', versionHome, discoverPlugins(), '1.0.0')).toEqual(['gone']);
+      removePluginFromVersion('tool', path.join(userDir, 'tool'), 'claude', versionHome);
+
+      for (const m of foreign) expect(fs.existsSync(installedPluginDir(m, 'tool'))).toBe(true);
+      expect(foreign.map((m) => fs.readFileSync(manifestFile(m), 'utf-8'))).toEqual(manifests);
+      expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8')).enabledPlugins).toMatchObject({
+        'tool@composio': true,
+        'tool@agents-vendor': true,
+      });
+    });
+  });
+
   it('leaves project plugins installed when a sync runs outside their project', async () => {
     const projectDir = path.join(tmpDir, 'project', '.agents', 'plugins');
     writePlugin(projectDir, 'proj');
