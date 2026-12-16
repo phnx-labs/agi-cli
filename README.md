@@ -830,11 +830,13 @@ Five managed backends behind one interface (`agents cloud providers`):
 
 | Provider | What runs | Notes |
 |---|---|---|
-| `rush` | Claude against a GitHub repo + branch | Opens a PR. Multi-repo via repeatable `--repo`; attach screenshots with `--image` for vision dispatch. |
+| `rush` | [Rush](https://getrush.ai/?utm_source=agents-cli): Claude against a GitHub repo + branch | Opens a PR. Multi-repo via repeatable `--repo`; attach screenshots with `--image` for vision dispatch. |
 | `codex` | A pre-built Codex Cloud environment | Target it with `--env`. |
 | `factory` | `droid exec` on a cloud VM | Computer-use; pick the box with `--computer`. |
 | `antigravity` | Gemini managed agents | Antigravity harness in a remote sandbox. |
 | `cursor` | Cursor Cloud Agents | v1 REST API with repo, status, SSE, cancel, and follow-up runs. |
+
+Rush takes an API key: [sign up](https://cloud.getrush.ai/console/developers?utm_source=agents-cli) and create one on the console's Developers page, then `secrets add getrush.ai RUSH_API_KEY`, `secrets add getrush.ai RUSH_ORG --value <your-org>` and set `cloud.providers.rush.secretsBundle: getrush.ai` in `~/.agents/agents.yaml`.
 
 Auto-routes each `--agent` to its native cloud, or pin the backend with `--provider`. `--json` on every subcommand for scripting.
 
