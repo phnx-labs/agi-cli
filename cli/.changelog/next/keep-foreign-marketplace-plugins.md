@@ -1,0 +1,1 @@
+- **Leave plugins from other marketplaces alone (#4198).** `agents sync` no longer moves plugins to trash when they came from a marketplace agents-cli didn't create, such as one added with Claude Code's `/plugin marketplace add`. Source: `cli/src/lib/plugins/plugins.ts`.

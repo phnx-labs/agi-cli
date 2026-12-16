@@ -27,6 +27,7 @@ import {
   marketplaceIsEmpty,
   removeEmptyMarketplaceDir,
   isInstalledInMarketplace,
+  isManagedMarketplace,
   marketplaceRoot,
   discoverMarketplaces,
   marketplaceNameFor,
@@ -441,7 +442,7 @@ export function listVersionMarketplaceNames(agent: AgentId, versionHome: string)
   if (!fs.existsSync(dir)) return [];
   try {
     return fs.readdirSync(dir, { withFileTypes: true })
-      .filter(d => d.isDirectory() && !d.name.startsWith('.'))
+      .filter(d => d.isDirectory() && !d.name.startsWith('.') && isManagedMarketplace(d.name, agent, versionHome))
       .map(d => d.name);
   } catch {
     return [];
