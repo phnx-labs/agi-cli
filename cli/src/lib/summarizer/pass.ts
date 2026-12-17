@@ -142,6 +142,7 @@ async function labelEntry(
   }
   const labels = await runLabel(digest, agent, nowIso, { url, ...(signal ? { signal } : {}) });
   if (!labels.outcome) {
+    if (signal?.aborted) return;
     entry.labelsFailedAt = nowIso;
     result.skipped++;
     return;
