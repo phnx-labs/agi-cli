@@ -16,7 +16,6 @@ import {
 } from './accounting/usage.js';
 import { getAccountInfo, credentialPresence } from './agents.js';
 import { listInstalledVersions, getVersionHomePath } from './installations/versions.js';
-import { enumerateSlotInstalls } from './auth-health.js';
 import type { AgentId } from './types.js';
 import { isHeadedDeviceRole, selfConfiguredDeviceRole, type ConfiguredDeviceRole } from './device-config.js';
 import { machineId, normalizeHost } from './session/sync/config.js';
@@ -414,6 +413,7 @@ export async function buildLocalUsageAccounts(
   const nativeAt = opts.holdsNativeLogin ?? homeHoldsNativeLogin;
 
   const accounts: LocalUsageAccount[] = [];
+  const { enumerateSlotInstalls } = await import('./auth-health.js');
   const meta = readMeta();
   for (const agentId of USAGE_SOURCE_AGENT_IDS) {
     const versions = listInstalledVersions(agentId);
