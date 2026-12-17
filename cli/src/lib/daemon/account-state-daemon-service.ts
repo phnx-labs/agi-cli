@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { BasePeriodicService, type DaemonContext } from './service.js';
 import type { DaemonServiceId } from '../daemon-services.js';
 import { runUsageRefreshTick, refreshLocalFleetAuthState } from '../daemon-ticks.js';
-import type { AuthProbeRow, AuthVerdict } from '../auth-health.js';
+import { provenAuthHealth, type AuthProbeRow, type AuthVerdict } from '../auth-health.js';
 import { getDaemonDir, readMeta } from '../state.js';
 import { getCliLaunch } from '../cli-entry.js';
 import { execFileBounded } from '../exec-bounded.js';
@@ -122,7 +122,8 @@ export async function publishAccountDaemonStateRows(
   await handle.close();
   const role = (await getConfigValueAsync('role', { device })).value as ConfiguredDeviceRole | undefined;
   const headed = isHeadedDeviceRole(role);
-  const accountRows = [...collapseAccountRows(rows).values()].map((row) => ({
+  const proven = rows.map((row) => ({ ...row, health: provenAuthHealth(row.health) }));
+  const accountRows = [...collapseAccountRows(proven).values()].map((row) => ({
     accountId: row.accountId ?? row.account ?? row.version,
     identityLabel: row.account,
     harness: row.agent,

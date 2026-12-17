@@ -72,7 +72,7 @@ export async function refreshLocalFleetAuthState(
       const authRows = reuse ? live : await probeLocalFleetAuth({ cliVersion: getCliVersion(), forceLive: force, signal });
       if (!reuse || live.length !== cached.length) writeFleetAuthRows(self, authRows, installed);
       const row = await publishLocalFleetStatus(self);
-      return { row, authRows };
+      return { row, authRows: reuse ? authRows : installedAuthRows(readFleetAuthRows(self), installed) };
     },
   });
 }

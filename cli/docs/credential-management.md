@@ -421,10 +421,12 @@ keeps a scalar `harness` (`AgentId | null`) plus `kind`, `id`, `name`,
 `usage`, and `fix`. A native entry also carries `plan` (`"Max"`, `"Pro"`,
 `"Team"`, `"SuperGrok"`, or `null` when nothing names one): the usage snapshot's
 plan when it has one (Grok's comes from the billing line its own sessions log),
-else the plan the login itself reports (`getAccountInfo`). A device verdict of
-`live` stays `live` when a later probe can only say `unverified`: for a harness
-with no live probe (grok, codex) a successful `agents run` is the one proof, and
-the next daemon probe no longer erases it. A provider credential that authenticates several harnesses
+else the plan the login itself reports (`getAccountInfo`). For a harness with no live
+probe (grok, codex) a successful `agents run` is the one proof of a working
+login: the daemon probe still writes its own `unverified` and time (so its
+freshness cache holds), carries the run's time as `runOkAt`, and readers
+(`provenAuthHealth`) show the device `live` for 24 hours after it
+(`RUN_PROOF_MAX_AGE_MS`). Any verdict other than `unverified` drops the proof. A provider credential that authenticates several harnesses
 (an OpenRouter key for claude, codex, and opencode) is **one JSON entry per
 harness** it authenticates — same `id`, `kind: "provider"`, each with its own
 `harness` — so a consumer filtering `harness === "codex"` sees it. A credential
