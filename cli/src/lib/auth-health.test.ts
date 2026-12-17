@@ -182,6 +182,12 @@ describe('mergeAuthHealthEntries', () => {
     const current = { k: { verdict: 'live' as const, checkedAt: 100 } };
     expect(mergeAuthHealthEntries(current, { k: { verdict: 'revoked' as const, checkedAt: 200 } }).k.verdict).toBe('revoked');
   });
+  it('a probe that proves nothing (unverified) keeps a live verdict a run recorded', () => {
+    const current = { 'zion:grok:slot:a': { verdict: 'live' as const, checkedAt: 100, source: 'run' as const, detail: 'run ok' } };
+    const incoming = { 'zion:grok:slot:a': { verdict: 'unverified' as const, checkedAt: 200, source: 'probe' as const } };
+    expect(mergeAuthHealthEntries(current, incoming)['zion:grok:slot:a']).toEqual(current['zion:grok:slot:a']);
+    expect(mergeAuthHealthEntries(current, { 'zion:grok:slot:a': { verdict: 'unconfigured' as const, checkedAt: 300 } })['zion:grok:slot:a'].verdict).toBe('unconfigured');
+  });
   it('an error on a brand-new key is still recorded (nothing prior to keep)', () => {
     expect(mergeAuthHealthEntries({}, { k: { verdict: 'error' as const, checkedAt: 200 } }).k.verdict).toBe('error');
   });

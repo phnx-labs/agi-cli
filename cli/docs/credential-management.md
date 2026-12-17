@@ -418,7 +418,13 @@ The commands read like the task, object first:
 account schema: `{ version: 2, accounts: AccountListEntryJson[] }`. Each entry
 keeps a scalar `harness` (`AgentId | null`) plus `kind`, `id`, `name`,
 `identityLabel`, `isDefault`, `provisioning`, `verdict`, `checkedAt`, `devices`,
-`usage`, and `fix`. A provider credential that authenticates several harnesses
+`usage`, and `fix`. A native entry also carries `plan` (`"Max"`, `"Pro"`,
+`"Team"`, `"SuperGrok"`, or `null` when nothing names one): the usage snapshot's
+plan when it has one (Grok's comes from the billing line its own sessions log),
+else the plan the login itself reports (`getAccountInfo`). A device verdict of
+`live` stays `live` when a later probe can only say `unverified`: for a harness
+with no live probe (grok, codex) a successful `agents run` is the one proof, and
+the next daemon probe no longer erases it. A provider credential that authenticates several harnesses
 (an OpenRouter key for claude, codex, and opencode) is **one JSON entry per
 harness** it authenticates — same `id`, `kind: "provider"`, each with its own
 `harness` — so a consumer filtering `harness === "codex"` sees it. A credential
