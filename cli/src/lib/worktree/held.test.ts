@@ -140,6 +140,18 @@ describe('collectHeldWorktrees (real git)', () => {
     expect(row?.bucket).toBe('unmerged-commits');
     expect(row?.hasRemoteBranch).toBe(true);
   });
+
+  it('finds stranded work when the repo is opened through a symlink', async () => {
+    const { repo } = makeRepo();
+    const wt = addWorktree(repo, 'phnx-2732-stranded');
+    commitInto(wt, 'feature.ts', 'export const x = 1;\n', 'feat: real work');
+    const link = path.join(tempDir(), 'linked-checkout');
+    fs.symlinkSync(repo, link, 'junction');
+
+    const held = await collectHeldWorktrees(link);
+
+    expect(held.map((w) => [w.name, w.bucket])).toEqual([['phnx-2732-stranded', 'unmerged-commits']]);
+  });
 });
 
 describe('pushStrandedBranch (real git — the safe recovery action)', () => {

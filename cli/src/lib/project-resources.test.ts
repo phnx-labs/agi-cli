@@ -241,6 +241,19 @@ describe('syncProjectResourcesToAgent — self-managed ignores in .git/info/excl
     expect(fs.existsSync(gitignore)).toBe(false);
   });
 
+  it('ignores the generated dir when the repo is opened through a symlink', () => {
+    const { project, excludePath, git } = makeRepoWithCommand();
+    git('add', '.agents');
+    git('commit', '-q', '-m', 'init');
+    const link = path.join(path.dirname(project), 'linked-repo');
+    fs.symlinkSync(project, link, 'junction');
+
+    syncProjectResourcesToAgent('cursor', '2026.07.23-e383d2b', path.join(link, '.agents'));
+
+    expect(fs.readFileSync(excludePath, 'utf-8')).toContain('/.cursor/commands/ping.md');
+    expect(git('status', '--porcelain')).toBe('');
+  });
+
   it('does NOT write any ignore file outside a git repo', () => {
     const project = makeTempProject();
     const projectAgentsDir = path.join(project, '.agents');

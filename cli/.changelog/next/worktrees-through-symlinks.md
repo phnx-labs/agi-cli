@@ -1,0 +1,1 @@
+- **Find stranded worktrees in repos opened through a symlink (#4202).** `agents fleet worktrees --repo` reported nothing when the path to the repo was a symlink, so unmerged work went unseen. Generated project resources, such as `.cursor/commands`, are now ignored by git in those repos too. Source: `cli/src/lib/worktree/held.ts`, `cli/src/lib/project-resources.ts`.

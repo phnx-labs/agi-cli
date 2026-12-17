@@ -143,7 +143,7 @@ export async function collectHeldWorktrees(repoRoot: string): Promise<HeldWorktr
   const entries = parseWorktreePorcelain(porcelain);
   const defaultRef = await resolveDefaultRef(repoRoot);
   const now = Date.now();
-  const wtContainer = path.join(repoRoot, '.agents', 'worktrees');
+  const wtContainer = path.join(await fs.realpath(repoRoot), '.agents', 'worktrees');
   const repoName = path.basename(repoRoot);
 
   const held: HeldWorktree[] = [];
