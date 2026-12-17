@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.102
+
+- **Find stranded worktrees in repos opened through a symlink (#4202).** `agents fleet worktrees --repo` reported nothing when the path to the repo was a symlink, so unmerged work went unseen. Generated project resources, such as `.cursor/commands`, are now ignored by git in those repos too. Source: `cli/src/lib/worktree/held.ts`, `cli/src/lib/project-resources.ts`.
+
 ## 1.23.101
 
 - **Leave plugins from other marketplaces alone (#4198).** `agents sync` no longer moves plugins to trash when they came from a marketplace agents-cli didn't create, such as one added with Claude Code's `/plugin marketplace add`. Source: `cli/src/lib/plugins/plugins.ts`.
