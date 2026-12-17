@@ -3,10 +3,12 @@ import { foldRegistryCandidates, localRegistryRecords, type RunCandidateInputs }
 import { readAccountRegistry } from '../account-registry.js';
 import { buildAccountBundle } from '../account-schema.js';
 import { deleteKeychainTokenSync, writeBundleWithItemsSync } from '../secrets-client.js';
-import { useFreshSecretsHome } from '../../../tests/secrets-standalone.js';
+import { standaloneKeychainIsFileBacked, useFreshSecretsHome } from '../../../tests/secrets-standalone.js';
 import type { RegistryAccountRecord } from './account-pool.js';
 import { readinessFromCandidate, type RotateCandidate } from './rotate.js';
 import type { UsageSnapshot } from './usage.js';
+
+const fileBacked = await standaloneKeychainIsFileBacked();
 
 function nativeCandidate(over: Partial<RotateCandidate>): RotateCandidate {
   return {
@@ -119,7 +121,7 @@ describe('foldRegistryCandidates', () => {
   });
 });
 
-describe('localRegistryRecords — which stored credentials a run may rotate through', () => {
+describe.skipIf(!fileBacked)('localRegistryRecords — which stored credentials a run may rotate through', () => {
   useFreshSecretsHome();
 
   it('checks only the accounts that serve the harness, and keeps only those whose secret is present', async () => {

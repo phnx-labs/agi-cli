@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { deleteBundleSync, deleteKeychainTokenSync, pushBundleToHostAsync, secretsKeychainItem } from './secrets-client.js';
+import { deleteBundleSync, pushBundleToHostAsync, secretsKeychainItem, storeDeleteSync } from './secrets-client.js';
 import type { PushBundleResult } from './secrets-types.js';
 import { readReservedCredential } from './claude-account-token.js';
 import { writeReservedStoreItem } from './auth-mint.js';
@@ -248,7 +248,7 @@ async function revokeOwnerNotifyToken(name: string, id: string, memo: Memo): Pro
     delete memo[name];
     if (canHoldOwnerNotifyToken(name)) {
       const store = ownerNotifyStoreName(name);
-      deleteKeychainTokenSync(secretsKeychainItem(store, OWNER_NOTIFY_TOKEN_KEY));
+      storeDeleteSync('file', secretsKeychainItem(store, OWNER_NOTIFY_TOKEN_KEY));
       deleteBundleSync(store);
     }
   }
