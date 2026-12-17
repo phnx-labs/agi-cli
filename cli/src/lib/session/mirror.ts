@@ -13,6 +13,7 @@ import {
   upsertMirrorSession,
 } from './db.js';
 import { isRecord } from '../types.js';
+import { toSessionOutcome } from '../summarizer/session-models.js';
 
 const SESSION_MIRROR_MAX_ROWS = 200;
 const SESSION_MIRROR_SNIPPET_MAX = 280;
@@ -121,6 +122,8 @@ export async function publishSessionMirrorToSharedStore(
         }
       : {}),
     ...(s.summary?.summaryState ? { summaryState: s.summary.summaryState } : {}),
+    ...(s.summary?.recap ? { recap: { text: String(s.summary.recap.text).slice(0, 1000), at: String(s.summary.recap.at).slice(0, 40) } } : {}),
+    ...(s.summary?.outcome ? { outcome: { ...s.summary.outcome, at: String(s.summary.outcome.at).slice(0, 40) } } : {}),
     ...(s.timeline?.request ? { request: boundedRequest(s.timeline.request) } : {}),
     ...(s.timeline?.timeline ? { timeline: boundedTimeline(s.timeline.timeline) } : {}),
     ...(s.timeline?.files ? { files: boundedFiles(s.timeline.files) } : {}),
@@ -325,11 +328,19 @@ function toMirrorSummary(r: Record<string, unknown>): import('./db.js').SessionS
         .slice(0, 100)
         .map((c) => ({ text: String((c as any).text).slice(0, 400), done: Boolean((c as any).done) }))
     : undefined;
+  const recap = isRecord(r.recap) && isString(r.recap.text) && isString(r.recap.at)
+    ? { text: r.recap.text.slice(0, 1000), at: r.recap.at.slice(0, 40) }
+    : undefined;
+  const outcome = isRecord(r.outcome)
+    ? toSessionOutcome(r.outcome.state, r.outcome.confidence, isString(r.outcome.at) ? r.outcome.at.slice(0, 40) : '')
+    : undefined;
   return {
     summaryState,
     ...(goal ? { goal } : {}),
     ...(checkpoints && checkpoints.length ? { checkpoints } : {}),
     ...(summaryChecklist && summaryChecklist.length ? { summaryChecklist } : {}),
+    ...(recap ? { recap } : {}),
+    ...(outcome ? { outcome } : {}),
   };
 }
 

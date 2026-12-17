@@ -136,6 +136,16 @@ export const CONFIG_KEYS: readonly ConfigKeySpec[] = [
       'Model the summarizer requests from summarizer.baseUrl, e.g. qwen2.5:3b. Overridden per-process by AGENTS_SUMMARIZER_MODEL.',
   },
   {
+    name: 'summarizer.sessionModelsUrl',
+    yamlKey: 'summarizerSessionModelsUrl',
+    scope: 'user',
+    type: 'string',
+    description:
+      'Base URL of a server for the session-title, session-recap and session-judge models (Anthropic wire), ' +
+      'e.g. http://127.0.0.1:8019. When set, the daemon titles sessions, writes a recap where the harness wrote none, ' +
+      'and labels each stopped session done, blocked or in progress. Overridden per-process by AGENTS_SESSION_MODELS_URL.',
+  },
+  {
     name: 'lead.model',
     yamlKey: 'leadModel',
     scope: 'user',

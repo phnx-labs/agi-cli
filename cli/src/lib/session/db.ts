@@ -3145,6 +3145,8 @@ export interface SessionSummaryEntry {
   checkpoints?: SessionCheckpoint[];
   summaryChecklist?: SessionChecklistItem[];
   summaryState: SummaryState;
+  recap?: SessionRecap;
+  outcome?: import('../summarizer/session-models.js').SessionOutcome;
 }
 
 export function readSessionSummary(
@@ -3459,6 +3461,7 @@ export interface SessionTitleCandidateRow {
   generatedTitle: string | null;
   generatedTitleKey: string | null;
   workstream: string | null;
+  filePath: string | null;
 }
 
 export function querySessionTitleCandidates(
@@ -3482,7 +3485,7 @@ export function querySessionTitleCandidates(
   }
   const rows = getDB().prepare(`
     SELECT id, agent, cwd, project, topic, first_user_message, label, ticket_id,
-           git_branch, generated_title, generated_title_key, workstream
+           git_branch, generated_title, generated_title_key, workstream, file_path
     FROM sessions
     WHERE ${clauses.join(' AND ')}
     ORDER BY COALESCE(last_activity, timestamp) DESC
@@ -3492,6 +3495,7 @@ export function querySessionTitleCandidates(
     topic: string | null; first_user_message: string | null; label: string | null;
     ticket_id: string | null; git_branch: string | null;
     generated_title: string | null; generated_title_key: string | null; workstream: string | null;
+    file_path: string | null;
   }>;
   return rows.map((r) => ({
     id: r.id,
@@ -3506,6 +3510,7 @@ export function querySessionTitleCandidates(
     generatedTitle: r.generated_title,
     generatedTitleKey: r.generated_title_key,
     workstream: r.workstream,
+    filePath: r.file_path || null,
   }));
 }
 

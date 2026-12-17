@@ -163,6 +163,7 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
   const worktree = session.worktreeSlug && session.cwd
     ? { slug: session.worktreeSlug, path: session.cwd, ...(session.gitBranch ? { branch: session.gitBranch } : {}) }
     : undefined;
+  const stored = readSessionSummaryAny(session.id);
   const summary = session.goal !== undefined || session.summaryState !== undefined
     ? {
         goal: session.goal,
@@ -170,7 +171,7 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
         summaryChecklist: session.summaryChecklist,
         summaryState: session.summaryState,
       }
-    : readSessionSummaryAny(session.id);
+    : stored;
   const folded = readSessionTimelineAny(session.id);
   const workstream = getSessionWorkstream(session.id);
   const model = folded?.model ?? session.model;
@@ -207,6 +208,8 @@ export function toPreviousSessionWatchRow(scope: string, session: SessionMeta, a
     ...(summary?.checkpoints ? { checkpoints: summary.checkpoints } : {}),
     ...(summary?.summaryChecklist ? { summaryChecklist: summary.summaryChecklist } : {}),
     summaryState: resolveStreamSummaryState(summary?.summaryState),
+    ...(stored?.recap ? { recap: stored.recap } : {}),
+    ...(stored?.outcome ? { outcome: stored.outcome } : {}),
     ...card,
     ...(folded?.timeline ? { timeline: folded.timeline } : {}),
     ...(folded?.files ? { files: folded.files } : {}),
