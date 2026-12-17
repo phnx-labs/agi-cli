@@ -58,7 +58,7 @@ export function syncProjectResourcesToAgent(
 
   if (next.size > 0 || manifest) {
     writeProjectManifest(agentRoot, Array.from(next).sort());
-    reconcileManagedIgnore(projectRoot, agent, agentRoot, Array.from(next).sort());
+    reconcileManagedIgnore(projectRoot, agent, Array.from(next).sort());
   }
 
   return result;
@@ -168,7 +168,6 @@ function applyManagedBlock(content: string, begin: string, end: string, entries:
 function reconcileManagedIgnore(
   projectRoot: string,
   agent: AgentId,
-  agentRoot: string,
   managed: string[],
 ): void {
   stripLegacyManagedGitignoreBlock(projectRoot, agent);
@@ -177,6 +176,7 @@ function reconcileManagedIgnore(
   if (!target) return;
 
   const { begin, end } = gitignoreMarkers(agent);
+  const agentRoot = projectAgentRoot(fs.realpathSync(projectRoot), agent);
   const entries = managedGitignoreEntries(agentRoot, target.worktreeRoot, [MANIFEST_FILE, ...managed]);
 
   let original = '';
