@@ -306,7 +306,6 @@ export interface SessionTitleTickOptions {
   force?: boolean;
   provider?: SessionTitleProvider;
   run?: SessionTitleRunner;
-  sessionModelsUrl?: string;
   signal?: AbortSignal;
   nowMs?: number;
   maxAgeMs?: number;
@@ -374,10 +373,6 @@ export async function runSessionTitleTick(
   result.cached = cached;
   if (pending.length === 0) return result;
 
-  const modelsUrl = options.sessionModelsUrl ?? (await import('../summarizer/config.js')).resolveSummarizerConfig().sessionModelsUrl;
-  const cloudPending = modelsUrl
-    ? await titleWithSessionModel(pending, modelsUrl, now, result, setSessionGeneratedTitle, options.signal)
-    : pending;
   const provider = options.provider ?? new CloudSessionTitleProvider(options.run);
   const known = listRecentWorkstreams(now - maxAgeMs, SESSION_WORKSTREAMS_OFFERED);
   const canonical = (name: string | undefined): string | undefined => {
@@ -437,45 +432,9 @@ export async function runSessionTitleTick(
     }
     apply(batch, reply);
   };
-  for (let i = 0; i < cloudPending.length; i += SESSION_TITLE_BATCH_SIZE) {
+  for (let i = 0; i < pending.length; i += SESSION_TITLE_BATCH_SIZE) {
     if (options.signal?.aborted) break;
-    await run(cloudPending.slice(i, i + SESSION_TITLE_BATCH_SIZE));
+    await run(pending.slice(i, i + SESSION_TITLE_BATCH_SIZE));
   }
   return result;
-}
-
-async function titleWithSessionModel(
-  pending: PendingSessionTitle[],
-  url: string,
-  now: number,
-  result: SessionTitleTickResult,
-  setTitle: (id: string, title: string, sourceKey: string, now: number) => boolean,
-  signal?: AbortSignal,
-): Promise<PendingSessionTitle[]> {
-  const { titleSessionFile } = await import('../summarizer/session-models.js');
-  const rest: PendingSessionTitle[] = [];
-  for (const p of pending) {
-    if (!p.needsTitle) {
-      rest.push(p);
-      continue;
-    }
-    if (signal?.aborted) break;
-    let raw: string | undefined;
-    try {
-      raw = p.row.filePath ? await titleSessionFile(p.row.filePath, p.row.agent, p.row, { url, ...(signal ? { signal } : {}) }) : undefined;
-    } catch (error) {
-      const message = error instanceof Error ? error.message.split('\n')[0] : String(error);
-      if (!result.errors.includes(message)) result.errors.push(message);
-    }
-    const title = sanitizeGeneratedTitle(raw);
-    if (!title) {
-      rest.push(p);
-      continue;
-    }
-    if (setTitle(p.row.id, title, p.sourceKey, now)) {
-      result.generated++;
-      result.titles.push({ id: p.row.id, title });
-    }
-  }
-  return rest;
 }
