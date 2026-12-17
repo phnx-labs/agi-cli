@@ -46,11 +46,7 @@ jobs:
       - name: Build
         run: bun run build
 
-      # The secrets engine never downloads its signed keychain helper when agents-cli calls it, so a
-      # fresh Mac answers every keychain lookup with NOT_FOUND. Any `secrets` command downloads it;
-      # the copy beside the package is where each test's sandboxed HOME finds it. Device tokens are
-      # keyed by hostname (37 characters at most), and the runner's own name is longer.
-      - name: Install the secrets keychain helper and a short hostname (macOS)
+      - name: Download the secrets keychain helper, which agents-cli never does, and shorten the hostname (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
