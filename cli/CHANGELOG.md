@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.107
+
+- **Remove the session-models client added in 1.23.106.** The `summarizer.sessionModelsUrl` setting, the local title, recap and outcome labels, and the `outcome` field on session rows are gone; agents-cli is back to its 1.23.105 summarizer and titler. Anyone who set `summarizer.sessionModelsUrl` should unset it. Source: `cli/src/lib/summarizer/`, `cli/src/lib/session/title.ts`.
+
 ## 1.23.106
 
 - **Local models title, recap and judge sessions.** Set `summarizer.sessionModelsUrl` to a server that answers the Anthropic Messages API for `session-title`, `session-recap` and `session-judge`. The daemon then titles new sessions from a digest of the transcript (the request plus your later messages, not only the first one), writes a recap for each stopped session that has none from its harness, and labels it `done`, `blocked` or `in_progress` with a confidence. The label rides live and recent rows on the session stream and the fleet mirror as `outcome`. It is a label only: it opens no attention item and sends no notification. Off when the key is unset. Source: `cli/src/lib/summarizer/digest.ts`, `cli/src/lib/summarizer/session-models.ts`, `cli/src/lib/summarizer/pass.ts`, `cli/src/lib/session/title.ts`.
