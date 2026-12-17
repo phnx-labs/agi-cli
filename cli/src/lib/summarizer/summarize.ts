@@ -89,20 +89,6 @@ export async function summarize(
   opts: SummarizeOptions,
 ): Promise<SummarizeResult | undefined> {
   if (!prompt.trim()) return undefined;
-  const text = await postMessages(buildSummarizeUserMessage(prompt, progress), { ...opts, system: SYSTEM_PROMPT });
-  const json = text ? extractJsonObject(text) : undefined;
-  if (!json) return undefined;
-  try {
-    return validateSummarizeResult(JSON.parse(json));
-  } catch {
-    return undefined;
-  }
-}
-
-export async function postMessages(
-  content: string,
-  opts: SummarizeOptions & { system?: string; metadata?: Record<string, string> },
-): Promise<string | undefined> {
   const baseUrl = opts.baseUrl.replace(/\/+$/, '');
   const doFetch = opts.fetchImpl ?? fetch;
   const apiKey = opts.apiKey ?? process.env.AGENTS_SUMMARIZER_API_KEY ?? '';
@@ -117,14 +103,17 @@ export async function postMessages(
       body: JSON.stringify({
         model: opts.model,
         max_tokens: opts.maxTokens ?? 512,
-        ...(opts.system ? { system: opts.system } : {}),
-        ...(opts.metadata ? { metadata: opts.metadata } : {}),
-        messages: [{ role: 'user', content }],
+        system: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: buildSummarizeUserMessage(prompt, progress) }],
       }),
       ...(opts.signal ? { signal: opts.signal } : {}),
     });
     if (!res.ok) return undefined;
-    return textFromBody(await res.json());
+    const body = await res.json();
+    const text = textFromBody(body);
+    const json = extractJsonObject(text);
+    if (!json) return undefined;
+    return validateSummarizeResult(JSON.parse(json));
   } catch {
     return undefined;
   }

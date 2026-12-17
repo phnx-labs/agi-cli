@@ -440,7 +440,6 @@ export interface ActiveSession {
   summaryChecklist?: import('@phnx-labs/sessions-cli/reader').SessionChecklistItem[];
   summaryState?: import('@phnx-labs/sessions-cli/reader').SummaryState;
   doneVerdict?: DoneVerdict;
-  outcome?: import('../summarizer/session-models.js').SessionOutcome;
   turnVerdict?: TurnVerdict;
   updates?: SessionUpdate[];
 }
