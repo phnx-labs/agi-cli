@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.103
+
+- **`agents accounts list --json` names each account's plan, and a successful Grok or Codex run keeps the account marked live.** Native entries carry `plan` (`Max`, `Pro`, `Team`, `SuperGrok`; `null` when nothing names one), from the usage snapshot when it has one, else from the login. The daemon's sign-in probe cannot check Grok or Codex, so every few minutes it wrote `unverified` over the `live` verdict a successful `agents run` had recorded, and every Grok account read "not checked" in AGI Menu. The probe still records its own `unverified` and time, and now carries the last successful run with it: for 24 hours after a run, the account reads `live` on that machine, in `accounts list` and in the state it shares with the fleet. A missing or revoked credential drops the run proof. Source: `cli/src/lib/account-catalog.ts`, `cli/src/lib/auth-health.ts`.
+
 ## 1.23.102
 
 - **Find stranded worktrees in repos opened through a symlink (#4202).** `agents fleet worktrees --repo` reported nothing when the path to the repo was a symlink, so unmerged work went unseen. Generated project resources, such as `.cursor/commands`, are now ignored by git in those repos too. Source: `cli/src/lib/worktree/held.ts`, `cli/src/lib/project-resources.ts`.
