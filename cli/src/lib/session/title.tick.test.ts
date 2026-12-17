@@ -325,3 +325,13 @@ describe('runSessionTitleTick with a session-models server', () => {
     }
   });
 });
+
+describe('runSessionTitleTick when the session-models server is down', () => {
+  it('hands the session to the cloud titler in the same sweep', async () => {
+    const id = '5e551012-0000-0000-0000-000000000012';
+    seed(id, { filePath: path.join(import.meta.dirname, 'testdata', 'claude-pending-work.jsonl') });
+    const r = await runSessionTitleTick({ id, sessionModelsUrl: 'http://127.0.0.1:9', run: async () => reply('Cloud named it') });
+    expect(r.generated).toBe(1);
+    expect(db.getSessionById(id)?.generatedTitle).toBe('Cloud named it');
+  });
+});
