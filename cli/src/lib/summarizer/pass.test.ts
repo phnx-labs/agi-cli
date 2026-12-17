@@ -175,6 +175,7 @@ describe('runSummarizerPass with session models', () => {
       expect(r).toMatchObject({ disabled: false, labeled: 1 });
       expect(readSessionSummaryAny('label-1')).toEqual({
         summaryState: 'skipped',
+        goalAttempted: false,
         recap: { text: 'Asked to watch prod; the poll is still running.', at: '2026-12-17T12:00:00.000Z' },
         outcome: { state: 'in_progress', confidence: 0.82, at: '2026-12-17T12:00:00.000Z' },
       });
@@ -201,16 +202,88 @@ describe('runSummarizerPass with session models', () => {
     }
   });
 
-  it('caches nothing when the judge gives no verdict, so the next tick asks again', async () => {
+  it('backs off a session whose judge gave no verdict, then asks again', async () => {
     const srv = await modelServer('not json');
+    const base = Date.parse('2026-12-17T12:00:00.000Z');
+    const run = (now: number) => runSummarizerPass({
+      now,
+      config: { enabled: false, sessionModelsUrl: srv.url },
+      sessions: [session({ sessionId: 'label-retry', sessionFile: fixture, kind: 'claude', phase: 'idle' })],
+      statFile: () => ({ mtimeMs: 10, size: 20 }),
+    });
+    try {
+      expect(await run(base)).toMatchObject({ labeled: 0, skipped: 1 });
+      expect(readSessionSummaryAny('label-retry')).toMatchObject({ labelsFailedAt: '2026-12-17T12:00:00.000Z' });
+      await run(base + 60_000);
+      expect(srv.seen.length).toBe(2);
+      await run(base + 11 * 60_000);
+      expect(srv.seen.length).toBe(4);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('never lets failing sessions hold the per-tick budget from the ones behind them', async () => {
+    const srv = await modelServer('not json');
+    const sessions = Array.from({ length: 3 }, (_, i) => session({ sessionId: `starve-${i}`, sessionFile: fixture, kind: 'claude', phase: 'idle' }));
+    const run = () => runSummarizerPass({
+      now: Date.parse('2026-12-17T12:00:00.000Z'),
+      config: { enabled: false, sessionModelsUrl: srv.url },
+      sessions,
+      maxPerTick: 2,
+      statFile: () => ({ mtimeMs: 10, size: 20 }),
+    });
+    try {
+      await run();
+      await run();
+      expect(readSessionSummaryAny('starve-2')).toMatchObject({ labelsFailedAt: '2026-12-17T12:00:00.000Z' });
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('marks a transcript it cannot read instead of failing the tick', async () => {
+    const srv = await modelServer('{"outcome": "done", "confidence": 0.9}');
     try {
       const r = await runSummarizerPass({
         config: { enabled: false, sessionModelsUrl: srv.url },
-        sessions: [session({ sessionId: 'label-retry', sessionFile: fixture, kind: 'claude', phase: 'idle' })],
+        sessions: [
+          session({ sessionId: 'gone-1', sessionFile: '/nonexistent/gone.jsonl', kind: 'claude', phase: 'idle' }),
+          session({ sessionId: 'after-gone', sessionFile: fixture, kind: 'claude', phase: 'idle' }),
+        ],
         statFile: () => ({ mtimeMs: 10, size: 20 }),
       });
-      expect(r).toMatchObject({ labeled: 0, skipped: 1 });
-      expect(readSessionSummaryAny('label-retry')).toBeUndefined();
+      expect(r.labeled).toBe(1);
+      expect(readSessionSummaryAny('gone-1')).toMatchObject({ labelsSkipped: true });
+      expect(readSessionSummaryAny('after-gone')?.outcome?.state).toBe('done');
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('labels a session whose goal was already summarized, keeping the goal', async () => {
+    const srv = await modelServer('{"outcome": "blocked", "confidence": 0.7}');
+    const stub = stubSummarize({ goal: 'Watch prod', checkpoints: [], checklist: [] });
+    const s = session({ sessionId: 'goal-then-label', sessionFile: fixture, kind: 'claude', phase: 'idle' });
+    try {
+      await runSummarizerPass({ config: RUNNABLE, sessions: [s], summarizeImpl: stub.impl, statFile: () => ({ mtimeMs: 10, size: 20 }) });
+      await runSummarizerPass({ config: { ...RUNNABLE, sessionModelsUrl: srv.url }, sessions: [s], summarizeImpl: stub.impl, statFile: () => ({ mtimeMs: 10, size: 20 }) });
+      expect(stub.calls.length).toBe(1);
+      expect(readSessionSummaryAny('goal-then-label')).toMatchObject({ goal: 'Watch prod', summaryState: 'ready', outcome: { state: 'blocked' } });
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('does not label a session whose phase is not known yet', async () => {
+    const srv = await modelServer('{"outcome": "done", "confidence": 0.9}');
+    try {
+      await runSummarizerPass({
+        config: { enabled: false, sessionModelsUrl: srv.url },
+        sessions: [session({ sessionId: 'no-phase', sessionFile: fixture, kind: 'claude' })],
+        statFile: () => ({ mtimeMs: 10, size: 20 }),
+      });
+      expect(srv.seen).toEqual([]);
     } finally {
       await srv.close();
     }

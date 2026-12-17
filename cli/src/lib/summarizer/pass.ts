@@ -22,6 +22,8 @@ const SUMMARIZER_MAX_PER_TICK = 8;
 
 const SUMMARIZER_STEP_INPUT = 12;
 
+const LABEL_RETRY_MS = 10 * 60_000;
+
 interface SummarizerPassOptions {
   now?: number;
   config?: SummarizerConfig;
@@ -92,38 +94,62 @@ export async function runSummarizerPass(opts: SummarizerPassOptions = {}): Promi
       continue;
     }
 
-    if (readSessionSummary(id, stamp)) {
-      result.reused++;
+    const stored = readSessionSummary(id, stamp);
+    const goalDue = goalOn && !(stored && stored.goalAttempted !== false);
+    const stopped = s.phase !== undefined && s.phase !== 'running';
+    const labelsDue = Boolean(config.sessionModelsUrl) && stopped && !stored?.outcome && !stored?.labelsSkipped
+      && !(stored?.labelsFailedAt && now - Date.parse(stored.labelsFailedAt) < LABEL_RETRY_MS);
+    if (!goalDue && !labelsDue) {
+      if (stored) result.reused++;
       continue;
     }
-    const labelsOn = Boolean(config.sessionModelsUrl) && s.phase !== 'running';
-    if (!goalOn && !labelsOn) continue;
 
     budget--;
-    const entry: SessionSummaryEntry = goalOn
-      ? await summarizeGoal(s, readSessionSummaryAny(id), config, runSummarize, nowIso, opts.signal)
-      : { summaryState: 'skipped' };
-
-    if (labelsOn) {
-      const digest = readSessionDigest(file, s.kind);
-      const labels = digest
-        ? await runLabel(digest, s.kind, nowIso, { url: config.sessionModelsUrl!, ...(opts.signal ? { signal: opts.signal } : {}) })
-        : {};
-      if (digest && !labels.outcome) {
-        result.skipped++;
-        continue;
-      }
-      if (labels.recap) entry.recap = labels.recap;
-      if (labels.outcome) entry.outcome = labels.outcome;
-      if (labels.outcome) result.labeled++;
+    const entry: SessionSummaryEntry = stored ? { ...stored } : { summaryState: 'skipped', goalAttempted: false };
+    if (goalDue) {
+      const goal = await summarizeGoal(s, readSessionSummaryAny(id), config, runSummarize, nowIso, opts.signal);
+      delete entry.goalAttempted;
+      Object.assign(entry, goal);
+      if (goal.summaryState === 'ready') result.computed++;
+      else result.skipped++;
     }
-
+    if (labelsDue) await labelEntry(entry, file, s.kind, nowIso, config.sessionModelsUrl!, runLabel, result, opts.signal);
     writeSessionSummary({ id, ...stamp, summary: entry });
-    if (entry.summaryState === 'ready') result.computed++;
-    else if (!labelsOn) result.skipped++;
   }
 
   return result;
+}
+
+async function labelEntry(
+  entry: SessionSummaryEntry,
+  file: string,
+  agent: string,
+  nowIso: string,
+  url: string,
+  runLabel: typeof labelSessionDigest,
+  result: SummarizerPassResult,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  let digest;
+  try {
+    digest = readSessionDigest(file, agent);
+  } catch {
+    digest = undefined;
+  }
+  if (!digest) {
+    entry.labelsSkipped = true;
+    return;
+  }
+  const labels = await runLabel(digest, agent, nowIso, { url, ...(signal ? { signal } : {}) });
+  if (!labels.outcome) {
+    entry.labelsFailedAt = nowIso;
+    result.skipped++;
+    return;
+  }
+  entry.outcome = labels.outcome;
+  if (labels.recap) entry.recap = labels.recap;
+  delete entry.labelsFailedAt;
+  result.labeled++;
 }
 
 async function summarizeGoal(

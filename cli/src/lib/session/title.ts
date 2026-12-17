@@ -469,7 +469,7 @@ async function titleWithSessionModel(
     }
     const title = sanitizeGeneratedTitle(raw);
     if (!title) {
-      result.failed++;
+      rest.push(p);
       continue;
     }
     if (setTitle(p.row.id, title, p.sourceKey, now)) {

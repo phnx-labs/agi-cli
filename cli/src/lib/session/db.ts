@@ -3147,6 +3147,9 @@ export interface SessionSummaryEntry {
   summaryState: SummaryState;
   recap?: SessionRecap;
   outcome?: import('../summarizer/session-models.js').SessionOutcome;
+  goalAttempted?: false;
+  labelsFailedAt?: string;
+  labelsSkipped?: true;
 }
 
 export function readSessionSummary(

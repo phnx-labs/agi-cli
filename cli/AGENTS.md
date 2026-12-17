@@ -573,8 +573,11 @@ titler sends a title-needing session to `session-title` and leaves workstream gr
 the cloud titler on the next sweep. The pass labels a session once it is not `running`:
 `recap` (only where the harness wrote none) and `outcome` (`done` | `blocked` |
 `in_progress`, with `confidence`) land in the same `session_summaries` entry and ride live
-rows, recent rows and the fleet mirror. A judge reply that is not a verdict caches
-nothing, so the next tick asks again. `outcome` is a label: it never feeds `turnVerdict`,
+rows, recent rows and the fleet mirror. Each part is due on its own: an entry that
+already has a goal still gets labels once the URL is set. A judge reply that is not a
+verdict records `labelsFailedAt` and is asked again after 10 minutes, so a down server
+never holds the per-tick budget; a transcript that cannot be read is marked
+`labelsSkipped` for that stamp. A session whose phase is not known yet is not labeled. `outcome` is a label: it never feeds `turnVerdict`,
 attention or notifications, because the judge is wrong about one unfinished session in
 three.
 
