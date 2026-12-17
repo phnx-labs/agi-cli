@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.106
+
+- **Local models title, recap and judge sessions.** Set `summarizer.sessionModelsUrl` to a server that answers the Anthropic Messages API for `session-title`, `session-recap` and `session-judge`. The daemon then titles new sessions from a digest of the transcript (the request plus your later messages, not only the first one), writes a recap for each stopped session that has none from its harness, and labels it `done`, `blocked` or `in_progress` with a confidence. The label rides live and recent rows on the session stream and the fleet mirror as `outcome`. It is a label only: it opens no attention item and sends no notification. Off when the key is unset. Source: `cli/src/lib/summarizer/digest.ts`, `cli/src/lib/summarizer/session-models.ts`, `cli/src/lib/summarizer/pass.ts`, `cli/src/lib/session/title.ts`.
+
 ## 1.23.105
 
 - **A Mac deletes a device's stored owner-notification token when that device leaves the fleet, and on `agents auth logout`.** The token was revoked on the server, but its encrypted copy stayed in `~/.agents/.secrets`: the cleanup deleted the item from the macOS keychain, while the token is kept in the file store. Linux and Windows were not affected: once the file store holds an item, the secrets engine sends keychain calls there too. Source: `src/lib/owner-notify-tokens.ts`.
