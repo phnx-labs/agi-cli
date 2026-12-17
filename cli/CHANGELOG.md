@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.105
+
+- **A Mac deletes a device's stored owner-notification token when that device leaves the fleet, and on `agents auth logout`.** The token was revoked on the server, but its encrypted copy stayed in `~/.agents/.secrets`: the cleanup deleted the item from the macOS keychain, while the token is kept in the file store. Linux and Windows were not affected: once the file store holds an item, the secrets engine sends keychain calls there too. Source: `src/lib/owner-notify-tokens.ts`.
+
 ## 1.23.104
 
 - **Account slots get their usage and plan read like version homes.** The daemon's usage refresh polled only version homes, so an account that lives in its own slot (every Grok login, and any account added with `agents accounts add`) never had its usage or plan cached, and `agents accounts list --json` showed `plan: null` and no usage for it even after its own session logged both. The refresh now polls each account slot too, and the list reads a slotted account's snapshot from that cache. Source: `cli/src/lib/usage-refresh.ts`, `cli/src/lib/account-catalog.ts`.
