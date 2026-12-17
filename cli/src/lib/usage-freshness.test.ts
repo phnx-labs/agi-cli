@@ -35,7 +35,10 @@ import {
 } from './usage-refresh.js';
 import { AUTH_SYNC_TICK_MS } from './daemon/auth-sync-service.js';
 import { USAGE_SYNC_TICK_MS } from './daemon/usage-sync-service.js';
-import { writeClaudeUsageCache } from './accounting/usage.js';
+import { getUsageInfoForIdentity, writeClaudeUsageCache } from './accounting/usage.js';
+import { getAccountInfo } from './agents.js';
+import { updateMeta } from './state.js';
+import { slotDir } from './accounts/slots.js';
 
 const dirs: string[] = [];
 function tempDir(): string {
@@ -291,6 +294,43 @@ describe('W3.2 poll write stamps poller provenance and push-on-change fires', ()
     } finally {
       setHeadroomCachePathForTest(prevHeadroom);
       setClaudeUsageCachePathForTest(prevUsage);
+    }
+  });
+});
+
+describe('account slots are polled for usage like version homes', () => {
+  it('a Grok slot with a billing line is listed, and its fetch gives a cache-only reader the plan', async () => {
+    const id = 'slot-usage-grok';
+    const dir = slotDir('grok', id);
+    fs.mkdirSync(path.join(dir, '.grok', 'logs'), { recursive: true });
+    fs.writeFileSync(path.join(dir, '.grok', 'auth.json'), JSON.stringify({
+      email: 'slot@example.com', user_id: 'slot-user', refresh_token: 'not-a-real-token', create_time: '2026-12-01T00:00:00Z',
+    }));
+    const now = Date.now();
+    fs.writeFileSync(path.join(dir, '.grok', 'logs', 'unified.jsonl'), JSON.stringify({
+      ts: new Date(now - 60_000).toISOString(),
+      msg: 'billing: fetched credits config',
+      ctx: {
+        config: { creditUsagePercent: 4, currentPeriod: { end: new Date(now + 3 * 86_400_000).toISOString() } },
+        subscriptionTier: 'SuperGrok Heavy',
+      },
+    }) + '\n');
+    updateMeta((meta) => ({
+      ...meta,
+      accounts: { ...meta.accounts, native: { ...meta.accounts?.native, [id]: { id, name: 'heavy', agent: 'grok', identityKey: 'grok:slot', identityLabel: 'slot@example.com', scope: 'version' } } },
+      deviceAccounts: { ...meta.deviceAccounts, slots: { ...meta.deviceAccounts?.slots, [id]: { accountId: id, slotDir: dir, authMode: 'per-device', verdict: 'unverified' } } },
+    }));
+    const prev = setClaudeUsageCachePathForTest(path.join(os.tmpdir(), `slot-usage-${process.pid}.json`));
+    try {
+      const listed = await buildLocalUsageAccounts({ role: 'personal', device: 'laptop', holdsNativeLogin: () => true, claimedBy: {} });
+      const info = await getAccountInfo('grok', dir);
+      const grok = listed.filter((account) => account.agentId === 'grok');
+      expect(grok.length).toBe(1);
+      await grok[0].fetch();
+      const cached = await getUsageInfoForIdentity({ agentId: 'grok', info, home: dir });
+      expect(cached.snapshot?.plan).toBe('SuperGrok Heavy');
+    } finally {
+      setClaudeUsageCachePathForTest(prev);
     }
   });
 });

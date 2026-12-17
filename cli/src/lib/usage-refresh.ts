@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { getCacheDir, getUserAgentsDir } from './state.js';
+import { getCacheDir, getUserAgentsDir, readMeta } from './state.js';
 import { atomicWriteFileSync, ensureLockTarget, withFileLock } from './fs-atomic.js';
 import {
   deriveUsageHeadroom,
@@ -16,6 +16,7 @@ import {
 } from './accounting/usage.js';
 import { getAccountInfo, credentialPresence } from './agents.js';
 import { listInstalledVersions, getVersionHomePath } from './installations/versions.js';
+import { enumerateSlotInstalls } from './auth-health.js';
 import type { AgentId } from './types.js';
 import { isHeadedDeviceRole, selfConfiguredDeviceRole, type ConfiguredDeviceRole } from './device-config.js';
 import { machineId, normalizeHost } from './session/sync/config.js';
@@ -413,16 +414,19 @@ export async function buildLocalUsageAccounts(
   const nativeAt = opts.holdsNativeLogin ?? homeHoldsNativeLogin;
 
   const accounts: LocalUsageAccount[] = [];
+  const meta = readMeta();
   for (const agentId of USAGE_SOURCE_AGENT_IDS) {
     const versions = listInstalledVersions(agentId);
-    if (versions.length === 0) continue;
+    const slots = enumerateSlotInstalls(meta, [agentId]);
+    if (versions.length === 0 && slots.length === 0) continue;
 
-    const inputs: UsageIdentityInput[] = await Promise.all(
-      versions.map(async (version) => {
+    const inputs: UsageIdentityInput[] = await Promise.all([
+      ...versions.map(async (version) => {
         const home = getVersionHomePath(agentId, version);
         return { agentId, info: await getAccountInfo(agentId, home), home, cliVersion: version };
       }),
-    );
+      ...slots.map(async (slot) => ({ agentId, info: await getAccountInfo(agentId, slot.home), home: slot.home })),
+    ]);
 
     const { canonicalByUsageKey, usageFetchInputs } = buildCanonicalUsageContext(inputs);
     for (const [usageKey, fetchInput] of usageFetchInputs) {
