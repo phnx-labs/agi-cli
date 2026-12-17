@@ -1,3 +1,4 @@
+import { shouldReuseCachedAuthProbe } from './daemon-ticks.js';
 import { describe, it, expect } from 'vitest';
 
 
@@ -9,6 +10,9 @@ import {
   classifyHttpStatus,
   groupFleetAuthInstalls,
   mergeAuthHealthEntries,
+  provenAuthHealth,
+  RUN_PROOF_MAX_AGE_MS,
+  authTargetKey,
   formatCheckedAge,
   probeDetail,
   summarizeHostAuth,
@@ -182,11 +186,19 @@ describe('mergeAuthHealthEntries', () => {
     const current = { k: { verdict: 'live' as const, checkedAt: 100 } };
     expect(mergeAuthHealthEntries(current, { k: { verdict: 'revoked' as const, checkedAt: 200 } }).k.verdict).toBe('revoked');
   });
-  it('a probe that proves nothing (unverified) keeps a live verdict a run recorded', () => {
-    const current = { 'zion:grok:slot:a': { verdict: 'live' as const, checkedAt: 100, source: 'run' as const, detail: 'run ok' } };
-    const incoming = { 'zion:grok:slot:a': { verdict: 'unverified' as const, checkedAt: 200, source: 'probe' as const } };
-    expect(mergeAuthHealthEntries(current, incoming)['zion:grok:slot:a']).toEqual(current['zion:grok:slot:a']);
-    expect(mergeAuthHealthEntries(current, { 'zion:grok:slot:a': { verdict: 'unconfigured' as const, checkedAt: 300 } })['zion:grok:slot:a'].verdict).toBe('unconfigured');
+  it('a probe after a successful run keeps its own time and carries the run as proof for a day', () => {
+    const run = { verdict: 'live' as const, checkedAt: 1_000, source: 'run' as const, detail: 'run ok' };
+    const probe = { verdict: 'unverified' as const, checkedAt: 2_000, source: 'probe' as const };
+    const merged = mergeAuthHealthEntries({ k: run }, { k: probe }).k;
+    expect(merged).toEqual({ ...probe, runOkAt: 1_000 });
+    expect(shouldReuseCachedAuthProbe(false, [{ agent: 'grok', version: 'slot:a', health: merged }], 2_000 + 60_000, new Set([authTargetKey('grok', 'slot:a')]))).toBe(true);
+    expect(provenAuthHealth(merged, 1_000 + RUN_PROOF_MAX_AGE_MS - 1)).toMatchObject({ verdict: 'live', checkedAt: 1_000 });
+    expect(provenAuthHealth(merged, 1_000 + RUN_PROOF_MAX_AGE_MS).verdict).toBe('unverified');
+    const again = mergeAuthHealthEntries({ k: merged }, { k: { ...probe, checkedAt: 3_000 } }).k;
+    expect(again.runOkAt).toBe(1_000);
+    const gone = mergeAuthHealthEntries({ k: again }, { k: { verdict: 'unconfigured' as const, checkedAt: 4_000 } }).k;
+    expect(gone.runOkAt).toBeUndefined();
+    expect(mergeAuthHealthEntries({ k: gone }, { k: { ...probe, checkedAt: 5_000 } }).k.runOkAt).toBeUndefined();
   });
   it('an error on a brand-new key is still recorded (nothing prior to keep)', () => {
     expect(mergeAuthHealthEntries({}, { k: { verdict: 'error' as const, checkedAt: 200 } }).k.verdict).toBe('error');

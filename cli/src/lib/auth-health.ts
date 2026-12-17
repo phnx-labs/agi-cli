@@ -37,6 +37,7 @@ export interface AuthHealth {
   account?: string;
   accountId?: string;
   source?: 'probe' | 'run';
+  runOkAt?: number;
 }
 
 export const AUTH_PROBE_MAX_AGE_MS = 20 * 60_000;
@@ -306,6 +307,19 @@ export function readFleetAuthRows(host: string): AuthProbeRow[] {
   return rows;
 }
 
+export const RUN_PROOF_MAX_AGE_MS = 24 * 60 * 60_000;
+
+function withRunProof(next: AuthHealth, prev: AuthHealth | undefined): AuthHealth {
+  if (next.verdict !== 'unverified' || !prev) return next;
+  const runOkAt = prev.source === 'run' && prev.verdict === 'live' ? prev.checkedAt : prev.runOkAt;
+  return runOkAt ? { ...next, runOkAt } : next;
+}
+
+export function provenAuthHealth(health: AuthHealth, now: number = Date.now()): AuthHealth {
+  if (health.verdict !== 'unverified' || !health.runOkAt || now - health.runOkAt >= RUN_PROOF_MAX_AGE_MS) return health;
+  return { ...health, verdict: 'live', checkedAt: health.runOkAt, detail: 'run ok' };
+}
+
 export function mergeAuthHealthEntries(
   current: Record<string, AuthHealth>,
   incoming: Record<string, AuthHealth>,
@@ -318,12 +332,11 @@ export function mergeAuthHealthEntries(
       const fresh = !!prev && prev.verdict !== 'error' && prev.verdict !== 'unconfigured'
         && (health.checkedAt - prev.checkedAt < AUTH_PROBE_MAX_AGE_MS);
       if (fresh) continue;
-      merged[key] = { ...health, verdict: 'unverified' };
+      merged[key] = withRunProof({ ...health, verdict: 'unverified' }, prev);
       continue;
     }
     if (health.verdict === 'error' && merged[key]) continue;
-    if (health.verdict === 'unverified' && merged[key]?.verdict === 'live') continue;
-    merged[key] = health;
+    merged[key] = withRunProof(health, merged[key]);
   }
   return merged;
 }

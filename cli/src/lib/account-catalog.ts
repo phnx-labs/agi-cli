@@ -11,7 +11,7 @@ import type { AgentId, Meta } from './types.js';
 import { isLaunchableSignedIn as isCredentialLaunchable } from './accounting/rotate.js';
 import * as fs from 'fs';
 import * as path from 'path';
-import { authCacheKey, formatAuthFact, readAuthHealthCache, slotAuthVersionKey, type AuthHealth, type AuthVerdict } from './auth-health.js';
+import { authCacheKey, formatAuthFact, provenAuthHealth, readAuthHealthCache, slotAuthVersionKey, type AuthHealth, type AuthVerdict } from './auth-health.js';
 import { readFleetSharedDeviceStates, type FleetSharedDeviceState } from './fleet-shared-state.js';
 import { machineId } from './machine-id.js';
 import { isHeadedDeviceRole, selfConfiguredDeviceRole } from './device-config.js';
@@ -422,8 +422,9 @@ export async function loadAccountCatalog(): Promise<AccountCatalog> {
     const credentialDir = slot?.slotDir ?? (localHome ? getVersionHomePath(row.agent, localHome.label) : null);
     const info = credentialDir ? await getAccountInfo(row.agent, credentialDir).catch(() => null) : null;
     const slotSignedIn = slot && info ? isLaunchableSignedIn(row.agent, slot.slotDir, info) : false;
-    const cached = (slot && row.id ? auth[authCacheKey(host, row.agent, slotAuthVersionKey(row.id))] : undefined)
+    const recorded = (slot && row.id ? auth[authCacheKey(host, row.agent, slotAuthVersionKey(row.id))] : undefined)
       ?? (localHome ? auth[authCacheKey(host, row.agent, localHome.label)] : undefined);
+    const cached = recorded ? provenAuthHealth(recorded) : undefined;
     const observation = resolveLocalAccountObservation(slot, cached, slot ? slotSignedIn : localHome?.signedIn === true);
     const local: AccountDeviceVerdict = {
       device: host,
