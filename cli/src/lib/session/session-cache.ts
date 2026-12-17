@@ -401,6 +401,8 @@ function mergeSessionSummary(s: ActiveSession): ActiveSession {
     if (s.checkpoints === undefined && stored.checkpoints !== undefined) s.checkpoints = stored.checkpoints;
     if (s.summaryChecklist === undefined && stored.summaryChecklist !== undefined) s.summaryChecklist = stored.summaryChecklist;
     if (s.summaryState === undefined) s.summaryState = stored.summaryState;
+    if (s.recap === undefined && stored.recap !== undefined) s.recap = stored.recap;
+    if (s.outcome === undefined && stored.outcome !== undefined) s.outcome = stored.outcome;
   } catch {
   }
   return s;

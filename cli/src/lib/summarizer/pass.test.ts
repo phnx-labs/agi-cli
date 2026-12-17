@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as fs from 'fs';
+import * as http from 'node:http';
 import * as os from 'os';
 import * as path from 'path';
 
@@ -138,5 +139,80 @@ describe('runSummarizerPass', () => {
     });
     expect(r.computed).toBe(2);
     expect(stub.calls.length).toBe(2);
+  });
+});
+
+describe('runSummarizerPass with session models', () => {
+  const fixture = path.join(import.meta.dirname, '..', 'session', 'testdata', 'claude-pending-work.jsonl');
+
+  async function modelServer(judgeText: string) {
+    const seen: Array<{ model: string; content: string; agent?: string }> = [];
+    const server = http.createServer((req, res) => {
+      let raw = '';
+      req.on('data', (c) => { raw += c; });
+      req.on('end', () => {
+        const body = JSON.parse(raw);
+        seen.push({ model: body.model, content: body.messages[0].content, agent: body.metadata?.agent });
+        const text = body.model === 'session-judge' ? judgeText : 'Asked to watch prod; the poll is still running.';
+        res.setHeader('content-type', 'application/json');
+        res.end(JSON.stringify({ type: 'message', content: [{ type: 'text', text }] }));
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as import('node:net').AddressInfo;
+    return { url: `http://127.0.0.1:${port}`, seen, close: () => new Promise((r) => server.close(r)) };
+  }
+
+  it('labels a stopped session with a recap and an outcome, read from its digest', async () => {
+    const srv = await modelServer('{"outcome": "in_progress", "confidence": 0.82, "probabilities": {}}');
+    try {
+      const r = await runSummarizerPass({
+        now: Date.parse('2026-12-17T12:00:00.000Z'),
+        config: { enabled: false, sessionModelsUrl: srv.url },
+        sessions: [session({ sessionId: 'label-1', sessionFile: fixture, kind: 'claude', phase: 'idle' })],
+        statFile: () => ({ mtimeMs: 10, size: 20 }),
+      });
+      expect(r).toMatchObject({ disabled: false, labeled: 1 });
+      expect(readSessionSummaryAny('label-1')).toEqual({
+        summaryState: 'skipped',
+        recap: { text: 'Asked to watch prod; the poll is still running.', at: '2026-12-17T12:00:00.000Z' },
+        outcome: { state: 'in_progress', confidence: 0.82, at: '2026-12-17T12:00:00.000Z' },
+      });
+      expect(srv.seen.map((s) => s.model)).toEqual(['session-recap', 'session-judge']);
+      expect(srv.seen[1]!.agent).toBe('claude');
+      expect(srv.seen[0]!.content.startsWith('REQUEST:\nCheck prod and keep watching CI.')).toBe(true);
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('leaves a running session for later and asks nothing', async () => {
+    const srv = await modelServer('{"outcome": "done", "confidence": 0.9}');
+    try {
+      await runSummarizerPass({
+        config: { enabled: false, sessionModelsUrl: srv.url },
+        sessions: [session({ sessionId: 'label-running', sessionFile: fixture, kind: 'claude', phase: 'running' })],
+        statFile: () => ({ mtimeMs: 10, size: 20 }),
+      });
+      expect(srv.seen).toEqual([]);
+      expect(readSessionSummaryAny('label-running')).toBeUndefined();
+    } finally {
+      await srv.close();
+    }
+  });
+
+  it('caches nothing when the judge gives no verdict, so the next tick asks again', async () => {
+    const srv = await modelServer('not json');
+    try {
+      const r = await runSummarizerPass({
+        config: { enabled: false, sessionModelsUrl: srv.url },
+        sessions: [session({ sessionId: 'label-retry', sessionFile: fixture, kind: 'claude', phase: 'idle' })],
+        statFile: () => ({ mtimeMs: 10, size: 20 }),
+      });
+      expect(r).toMatchObject({ labeled: 0, skipped: 1 });
+      expect(readSessionSummaryAny('label-retry')).toBeUndefined();
+    } finally {
+      await srv.close();
+    }
   });
 });

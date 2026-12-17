@@ -537,6 +537,7 @@ describe('listConfig', () => {
       'summarizer.baseUrl',
       'summarizer.enabled',
       'summarizer.model',
+      'summarizer.sessionModelsUrl',
       'tmux.enabled',
       'updates.auto',
     ]);

@@ -90,7 +90,7 @@ export const DAEMON_SERVICES: DaemonServiceDef[] = [
   {
     id: 'session-summarizer',
     title: 'Session summarizer',
-    description: 'Computes a per-session goal / progress checkpoints / checklist off the request path and delivers them on the session stream. Off unless summarizer.enabled and a local model endpoint are configured (PHNX-3939).',
+    description: 'Computes a per-session goal / progress checkpoints / checklist off the request path and delivers them on the session stream. With summarizer.sessionModelsUrl it also writes a recap and a done / blocked / in-progress outcome for each stopped session. Off unless summarizer.enabled and a local model endpoint, or summarizer.sessionModelsUrl, are configured (PHNX-3939).',
   },
   {
     id: 'attention-notify',

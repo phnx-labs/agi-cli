@@ -13,7 +13,9 @@ import {
   isActiveSessionsJournalReaderRecent,
   readActiveSessionsCache,
 } from '../session/session-cache.js';
-import { resolveSummarizerConfig, isSummarizerRunnable, type SummarizerConfig } from './config.js';
+import { resolveSummarizerConfig, isSummarizerPassRunnable, isSummarizerRunnable, type SummarizerConfig } from './config.js';
+import { readSessionDigest } from './digest.js';
+import { labelSessionDigest } from './session-models.js';
 import { summarize as defaultSummarize } from './summarize.js';
 
 const SUMMARIZER_MAX_PER_TICK = 8;
@@ -25,6 +27,7 @@ interface SummarizerPassOptions {
   config?: SummarizerConfig;
   sessions?: ActiveSession[];
   summarizeImpl?: typeof defaultSummarize;
+  labelImpl?: typeof labelSessionDigest;
   signal?: AbortSignal;
   maxPerTick?: number;
   statFile?: (p: string) => { mtimeMs: number; size: number };
@@ -36,6 +39,7 @@ interface SummarizerPassResult {
   computed: number;
   reused: number;
   skipped: number;
+  labeled: number;
 }
 
 function stampCheckpoints(
@@ -50,11 +54,12 @@ function stampCheckpoints(
 export async function runSummarizerPass(opts: SummarizerPassOptions = {}): Promise<SummarizerPassResult> {
   const now = opts.now ?? Date.now();
   const config = opts.config ?? resolveSummarizerConfig();
-  const result: SummarizerPassResult = { disabled: false, computed: 0, reused: 0, skipped: 0 };
-  if (!isSummarizerRunnable(config)) {
+  const result: SummarizerPassResult = { disabled: false, computed: 0, reused: 0, skipped: 0, labeled: 0 };
+  if (!isSummarizerPassRunnable(config)) {
     result.disabled = true;
     return result;
   }
+  const goalOn = isSummarizerRunnable(config);
 
   let sessions = opts.sessions;
   if (!sessions) {
@@ -67,6 +72,7 @@ export async function runSummarizerPass(opts: SummarizerPassOptions = {}): Promi
     return { mtimeMs: s.mtimeMs, size: s.size };
   });
   const runSummarize = opts.summarizeImpl ?? defaultSummarize;
+  const runLabel = opts.labelImpl ?? labelSessionDigest;
   const maxPerTick = opts.maxPerTick ?? SUMMARIZER_MAX_PER_TICK;
   const nowIso = new Date(now).toISOString();
 
@@ -90,49 +96,68 @@ export async function runSummarizerPass(opts: SummarizerPassOptions = {}): Promi
       result.reused++;
       continue;
     }
+    const labelsOn = Boolean(config.sessionModelsUrl) && s.phase !== 'running';
+    if (!goalOn && !labelsOn) continue;
 
     budget--;
-    const prompt = (s.firstUserMessage ?? s.topic ?? '').trim();
-    const prior = readSessionSummaryAny(id);
-    if (!prompt) {
-      writeSessionSummary({ id, ...stamp, summary: { summaryState: 'skipped' } });
-      result.skipped++;
-      continue;
+    const entry: SessionSummaryEntry = goalOn
+      ? await summarizeGoal(s, readSessionSummaryAny(id), config, runSummarize, nowIso, opts.signal)
+      : { summaryState: 'skipped' };
+
+    if (labelsOn) {
+      const digest = readSessionDigest(file, s.kind);
+      const labels = digest
+        ? await runLabel(digest, s.kind, nowIso, { url: config.sessionModelsUrl!, ...(opts.signal ? { signal: opts.signal } : {}) })
+        : {};
+      if (digest && !labels.outcome) {
+        result.skipped++;
+        continue;
+      }
+      if (labels.recap) entry.recap = labels.recap;
+      if (labels.outcome) entry.outcome = labels.outcome;
+      if (labels.outcome) result.labeled++;
     }
 
-    let computed;
-    try {
-      computed = await runSummarize(
-        prompt,
-        {
-          todos: s.todos,
-          plan: s.plan,
-          phase: s.phase,
-          ...(s.timeline?.steps.length
-            ? { steps: s.timeline.steps.slice(-SUMMARIZER_STEP_INPUT).map((step) => step.text) }
-            : {}),
-        },
-        { baseUrl: config.baseUrl!, model: config.model!, ...(opts.signal ? { signal: opts.signal } : {}) },
-      );
-    } catch {
-      computed = undefined;
-    }
-
-    if (!computed) {
-      writeSessionSummary({ id, ...stamp, summary: { summaryState: 'skipped' } });
-      result.skipped++;
-      continue;
-    }
-
-    const entry: SessionSummaryEntry = {
-      goal: prior?.goal ?? computed.goal,
-      checkpoints: stampCheckpoints(computed.checkpoints, prior?.checkpoints, nowIso),
-      summaryChecklist: computed.checklist,
-      summaryState: 'ready',
-    };
     writeSessionSummary({ id, ...stamp, summary: entry });
-    result.computed++;
+    if (entry.summaryState === 'ready') result.computed++;
+    else if (!labelsOn) result.skipped++;
   }
 
   return result;
+}
+
+async function summarizeGoal(
+  s: ActiveSession,
+  prior: SessionSummaryEntry | undefined,
+  config: SummarizerConfig,
+  runSummarize: typeof defaultSummarize,
+  nowIso: string,
+  signal: AbortSignal | undefined,
+): Promise<SessionSummaryEntry> {
+  const prompt = (s.firstUserMessage ?? s.topic ?? '').trim();
+  if (!prompt) return { summaryState: 'skipped' };
+  let computed;
+  try {
+    computed = await runSummarize(
+      prompt,
+      {
+        todos: s.todos,
+        plan: s.plan,
+        phase: s.phase,
+        ...(s.timeline?.steps.length
+          ? { steps: s.timeline.steps.slice(-SUMMARIZER_STEP_INPUT).map((step) => step.text) }
+          : {}),
+      },
+      { baseUrl: config.baseUrl!, model: config.model!, ...(signal ? { signal } : {}) },
+    );
+  } catch {
+    computed = undefined;
+  }
+  if (!computed) return { summaryState: 'skipped' };
+  return {
+    goal: prior?.goal ?? computed.goal,
+    checkpoints: stampCheckpoints(computed.checkpoints, prior?.checkpoints, nowIso),
+    summaryChecklist: computed.checklist,
+    summaryState: 'ready',
+  };
 }

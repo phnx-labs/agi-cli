@@ -96,7 +96,7 @@ export interface ParsedDeviceConfigKey {
 
 export interface ParsedSummarizerConfigKey {
   scope: 'summarizer';
-  property: 'enabled' | 'baseUrl' | 'model';
+  property: 'enabled' | 'baseUrl' | 'model' | 'sessionModelsUrl';
 }
 
 export interface ParsedLeadConfigKey {
@@ -214,9 +214,9 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     return { scope: 'project', property: 'root' };
   }
 
-  const summarizerMatch = raw.match(/^summarizer\.(enabled|baseUrl|model)$/);
+  const summarizerMatch = raw.match(/^summarizer\.(enabled|baseUrl|model|sessionModelsUrl)$/);
   if (summarizerMatch) {
-    return { scope: 'summarizer', property: summarizerMatch[1] as 'enabled' | 'baseUrl' | 'model' };
+    return { scope: 'summarizer', property: summarizerMatch[1] as 'enabled' | 'baseUrl' | 'model' | 'sessionModelsUrl' };
   }
 
   if (raw === 'lead.model') return { scope: 'lead', property: 'model' };
@@ -275,7 +275,7 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     throw new Error(`Invalid project config key '${key}'. Use project.root.`);
   }
   if (raw.startsWith('summarizer.')) {
-    throw new Error(`Invalid summarizer config key '${key}'. Use summarizer.enabled, summarizer.baseUrl, or summarizer.model.`);
+    throw new Error(`Invalid summarizer config key '${key}'. Use summarizer.enabled, summarizer.baseUrl, summarizer.model, or summarizer.sessionModelsUrl.`);
   }
   if (raw.startsWith('lead.')) {
     throw new Error(`Invalid lead config key '${key}'. Use lead.model or lead.voice.bundle.`);
@@ -349,6 +349,7 @@ export function listKnownConfigKeys(): string[] {
     'summarizer.enabled',
     'summarizer.baseUrl',
     'summarizer.model',
+    'summarizer.sessionModelsUrl',
     'updates.auto',
     'updates.<agent>.auto',
     'lead.model',
@@ -413,7 +414,8 @@ export function configKeyStorageHint(parsed: ParsedConfigKey): string {
     case 'summarizer': {
       const yamlKey = parsed.property === 'enabled'
         ? 'summarizerEnabled'
-        : parsed.property === 'baseUrl' ? 'summarizerBaseUrl' : 'summarizerModel';
+        : parsed.property === 'baseUrl' ? 'summarizerBaseUrl'
+        : parsed.property === 'sessionModelsUrl' ? 'summarizerSessionModelsUrl' : 'summarizerModel';
       return `config.${yamlKey} (central agents.yaml; syncs fleet-wide)`;
     }
     case 'updates':

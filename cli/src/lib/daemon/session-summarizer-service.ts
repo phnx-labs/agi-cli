@@ -20,8 +20,8 @@ export class SessionSummarizerService extends BasePeriodicService {
   protected async onTick(ctx: DaemonContext, signal: AbortSignal): Promise<void> {
     const r = await runSummarizerPass({ signal });
     if (r.disabled) return;
-    if (r.computed > 0 || r.skipped > 0) {
-      ctx.log('INFO', `session-summarizer: computed ${r.computed}, skipped ${r.skipped}, reused ${r.reused}`);
+    if (r.computed > 0 || r.skipped > 0 || r.labeled > 0) {
+      ctx.log('INFO', `session-summarizer: computed ${r.computed}, labeled ${r.labeled}, skipped ${r.skipped}, reused ${r.reused}`);
     }
   }
 }
