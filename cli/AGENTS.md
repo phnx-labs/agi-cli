@@ -561,26 +561,6 @@ state engine's todos/plan/phase plus, when the timeline pass has folded any, the
 last few narration headlines (§Session request + timeline above) — forcing strict
 JSON and returning `undefined` (→ `skipped`) on any error.
 
-**Session models: title, recap, outcome.** With `summarizer.sessionModelsUrl` set, the
-same pass and the session titler call three task models on that server, over the same
-Anthropic-wire client (`postMessages` in `summarize.ts`): `session-title`, `session-recap`
-and `session-judge`. Their input is one session digest,
-[`src/lib/summarizer/digest.ts`](src/lib/summarizer/digest.ts), built from the
-redacted `renderJson` events: the opening request, the last three owner messages, activity
-counts and the last six messages. The models were trained on exactly that text, so the
-format is pinned by a golden test (`digest.test.ts`) and changes only with a retrain. The
-titler sends a title-needing session to `session-title` and leaves workstream grouping to
-the cloud titler on the next sweep. The pass labels a session once it is not `running`:
-`recap` (only where the harness wrote none) and `outcome` (`done` | `blocked` |
-`in_progress`, with `confidence`) land in the same `session_summaries` entry and ride live
-rows, recent rows and the fleet mirror. Each part is due on its own: an entry that
-already has a goal still gets labels once the URL is set. A judge reply that is not a
-verdict records `labelsFailedAt` and is asked again after 10 minutes, so a down server
-never holds the per-tick budget; a transcript that cannot be read is marked
-`labelsSkipped` for that stamp. A session whose phase is not known yet is not labeled. `outcome` is a label: it never feeds `turnVerdict`,
-attention or notifications, because the judge is wrong about one unfinished session in
-three.
-
 **Owner notifications have one path: the account (PHNX-4267).** Every owner-bound
 event (`agents send --to owner`, a `--blocked` or important `feed post`, an urgent
 feed block) is one `POST /me/notifications` to rush/api through
@@ -1400,7 +1380,6 @@ agents config set devices.linux-desk.computer.host vnc://10.0.0.5:5901
 agents config set summarizer.enabled on
 agents config set summarizer.baseUrl http://localhost:11434
 agents config set summarizer.model qwen2.5:3b
-agents config set summarizer.sessionModelsUrl http://127.0.0.1:8019
 agents config set lead.model sonnet
 agents config set lead.voice.bundle elevenlabs
 ```
@@ -1413,9 +1392,7 @@ The new command is a **facade over the existing YAML storage**
 **per-session summarizer** (PHNX-3939): `summarizer.enabled` (default **false**),
 `summarizer.baseUrl` (an Anthropic-wire endpoint — Ollama/vLLM/LiteLLM), and
 `summarizer.model`, each overridable per-process by `AGENTS_SUMMARIZER_ENABLED` /
-`AGENTS_SUMMARIZER_BASEURL` / `AGENTS_SUMMARIZER_MODEL`. `summarizer.sessionModelsUrl`
-(per-process `AGENTS_SESSION_MODELS_URL`) points the same pass and the titler at a
-session-models server. See
+`AGENTS_SUMMARIZER_BASEURL` / `AGENTS_SUMMARIZER_MODEL`. See
 [§Per-session summarizer](#per-session-summarizer-phnx-3939).
 
 `menubar.menu.*` (user-scope, central `agents.yaml`, syncs fleet-wide) are the

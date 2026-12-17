@@ -1,0 +1,1 @@
+- **Remove the session-models client added in 1.23.106.** The `summarizer.sessionModelsUrl` setting, the local title, recap and outcome labels, and the `outcome` field on session rows are gone; agents-cli is back to its 1.23.105 summarizer and titler. Anyone who set `summarizer.sessionModelsUrl` should unset it. Source: `cli/src/lib/summarizer/`, `cli/src/lib/session/title.ts`.
