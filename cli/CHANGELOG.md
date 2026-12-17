@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.104
+
+- **Account slots get their usage and plan read like version homes.** The daemon's usage refresh polled only version homes, so an account that lives in its own slot (every Grok login, and any account added with `agents accounts add`) never had its usage or plan cached, and `agents accounts list --json` showed `plan: null` and no usage for it even after its own session logged both. The refresh now polls each account slot too, and the list reads a slotted account's snapshot from that cache. Source: `cli/src/lib/usage-refresh.ts`, `cli/src/lib/account-catalog.ts`.
+
 ## 1.23.103
 
 - **`agents accounts list --json` names each account's plan, and a successful Grok or Codex run keeps the account marked live.** Native entries carry `plan` (`Max`, `Pro`, `Team`, `SuperGrok`; `null` when nothing names one), from the usage snapshot when it has one, else from the login. The daemon's sign-in probe cannot check Grok or Codex, so every few minutes it wrote `unverified` over the `live` verdict a successful `agents run` had recorded, and every Grok account read "not checked" in AGI Menu. The probe still records its own `unverified` and time, and now carries the last successful run with it: for 24 hours after a run, the account reads `live` on that machine, in `accounts list` and in the state it shares with the fleet. A missing or revoked credential drops the run proof. Source: `cli/src/lib/account-catalog.ts`, `cli/src/lib/auth-health.ts`.
