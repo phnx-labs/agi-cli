@@ -320,7 +320,7 @@ describe('account slots are polled for usage like version homes', () => {
       accounts: { ...meta.accounts, native: { ...meta.accounts?.native, [id]: { id, name: 'heavy', agent: 'grok', identityKey: 'grok:slot', identityLabel: 'slot@example.com', scope: 'version' } } },
       deviceAccounts: { ...meta.deviceAccounts, slots: { ...meta.deviceAccounts?.slots, [id]: { accountId: id, slotDir: dir, authMode: 'per-device', verdict: 'unverified' } } },
     }));
-    const prev = setClaudeUsageCachePathForTest(path.join(os.tmpdir(), `slot-usage-${process.pid}.json`));
+    const prev = setClaudeUsageCachePathForTest(path.join(tempDir(), 'usage.json'));
     try {
       const listed = await buildLocalUsageAccounts({ role: 'personal', device: 'laptop', holdsNativeLogin: () => true, claimedBy: {} });
       const info = await getAccountInfo('grok', dir);
