@@ -18,6 +18,7 @@ import { isHeadedDeviceRole, selfConfiguredDeviceRole } from './device-config.js
 import {
   applyUsageHonesty,
   collectLocalHarnessInventory,
+  summarizeObservedQuota,
   type QuotaSummary,
 } from './devices/harness-inventory.js';
 import {
@@ -31,7 +32,7 @@ import {
   usageErrorForDisplay,
   viewUsageSummaryOptions,
 } from './accounting/usage.js';
-import type { UsageInfo, UsageSnapshot } from './accounting/usage.js';
+import { getUsageInfoForIdentity, type UsageInfo, type UsageSnapshot } from './accounting/usage.js';
 import { padToWidth, stringWidth } from './text/width.js';
 
 export { applyUsageHonesty };
@@ -437,15 +438,18 @@ export async function loadAccountCatalog(): Promise<AccountCatalog> {
       ? (shared.get(`${row.agent}:${row.id}`) ?? [])
       : (shared.get(`label:${row.agent}:${row.identityLabel}`) ?? []);
     row.devices = mergeDeviceVerdicts(fromFleet, local);
-    const localQuota = localHome ? (inventoryByHome.get(`${row.agent}:${localHome.label}`)?.quota ?? null) : null;
+    const inv = localHome ? inventoryByHome.get(`${row.agent}:${localHome.label}`) : undefined;
+    const own = !inv?.snapshot && slot && info?.signedIn
+      ? await getUsageInfoForIdentity({ agentId: row.agent, info, home: slot.slotDir })
+      : null;
+    const localQuota = own ? summarizeObservedQuota(own.snapshot, own.error, info?.usageStatus ?? null).quota : (inv?.quota ?? null);
     row.verdict = aggregateAccountVerdict(row.provisioning, row.devices, localQuota);
     row.checkedAt = newestCheckedAt(row.devices);
     const honest = applyUsageHonesty(row.verdict, localQuota);
     row.verdict = honest.verdict;
     row.usage = honest.usage;
-    const inv = localHome ? inventoryByHome.get(`${row.agent}:${localHome.label}`) : undefined;
-    row.usageSnapshot = inv?.snapshot ?? null;
-    row.usageError = inv?.usageError ?? null;
+    row.usageSnapshot = own ? own.snapshot : (inv?.snapshot ?? null);
+    row.usageError = own ? own.error : (inv?.usageError ?? null);
     row.plan = row.usageSnapshot?.plan ?? info?.plan ?? null;
     row.token = readTokenFact(row.agent, credentialDir);
     row.lastAuth = formatAuthFact((cached as AuthHealth | undefined) ?? null);

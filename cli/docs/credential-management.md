@@ -421,7 +421,7 @@ keeps a scalar `harness` (`AgentId | null`) plus `kind`, `id`, `name`,
 `usage`, and `fix`. A native entry also carries `plan` (`"Max"`, `"Pro"`,
 `"Team"`, `"SuperGrok"`, or `null` when nothing names one): the usage snapshot's
 plan when it has one (Grok's comes from the billing line its own sessions log),
-else the plan the login itself reports (`getAccountInfo`). For a harness with no live
+else the plan the login itself reports (`getAccountInfo`). An account in its own slot reads its snapshot from the usage cache the daemon's refresh fills, which polls every account slot as well as every version home (`buildLocalUsageAccounts`). For a harness with no live
 probe (grok, codex) a successful `agents run` is the one proof of a working
 login: the daemon probe still writes its own `unverified` and time (so its
 freshness cache holds), carries the run's time as `runOkAt`, and readers
