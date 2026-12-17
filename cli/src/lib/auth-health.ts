@@ -322,6 +322,7 @@ export function mergeAuthHealthEntries(
       continue;
     }
     if (health.verdict === 'error' && merged[key]) continue;
+    if (health.verdict === 'unverified' && merged[key]?.verdict === 'live') continue;
     merged[key] = health;
   }
   return merged;

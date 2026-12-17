@@ -126,6 +126,7 @@ describe('buildNativeCatalog account-first read model', () => {
     row.checkedAt = '2026-09-06T01:02:03.000Z';
     row.devices = [{ device: 'zion', authMode: 'native', verdict: 'expired' }];
     row.fix = 'agents accounts login claude#work';
+    row.plan = 'Max';
 
     expect(accountListJson([row])).toEqual({
       version: 2,
@@ -141,6 +142,7 @@ describe('buildNativeCatalog account-first read model', () => {
         checkedAt: '2026-09-06T01:02:03.000Z',
         devices: [{ device: 'zion', authMode: 'native', verdict: 'expired' }],
         usage: null,
+        plan: 'Max',
         token: 'no token',
         lastAuth: 'not used on this box yet',
         fix: 'agents accounts login claude#work',

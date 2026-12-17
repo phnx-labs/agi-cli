@@ -117,6 +117,7 @@ export interface NativeAccountCatalogRow {
   usage: QuotaSummary | null;
   usageSnapshot?: UsageSnapshot | null;
   usageError?: string | null;
+  plan: string | null;
   /**
    * The token FACT for this account ON THIS BOX (PHNX-4116): the credential kind
    * plus its file date — `sk-ant-oat01 (Sep 16)` for a Claude slot's
@@ -190,6 +191,7 @@ export interface AccountListEntryJson {
   usage: QuotaSummary | null;
   usageSnapshot?: UsageSnapshot | null;
   usageError?: string | null;
+  plan?: string | null;
   token: string;
   lastAuth: string;
   fix: string | null;
@@ -307,6 +309,7 @@ export function buildNativeCatalog(
       usage: null,
       usageSnapshot: null,
       usageError: null,
+      plan: null,
       token: 'no token',
       lastAuth: 'not used on this box yet',
       paused: !!account?.pausedAt,
@@ -416,11 +419,9 @@ export async function loadAccountCatalog(): Promise<AccountCatalog> {
     // Slot credential truth comes from slotDir and cache key slot:<id>;
     // version-home state is only the no-slot fallback.
     const slot = row.id ? localSlots[row.id] : undefined;
-    const slotSignedIn = slot
-      ? await getAccountInfo(row.agent, slot.slotDir)
-          .then((info) => isLaunchableSignedIn(row.agent, slot.slotDir, info))
-          .catch(() => false)
-      : false;
+    const credentialDir = slot?.slotDir ?? (localHome ? getVersionHomePath(row.agent, localHome.label) : null);
+    const info = credentialDir ? await getAccountInfo(row.agent, credentialDir).catch(() => null) : null;
+    const slotSignedIn = slot && info ? isLaunchableSignedIn(row.agent, slot.slotDir, info) : false;
     const cached = (slot && row.id ? auth[authCacheKey(host, row.agent, slotAuthVersionKey(row.id))] : undefined)
       ?? (localHome ? auth[authCacheKey(host, row.agent, localHome.label)] : undefined);
     const observation = resolveLocalAccountObservation(slot, cached, slot ? slotSignedIn : localHome?.signedIn === true);
@@ -444,7 +445,7 @@ export async function loadAccountCatalog(): Promise<AccountCatalog> {
     const inv = localHome ? inventoryByHome.get(`${row.agent}:${localHome.label}`) : undefined;
     row.usageSnapshot = inv?.snapshot ?? null;
     row.usageError = inv?.usageError ?? null;
-    const credentialDir = slot?.slotDir ?? (localHome ? getVersionHomePath(row.agent, localHome.label) : null);
+    row.plan = row.usageSnapshot?.plan ?? info?.plan ?? null;
     row.token = readTokenFact(row.agent, credentialDir);
     row.lastAuth = formatAuthFact((cached as AuthHealth | undefined) ?? null);
     row.fix = row.paused ? null : fixFor({
@@ -523,6 +524,7 @@ export function accountListJson(
         usage: row.usage,
         ...(row.usageSnapshot ? { usageSnapshot: row.usageSnapshot } : {}),
         ...((() => { const v = usageErrorForDisplay(row.usageError); return v ? { usageError: v } : {}; })()),
+        plan: row.plan,
         token: row.token,
         lastAuth: row.lastAuth,
         fix: row.fix,
