@@ -234,6 +234,9 @@ export function storeGetSync(backend: SecretsBackend, item: string): string {
 export function storeHasSync(backend: SecretsBackend, item: string): boolean {
   return secretsRequestSync('store.has', [backend, item]);
 }
+export function storeDeleteSync(backend: SecretsBackend, item: string): boolean {
+  return secretsRequestSync('store.delete', [backend, item]);
+}
 
 export function storeSet(backend: SecretsBackend, item: string, value: string): Promise<void> {
   return secretsRequest('store.set', [backend, item, value]);

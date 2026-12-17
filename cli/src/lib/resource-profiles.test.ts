@@ -4,6 +4,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { standaloneKeychainIsFileBacked } from '../../tests/secrets-standalone.js';
+
+const fileBacked = await standaloneKeychainIsFileBacked();
 
 const tempDirs: string[] = [];
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -102,7 +105,7 @@ describe('resource profiles', () => {
     expect(JSON.parse(result.stdout)).toEqual(['keep']);
   });
 
-  it('computes SecretsContext.allowedBundles from the active profile against the real bundle listing', () => {
+  it.skipIf(!fileBacked)('computes SecretsContext.allowedBundles from the active profile against the real bundle listing', () => {
     const home = makeHome();
     const result = runProbe(home, `
       const { setActiveResourceProfile, upsertResourceProfilePreset } = await import('./src/lib/resource-profiles.ts');

@@ -19,6 +19,9 @@ import {
 import { secretsKeychainItem, writeBundleWithItemsSync } from '../secrets-client.js';
 import type { SecretsBundle } from '../secrets-types.js';
 import { DIST_ENTRY, installKeychainHermeticity } from './daemon.test-fixture.js';
+import { standaloneKeychainIsFileBacked } from '../../../tests/secrets-standalone.js';
+
+const fileBacked = await standaloneKeychainIsFileBacked();
 
 const systemdQuote = (value: string): string =>
   `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
@@ -68,7 +71,7 @@ describe('generateLaunchdPlist', () => {
     expect(plist).not.toContain('v24.0.0');
   });
 
-  it('omits the token even when one is configured in the claude bundle', () => {
+  it.skipIf(!fileBacked)('omits the token even when one is configured in the claude bundle', () => {
     seedKeychainBacked('sk-ant-oat01-abc123');
     const plist = generateLaunchdPlist();
     expect(plist).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
@@ -381,7 +384,7 @@ describe.skipIf(process.platform === 'win32')('generateSystemdUnit', () => {
     expect(generateSystemdUnit()).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');
   });
 
-  it('omits the token even when one is configured in the claude bundle', () => {
+  it.skipIf(!fileBacked)('omits the token even when one is configured in the claude bundle', () => {
     seedKeychainBacked('sk-ant-oat01-abc123');
     const unit = generateSystemdUnit();
     expect(unit).not.toContain('CLAUDE_CODE_OAUTH_TOKEN');

@@ -1,0 +1,1 @@
+- **A Mac deletes a device's stored owner-notification token when that device leaves the fleet, and on `agents auth logout`.** The token was revoked on the server, but its encrypted copy stayed in `~/.agents/.secrets`: the cleanup deleted the item from the macOS keychain, while the token is kept in the file store. Linux was not affected. Source: `src/lib/owner-notify-tokens.ts`.

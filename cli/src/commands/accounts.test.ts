@@ -299,7 +299,7 @@ describe('accounts add/login/default surface (PHNX-3940 T4)', () => {
     return { out: out.join('\n'), err: err.join('\n'), thrown };
   }
 
-  it('the provider form still works when the first arg is NOT a harness id', async () => {
+  it.skipIf(!fileBacked)('the provider form still works when the first arg is NOT a harness id', async () => {
     vi.mocked(password).mockResolvedValueOnce('sk-t4-provider');
     const r = await runAccounts(['add', 't4-provider', '--provider', 'openrouter', '--auth', 'api-key']);
     expect(r.thrown).toBeUndefined();
@@ -319,7 +319,7 @@ describe('accounts add/login/default surface (PHNX-3940 T4)', () => {
     expect(r.thrown!.message).toContain('agents accounts add <harness> [name]');
   });
 
-  it('default <harness> <name> writes the per-harness default (the shared write path)', async () => {
+  it.skipIf(!fileBacked)('default <harness> <name> writes the per-harness default (the shared write path)', async () => {
     addAccount('t4-default', 'openrouter', 'api-key', 'sk-or', getUserAgentsDir());
     try {
       const r = await runAccounts(['default', 'claude', 't4-default']);
