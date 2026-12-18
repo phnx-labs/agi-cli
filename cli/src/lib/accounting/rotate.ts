@@ -305,7 +305,7 @@ export function pickBalancedCandidate(
     sorted,
     nowMs,
     (from) => weightedRandomByCapacity(from, nowMs),
-    'representative',
+    'none',
   );
   return { picked, healthy: sorted, excluded, usageUnverified, noVerifiedUsage };
 }
@@ -314,13 +314,11 @@ function preferVerified(
   pool: RotateCandidate[],
   nowMs: number,
   choose: (from: RotateCandidate[]) => RotateCandidate,
-  narrowing: 'any-verified' | 'representative' = 'any-verified',
+  narrowing: 'any-verified' | 'none' = 'any-verified',
 ): { picked: RotateCandidate; usageUnverified: boolean; noVerifiedUsage: boolean } {
 
   const verified = pool.filter((c) => isUsageVerified(c, nowMs));
-  const narrow =
-    verified.length > 0 &&
-    (narrowing === 'any-verified' || verified.length >= Math.ceil(pool.length / 2));
+  const narrow = narrowing === 'any-verified' && verified.length > 0;
   const picked = choose(narrow ? verified : pool);
   const noVerifiedUsage = verified.length === 0 && pool.every((c) => hasStaleUsage(c, nowMs));
   return {
