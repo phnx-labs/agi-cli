@@ -7,8 +7,9 @@ import type { HostTask } from './tasks.js';
 const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-hostsession-'));
 process.env.HOME = TEST_HOME;
 
-const { hostSessionMeta, registerHostSession, registerInteractiveHostSession, captureRemoteSessionId } =
+const { hostSessionMeta, registerHostSession, registerInteractiveHostSession, captureRemoteSessionId, recordRelayedLaunch } =
   await import('./session-index.js');
+const { readPidSessionEntry } = await import('../session/pid-registry.js');
 const { findSessionsById, querySessions, closeDB } = await import('../session/db.js');
 const { saveTask, loadTask, localLogPath, hostsCacheDir } = await import('./tasks.js');
 const { sessionIdMarkerLine } = await import('./session-marker.js');
@@ -234,5 +235,22 @@ describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)
     expect(rec.endedAtMs).toBeGreaterThanOrEqual(before);
     expect(rec.reconnectingSinceMs).toBeUndefined();
     forgetRemoteAttach(id);
+  });
+});
+
+describe('recordRelayedLaunch', () => {
+  it('registers this agents run process as a launch another machine runs, with its tab and launch ids', () => {
+    // A tab's own shell: not inside another agents run (this suite may run inside one).
+    const runtime = process.env.AGENTS_RUNTIME;
+    delete process.env.AGENTS_RUNTIME;
+    process.env.AGENT_TERMINAL_ID = 'oc-test-1';
+    try {
+      recordRelayedLaunch({ host: 'yosemite-s1', agent: 'opencode', cwd: '/home/me/proj', launchId: 'L-relay-1' });
+      expect(readPidSessionEntry(process.pid)).toMatchObject({ pid: process.pid, agent: 'opencode', cwd: '/home/me/proj', launchId: 'L-relay-1', terminalId: 'oc-test-1', machine: 'yosemite-s1' });
+      expect(readPidSessionEntry(process.pid)?.sessionId).toBeUndefined();
+    } finally {
+      delete process.env.AGENT_TERMINAL_ID;
+      if (runtime !== undefined) process.env.AGENTS_RUNTIME = runtime;
+    }
   });
 });
