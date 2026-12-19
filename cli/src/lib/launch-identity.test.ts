@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
-import { currentAgentSession, launchIdentityEnv, launchOrigin, type ProcessProbe } from './launch-identity.js';
+import { currentAgentSession, launchIdentityEnv, launchOrigin, parseProcessTable, type ProcessProbe } from './launch-identity.js';
 
 describe('launchOrigin — only a run a person started in a tab records that tab', () => {
   it('records the tab for a run launched directly from an editor tab', () => {
@@ -55,6 +55,27 @@ describe('currentAgentSession — the innermost harness names the session', () =
   it('a plain OpenCode shell resolves to its OpenCode session, since one server hosts many', () => {
     const env = { AGENT_SESSION_ID: 'oc-launch', AGENTS_AGENT_NAME: 'opencode', OPENCODE_SESSION_ID: OPENCODE };
     expect(currentAgentSession(env)).toEqual({ sessionId: OPENCODE, agent: 'opencode', harness: 'opencode', source: 'harness' });
+  });
+
+  it('when the parent walk finds no harness, the innermost tool shell still names a session: OpenCode first, in table order', () => {
+    const env = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: INNER_CLAUDE, CLAUDE_PID: '700', OPENCODE_SESSION_ID: OPENCODE, CODEX_THREAD_ID: 'thread-1' };
+    expect(currentAgentSession(env, table({ 900: [1, 'node'] }))).toMatchObject({ sessionId: OPENCODE, agent: 'opencode' });
+    expect(currentAgentSession(env, { startPid: 900, readProcess: () => undefined })).toMatchObject({ sessionId: OPENCODE });
+    const noOpenCode = { CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: INNER_CLAUDE, CODEX_THREAD_ID: 'thread-1' };
+    expect(currentAgentSession(noOpenCode, table({ 900: [1, 'node'] }))).toMatchObject({ sessionId: INNER_CLAUDE, agent: 'claude' });
+  });
+
+  it('reads a macOS ps snapshot whose comm is a full path with spaces', () => {
+    const ps = [
+      '    1     0 /sbin/launchd',
+      '53114     1 /Users/u/Library/Application Support/OpenCode Beta/bin/opencode.exe',
+      '  850 53114 /bin/zsh',
+      '  900   850 /Users/u/.bun/bin/bun',
+    ].join('\n');
+    const processes = parseProcessTable(ps);
+    expect(processes.get(53114)).toEqual({ ppid: 1, comm: '/Users/u/Library/Application Support/OpenCode Beta/bin/opencode.exe' });
+    const env = { AGENT_SESSION_ID: CLAUDE_LAUNCH, AGENTS_AGENT_NAME: 'claude', CLAUDE_CODE_SESSION_ID: CLAUDE_LIVE, CLAUDE_PID: '51436', OPENCODE_SESSION_ID: OPENCODE };
+    expect(currentAgentSession(env, { startPid: 900, readProcess: (pid) => processes.get(pid) })).toMatchObject({ sessionId: OPENCODE, agent: 'opencode' });
   });
 
   it.skipIf(process.platform === 'win32')('reads the real process tree: the nearer of two harness processes wins', () => {
