@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.110
+
+- **Every reader of "which agent session am I in" now agrees, and the innermost agent wins.** Feed posts, event provenance, a nested `agents run`'s parent session, `agents teams` lineage, the event-log caller and the browser and computer contexts all read one resolver. Inside an OpenCode shell whose server inherited a Claude launch they all name the OpenCode session (before, events and nested runs still named the Claude one), and a Claude started by hand inside an OpenCode shell names its own session rather than OpenCode's. When two agents' session variables are both set, the nearer agent process in the parent chain decides. `agents run` now also clears `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID` and `CODEX_THREAD_ID` from the agent it starts, as it already did `OPENCODE_SESSION_ID`. Source: `cli/src/lib/launch-identity.ts`.
+
+- **An OpenCode background subagent no longer shows done the moment it starts.** sessions-cli 0.8.17 keeps a background `subagent` call open until its child's report arrives, then closes it as succeeded, failed or cancelled at the report's time. Its timeline version change refolds every cached session timeline once. Source: `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.17).
+
 ## 1.23.109
 
 - **OpenCode cards show their steps.** OpenCode keeps every session in one shared `opencode.db`, and the timeline pass measured that whole file (365 MiB on one machine) against its 16 MiB per-transcript limit, so every OpenCode session read as unavailable with no steps. A session inside a shared database now folds from its own rows and costs a fixed 4 MiB of the pass's byte budget, so at most two fold per pass. A session skipped by the once-a-minute refold limit no longer uses up one of the pass's eight session slots. Source: `cli/src/lib/session/timeline-pass.ts`.
