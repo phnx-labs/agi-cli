@@ -65,7 +65,6 @@ export function resolvePostIdentity(
   const listEntries = input.listEntries ?? listPidSessionEntries;
   const getParent = input.getParentPid ?? parentPidOf;
 
-  // OpenCode sets OPENCODE_SESSION_ID on each shell call; its shared server can carry another session's AGENT_SESSION_ID.
   const openCodeSession = input.sessionId ? undefined : firstValidId([env.OPENCODE_SESSION_ID]);
   const envSession = firstValidId([
     input.sessionId,

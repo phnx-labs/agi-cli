@@ -2015,7 +2015,6 @@ export function dedupeByMachineSession(sessions: ActiveSession[], answered: read
     }
     if (out[at].offloadedFrom && !s.offloadedFrom) out[at] = s;
   }
-  // A sessionless --device shim goes only once its owner reported that launch, so a slow or failed start still shows.
   const ownedLaunches = new Set(out.filter(s => s.launchId && !s.offloadedFrom && s.machine).map(s => `${normalizeHost(s.machine!)}:${s.launchId}`));
   return out.filter(s => !(s.offloadedFrom && s.context !== 'teams' && s.machine && heard.has(normalizeHost(s.machine))
     && (s.sessionId || (s.launchId && ownedLaunches.has(`${normalizeHost(s.machine)}:${s.launchId}`)))));

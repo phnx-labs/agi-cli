@@ -91,7 +91,6 @@ export function registerInteractiveHostSession(ctx: InteractiveHostSessionContex
   }
 }
 
-// A `--device` tab shows a session another machine runs, so it must never bind a local transcript.
 export function recordRelayedLaunch(ctx: { host: string; agent: string; cwd: string; sessionId?: string; launchId?: string }): void {
   const actor = resolveActor();
   writePidSessionEntry({
