@@ -2,7 +2,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { getUserAgentsDir } from '../state.js';
-import { indexArtifactSidecars, mergeArtifacts, parseClaudeContent, sanitizeEvents } from '@phnx-labs/sessions-cli/reader';
+import { indexArtifactSidecars, mergeArtifacts, parseClaudeContent, sanitizeEvents, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
+import Database from '../sqlite.js';
 import type { SessionEvent, SessionSubagent } from '@phnx-labs/sessions-cli/reader';
 import type { ActiveSession, WatchSubagent } from './active.js';
 
@@ -188,6 +189,8 @@ export function readSessionSubagents(
   nowMs = Date.now(),
   failedIds?: ReadonlySet<string>,
 ): WatchSubagent[] | undefined {
+  const { container: dbPath, fragment } = splitSessionFilePath(sessionFile);
+  if (fragment !== undefined) return readOpenCodeSubagents(dbPath, fragment, parentLive, nowMs, failedIds);
   const files = claudeSubagentFiles(sessionFile);
   if (!files) return undefined;
   const rows: WatchSubagent[] = [];
@@ -256,6 +259,65 @@ export function readSessionSubagents(
     } catch {  }
   }
   return rows.sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0) || a.id.localeCompare(b.id)).slice(0, 30);
+}
+
+type OpenCodeChild = Record<string, unknown> & { id: string };
+
+const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
+
+// OpenCode runs each subagent as a child session (`parent_id`) in the same database as its parent.
+function readOpenCodeSubagents(
+  dbPath: string,
+  parentId: string,
+  parentLive: boolean,
+  nowMs: number,
+  failedIds?: ReadonlySet<string>,
+): WatchSubagent[] | undefined {
+  let db: InstanceType<typeof Database> | undefined;
+  try {
+    db = new Database(dbPath, { readOnly: true });
+    const tables = new Set((db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map(t => t.name));
+    const v2 = tables.has('session_v2')
+      ? db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM session_part p WHERE p.session_id = s.id AND p.type = 'tool') AS tool_count,
+          (SELECT json_extract(m.data, '$.text') FROM session_message m WHERE m.session_id = s.id AND m.type = 'user' AND json_valid(m.data) ORDER BY m.seq LIMIT 1) AS prompt,
+          (SELECT json_extract(p.data, '$.text') FROM session_part p WHERE p.session_id = s.id AND p.type = 'text' AND json_valid(p.data) ORDER BY p.time_created DESC LIMIT 1) AS result
+        FROM session_v2 s WHERE s.parent_id = ?`).all(parentId) as OpenCodeChild[]
+      : [];
+    const seen = new Set(v2.map(c => c.id));
+    const v1 = tables.has('session') && tables.has('part')
+      ? (db.prepare(`SELECT s.*, (SELECT COUNT(*) FROM part p WHERE p.session_id = s.id AND json_valid(p.data) AND json_extract(p.data, '$.type') = 'tool') AS tool_count
+        FROM session s WHERE s.parent_id = ?`).all(parentId) as OpenCodeChild[]).filter(c => !seen.has(c.id))
+      : [];
+    const rows = [...v2, ...v1].map((child): WatchSubagent => {
+      const busy = num(child.time_busy);
+      const created = num(child.time_created);
+      const updated = num(child.time_updated) ?? created ?? 0;
+      const working = busy !== undefined ? busy > (num(child.time_idle) ?? 0) : nowMs - updated < 120_000;
+      const status: WatchSubagent['status'] = failedIds?.has(child.id) ? 'failed' : parentLive && working ? 'running' : 'done';
+      let model: string | undefined;
+      try { model = str(JSON.parse(String(child.model)).id); } catch { model = undefined; }
+      const prompt = str(child.prompt)?.replace(/^You are a subagent spawned by another session\.\s*/, '').replace(/\s+/g, ' ').trim();
+      const result = str(child.result)?.replace(/\s+/g, ' ').trim();
+      return {
+        id: child.id,
+        agentType: str(child.agent) ?? '',
+        description: str(child.title) ?? '',
+        status,
+        ...(created !== undefined ? { startedAtMs: created, endedAtMs: updated } : {}),
+        toolCount: num(child.tool_count) ?? 0,
+        ...(result ? { resultExcerpt: result.slice(0, 200) } : {}),
+        ...(model ? { model } : {}),
+        ...(prompt ? { prompt: prompt.slice(0, SUBAGENT_PROMPT_MAX_CHARS) } : {}),
+        transcriptPath: `${dbPath}#${child.id}`,
+      };
+    });
+    return rows.sort((a, b) => (a.startedAtMs ?? 0) - (b.startedAtMs ?? 0) || a.id.localeCompare(b.id)).slice(0, 30);
+  } catch {
+    return undefined;
+  } finally {
+    try { db?.close(); } catch {  }
+  }
 }
 
 const IMAGE_EXTENSIONS: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
@@ -351,7 +413,7 @@ export function enrichGlanceFiles(rows: ActiveSession[], nowMs = Date.now()): vo
     if (!row.artifacts.length) delete row.artifacts;
     const plan = row.artifacts?.find(artifact => artifact.bucket === 'plans')?.path;
     if (plan) row.planFile = plan;
-    if (row.kind === 'claude' && row.sessionFile) {
+    if ((row.kind === 'claude' || row.kind === 'opencode') && row.sessionFile) {
       const failed = new Set(row.subagents?.filter(agent => agent.status === 'failed').map(agent => agent.id));
       const subagents = readSessionSubagents(row.sessionFile, row.pidAlive === true, [], nowMs, failed);
       if (!subagents?.length) continue;

@@ -358,6 +358,7 @@ export function buildExecEnv(options: ExecOptions): NodeJS.ProcessEnv {
 
   delete result.AGENT_SESSION_ID;
   delete result.AGENTS_SESSION_ID;
+  delete result.OPENCODE_SESSION_ID;
   delete result.AGENTS_MAILBOX_DIR;
   delete result.AGENT_TERMINAL_ID;
   delete result[PEER_HOP_ENV];

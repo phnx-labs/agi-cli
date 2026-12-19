@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { relayedTo } from './active.js';
+import { dedupeByMachineSession, relayedTo } from './active.js';
 import { SessionProjection } from './projection.js';
 import { toSessionWatchRow, type SessionWatchEnvelope, type SessionWatchRow } from './remote/watch.js';
 
@@ -46,5 +46,27 @@ describe('a tab that relays its session to the owner device', () => {
     expect(s2).toHaveLength(1);
     expect(s2[0]).toMatchObject({ machine: 'yosemite-m6', status: 'idle' });
     expect(s2[0].observerTerminals?.map((o) => o.device)).toEqual(['zion']);
+  });
+  it('a --device tab with no session id of its own folds into the owner row that shares its launch id', () => {
+    const projection = new SessionProjection();
+    const owner = toSessionWatchRow('yosemite-s1', { context: 'terminal', kind: 'opencode', sessionId: 'ses_remote', launchId: 'L1', status: 'running', machine: 'yosemite-s1', sessionFile: '/h/opencode.db#ses_remote' });
+    const tab = toSessionWatchRow('zion', { context: 'terminal', kind: 'opencode', launchId: 'L1', status: 'unknown', terminalId: 'oc-1', ...relayedTo({ machine: 'yosemite-s1' }, 'zion') });
+    projection.apply(reset('yosemite-s1', [owner]));
+    const out = projection.apply(reset('zion', [tab]));
+    const rows = new Map<string, SessionWatchRow>();
+    for (const e of out) {
+      if (e.type === 'reset') for (const r of e.rows) rows.set(r.rowKey, r);
+      if (e.type === 'upsert') rows.set(e.rowKey, e.row);
+      if (e.type === 'remove') rows.delete(e.rowKey);
+    }
+    expect([...rows.values()]).toEqual([expect.objectContaining({ sessionId: 'ses_remote', machine: 'yosemite-s1',
+      observerTerminals: [expect.objectContaining({ device: 'zion', terminalId: 'oc-1' })] })]);
+  });
+
+  it('agents ps drops a sessionless --device shim once its owner answered', () => {
+    const shim = { context: 'terminal' as const, kind: 'opencode', launchId: 'L1', terminalId: 'oc-1', ...relayedTo({ machine: 'yosemite-s1' }, 'zion') };
+    const owner = { context: 'terminal' as const, kind: 'opencode', sessionId: 'ses_remote', launchId: 'L1', machine: 'yosemite-s1' };
+    expect(dedupeByMachineSession([shim, owner], ['yosemite-s1'])).toEqual([owner]);
+    expect(dedupeByMachineSession([shim], [])).toEqual([shim]);
   });
 });

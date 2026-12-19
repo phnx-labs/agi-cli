@@ -11,6 +11,9 @@ import { localLogPath, updateTask, type HostTask } from './tasks.js';
 import { parseSessionIdMarker } from './session-marker.js';
 import { deriveShortId } from '../text/short-id.js';
 import { normalizeHost } from '../machine-id.js';
+import { writePidSessionEntry } from '../session/pid-registry.js';
+import { launchIdentityEnv, launchOrigin } from '../launch-identity.js';
+import { resolveActor } from '../actor.js';
 
 interface HostSessionContext {
   cwd: string;
@@ -86,6 +89,24 @@ export function registerInteractiveHostSession(ctx: InteractiveHostSessionContex
     );
   } catch {
   }
+}
+
+// A `--device` tab shows a session another machine runs, so it must never bind a local transcript.
+export function recordRelayedLaunch(ctx: { host: string; agent: string; cwd: string; sessionId?: string; launchId?: string }): void {
+  const actor = resolveActor();
+  writePidSessionEntry({
+    pid: process.pid,
+    agent: ctx.agent,
+    sessionId: ctx.sessionId,
+    cwd: ctx.cwd,
+    actor: actor.id,
+    initiatedBy: actor.kind,
+    launchId: ctx.launchId,
+    terminalId: launchIdentityEnv().AGENT_TERMINAL_ID,
+    originTerminal: launchOrigin(),
+    machine: normalizeHost(ctx.host),
+    startedAtMs: Date.now(),
+  });
 }
 
 interface RemoteAttach {
