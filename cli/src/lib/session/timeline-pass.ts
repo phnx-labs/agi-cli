@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import type { ActiveSession } from './active.js';
 import { readSessionTimelineEntry, sessionSourceStamp, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
-import { parseClaudeContent, parseCodexItemsContent, parseSession } from '@phnx-labs/sessions-cli/reader';
+import { parseClaudeContent, parseCodexItemsContent, parseSession, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { toolEvidenceSourcePath } from './tool-store.js';
 import type { SessionAgentId, SessionEvent } from '@phnx-labs/sessions-cli/reader';
 import {
@@ -271,7 +271,8 @@ function foldSessionTimeline(
     }
   } else {
     if (prior && nowMs - prior.computedAt < TIMELINE_PASS_NON_RESUMABLE_MIN_INTERVAL_MS) return undefined;
-    if (fileSize > TIMELINE_PASS_MAX_WHOLE_FILE_BYTES) {
+    const sharedStore = splitSessionFilePath(filePath).fragment !== undefined;
+    if (!sharedStore && fileSize > TIMELINE_PASS_MAX_WHOLE_FILE_BYTES) {
       return {
         entry: {
           timeline: unavailableTimeline(
@@ -283,7 +284,7 @@ function foldSessionTimeline(
       };
     }
     const wholeFileAllowance = Math.min(byteBudget, TIMELINE_PASS_MAX_WHOLE_FILE_BYTES);
-    if (fileSize > wholeFileAllowance) {
+    if (!sharedStore && fileSize > wholeFileAllowance) {
       return {
         entry: {
           timeline: {
@@ -300,7 +301,7 @@ function foldSessionTimeline(
     state = emptyTimelineState();
     events = parseTimelineEvents(filePath, agent);
     offset = fileSize;
-    bytesRead = fileSize;
+    bytesRead = sharedStore ? 0 : fileSize;
   }
 
   if (agent === 'claude' && session.sessionId) materializeInlineImages(events, session.sessionId);
