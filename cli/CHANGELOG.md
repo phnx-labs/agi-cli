@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.23.108
+
+- **A tab that ran `agents run opencode --device <box>` no longer shows this machine's newest OpenCode session.** The `--device` launch now records the device it runs on, so the tab folds into that device's session instead of guessing a local transcript from the folder, and `agents ps` drops the leftover row once the device answers. Source: `cli/src/lib/hosts/session-index.ts`, `cli/src/lib/session/active.ts`.
+- **OpenCode subagents show on the session card.** The child sessions OpenCode links to a session (`parent_id`) are listed with their state, title, start time, tool count, prompt and last reply, the same shape Claude subagents have. Source: `cli/src/lib/session/glance-files.ts`.
+- **`agents feed post` from inside OpenCode finds its session.** It reads `OPENCODE_SESSION_ID`, which OpenCode sets on every shell call, ahead of an `AGENT_SESSION_ID` its shared server may have inherited from another agent; agents started by `agents run` no longer inherit `OPENCODE_SESSION_ID`. Source: `cli/src/lib/feed-post.ts`, `cli/src/lib/exec.ts`.
+
 ## 1.23.107
 
 - **Remove the session-models client added in 1.23.106.** The `summarizer.sessionModelsUrl` setting, the local title, recap and outcome labels, and the `outcome` field on session rows are gone; agents-cli is back to its 1.23.105 summarizer and titler. Anyone who set `summarizer.sessionModelsUrl` should unset it. Source: `cli/src/lib/summarizer/`, `cli/src/lib/session/title.ts`.
