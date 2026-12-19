@@ -4,11 +4,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import Database from '../sqlite.js';
-import { clearActiveScanCachesForTest, listUnattributedActive, processStartMs, sessionFileTimes } from './active.js';
+import { clearActiveScanCachesForTest, listTerminalsActive, listUnattributedActive, processStartMs, sessionFileTimes } from './active.js';
 import { getSessionById, upsertSessionsBatch } from './db.js';
 import { scanSessionsIncremental } from './discover.js';
 import { runTimelinePassSync } from './timeline-pass.js';
-import { getHistoryDir } from '../state.js';
+import { getHistoryDir, getTerminalsDir } from '../state.js';
+import { writePidSessionEntry } from './pid-registry.js';
+import { machineId } from '../machine-id.js';
 
 const FIXTURE = path.join(import.meta.dirname, 'testdata', 'opencode-live', 'opencode.db');
 const FIXTURE_SESSION = 'ses_d974f486effegUSfAAzur9DMN8';
@@ -169,5 +171,33 @@ describe('OpenCode live session binding', () => {
     const rows = await listUnattributedActive(new Set());
     expect(child.exitCode).toBeNull();
     expect(rows.find(r => r.pid === child.pid)).toBeUndefined();
+  });
+  posixOnly('a tab whose agents run went to another device binds no session in this cwd', async () => {
+    const cwd = tmpDir();
+    const tab = spawn('sh', ['-c', 'sleep 600 & echo $!; wait'], { cwd, stdio: ['pipe', 'pipe', 'ignore'] });
+    children.push(tab);
+    const relay = await new Promise<number>(resolve => tab.stdout!.once('data', d => resolve(Number(String(d).trim()))));
+    const registry = path.join(getTerminalsDir(), 'live-terminals.json');
+    fs.mkdirSync(path.dirname(registry), { recursive: true });
+    fs.writeFileSync(registry, JSON.stringify({ window: { at: new Date().toISOString(), entries: [
+      { pid: tab.pid, kind: 'opencode', cwd, terminalId: 'oc-1', startedAtMs: Date.now() },
+    ] } }));
+    writeLiveSession(cwd, Date.now() + 1000);
+    await scanSessionsIncremental();
+    try {
+      clearActiveScanCachesForTest();
+      expect((await listTerminalsActive())[0]?.sessionId, 'the unrecorded tab binds the local session by cwd').toBe(LIVE_SESSION);
+
+      writePidSessionEntry({ pid: relay, agent: 'opencode', cwd, launchId: 'launch-remote', terminalId: 'oc-1', machine: 'yosemite-s1', startedAtMs: Date.now() });
+      clearActiveScanCachesForTest();
+      const [row] = await listTerminalsActive();
+      expect(row).toMatchObject({ kind: 'opencode', pid: tab.pid, launchId: 'launch-remote', terminalId: 'oc-1',
+        machine: 'yosemite-s1', offloadedFrom: machineId() });
+      expect(row.sessionId).toBeUndefined();
+      expect(row.sessionFile).toBeUndefined();
+    } finally {
+      fs.rmSync(registry, { force: true });
+      process.kill(relay, 'SIGKILL');
+    }
   });
 });

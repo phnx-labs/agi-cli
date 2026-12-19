@@ -65,8 +65,11 @@ export function resolvePostIdentity(
   const listEntries = input.listEntries ?? listPidSessionEntries;
   const getParent = input.getParentPid ?? parentPidOf;
 
+  // OpenCode sets OPENCODE_SESSION_ID on each shell call; its shared server can carry another session's AGENT_SESSION_ID.
+  const openCodeSession = input.sessionId ? undefined : firstValidId([env.OPENCODE_SESSION_ID]);
   const envSession = firstValidId([
     input.sessionId,
+    openCodeSession,
     env.AGENT_SESSION_ID,
     env.AGENTS_SESSION_ID,
     mailboxIdFromEnv(env),
@@ -94,7 +97,7 @@ export function resolvePostIdentity(
   const sessionId = envSession ?? registry?.sessionId ?? activity?.sessionId;
   if (!sessionId || !isValidMailboxId(sessionId)) return undefined;
 
-  const mailboxFromEnv = mailboxIdFromEnv(env);
+  const mailboxFromEnv = openCodeSession ? undefined : mailboxIdFromEnv(env);
   const mailboxId = mailboxFromEnv && isValidMailboxId(mailboxFromEnv)
     ? mailboxFromEnv
     : sessionId;
@@ -104,7 +107,8 @@ export function resolvePostIdentity(
     mailboxId,
     host: activity?.host ?? machineIdFromEnv(env),
     runtime: env.AGENTS_RUNTIME?.trim() || activity?.runtime || 'headless',
-    agent: env.AGENTS_AGENT_NAME?.trim()
+    agent: (openCodeSession && 'opencode')
+      || env.AGENTS_AGENT_NAME?.trim()
       || registry?.agent
       || activity?.agent
       || detectAgentKind(env),
@@ -315,7 +319,7 @@ export function postFeedStatus(input: FeedPostInput): FeedPostResult {
   if (!identity) {
     throw new Error(
       'No session id. Run from an agents-cli session '
-      + '(AGENT_SESSION_ID / AGENTS_MAILBOX_DIR / pid registry), or pass --session <id>.',
+      + '(OPENCODE_SESSION_ID / AGENT_SESSION_ID / AGENTS_MAILBOX_DIR / pid registry), or pass --session <id>.',
     );
   }
 

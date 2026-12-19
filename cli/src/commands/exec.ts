@@ -1490,7 +1490,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         const hostName = hostGiven[0];
         const { resolveHostRunTarget, resolveHostSessionId, dispatchPromptToHost, HostResolutionError } = await import('../lib/hosts/run-target.js');
         const { runInteractiveOnHost } = await import('../lib/hosts/dispatch.js');
-        const { registerInteractiveHostSession } = await import('../lib/hosts/session-index.js');
+        const { registerInteractiveHostSession, recordRelayedLaunch } = await import('../lib/hosts/session-index.js');
         const { RUN_OPTION_REJECT_MESSAGES } = await import('../lib/hosts/remote-cmd.js');
         const { normalizeRunStrategy, RUN_STRATEGIES } = await import('../lib/accounting/rotate.js');
 
@@ -1580,6 +1580,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 name: options.name,
               });
             }
+            recordRelayedLaunch({ host: host.name, agent: runAgent, cwd: process.cwd(), sessionId: hostSessionId ?? resolvedResumeSource?.id ?? resumeId, launchId: correlationLaunchId });
             const isRaw = options.raw || options.tmux === false || options.disableTmux === true;
             const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, markRemoteAttachReconnecting } = await import('../lib/hosts/session-index.js');
             let attachedId = hostSessionId ?? resolvedResumeSource?.id ?? resumeId;

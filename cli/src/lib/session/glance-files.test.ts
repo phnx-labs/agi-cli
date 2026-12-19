@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { claudeSubagentFiles, materializeInlineImages, readSessionSubagents, resolvedSubAgentCount, SUBAGENT_PROMPT_MAX_CHARS } from './glance-files.js';
 import type { SessionEvent } from '@phnx-labs/sessions-cli/reader';
+import Database from '../sqlite.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'glance-files-'));
 
@@ -196,6 +197,38 @@ describe('subagent model and prompt', () => {
     const empty = rows.find(r => r.id === 'agent-empty')!;
     expect(empty).not.toHaveProperty('prompt');
     expect(empty).not.toHaveProperty('model');
+  });
+});
+
+describe('OpenCode subagents', () => {
+  function openCodeDb(): string {
+    const dbPath = path.join(tmp, 'opencode.db');
+    const db = new Database(dbPath);
+    db.exec(fs.readFileSync(path.join(import.meta.dirname, 'testdata', 'opencode-v2-subagents.sql'), 'utf8'));
+    db.close();
+    return dbPath;
+  }
+
+  it('lists the child sessions OpenCode linked by parent_id, with their state, title and age', () => {
+    const dbPath = openCodeDb();
+    const rows = readSessionSubagents(`${dbPath}#ses_parent0000000000000000001`, true, [], 1797709600000);
+    expect(rows).toEqual([
+      {
+        id: 'ses_child00000000000000000001', agentType: 'general', description: 'Review the launch plan', status: 'done',
+        startedAtMs: 1797701000000, endedAtMs: 1797705000000, toolCount: 2, model: 'gemini-4-neon',
+        prompt: 'Review the launch plan and return a verdict.', resultExcerpt: '### Verdict: `pass` All citations check out.',
+        transcriptPath: `${dbPath}#ses_child00000000000000000001`,
+      },
+      expect.objectContaining({ id: 'ses_child00000000000000000002', description: 'Fix the citations', status: 'running', toolCount: 0, prompt: 'Fix the four citations.' }),
+    ]);
+  });
+
+  it('settles every child once the parent is gone, and keeps a failure the caller already saw', () => {
+    const dbPath = openCodeDb();
+    const file = `${dbPath}#ses_parent0000000000000000001`;
+    expect(readSessionSubagents(file, false, [], 1797709600000)?.map(r => r.status)).toEqual(['done', 'done']);
+    expect(readSessionSubagents(file, true, [], 1797709600000, new Set(['ses_child00000000000000000002']))?.map(r => r.status)).toEqual(['done', 'failed']);
+    expect(readSessionSubagents(`${dbPath}#ses_child00000000000000000001`, true)).toEqual([]);
   });
 });
 

@@ -1016,12 +1016,14 @@ export async function listTerminalsActive(): Promise<ActiveSession[]> {
     const directEntry = readPidSessionEntry(t.pid, procByPid.get(t.pid)?.startTime);
     const candidate = directEntry?.sessionId ? directEntry
       : (!t.pidDead ? terminalDescendantEntry(t.pid, procByPid, children) : undefined) ?? directEntry;
-    const pidEntry = candidate && (!isSessionTrackedAgent(t.kind) || candidate.agent === t.kind) ? candidate : undefined;
+    const relayed = relayedTo(candidate, self);
+    const pidEntry = candidate && (relayed.machine || !isSessionTrackedAgent(t.kind) || candidate.agent === t.kind) ? candidate : undefined;
     const resolvedId = pidEntry?.sessionId ?? t.sessionId;
     const cwd = pidEntry?.cwd ?? t.cwd ?? undefined;
     const sessionKind = pidEntry?.agent ?? t.kind;
     if (!resolvedId && !isSessionTrackedAgent(sessionKind)) return [];
-    const sessionFile = resolvedId
+    const sessionFile = relayed.machine ? undefined
+      : resolvedId
       ? findSessionFileForKind(sessionKind, cwd, resolvedId)
       : bindsLiveSessionByCwd(sessionKind)
         ? findSessionFileForKind(sessionKind, cwd, undefined, pidEntry?.startedAtMs ?? t.startedAtMs ?? Date.now())
@@ -1052,7 +1054,7 @@ export async function listTerminalsActive(): Promise<ActiveSession[]> {
       workspaceDir: t.cwd ?? undefined,
       windowHeartbeatMs: t.windowHeartbeatMs,
       owner: resolveOwner(pidEntry?.actor, resolvedId),
-      ...relayedTo(pidEntry, self),
+      ...relayed,
     }, state, sessionFile, pidAlive)];
   });
 }
@@ -1190,12 +1192,12 @@ function terminalDescendantEntry(
       seen.add(child);
       const entry = readPidSessionEntry(child, processes.get(child)?.startTime);
       const agent = entry?.agent || processes.get(child)?.kind;
-      if (!entry || !agent || !isSessionTrackedAgent(agent)) {
+      if (!entry || !agent || (!entry.machine && !isSessionTrackedAgent(agent))) {
         next.push(...(children.get(child) ?? []));
         continue;
       }
       recordedAgent = true;
-      if (entry.sessionId && (!newest || entry.startedAtMs > newest.startedAtMs
+      if ((entry.sessionId || entry.machine) && (!newest || entry.startedAtMs > newest.startedAtMs
         || (entry.startedAtMs === newest.startedAtMs && entry.pid > newest.pid))) newest = { ...entry, agent };
     }
     if (recordedAgent) return newest;
@@ -2013,7 +2015,7 @@ export function dedupeByMachineSession(sessions: ActiveSession[], answered: read
     }
     if (out[at].offloadedFrom && !s.offloadedFrom) out[at] = s;
   }
-  return out.filter(s => !(s.sessionId && s.offloadedFrom && s.context !== 'teams' && s.machine && heard.has(normalizeHost(s.machine))));
+  return out.filter(s => !((s.sessionId || s.launchId) && s.offloadedFrom && s.context !== 'teams' && s.machine && heard.has(normalizeHost(s.machine))));
 }
 
 export function filterActiveSessionsByHostScope(

@@ -75,6 +75,22 @@ describe('resolvePostIdentity', () => {
     expect(id?.host).toBe('zion');
   });
 
+  it('an OpenCode shell call posts to its own session, not one its shared server inherited', () => {
+    const id = resolvePostIdentity({
+      env: {
+        OPENCODE_SESSION_ID: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka',
+        AGENT_SESSION_ID: '11111111-1111-4111-8111-111111111111',
+        AGENTS_MAILBOX_DIR: '/home/u/.agents/.history/mailbox/11111111-1111-4111-8111-111111111111',
+        AGENTS_AGENT_NAME: 'claude',
+      },
+      listEntries: () => [],
+      readEntry: () => undefined,
+      startPid: 1,
+    });
+    expect(id).toMatchObject({ sessionId: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka', mailboxId: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka', agent: 'opencode' });
+    expect(resolvePostIdentity({ sessionId: 'sess-explicit', env: { OPENCODE_SESSION_ID: 'ses_other', AGENTS_AGENT_NAME: 'claude' } })).toMatchObject({ sessionId: 'sess-explicit', agent: 'claude' });
+  });
+
   it('resolves session from AGENTS_MAILBOX_DIR basename', () => {
     const id = resolvePostIdentity({
       env: {

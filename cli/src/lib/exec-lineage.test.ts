@@ -57,4 +57,14 @@ describe('AGENTS_PARENT_SESSION_ID lineage', () => {
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual([CHILD, PARENT]);
   });
+  it('an agent started from an OpenCode shell call does not inherit that OpenCode session id', () => {
+    process.env.OPENCODE_SESSION_ID = 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka';
+    try {
+      const env = buildExecEnv({ agent: 'claude', cwd: process.cwd(), mode: 'auto', effort: 'auto', sessionId: CHILD });
+      expect(env.OPENCODE_SESSION_ID).toBeUndefined();
+      expect(env.AGENT_SESSION_ID).toBe(CHILD);
+    } finally {
+      delete process.env.OPENCODE_SESSION_ID;
+    }
+  });
 });

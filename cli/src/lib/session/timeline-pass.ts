@@ -316,7 +316,7 @@ function foldSessionTimeline(
   const files = projectSessionFiles(folded);
   const glance = projectGlance(folded.glance);
   if (offset < fileSize) delete glance.activityHistogram;
-  const subagents = agent === 'claude'
+  const subagents = agent === 'claude' || agent === 'opencode'
     ? readSessionSubagents(filePath, session.pidAlive === true, folded.glance.failedAgentCalls, nowMs)
     : undefined;
   return {
