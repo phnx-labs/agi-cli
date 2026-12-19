@@ -307,6 +307,11 @@ describeEventsIo('events', () => {
         .toEqual({ kind: 'claude-code', session: '12345678' });
     });
 
+    it('an OpenCode shell that inherited Claude Code\'s markers is the OpenCode caller', () => {
+      expect(detectCaller({ CLAUDECODE: '1', AGENT_SESSION_ID: '12345678-rest', AGENTS_AGENT_NAME: 'claude', AGENT_TERMINAL_ID: 'cl-1', OPENCODE_SESSION_ID: 'ses_abcdefgh' }, true))
+        .toEqual({ kind: 'opencode', session: 'ses_abcd' });
+    });
+
     it.each([
       ['CX-123', 'codex'],
       ['CR-123', 'cursor'],

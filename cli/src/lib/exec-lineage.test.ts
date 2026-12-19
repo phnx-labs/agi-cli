@@ -1,13 +1,24 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { spawnSync } from 'child_process';
 import { buildExecEnv } from './exec.js';
+import { HARNESS_SESSION_VARS } from './launch-identity.js';
+
+const HARNESS_KEYS = [...Object.values(HARNESS_SESSION_VARS).flat(), 'AGENTS_AGENT_NAME', 'CLAUDE_PID'];
 
 describe('AGENTS_PARENT_SESSION_ID lineage', () => {
   const savedParent = process.env.AGENTS_SESSION_ID;
   const savedAgentParent = process.env.AGENT_SESSION_ID;
   const savedLineageParent = process.env.AGENTS_PARENT_SESSION_ID;
   const savedRuntime = process.env.AGENTS_RUNTIME;
+  const savedHarness = Object.fromEntries(HARNESS_KEYS.map((key) => [key, process.env[key]]));
+  beforeEach(() => {
+    for (const key of HARNESS_KEYS) delete process.env[key];
+  });
   afterEach(() => {
+    for (const key of HARNESS_KEYS) {
+      if (savedHarness[key] === undefined) delete process.env[key];
+      else process.env[key] = savedHarness[key];
+    }
     if (savedParent === undefined) delete process.env.AGENTS_SESSION_ID;
     else process.env.AGENTS_SESSION_ID = savedParent;
     if (savedAgentParent === undefined) delete process.env.AGENT_SESSION_ID;
@@ -57,14 +68,16 @@ describe('AGENTS_PARENT_SESSION_ID lineage', () => {
     expect(r.status).toBe(0);
     expect(JSON.parse(r.stdout)).toEqual([CHILD, PARENT]);
   });
-  it('an agent started from an OpenCode shell call does not inherit that OpenCode session id', () => {
-    process.env.OPENCODE_SESSION_ID = 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka';
-    try {
-      const env = buildExecEnv({ agent: 'claude', cwd: process.cwd(), mode: 'auto', effort: 'auto', sessionId: CHILD });
-      expect(env.OPENCODE_SESSION_ID).toBeUndefined();
-      expect(env.AGENT_SESSION_ID).toBe(CHILD);
-    } finally {
-      delete process.env.OPENCODE_SESSION_ID;
-    }
+  it('an agent started from an OpenCode shell names that OpenCode session as its parent and inherits no harness session id', () => {
+    const OPENCODE = 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka';
+    process.env.AGENTS_RUNTIME = 'terminal';
+    process.env.AGENT_SESSION_ID = PARENT;
+    process.env.AGENTS_SESSION_ID = PARENT;
+    process.env.AGENTS_AGENT_NAME = 'claude';
+    process.env.OPENCODE_SESSION_ID = OPENCODE;
+    const env = buildExecEnv({ agent: 'claude', cwd: process.cwd(), mode: 'auto', effort: 'auto', sessionId: CHILD });
+    expect(env.AGENTS_PARENT_SESSION_ID).toBe(OPENCODE);
+    expect(env.AGENT_SESSION_ID).toBe(CHILD);
+    for (const key of Object.values(HARNESS_SESSION_VARS).flat()) expect(env[key]).toBeUndefined();
   });
 });

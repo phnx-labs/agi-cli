@@ -91,6 +91,22 @@ describe('resolvePostIdentity', () => {
     expect(resolvePostIdentity({ sessionId: 'sess-explicit', env: { OPENCODE_SESSION_ID: 'ses_other', AGENTS_AGENT_NAME: 'claude' } })).toMatchObject({ sessionId: 'sess-explicit', agent: 'claude' });
   });
 
+  it('an OpenCode shell whose server carries a live Claude session still posts as OpenCode, and Claude nested in it posts as Claude', () => {
+    const claude = { AGENT_SESSION_ID: '11111111-1111-4111-8111-111111111111', AGENTS_AGENT_NAME: 'claude', CLAUDECODE: '1', CLAUDE_CODE_SESSION_ID: '48bb74ac-9e86-4e89-822b-0b1cf7325e48', CLAUDE_PID: '700' };
+    const tree = (rows: Record<number, [number, string]>) => (pid: number) => (rows[pid] ? { ppid: rows[pid][0], comm: rows[pid][1] } : undefined);
+    const shared = { listEntries: () => [], readEntry: () => undefined, startPid: 900 };
+    expect(resolvePostIdentity({
+      ...shared,
+      env: { ...claude, OPENCODE_SESSION_ID: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka' },
+      readProcess: tree({ 900: [53114, 'zsh'], 53114: [1, 'opencode.exe'] }),
+    })).toMatchObject({ sessionId: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka', mailboxId: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka', agent: 'opencode' });
+    expect(resolvePostIdentity({
+      ...shared,
+      env: { ...claude, AGENTS_AGENT_NAME: 'opencode', OPENCODE_SESSION_ID: 'ses_d70b9c6c2ffe5M9XEcYB5ZSRka' },
+      readProcess: tree({ 900: [700, 'zsh'], 700: [650, 'claude'], 650: [53114, 'zsh'], 53114: [1, 'opencode.exe'] }),
+    })).toMatchObject({ sessionId: '48bb74ac-9e86-4e89-822b-0b1cf7325e48', agent: 'claude' });
+  });
+
   it('resolves session from AGENTS_MAILBOX_DIR basename', () => {
     const id = resolvePostIdentity({
       env: {
@@ -170,7 +186,7 @@ describe('resolvePostIdentity', () => {
     const id = resolvePostIdentity({
       env: {},
       startPid: 200,
-      getParentPid: (p) => parents.get(p),
+      readProcess: (p) => (parents.has(p) ? { ppid: parents.get(p) } : undefined),
       readEntry: (p) => entries.get(p),
       listEntries: () => [],
     });
@@ -183,7 +199,7 @@ describe('resolvePostIdentity', () => {
     expect(resolvePostIdentity({
       env: {},
       startPid: 1,
-      getParentPid: () => undefined,
+      readProcess: () => undefined,
       readEntry: () => undefined,
       listEntries: () => [],
     })).toBeUndefined();
@@ -270,7 +286,7 @@ describe('postFeedStatus', () => {
       activityRoot: tmpActivityDir(),
       env: {},
       startPid: 1,
-      getParentPid: () => undefined,
+      readProcess: () => undefined,
       readEntry: () => undefined,
       listEntries: () => [],
     })).toThrow(/No session id/i);

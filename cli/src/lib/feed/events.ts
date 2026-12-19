@@ -7,6 +7,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import { ensureLockTarget, withFileLock, withFileLockAsync } from '../fs-atomic.js';
 import { getUserAgentsDir } from '../state.js';
 import { stampProvenance, resetEventProvenanceForTest } from '../event-provenance.js';
+import { currentAgentSession } from '../launch-identity.js';
 import type { ActorKind } from '../actor.js';
 import { recordSample } from '../perf/spool.js';
 
@@ -554,8 +555,10 @@ export function detectCaller(
   env: NodeJS.ProcessEnv = process.env,
   stdoutIsTTY: boolean = Boolean(process.stdout.isTTY),
 ): CallerIdentity {
-  const session = env.AGENT_SESSION_ID?.slice(0, 8) || undefined;
-  if (env.CLAUDECODE === '1') return { kind: 'claude-code', ...(session ? { session } : {}) };
+  const current = currentAgentSession(env);
+  const session = current?.sessionId.slice(0, 8) || undefined;
+  const harness = current?.harness ?? (env.CLAUDECODE === '1' ? 'claude' : undefined);
+  if (harness) return { kind: harness === 'claude' ? 'claude-code' : harness, ...(session ? { session } : {}) };
 
   const terminalId = env.AGENT_TERMINAL_ID;
   if (terminalId) {

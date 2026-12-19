@@ -13,7 +13,7 @@ import { isTierToken, resolveTier } from './model-tiers.js';
 import { emit, emitStart, createTimer, redactPrompt, redactArgs, type EventPayload } from './feed/events.js';
 import { sanitizeProcessEnv } from './secrets-client.js';
 import { resolveActor, actorEnv } from './actor.js';
-import { launchIdentityEnv, launchOrigin, LAUNCH_IDENTITY_KEYS } from './launch-identity.js';
+import { HARNESS_SESSION_VARS, launchIdentityEnv, launchOrigin, LAUNCH_IDENTITY_KEYS } from './launch-identity.js';
 import { expandLocalHome } from './project-root.js';
 import { getShimsDir, getHistoryDir, getRuntimeStateDir } from './state.js';
 import { readCodexConfiguredModel } from './installations/shims.js';
@@ -358,7 +358,7 @@ export function buildExecEnv(options: ExecOptions): NodeJS.ProcessEnv {
 
   delete result.AGENT_SESSION_ID;
   delete result.AGENTS_SESSION_ID;
-  delete result.OPENCODE_SESSION_ID;
+  for (const key of Object.values(HARNESS_SESSION_VARS).flat()) delete result[key];
   delete result.AGENTS_MAILBOX_DIR;
   delete result.AGENT_TERMINAL_ID;
   delete result[PEER_HOP_ENV];
