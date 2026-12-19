@@ -245,8 +245,19 @@ describe('runTimelinePass — the daemon\'s incremental fold', () => {
     });
     expect(result).toMatchObject({ computed: 1, skipped: 0 });
     const stored = db.readSessionTimelineAny(id)!;
-    expect(stored.timeline.state).not.toBe('unavailable');
+    expect(stored.timeline.state).toBe('ready');
+    expect(stored.timeline.steps.length).toBeGreaterThan(0);
     expect(stored.subagents?.map(s => s.id)).toEqual(['ses_child00000000000000000001', 'ses_child00000000000000000002']);
+
+    const claude = row('after-throttled-opencode', CLAUDE_FIXTURE);
+    const next = pass.runTimelinePassSync({
+      sessions: [row(id, `${dbPath}#${id}`, 'opencode'), claude],
+      statFile: p => p.includes('#') ? { mtimeMs: 2, size: 401 * 1024 * 1024 } : fs.statSync(p),
+      budget: 1,
+      nowMs: 1797710000000 + 1000,
+    });
+    expect(next).toMatchObject({ computed: 1, reused: 1 });
+    expect(db.readSessionTimelineAny('after-throttled-opencode')).toBeTruthy();
   });
 
   it('is reader-gated: no watcher attached, no work', async () => {

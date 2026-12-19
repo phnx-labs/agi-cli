@@ -301,7 +301,7 @@ function foldSessionTimeline(
     state = emptyTimelineState();
     events = parseTimelineEvents(filePath, agent);
     offset = fileSize;
-    bytesRead = sharedStore ? 0 : fileSize;
+    bytesRead = sharedStore ? TIMELINE_PASS_MAX_BYTES_PER_SESSION : fileSize;
   }
 
   if (agent === 'claude' && session.sessionId) materializeInlineImages(events, session.sessionId);
@@ -395,6 +395,7 @@ export function runTimelinePassSync(
       continue;
     }
     if (!fold) {
+      budget++;
       result.reused++;
       continue;
     }
