@@ -1,4 +1,5 @@
 import { spawn, execSync, execFileSync, ChildProcess } from 'child_process';
+import { currentAgentSession } from '../launch-identity.js';
 import { getAgentsInvocation } from '../daemon/daemon.js';
 import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
@@ -1543,7 +1544,7 @@ export class AgentManager {
     const resolvedMode = resolveMode(mode, this.defaultMode);
 
     if (!parentSessionId) {
-      parentSessionId = process.env.AGENTS_SESSION_ID ?? null;
+      parentSessionId = currentAgentSession()?.sessionId ?? null;
     }
 
     const cleanAfter = await this.validateAddPreconditions(taskName, name, after);

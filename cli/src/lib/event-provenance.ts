@@ -1,6 +1,7 @@
 import * as os from 'os';
 import { resolveActor, type ActorKind } from './actor.js';
 import { machineId } from './machine-id.js';
+import { currentAgentSession } from './launch-identity.js';
 import { parseSshConnection } from './session/provenance.js';
 
 interface EventProvenance {
@@ -52,9 +53,9 @@ export function stampProvenance(env: NodeJS.ProcessEnv = process.env): EventProv
     ...cachedOrigin,
     machineId: (cachedDeviceId ??= machineId()),
   };
-  const sessionId = env.AGENT_SESSION_ID || env.AGENTS_SESSION_ID;
-  if (sessionId) provenance.sessionId = sessionId;
-  if (env.AGENTS_AGENT_NAME) provenance.agent = env.AGENTS_AGENT_NAME;
+  const session = currentAgentSession(env);
+  if (session) provenance.sessionId = session.sessionId;
+  if (session?.agent) provenance.agent = session.agent;
   if (env.AGENT_LAUNCH_ID) provenance.launchId = env.AGENT_LAUNCH_ID;
   if (env.AGENTS_PARENT_SESSION_ID) provenance.parentSessionId = env.AGENTS_PARENT_SESSION_ID;
   if (env.AGENTS_PARENT_LAUNCH_ID) provenance.parentLaunchId = env.AGENTS_PARENT_LAUNCH_ID;

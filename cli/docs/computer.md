@@ -37,7 +37,7 @@ unchanged. The object:
 | `version` | `1`. The engine matches on it; a later field must be optional so an older engine keeps working |
 | `permissions` | `{ allow: string[] }`: the bundle ids that `Computer(<bundle-id>)` rules grant. Omitted when `COMPUTER_HELPER_TCP` or `COMPUTER_HELPER_VNC` is set, since the allow list applies only to the local helper |
 | `peers` | `{ allow: string[] }`: the real paths of the executables the helper accepts a socket connection from (the `computer` binary, the runtime running agents-cli, and `/Applications/Rush.app` when installed) |
-| `session` | `actor`, `sessionId`, `launchId`: who is acting. `sessionId` comes from the harness's own session variable (`CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, …) |
+| `session` | `actor`, `sessionId`, `launchId`: who is acting. `sessionId` is the session feed posts and events name (`currentAgentSession` in `src/lib/launch-identity.ts`) |
 
 The transport, the remote helper's auth token, and the policy-file paths are not
 in the context. The engine provisions the remote helper, mints its token, opens

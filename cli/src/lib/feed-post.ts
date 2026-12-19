@@ -1,6 +1,5 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
 import {
   appendActivityEvent,
   readRecentActivity,
@@ -12,6 +11,7 @@ import { getHistoryDir } from './state.js';
 import type { FeedPostLevel } from './feed-broadcast.js';
 import { machineId } from './machine-id.js';
 import { isValidMailboxId } from './mailbox.js';
+import { currentAgentSession, readProcessInfo, type ProcessInfo } from './launch-identity.js';
 import {
   listPidSessionEntries,
   readLivePidSessionEntry as readPidSessionEntry,
@@ -34,7 +34,7 @@ interface FeedPostInput {
   cwd?: string;
   ts?: string;
   startPid?: number;
-  getParentPid?: (pid: number) => number | undefined;
+  readProcess?: (pid: number) => ProcessInfo | undefined;
   readEntry?: (pid: number) => PidSessionEntry | undefined;
   listEntries?: () => PidSessionEntry[];
 }
@@ -57,20 +57,19 @@ export interface PostIdentity {
 }
 
 export function resolvePostIdentity(
-  input: Pick<FeedPostInput, 'sessionId' | 'env' | 'cwd' | 'activityRoot' | 'startPid' | 'getParentPid' | 'readEntry' | 'listEntries'>,
+  input: Pick<FeedPostInput, 'sessionId' | 'env' | 'cwd' | 'activityRoot' | 'startPid' | 'readProcess' | 'readEntry' | 'listEntries'>,
 ): PostIdentity | undefined {
 
   const env = input.env ?? process.env;
   const readEntry = input.readEntry ?? readPidSessionEntry;
   const listEntries = input.listEntries ?? listPidSessionEntries;
-  const getParent = input.getParentPid ?? parentPidOf;
+  const readProcess = input.readProcess ?? readProcessInfo;
+  const startPid = input.startPid ?? (typeof process.ppid === 'number' ? process.ppid : undefined);
 
-  const openCodeSession = input.sessionId ? undefined : firstValidId([env.OPENCODE_SESSION_ID]);
+  const current = input.sessionId ? undefined : currentAgentSession(env, { startPid, readProcess });
   const envSession = firstValidId([
     input.sessionId,
-    openCodeSession,
-    env.AGENT_SESSION_ID,
-    env.AGENTS_SESSION_ID,
+    current?.sessionId,
     mailboxIdFromEnv(env),
   ]);
 
@@ -82,9 +81,8 @@ export function resolvePostIdentity(
   }
 
   if (!registry) {
-    const start = input.startPid ?? (typeof process.ppid === 'number' ? process.ppid : undefined);
-    if (start && start > 1) {
-      registry = walkPidRegistry(start, getParent, readEntry);
+    if (startPid && startPid > 1) {
+      registry = walkPidRegistry(startPid, (pid) => readProcess(pid)?.ppid, readEntry);
     }
   }
 
@@ -96,7 +94,7 @@ export function resolvePostIdentity(
   const sessionId = envSession ?? registry?.sessionId ?? activity?.sessionId;
   if (!sessionId || !isValidMailboxId(sessionId)) return undefined;
 
-  const mailboxFromEnv = openCodeSession ? undefined : mailboxIdFromEnv(env);
+  const mailboxFromEnv = current?.source === 'harness' ? undefined : mailboxIdFromEnv(env);
   const mailboxId = mailboxFromEnv && isValidMailboxId(mailboxFromEnv)
     ? mailboxFromEnv
     : sessionId;
@@ -106,7 +104,7 @@ export function resolvePostIdentity(
     mailboxId,
     host: activity?.host ?? machineIdFromEnv(env),
     runtime: env.AGENTS_RUNTIME?.trim() || activity?.runtime || 'headless',
-    agent: (openCodeSession && 'opencode')
+    agent: current?.agent
       || env.AGENTS_AGENT_NAME?.trim()
       || registry?.agent
       || activity?.agent
@@ -154,33 +152,6 @@ export function walkPidRegistry(
     pid = getParent(pid);
   }
   return firstHit;
-}
-
-function parentPidOf(pid: number): number | undefined {
-  if (!Number.isInteger(pid) || pid <= 1) return undefined;
-  if (process.platform === 'linux') {
-    try {
-      const status = fs.readFileSync(`/proc/${pid}/status`, 'utf8');
-      const m = status.match(/^PPid:\s*(\d+)/m);
-      if (m) {
-        const pp = Number(m[1]);
-        return Number.isInteger(pp) && pp > 0 ? pp : undefined;
-      }
-    } catch {
-    }
-  }
-  try {
-    const r = spawnSync('ps', ['-o', 'ppid=', '-p', String(pid)], {
-      encoding: 'utf8',
-      timeout: 1000,
-    });
-    if (r.status === 0) {
-      const pp = Number((r.stdout || '').trim());
-      return Number.isInteger(pp) && pp > 0 ? pp : undefined;
-    }
-  } catch {
-  }
-  return undefined;
 }
 
 const MEDIA_BY_EXT: Record<string, { kind: Attachment['kind']; mediaType: string }> = {
@@ -318,7 +289,7 @@ export function postFeedStatus(input: FeedPostInput): FeedPostResult {
   if (!identity) {
     throw new Error(
       'No session id. Run from an agents-cli session '
-      + '(OPENCODE_SESSION_ID / AGENT_SESSION_ID / AGENTS_MAILBOX_DIR / pid registry), or pass --session <id>.',
+      + '(the harness session variable / AGENT_SESSION_ID / AGENTS_MAILBOX_DIR / pid registry), or pass --session <id>.',
     );
   }
 

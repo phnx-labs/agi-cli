@@ -7,7 +7,8 @@ const ENV_KEYS = [
   'CLAUDE_SESSION_ID',
   'AGENTS_SESSION_ID',
   'AGENT_SESSION_ID',
-  'AGENTS_RUN_ID',
+  'OPENCODE_SESSION_ID',
+  'AGENTS_AGENT_NAME',
   'AGENT_LAUNCH_ID',
 ] as const;
 const saved = new Map<string, string | undefined>();
@@ -48,14 +49,18 @@ describe('buildComputerContext', () => {
     expect((await buildComputerContext()).permissions).toBeUndefined();
   });
 
-  it('names the acting session, preferring the harness-native id', async () => {
+  it('names the acting session the way feed posts and events do', async () => {
     for (const key of ENV_KEYS) setEnv(key, undefined);
     setEnv('AGENTS_SESSION_ID', 'agents-own');
+    setEnv('AGENTS_AGENT_NAME', 'claude');
     setEnv('CLAUDE_CODE_SESSION_ID', 'claude-native');
     setEnv('AGENT_LAUNCH_ID', 'launch-7');
     const context = await buildComputerContext();
-    expect(context.session.sessionId).toBe('claude-native');
+    expect(context.session.sessionId).toBe('agents-own');
     expect(context.session.launchId).toBe('launch-7');
     expect(typeof context.session.actor).toBe('string');
+    setEnv('CLAUDE_CODE_SESSION_ID', undefined);
+    setEnv('OPENCODE_SESSION_ID', 'ses_opencode');
+    expect((await buildComputerContext()).session.sessionId).toBe('ses_opencode');
   });
 });

@@ -32,6 +32,7 @@
  */
 
 import { resolveActor } from '../actor.js';
+import { currentAgentSession } from '../launch-identity.js';
 import { loadComputerAllowList, loadDefaultPeers } from './policy.js';
 
 interface ComputerSessionContext {
@@ -47,16 +48,6 @@ interface ComputerContext {
   session: ComputerSessionContext;
 }
 
-function agentSessionId(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.CODEX_THREAD_ID
-    || env.CLAUDE_CODE_SESSION_ID
-    || env.CLAUDE_SESSION_ID
-    || env.AGENTS_SESSION_ID
-    || env.AGENT_SESSION_ID
-    || env.AGENTS_RUN_ID
-    || undefined;
-}
-
 export async function buildComputerContext(opts: { computerBin?: string } = {}): Promise<ComputerContext> {
   return {
     version: 1,
@@ -64,7 +55,7 @@ export async function buildComputerContext(opts: { computerBin?: string } = {}):
       ? { permissions: { allow: loadComputerAllowList() } } : {}),
     peers: { allow: loadDefaultPeers({ computerBin: opts.computerBin }) },
     session: {
-      sessionId: agentSessionId(),
+      sessionId: currentAgentSession()?.sessionId,
       launchId: process.env.AGENT_LAUNCH_ID,
       actor: resolveActor().id,
     },

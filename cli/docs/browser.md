@@ -39,7 +39,7 @@ unchanged. The object:
 | Field | Meaning |
 |---|---|
 | `version` | `1`. The engine matches on it; a later field must be optional so an older engine keeps working |
-| `session` | `actor`, `sessionId`, `launchId`: who is acting. `sessionId` comes from the harness's own session variable (`CODEX_THREAD_ID`, `CLAUDE_CODE_SESSION_ID`, …) |
+| `session` | `actor`, `sessionId`, `launchId`: who is acting. `sessionId` is the session feed posts and events name (`currentAgentSession` in `src/lib/launch-identity.ts`) |
 | `remoteControl` | `{ allowed: boolean }`: whether this machine consents to being driven by a fleet peer, from `browser.remote-control` |
 
 `buildBrowserContext` can also carry a `target` (a resolved device), but none of

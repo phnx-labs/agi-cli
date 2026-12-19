@@ -1,5 +1,6 @@
 
 import { resolveActor } from '../actor.js';
+import { currentAgentSession } from '../launch-identity.js';
 import { resolveRemoteDevice } from '../ssh-tunnel.js';
 import { getConfigValue } from '../device-config.js';
 
@@ -23,16 +24,6 @@ interface BrowserContext {
   target?: BrowserTargetContext;
   session: BrowserSessionContext;
   remoteControl: { allowed: boolean };
-}
-
-function agentSessionId(env: NodeJS.ProcessEnv = process.env): string | undefined {
-  return env.CODEX_THREAD_ID
-    || env.CLAUDE_CODE_SESSION_ID
-    || env.CLAUDE_SESSION_ID
-    || env.AGENTS_SESSION_ID
-    || env.AGENT_SESSION_ID
-    || env.AGENTS_RUN_ID
-    || undefined;
 }
 
 export function remoteControlEnabled(): boolean {
@@ -62,7 +53,7 @@ export async function buildBrowserContext(opts: BuildContextOptions = {}): Promi
     version: 1,
     ...(target ? { target } : {}),
     session: {
-      sessionId: agentSessionId(),
+      sessionId: currentAgentSession()?.sessionId,
       launchId: process.env.AGENT_LAUNCH_ID,
       actor: resolveActor().id,
     },
