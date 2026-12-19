@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.109
+
+- **OpenCode cards show their steps.** OpenCode keeps every session in one shared `opencode.db`, and the timeline pass measured that whole file (365 MiB on one machine) against its 16 MiB per-transcript limit, so every OpenCode session read as unavailable with no steps. A session inside a shared database now folds from its own rows and costs a fixed 4 MiB of the pass's byte budget, so at most two fold per pass. A session skipped by the once-a-minute refold limit no longer uses up one of the pass's eight session slots. Source: `cli/src/lib/session/timeline-pass.ts`.
+
 ## 1.23.108
 
 - **A tab that ran `agents run opencode --device <box>` no longer shows this machine's newest OpenCode session.** The `--device` launch now records the device it runs on, so the tab folds into that device's session instead of guessing a local transcript from the folder, and `agents ps` drops the leftover row once the device answers. Source: `cli/src/lib/hosts/session-index.ts`, `cli/src/lib/session/active.ts`.
