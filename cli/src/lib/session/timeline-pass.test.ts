@@ -231,6 +231,24 @@ describe('runTimelinePass — the daemon\'s incremental fold', () => {
     expect(stored.timeline.reason).toContain('OpenClaw');
   });
 
+  it('folds an OpenCode session by its own rows, however large the shared opencode.db around it', async () => {
+    const { default: Database } = await import('../sqlite.js');
+    const dbPath = path.join(tmpHome, 'opencode.db');
+    const store = new Database(dbPath);
+    store.exec(fs.readFileSync(path.join(TESTDATA, 'opencode-v2-subagents.sql'), 'utf8'));
+    store.close();
+    const id = 'ses_parent0000000000000000001';
+    const result = pass.runTimelinePassSync({
+      sessions: [row(id, `${dbPath}#${id}`, 'opencode')],
+      statFile: () => ({ mtimeMs: 1, size: 400 * 1024 * 1024 }),
+      nowMs: 1797710000000,
+    });
+    expect(result).toMatchObject({ computed: 1, skipped: 0 });
+    const stored = db.readSessionTimelineAny(id)!;
+    expect(stored.timeline.state).not.toBe('unavailable');
+    expect(stored.subagents?.map(s => s.id)).toEqual(['ses_child00000000000000000001', 'ses_child00000000000000000002']);
+  });
+
   it('is reader-gated: no watcher attached, no work', async () => {
     const result = await pass.runTimelinePass({ nowMs: 0 });
     expect(result).toEqual({ computed: 0, reused: 0, skipped: 0 });
