@@ -1,0 +1,1 @@
+- **An OpenCode background subagent no longer shows done the moment it starts.** sessions-cli 0.8.17 keeps a background `subagent` call open until its child's report arrives, then closes it as succeeded, failed or cancelled at the report's time. Its timeline version change refolds every cached session timeline once. Source: `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.17).
