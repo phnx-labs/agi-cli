@@ -62,8 +62,9 @@ function nearestShell<T extends { harness: ShellHarness }>(shells: T[], env: Nod
     if (kind && shells.some((s) => s.harness === kind)) found = kind;
     pid = info?.ppid;
   }
-  if (memoKey) nearestShellMemo.set(memoKey, found ?? null);
-  return shells.find((s) => s.harness === found);
+  const nearest = shells.find((s) => s.harness === found) ?? shells[0];
+  if (memoKey) nearestShellMemo.set(memoKey, nearest.harness);
+  return nearest;
 }
 
 function harnessOfComm(comm: string | undefined): ShellHarness | undefined {
@@ -83,11 +84,19 @@ export function readProcessInfo(pid: number): ProcessInfo | undefined {
       return undefined;
     }
   }
-  const r = spawnSync('ps', ['-o', 'ppid=,comm=', '-p', String(pid)], { encoding: 'utf8', timeout: 1000 });
-  const m = r.status === 0 ? (r.stdout || '').trim().match(/^(\d+)\s+(.+)$/) : null;
-  if (!m) return undefined;
-  const ppid = Number(m[1]);
-  return { ppid: ppid > 0 ? ppid : undefined, comm: m[2] };
+  processTable ??= parseProcessTable(spawnSync('ps', ['-A', '-o', 'pid=,ppid=,comm='], { encoding: 'utf8', timeout: 2000 }).stdout ?? '');
+  return processTable.get(pid);
+}
+
+let processTable: Map<number, ProcessInfo> | undefined;
+
+export function parseProcessTable(psOutput: string): Map<number, ProcessInfo> {
+  const table = new Map<number, ProcessInfo>();
+  for (const line of psOutput.split('\n')) {
+    const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/);
+    if (m) table.set(Number(m[1]), { ppid: Number(m[2]) > 0 ? Number(m[2]) : undefined, comm: m[3] });
+  }
+  return table;
 }
 
 export function launchIdentityEnv(env: NodeJS.ProcessEnv = process.env, probe: ProcessProbe = {}): Record<string, string> {
