@@ -68,7 +68,6 @@ describe('a tab that relays its session to the owner device', () => {
     const owner = { context: 'terminal' as const, kind: 'opencode', sessionId: 'ses_remote', launchId: 'L1', machine: 'yosemite-s1' };
     expect(dedupeByMachineSession([shim, owner], ['yosemite-s1'])).toEqual([owner]);
     expect(dedupeByMachineSession([shim], [])).toEqual([shim]);
-    // The owner answered but has no row for this launch yet (slow or failed start): the tab stays.
     expect(dedupeByMachineSession([shim], ['yosemite-s1'])).toEqual([shim]);
   });
 });

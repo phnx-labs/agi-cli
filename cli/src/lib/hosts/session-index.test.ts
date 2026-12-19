@@ -240,7 +240,6 @@ describe('remote attach ledger: which remote sessions lost their tab (PHNX-4685)
 
 describe('recordRelayedLaunch', () => {
   it('registers this agents run process as a launch another machine runs, with its tab and launch ids', () => {
-    // A tab's own shell: not inside another agents run (this suite may run inside one).
     const runtime = process.env.AGENTS_RUNTIME;
     delete process.env.AGENTS_RUNTIME;
     process.env.AGENT_TERMINAL_ID = 'oc-test-1';

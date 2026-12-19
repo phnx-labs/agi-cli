@@ -266,7 +266,6 @@ type OpenCodeChild = Record<string, unknown> & { id: string };
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 
-// OpenCode runs each subagent as a child session (`parent_id`) in the same database as its parent.
 function readOpenCodeSubagents(
   dbPath: string,
   parentId: string,
