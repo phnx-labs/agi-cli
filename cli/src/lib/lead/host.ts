@@ -446,6 +446,16 @@ export class LeadHost {
     return this.roster.openAttention().find((a) => a.key === key);
   }
 
+  private projectAskLines(): string[] {
+    const mine = this.projectRoster();
+    const asks = this.roster.openAttention();
+    const own = asks.filter((a) => mine[a.sessionId]);
+    const elsewhere = asks.length - own.length;
+    const more = elsewhere ? [`${elsewhere} more in other projects; the attention tool lists them.`] : [];
+    if (own.length === 0) return [`No open asks in ${this.opts.project}.`, ...more];
+    return [`Open asks in ${this.opts.project} (${own.length}):`, ...own.map((a) => formatAttention(a, mine[a.sessionId])), ...more];
+  }
+
   private attentionReply(): { type: 'attention'; text: string } {
     if (!this.roster.ready) throw new Error('The live feed is not connected yet; try again in a few seconds.');
     const asks = this.roster.openAttention();
@@ -674,7 +684,7 @@ export class LeadHost {
       return [...(projectLines.length ? projectLines : ['No changes to this project\'s sessions.']), this.fleetSummary()];
     };
     const editor = context ? editorContextLines(context) : [];
-    const message = () => composeTurnMessage({ brief: briefText, delta: delta(), editor, text, voiceSecs: voice });
+    const message = () => composeTurnMessage({ brief: briefText, delta: delta(), asks: feedLive() ? this.projectAskLines() : [], editor, text, voiceSecs: voice });
     const sent = Date.now();
     let outcome: Awaited<ReturnType<LeadHost['exchange']>>;
     try {
