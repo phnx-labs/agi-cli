@@ -382,7 +382,6 @@ export class LeadHost {
     return { type: 'roster', text: [`Live sessions for ${project} (${rows.length}):`, ...lines, this.fleetSummary()].join('\n') };
   }
 
-  /** Opens a session, PR or ticket on the owner's screen: the client showing the turn gets an `open` event. Nothing changes, so it needs no Confirm. */
   private open(req: { session?: string; pr?: number; ticket?: string }): { type: 'opened'; label: string } {
     if (!this.active) throw new Error('Nothing to open on: no turn is running.');
     let ref: LeadRef;
@@ -513,7 +512,6 @@ export class LeadHost {
     };
   }
 
-  /** Ends the draft turn at once with Claude Code's stream-json interrupt. Claude drops an interrupt that lands before it starts the turn, so it is sent again on the turn's first output; a draft that has not sent its message yet never sends it. */
   private interruptChild(): void {
     this.log('interrupting the draft turn: the owner asked');
     this.draftCancelled = true;

@@ -52,7 +52,6 @@ const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async (line) => {
   const msg = JSON.parse(line);
   if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
-    // Like Claude Code: an interrupt that arrives before a turn is running is dropped.
     if (running) interrupted = true;
     out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } });
     return;
