@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.112
+
+- **Security: smol-toml 1.9.1 and vitest 4.1.11.** `smol-toml` moves from 1.7.0 to 1.9.1 (GitHub Dependabot: one high and one moderate advisory, fixed in 1.7.1 and 1.9.0); `vitest` moves to 4.1.11 in the CLI and from 2.x in `packages/session-tracker` (a critical and a moderate advisory). Source: `cli/package.json`, `packages/session-tracker/package.json`.
+
 ## 1.23.111
 
 - **OpenCode subagents settled by `wait`, and huge OpenCode sessions read within a budget.** sessions-cli 0.8.18 closes a background subagent call when OpenCode's `wait` tool returns its result inline, and reads only a huge OpenCode session's newest rows within the timeline's 20,000-event budget, so the card keeps its newest steps. Source: `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.18).
