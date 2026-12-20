@@ -328,12 +328,19 @@ async function installResolvedPackage(metadata: NpmPackageMetadata): Promise<voi
 }
 
 async function restartDaemonOntoInstall(): Promise<void> {
-  const { isDaemonRunning } = await import('./lib/daemon/daemon.js');
-  if (!isDaemonRunning()) return;
-  const { spawnSync } = await import('child_process');
-  const { command, args } = getCliLaunch(['daemon', 'restart']);
-  const result = spawnSync(command, args, { stdio: 'inherit', shell: false });
-  if (result.status !== 0) {
+  let restarted = false;
+  try {
+    const { isDaemonRunning, readDaemonPid } = await import('./lib/daemon/daemon.js');
+    if (!isDaemonRunning()) return;
+    const before = readDaemonPid();
+    const { spawnSync } = await import('child_process');
+    const { command, args } = getCliLaunch(['daemon', 'restart']);
+    spawnSync(command, args, { stdio: 'inherit', shell: false, timeout: 60_000 });
+    const after = readDaemonPid();
+    restarted = after !== null && after !== before && isDaemonRunning();
+  } catch {
+  }
+  if (!restarted) {
     console.error(chalk.yellow('The daemon is still running the previous version. Restart it: agents daemon restart'));
   }
 }
