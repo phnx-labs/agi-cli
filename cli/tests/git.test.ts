@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import { pullRepo } from '../src/lib/git.js';
 
 let TEST_DIR: string;

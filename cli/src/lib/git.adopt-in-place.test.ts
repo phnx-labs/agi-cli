@@ -33,7 +33,7 @@ async function configIdentity(dir: string): Promise<void> {
 }
 
 async function originCommitCount(remote: string): Promise<number> {
-  const out = await simpleGit().raw(['--git-dir', remote, 'rev-list', '--count', 'main']);
+  const out = await simpleGit(remote).raw(['rev-list', '--count', 'main']);
   return parseInt(out.trim(), 10);
 }
 
