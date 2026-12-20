@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.116
+
+- **`agents upgrade` restarts a running daemon onto the new release.** The daemon keeps the code it booted with, so after an upgrade it ran the old release until its self-update check noticed, up to 75 minutes later. Until then the session index ran the old indexer: on 1.23.114 it kept rewriting rows the new indexer had fixed. `agents upgrade`, and the "Update available" prompt, now run the installed release's own `agents daemon restart` once the install is verified, only when a daemon is running. A stopped daemon stays stopped.
+
 ## 1.23.115
 
 - **Security: simple-git 4.3.0, and satori removed.** `simple-git` moves from 3.36.0 to 4.3.0 (GitHub Dependabot: one critical and two high advisories, command execution through git configuration and abbreviated options the 3.x guard missed); every import is the named `simpleGit` 4.x requires. Git commands agents-cli runs through it (`agents repo` clones and pulls, project sync) no longer see `GIT_SSH_COMMAND`, `GIT_ASKPASS`, `GIT_CONFIG_*` or `GIT_PROXY_COMMAND` from your shell; set an SSH key or proxy in `~/.ssh/config` or git config instead. `satori` is removed: nothing has imported it since share covers moved server-side (PHNX-2835). Source: `cli/package.json`.
