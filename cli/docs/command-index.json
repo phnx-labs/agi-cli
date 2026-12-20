@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 42,
-  "commands": 328,
+  "commands": 329,
   "root": {
     "name": "agents",
     "path": "",
@@ -7668,6 +7668,53 @@
                   "subcommands": []
                 }
               ]
+            },
+            {
+              "name": "open",
+              "path": "lead tool open",
+              "aliases": [],
+              "description": "Open one session, PR or ticket on the owner's screen at once (it changes nothing, so it needs no Confirm)",
+              "args": [],
+              "options": [
+                {
+                  "flags": "--session <id>",
+                  "description": "A live session of this project",
+                  "long": "--session",
+                  "required": true,
+                  "optional": false,
+                  "variadic": false,
+                  "negate": false
+                },
+                {
+                  "flags": "--pr <n>",
+                  "description": "A PR number in this project's repository",
+                  "long": "--pr",
+                  "required": true,
+                  "optional": false,
+                  "variadic": false,
+                  "negate": false
+                },
+                {
+                  "flags": "--ticket <id>",
+                  "description": "A Linear ticket id",
+                  "long": "--ticket",
+                  "required": true,
+                  "optional": false,
+                  "variadic": false,
+                  "negate": false
+                },
+                {
+                  "flags": "-h, --help",
+                  "description": "Show help",
+                  "short": "-h",
+                  "long": "--help",
+                  "required": false,
+                  "optional": false,
+                  "variadic": false,
+                  "negate": false
+                }
+              ],
+              "subcommands": []
             },
             {
               "name": "prs",
