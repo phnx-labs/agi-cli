@@ -12,7 +12,7 @@ import { leadPaths, listLeadProjects } from '../lib/lead/paths.js';
 import { readHistory } from '../lib/lead/store.js';
 import type { LeadEvent } from '../lib/lead/events.js';
 import {
-  LINEAR_STATUSES, LeadToolError, MAX_TASKS_LIMIT, PR_VERBS, leadToolContext, parseEditorContext, toolAnswer, toolAttention,
+  LINEAR_STATUSES, LeadToolError, MAX_TASKS_LIMIT, PR_VERBS, leadToolContext, parseEditorContext, toolAnswer, toolAttention, toolOpen,
   toolDispatch, toolLinearCreate, toolLinearTasks, toolLinearView, toolPrAct, toolPrsList, toolRemember, toolRoster, toolRosterSession, toolSend,
   toolStart, toolStop, type EditorContext,
 } from '../lib/lead/tools.js';
@@ -50,6 +50,13 @@ export function registerLeadToolCommands(lead: Command): void {
     .option('--session <id>', 'Show this session\'s last two turns of conversation (no tool calls)')
     .action(toolAction(async (opts: { project?: string; session?: string }) =>
       opts.session ? toolRosterSession(leadToolContext(), opts.session) : toolRoster(leadToolContext(), opts.project)));
+
+  strict(tool.command('open'))
+    .description('Open one session, PR or ticket on the owner\'s screen at once (it changes nothing, so it needs no Confirm)')
+    .option('--session <id>', 'A live session of this project')
+    .option('--pr <n>', 'A PR number in this project\'s repository')
+    .option('--ticket <id>', 'A Linear ticket id')
+    .action(toolAction(async (opts: { session?: string; pr?: string; ticket?: string }) => toolOpen(leadToolContext(), opts)));
 
   strict(tool.command('attention'))
     .description('List every open ask across the fleet from the Lead host\'s live feed: key, session, host, project, age, question, choices')
@@ -147,6 +154,9 @@ function humanRenderer(): (e: LeadEvent) => void {
       case 'text':
         sawText = true;
         process.stdout.write(e.delta);
+        return;
+      case 'open':
+        process.stdout.write(chalk.gray(`  opened ${e.ref.kind === 'session' ? e.ref.title : e.ref.kind === 'pr' ? e.ref.url : e.ref.url ?? e.ref.id}\n`));
         return;
       case 'confirm':
         process.stdout.write(`\n${chalk.yellow(`Confirm: ${e.label}`)} → agents lead confirm ${e.token}\n`);

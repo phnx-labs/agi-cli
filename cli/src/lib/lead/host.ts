@@ -9,7 +9,7 @@ import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { listProjectDefsCached, projectNameForCwd, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
 import {
   LeadTurnParser, shouldRotate, summarize,
-  type LeadEngine, type LeadEvent, type LeadTiming, type TurnResult,
+  type LeadEngine, type LeadEvent, type LeadRef, type LeadTiming, type TurnResult,
 } from './events.js';
 import { extractRefs, enrichTickets } from './refs.js';
 import { mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
@@ -78,7 +78,8 @@ export type LeadRequest =
   | { op: 'hold-stop'; session: string }
   | { op: 'hold'; held: Omit<HeldAction, 'project'> }
   | { op: 'attention' }
-  | { op: 'attention-item'; key: string };
+  | { op: 'attention-item'; key: string }
+  | { op: 'open'; session?: string; pr?: number; ticket?: string };
 
 export interface LeadHostRecord {
   pid: number;
@@ -366,6 +367,7 @@ export class LeadHost {
         else if (req.op === 'hold') reply(this.hold({ ...req.held, project: this.opts.project }));
         else if (req.op === 'attention') reply(this.attentionReply());
         else if (req.op === 'attention-item') reply(this.attentionItem(req.key));
+        else if (req.op === 'open') reply(this.open(req));
         else reply({ type: 'error', message: `unknown op ${(req as { op?: string }).op}` });
       } catch (err) {
         reply({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -378,6 +380,26 @@ export class LeadHost {
     const rows = Object.values(this.projectRoster(project));
     const lines = rows.length ? rows.map((r) => formatRosterRow(r, Date.now())) : [`No live sessions for ${project}.`];
     return { type: 'roster', text: [`Live sessions for ${project} (${rows.length}):`, ...lines, this.fleetSummary()].join('\n') };
+  }
+
+  /** Opens a session, PR or ticket on the owner's screen: the client showing the turn gets an `open` event. Nothing changes, so it needs no Confirm. */
+  private open(req: { session?: string; pr?: number; ticket?: string }): { type: 'opened'; label: string } {
+    if (!this.active) throw new Error('Nothing to open on: no turn is running.');
+    let ref: LeadRef;
+    if (req.session) {
+      const row = this.findRow(req.session, Object.values(this.projectRoster()));
+      if (!row) throw new Error(`No live session '${req.session}' in ${this.opts.project}; check the roster tool.`);
+      ref = { kind: 'session', id: row.id, title: row.title, ...(row.host ? { host: row.host } : {}) };
+    } else if (req.pr !== undefined) {
+      const repo = projectRepo(this.opts.def);
+      if (!repo) throw new Error(`${this.opts.project} has no GitHub repository to open a PR in.`);
+      ref = { kind: 'pr', repo, number: req.pr, url: `https://github.com/${repo}/pull/${req.pr}` };
+    } else if (req.ticket) {
+      ref = { kind: 'ticket', id: req.ticket, url: linearIssueUrl(req.ticket) };
+    } else throw new Error('Name one --session, --pr or --ticket to open.');
+    this.active.emit({ type: 'open', ref });
+    const label = ref.kind === 'session' ? `“${ref.title}”` : ref.kind === 'pr' ? `${ref.repo}#${ref.number}` : ref.id;
+    return { type: 'opened', label };
   }
 
   private resolveReply(session: string): { type: 'session'; id: string; title: string; host: string } {
