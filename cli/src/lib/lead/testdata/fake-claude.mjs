@@ -47,11 +47,13 @@ const toolCall = async (id, command, run) => {
 let turns = 0;
 let inited = false;
 let interrupted = false;
+let running = false;
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async (line) => {
   const msg = JSON.parse(line);
   if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
-    interrupted = true;
+    // Like Claude Code: an interrupt that arrives before a turn is running is dropped.
+    if (running) interrupted = true;
     out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } });
     return;
   }
@@ -62,7 +64,11 @@ rl.on('line', async (line) => {
   if (content.includes('CRASH')) process.exit(3);
   if (content.includes('SLOW')) {
     interrupted = false;
+    await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LEAD_BOOT_MS ?? 0)));
+    running = true;
+    out({ type: 'stream_event', event: { type: 'message_start' } });
     for (let i = 0; i < 100 && !interrupted; i++) await new Promise((r) => setTimeout(r, 50));
+    running = false;
     if (interrupted) { out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '' }); return; }
     streamText('Slow turn done.'); result('Slow turn done.');
     return;

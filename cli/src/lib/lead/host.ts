@@ -198,6 +198,8 @@ export class LeadHost {
   private queued = 0;
   private ownerWaiting = 0;
   private running: 'owner' | 'asks' | null = null;
+  private draftCancelled = false;
+  private draftInterruptRepeated = false;
   private busy = false;
   private stopping = false;
   private readonly roster = new FeedRoster();
@@ -489,9 +491,14 @@ export class LeadHost {
     };
   }
 
-  /** Ends the turn in progress at once: Claude Code answers a stream-json interrupt with an error result. */
+  /** Ends the draft turn at once with Claude Code's stream-json interrupt. Claude drops an interrupt that lands before it starts the turn, so it is sent again on the turn's first output; a draft that has not sent its message yet never sends it. */
   private interruptChild(): void {
     this.log('interrupting the draft turn: the owner asked');
+    this.draftCancelled = true;
+    this.writeInterrupt();
+  }
+
+  private writeInterrupt(): void {
     this.child?.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: `int-${Date.now()}`, request: { subtype: 'interrupt' } })}\n`);
   }
 
@@ -515,6 +522,8 @@ export class LeadHost {
         return;
       }
       this.running = trigger ?? 'owner';
+      this.draftCancelled = false;
+      this.draftInterruptRepeated = false;
       this.busy = true;
       let rotate: LeadSessionState | null = null;
       try {
@@ -622,6 +631,10 @@ export class LeadHost {
       this.active = {
         emit,
         onItem: (msg) => {
+          if (this.draftCancelled && this.running === 'asks' && !this.draftInterruptRepeated && (msg.type === 'stream_event' || msg.type === 'assistant')) {
+            this.draftInterruptRepeated = true;
+            this.writeInterrupt();
+          }
           for (const item of parser.feed(msg, Date.now())) {
             if (item.kind === 'init') initAtMs = Date.now();
             else if (item.kind === 'result') resolve(item.result);
@@ -707,6 +720,10 @@ export class LeadHost {
     const editor = context ? editorContextLines(context) : [];
     const message = () => composeTurnMessage({ brief: briefText, delta: delta(), asks: feedLive() ? this.projectAskLines() : [], editor, text, voiceSecs: voice });
     const sent = Date.now();
+    if (trigger === 'asks' && this.draftCancelled) {
+      emit({ type: 'error', message: 'cancelled: the owner asked first' });
+      return null;
+    }
     let outcome: Awaited<ReturnType<LeadHost['exchange']>>;
     try {
       outcome = await this.exchange(message(), emit, turnId);

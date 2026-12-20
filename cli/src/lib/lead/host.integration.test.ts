@@ -233,6 +233,22 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(done(owner).text).toBeTruthy();
   });
 
+  it('still interrupts a draft whose process was booting when the owner asked', async () => {
+    childEnv.FAKE_LEAD_BOOT_MS = '600';
+    await host.enqueue('CRASH now', undefined, () => {});
+    const draft: LeadEvent[] = [];
+    const owner: LeadEvent[] = [];
+    const drafting = host.enqueue('SLOW cold draft', undefined, (e) => draft.push(e), undefined, 'asks');
+    while (!draft.some((e) => e.type === 'turn')) await new Promise((r) => setTimeout(r, 5));
+    const t0 = Date.now();
+    await host.enqueue('hello after the crash', undefined, (e) => owner.push(e));
+    await drafting;
+    delete childEnv.FAKE_LEAD_BOOT_MS;
+    expect(Date.now() - t0).toBeLessThan(3_000);
+    expect(draft.at(-1)).toMatchObject({ type: 'error' });
+    expect(done(owner).text).toBeTruthy();
+  });
+
   it('carries the editor context into the turn so "this one" resolves', async () => {
     const before = harnessLog().length;
     done(await ask('what is this one doing?', undefined, { front: { sessionId: ROW_ID, title: 'Fix the flaky login test', tab: 3 } }));
