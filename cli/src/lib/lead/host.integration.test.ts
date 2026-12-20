@@ -249,6 +249,13 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(done(owner).text).toBeTruthy();
   });
 
+  it('opens a live session on the owner\'s screen at once, with no Confirm', async () => {
+    const events = await ask('OPEN abcd1234');
+    expect(events).toContainEqual({ type: 'open', ref: { kind: 'session', id: ROW_ID, title: 'Fix the flaky login test', host: 'box-a' } });
+    expect(events.some((e) => e.type === 'confirm')).toBe(false);
+    expect(done(events).text).toBe('Opened “Fix the flaky login test”.');
+  });
+
   it('carries the editor context into the turn so "this one" resolves', async () => {
     const before = harnessLog().length;
     done(await ask('what is this one doing?', undefined, { front: { sessionId: ROW_ID, title: 'Fix the flaky login test', tab: 3 } }));

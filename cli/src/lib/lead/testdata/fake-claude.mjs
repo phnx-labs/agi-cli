@@ -92,6 +92,19 @@ rl.on('line', async (line) => {
     result('Queued the message. Send it?');
     return;
   }
+  const open = /OPEN (\S+)/.exec(content);
+  if (open) {
+    const label = await new Promise((resolve) => {
+      toolCall('toolu_open', `agents lead tool open --session ${open[1]}`, async () => {
+        const r = await hostCall({ op: 'open', session: open[1] });
+        resolve(r.label ?? r.message);
+        return r.label ?? r.message;
+      });
+    });
+    streamText(`Opened ${label}.`);
+    result(`Opened ${label}.`);
+    return;
+  }
   if (content.includes('ROSTER')) {
     await toolCall('toolu_roster', 'agents lead tool roster', async () => (await hostCall({ op: 'roster' })).text);
     streamText('One session is running.');

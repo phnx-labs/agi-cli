@@ -71,6 +71,18 @@ export async function toolRosterSession(ctx: LeadToolContext, session: string): 
   return `Last two turns of “${String(reply.title)}” (${id.slice(0, 8)}):\n${body}`;
 }
 
+export async function toolOpen(ctx: LeadToolContext, target: { session?: string; pr?: string; ticket?: string }): Promise<string> {
+  const given = [target.session, target.pr, target.ticket].filter((v) => v !== undefined);
+  if (given.length !== 1) throw new LeadToolError('Name exactly one of --session, --pr or --ticket.');
+  if (target.session) assertSessionId(target.session);
+  if (target.pr !== undefined) assertPrNumber(target.pr);
+  if (target.ticket) assertTicketId(target.ticket);
+  const reply = await hostRequest(ctx.project, {
+    op: 'open', ...(target.session ? { session: target.session } : {}), ...(target.pr !== undefined ? { pr: Number(target.pr) } : {}), ...(target.ticket ? { ticket: target.ticket } : {}),
+  });
+  return `Opened ${String(reply.label)} on the owner's screen.`;
+}
+
 export async function toolAttention(ctx: LeadToolContext): Promise<string> {
   const reply = await hostRequest(ctx.project, { op: 'attention' });
   return String(reply.text);

@@ -16,6 +16,7 @@ export type LeadEvent =
   | { type: 'tool'; id: string; label: string; cmd: string; state: 'run' }
   | { type: 'tool'; id: string; label: string; state: 'ok' | 'fail'; secs: number }
   | { type: 'text'; delta: string }
+  | { type: 'open'; ref: LeadRef }
   | { type: 'confirm'; token: string; action: ConfirmAction; label: string; detail?: string; sessionId?: string }
   | { type: 'done'; turn: string; text: string; summary: string; refs: LeadRef[]; timing: LeadTiming }
   | { type: 'error'; message: string };
