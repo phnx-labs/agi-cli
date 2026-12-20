@@ -1,0 +1,1 @@
+- **Security: smol-toml 1.9.1 and vitest 4.1.11.** `smol-toml` moves from 1.7.0 to 1.9.1 (GitHub Dependabot: one high and one moderate advisory, fixed in 1.7.1 and 1.9.0); `vitest` moves to 4.1.11 in the CLI and from 2.x in `packages/session-tracker` (a critical and a moderate advisory). Source: `cli/package.json`, `packages/session-tracker/package.json`.
