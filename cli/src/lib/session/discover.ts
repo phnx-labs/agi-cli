@@ -3074,7 +3074,7 @@ export async function scanClaudeSession(filePath: string): Promise<ClaudeSession
 }
 
 export interface ClaudeParserState {
-  v: 10;
+  v: 9;
   subAgents: number;
   backgroundShells: number | undefined;
   offset: number;
@@ -3142,7 +3142,7 @@ export function serializeClaudeParserState(
     : allIds;
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 10,
+    v: 9,
     subAgents: state.subAgents,
     backgroundShells: state.backgroundShells,
     offset,
@@ -3347,7 +3347,7 @@ function parsePriorClaudeState(row: { parserState: string | null } | undefined):
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as ClaudeParserState;
-    if (parsed?.v !== 10 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 9 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
@@ -3624,7 +3624,7 @@ async function scanCodexSession(filePath: string): Promise<CodexSessionScan> {
 }
 
 export interface CodexParserState {
-  v: 8;
+  v: 7;
   offset: number;
   jsonlDroppingOversizedLine?: boolean;
   sessionId?: string;
@@ -3665,7 +3665,7 @@ export function serializeCodexParserState(
 ): CodexParserState {
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 8,
+    v: 7,
     offset,
     jsonlDroppingOversizedLine: jsonlDroppingOversizedLine || undefined,
     sessionId: state.sessionId,
@@ -3820,7 +3820,7 @@ function parsePriorCodexState(row: { parserState: string | null } | undefined): 
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as CodexParserState;
-    if (parsed?.v !== 8 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 7 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;

@@ -165,4 +165,34 @@ describe('the index keeps what the person typed: the latest message and the tick
     expect(scan.lastUserMessage).toBe('make the page easier to read');
     expect(scan.ticketId).toBeUndefined();
   });
+
+  it('Claude: a resumed scan keeps the latest typed turn when the appended turns are injected', () => {
+    const state = initClaudeParseState();
+    applyClaudeLine(state, { type: 'user', timestamp: '2026-12-19T00:00:00Z', message: { content: [{ type: 'text', text: 'Fix ENG-42 please' }] } });
+    const resumed = hydrateClaudeParseState(serializeClaudeParserState(state, 100));
+    applyClaudeLine(resumed, { type: 'user', timestamp: '2026-12-19T00:01:00Z', isCompactSummary: true, message: { content: SUMMARY } });
+    applyClaudeLine(resumed, { type: 'user', timestamp: '2026-12-19T00:02:00Z', message: { content: GOALS } });
+    const scan = finalizeClaudeScan(resumed);
+    expect(scan.lastUserMessage).toBe('Fix ENG-42 please');
+    expect(scan.ticketId).toBe('ENG-42');
+  });
+
+  it('Codex: a resumed scan keeps the latest typed turn across an appended developer message', async () => {
+    const lines = [
+      { type: 'session_meta', payload: { id: 'codex-3', timestamp: '2026-12-19T00:00:00Z', cwd: '/repo' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'first ask' }] } },
+    ];
+    const file = write('codex/resume.jsonl', lines);
+    const first = await scanCodexSessionResumable(file, null, fs.statSync(file).mtimeMs, fs.statSync(file).size);
+    fs.appendFileSync(file, [
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'second ask' }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'You are Codex, an agent based on GPT-6.' }] } },
+    ].map(l => JSON.stringify(l)).join('\n') + '\n');
+    const resumed = await scanCodexSessionResumable(file, first.newState, fs.statSync(file).mtimeMs, fs.statSync(file).size);
+    expect(resumed.mode).toBe('incremental');
+    const { scan } = resumed;
+    expect(scan.firstUserMessage).toBe('first ask');
+    expect(scan.lastUserMessage).toBe('second ask');
+    expect(scan.ticketId).toBeUndefined();
+  });
 });

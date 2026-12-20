@@ -4,5 +4,6 @@
   - Its ticket comes only from typed turns. A compaction summary, hook context (`## Goals`) or Codex's developer instructions ("You are Codex, an agent based on GPT-6") no longer set a session's ticket to `GPT-6` or `PHNX-4697`.
   - Files a session wrote with shell commands or Codex `exec` cells count as files it made.
   - Pasted screenshots count as images.
-  - Claude and Codex parser states move to versions 10 and 8, so every session is rescanned once.
+  - Compaction summaries, hook context and Codex developer messages are no longer in a session's searchable text.
+  - The content index moves to version 13, so every session, including dormant ones, is rescanned once on the next index pass.
   - Source: `cli/src/lib/session/discover.ts`, `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.19).
