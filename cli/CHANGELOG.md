@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.23.113
+
+- **The Lead starts answering in about 1.5 s, and your question never waits behind its own drafting.** Every turn now carries the project's open asks as an `[Open asks]` block, so the Lead names the riskiest three with the answer it would send without calling the attention tool. A question that arrives while the Lead drafts replies to new asks interrupts that draft (Claude Code's stream-json interrupt, sent again once the turn starts so a draft whose process is still booting is caught too), and the asks are drafted again on the next batch; before, a question could wait out a whole 9 to 20 s draft turn. Measured on a Mac against 1.23.111 with the same model (Opus), medians of 3 rounds: first words on "what needs me" 3.3 s to 1.4 s warm and 7.7 s to 4.7 s cold, and "which ask is riskiest" done in 3.1 s instead of 6.7 s. Source: `cli/src/lib/lead/host.ts`, `cli/src/lib/lead/brief.ts`.
+- **The Lead opens things for you.** `agents lead tool open (--session <id> | --pr <n> | --ticket <ID>)` sends an `open` event to the client showing the turn, so "open the Fastwispr session" or "show me #8091" opens it at once; it changes nothing, so it needs no Confirm. The Lead's rules now name `roster --session <id>`, which reads a session's last two turns, so "what is X doing" reads the session instead of guessing from the roster line. Source: `cli/src/lib/lead/host.ts` (`open`), `cli/src/lib/lead/tools.ts` (`toolOpen`), `cli/src/commands/lead.ts`.
+
 ## 1.23.112
 
 - **Security: smol-toml 1.9.1 and vitest 4.1.11.** `smol-toml` moves from 1.7.0 to 1.9.1 (GitHub Dependabot: one high and one moderate advisory, fixed in 1.7.1 and 1.9.0); `vitest` moves to 4.1.11 in the CLI and from 2.x in `packages/session-tracker` (a critical and a moderate advisory). Source: `cli/package.json`, `packages/session-tracker/package.json`.
