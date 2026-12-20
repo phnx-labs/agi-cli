@@ -7,6 +7,9 @@ export default defineConfig({
     include: ['tests/**/*.test.ts'],
     reporters: ['default'],
     pool: 'forks',
-    poolOptions: { forks: { singleFork: true } },
+    // The live tests spawn real harness processes and read shared state: one file at a time, in one process
+    // (vitest 4 dropped poolOptions.forks.singleFork; these are its replacement).
+    fileParallelism: false,
+    isolate: false,
   },
 });
