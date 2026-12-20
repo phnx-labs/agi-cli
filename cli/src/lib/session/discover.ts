@@ -2687,7 +2687,6 @@ interface ClaudeParseState {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
-  /** The latest turn the person typed; injected context is never it. */
   lastUserMessage?: string;
   customTitle?: string;
   aiTitle?: string;
@@ -2934,7 +2933,6 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
       const ask = goalAskFromUserTurn(text) ?? text;
       if (!state.firstUserMessage) state.firstUserMessage = cleanFirstUserMessage(ask);
       state.messageCount++;
-      // A compaction summary or hook context names models and tickets the person never asked about.
       if (parsed.isCompactSummary !== true && !isSyntheticUserMessage(text)) {
         state.userTexts.push(text);
         state.lastUserMessage = cleanFirstUserMessage(ask) ?? state.lastUserMessage;
@@ -3377,7 +3375,6 @@ interface CodexParseState {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
-  /** The latest turn the person typed; injected context is never it. */
   lastUserMessage?: string;
   messageCount: number;
   tokenCount?: number;
@@ -3507,7 +3504,6 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
     if (!text) return;
     state.messageCount++;
     if (role === 'user') {
-      // Codex's developer role carries its instructions and injected context, never the person.
       const genuine = payloadRole === 'user' ? cleanFirstUserMessage(text) : undefined;
       if (!genuine) return;
       state.userTexts.push(genuine);
