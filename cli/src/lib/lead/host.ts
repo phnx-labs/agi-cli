@@ -196,6 +196,8 @@ export class LeadHost {
   private active: ActiveTurn | null = null;
   private queue: Promise<void> = Promise.resolve();
   private queued = 0;
+  private ownerWaiting = 0;
+  private running: 'owner' | 'asks' | null = null;
   private busy = false;
   private stopping = false;
   private readonly roster = new FeedRoster();
@@ -435,7 +437,9 @@ export class LeadHost {
       if (open.length === 0) return;
       const rows = this.roster.snapshot();
       void this.enqueue(draftTurnText(open.map((a) => formatAttention(a, rows[a.sessionId]))), undefined, (e) => {
-        if (e.type === 'error') this.log(`draft turn failed: ${e.message}`);
+        if (e.type !== 'error') return;
+        this.log(`draft turn did not finish: ${e.message}`);
+        for (const a of open) this.draftedAsks.delete(a.key);
       }, undefined, 'asks');
     }, DRAFT_BATCH_MS);
     this.draftTimer.unref?.();
@@ -485,6 +489,12 @@ export class LeadHost {
     };
   }
 
+  /** Ends the turn in progress at once: Claude Code answers a stream-json interrupt with an error result. */
+  private interruptChild(): void {
+    this.log('interrupting the draft turn: the owner asked');
+    this.child?.stdin?.write(`${JSON.stringify({ type: 'control_request', request_id: `int-${Date.now()}`, request: { subtype: 'interrupt' } })}\n`);
+  }
+
   private schedule(job: () => Promise<void>): Promise<void> {
     const next = this.queue.then(job);
     this.queue = next.catch(() => {});
@@ -493,8 +503,18 @@ export class LeadHost {
 
   enqueue(text: string, voice: number | undefined, emit: (e: LeadEvent) => void, context?: EditorContext, trigger?: 'asks'): Promise<void> {
     this.queued++;
+    if (!trigger) {
+      this.ownerWaiting++;
+      if (this.running === 'asks') this.interruptChild();
+    }
     return this.schedule(async () => {
       this.queued--;
+      if (!trigger) this.ownerWaiting--;
+      else if (this.ownerWaiting > 0) {
+        emit({ type: 'error', message: 'skipped: the owner asked first' });
+        return;
+      }
+      this.running = trigger ?? 'owner';
       this.busy = true;
       let rotate: LeadSessionState | null = null;
       try {
@@ -502,6 +522,7 @@ export class LeadHost {
       } catch (err) {
         emit({ type: 'error', message: err instanceof Error ? err.message : String(err) });
       } finally {
+        this.running = null;
         this.busy = false;
         this.armIdle();
       }
