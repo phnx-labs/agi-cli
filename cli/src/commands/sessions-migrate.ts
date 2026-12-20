@@ -2,7 +2,7 @@ import * as os from 'os';
 import * as fs from 'fs';
 import * as path from 'path';
 import chalk from 'chalk';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import type { Command } from 'commander';
 import { spawnSync } from 'child_process';
 

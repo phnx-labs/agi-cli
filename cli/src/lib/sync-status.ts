@@ -1,5 +1,5 @@
 
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import { AgentId } from './types.js';
 import { ALL_AGENT_IDS } from './agents.js';
 import {
