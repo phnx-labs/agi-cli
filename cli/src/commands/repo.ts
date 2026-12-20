@@ -5,7 +5,7 @@ import { interruptibleSpinner } from '../lib/spinner.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import simpleGit from 'simple-git';
+import { simpleGit } from 'simple-git';
 import { input } from '@inquirer/prompts';
 import { isInteractiveTerminal, isPromptCancelled } from './utils.js';
 import { setHelpSections } from '../lib/help.js';

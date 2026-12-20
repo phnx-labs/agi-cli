@@ -1,4 +1,4 @@
-import simpleGit, { SimpleGit } from 'simple-git';
+import { simpleGit, type SimpleGit } from 'simple-git';
 import { execFileSync } from 'node:child_process';
 import * as fs from 'fs';
 import * as os from 'os';
