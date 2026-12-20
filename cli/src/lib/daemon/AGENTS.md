@@ -95,7 +95,9 @@ record of `null` for it.
   the in-flight guard, so an on-demand caller is never parked behind the full
   check→download→install→verify. Its former on-demand caller, the browser-IPC
   `request-self-update` action, left with the browser engine (PHNX-4101); nothing in
-  this repo calls it today.
+  this repo calls it today. `agents upgrade` does not wait for the tick: once its
+  install is verified it runs the new release's `agents daemon restart` when a
+  daemon is running (`restartDaemonOntoInstall`, `bootstrap.ts`).
   When the tick does not exit for a relaunch, it also brings installed host CLIs
   up to their manifest pin (`upgradeOutdatedClis`, `cli-resources.ts`). A
   `clis/<name>.yaml` entry such as `npm: "@phnx-labs/secrets-cli@0.1.8"` is a

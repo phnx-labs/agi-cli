@@ -327,6 +327,17 @@ async function installResolvedPackage(metadata: NpmPackageMetadata): Promise<voi
   }
 }
 
+async function restartDaemonOntoInstall(): Promise<void> {
+  const { isDaemonRunning } = await import('./lib/daemon/daemon.js');
+  if (!isDaemonRunning()) return;
+  const { spawnSync } = await import('child_process');
+  const { command, args } = getCliLaunch(['daemon', 'restart']);
+  const result = spawnSync(command, args, { stdio: 'inherit', shell: false });
+  if (result.status !== 0) {
+    console.error(chalk.yellow('The daemon is still running the previous version. Restart it: agents daemon restart'));
+  }
+}
+
 async function promptUpgrade(latestVersion: string, mayPrompt: boolean): Promise<void> {
   const { default: ora } = await import('ora');
   const { confirm, select } = await import('@inquirer/prompts');
@@ -371,6 +382,7 @@ async function promptUpgrade(latestVersion: string, mayPrompt: boolean): Promise
       spinner = ora('Upgrading...').start();
       await installResolvedPackage(metadata);
       spinner.succeed(`Upgraded to ${metadata.version}`);
+      await restartDaemonOntoInstall();
       await showWhatsNew(VERSION, metadata.version);
       console.log();
       const { command, args } = getCliLaunch(process.argv.slice(2));
@@ -579,6 +591,7 @@ async function runUpgrade(version: string | undefined, options: UpgradeOptions):
         spinner = ora(`${direction === 'Downgrade' ? 'Downgrading' : 'Upgrading'} ${VERSION} -> ${resolvedVersion}...`).start();
         await installResolvedPackage(metadata);
         spinner.succeed(`${direction}d to ${resolvedVersion}`);
+        await restartDaemonOntoInstall();
         try {
           const runningRoot = resolveRunningPackageRoot(__dirname);
           const purge = remediateStaleAgentsCliInstalls({
