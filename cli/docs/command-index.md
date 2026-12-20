@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 328 commands._
+_42 command groups · 329 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -260,6 +260,7 @@ agents lead tool linear              Read this project's Linear tickets, or crea
 agents lead tool linear create       Create a ticket in this project
 agents lead tool linear tasks        List tickets of this project
 agents lead tool linear view <id>    Show one ticket
+agents lead tool open                Open one session, PR or ticket on the owner's screen at once (it changes nothing, so it needs no Confirm)
 agents lead tool prs                 This project's open PRs: list them, or queue one action on one for Confirm
 agents lead tool prs close           Queue for Confirm: agents projects prs close on one PR of this project
 agents lead tool prs comment         Queue for Confirm: agents projects prs comment on one PR of this project
