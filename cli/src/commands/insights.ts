@@ -122,7 +122,7 @@ async function collectFacets(
     try {
       const st = fs.statSync(row.filePath!);
       const events = parseSession(row.filePath!, row.agent, { includeInterrupts: true });
-      const facets = computeInsightFacets(events);
+      const facets = computeInsightFacets(events, undefined, row.cwd);
       cached.set(row.id, facets);
       fresh.push({ id: row.id, fileMtimeMs: Math.floor(st.mtimeMs), fileSize: st.size, facets });
     } catch {

@@ -1,0 +1,8 @@
+- **`sessions -l`, and the session index keeps what the person typed.**
+  - sessions-cli 0.8.19 adds `sessions -l` (`--long`), one entry per session. Each entry shows the session's state, title, first and latest message, the agent's last reply, and the files, PRs and ticket it made.
+  - The index now stores each Claude and Codex session's latest typed message, which was empty for every row.
+  - Its ticket comes only from typed turns. A compaction summary, hook context (`## Goals`) or Codex's developer instructions ("You are Codex, an agent based on GPT-6") no longer set a session's ticket to `GPT-6` or `PHNX-4697`.
+  - Files a session wrote with shell commands or Codex `exec` cells count as files it made.
+  - Pasted screenshots count as images.
+  - Claude and Codex parser states move to versions 10 and 8, so every session is rescanned once.
+  - Source: `cli/src/lib/session/discover.ts`, `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.19).
