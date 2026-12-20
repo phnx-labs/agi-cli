@@ -376,7 +376,7 @@ export function reapStrayDaemons(keepPid: number = process.pid): { reaped: numbe
 
 type DaemonProcessIdentity = 'daemon' | 'other' | 'dead' | 'unknown';
 
-function daemonProcessIdentity(pid: number): DaemonProcessIdentity {
+export function daemonProcessIdentity(pid: number): DaemonProcessIdentity {
   if (!isAlive(pid)) return 'dead';
   try {
     const out = process.platform === 'win32'
