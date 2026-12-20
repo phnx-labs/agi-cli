@@ -21,7 +21,7 @@ import { getConfigSymlinkVersion } from '../installations/shims.js';
 import { SESSION_AGENTS } from '@phnx-labs/sessions-cli/reader';
 import { deriveShortId } from '../text/short-id.js';
 import { buildClaudeAccountIndex, resolveClaudeAccount, type ClaudeAccountIndex } from './claude-accounts.js';
-import { cleanFirstUserMessage, extractSessionTopic, extractSlashCommandName, extractSlashCommandFromToolInput, cleanGeneratedSessionLabel } from '@phnx-labs/sessions-cli/reader';
+import { cleanFirstUserMessage, isSyntheticUserMessage, extractSessionTopic, extractSlashCommandName, extractSlashCommandFromToolInput, cleanGeneratedSessionLabel } from '@phnx-labs/sessions-cli/reader';
 import { isBackgroundShellStart, isSkillInvocation, extractSkills, extractSlashCommands, isSubAgentTool } from '@phnx-labs/sessions-cli/reader';
 import { claudeSubagentFiles, resolvedSubAgentCount } from './glance-files.js';
 import { parseAntigravity, parseCursor, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
@@ -197,6 +197,7 @@ interface ClaudeSessionScan {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
+  lastUserMessage?: string;
   customTitle?: string;
   aiTitle?: string;
   messageCount: number;
@@ -238,6 +239,7 @@ interface CodexSessionScan {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
+  lastUserMessage?: string;
   messageCount: number;
   tokenCount?: number;
   outputTokens?: number;
@@ -1091,6 +1093,7 @@ async function readClaudeMeta(
       accountOrg: acct.orgName ?? undefined,
       topic: scan.topic,
       firstUserMessage: scan.firstUserMessage,
+      lastUserMessage: scan.lastUserMessage,
       label,
       messageCount: scan.messageCount,
       toolCallCount: scan.toolCallCount,
@@ -1144,6 +1147,7 @@ async function readClaudeMeta(
       durationMs: scan.durationMs,
       topic: scan.topic,
       firstUserMessage: scan.firstUserMessage,
+      lastUserMessage: scan.lastUserMessage,
       isTeamOrigin,
       prUrl: scan.prUrl,
       prNumber: scan.prNumber,
@@ -1408,6 +1412,7 @@ export async function readCodexMeta(
     model: scan.model,
     topic: scan.topic,
     firstUserMessage: scan.firstUserMessage,
+    lastUserMessage: scan.lastUserMessage,
     messageCount: scan.messageCount,
     tokenCount: scan.tokenCount,
     outputTokens: scan.outputTokens,
@@ -2682,6 +2687,8 @@ interface ClaudeParseState {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
+  /** The latest turn the person typed; injected context is never it. */
+  lastUserMessage?: string;
   customTitle?: string;
   aiTitle?: string;
   recap?: SessionRecap;
@@ -2735,6 +2742,7 @@ export function initClaudeParseState(): ClaudeParseState {
     model: undefined,
     topic: undefined,
     firstUserMessage: undefined,
+    lastUserMessage: undefined,
     customTitle: undefined,
     aiTitle: undefined,
     recap: undefined,
@@ -2926,7 +2934,11 @@ export function applyClaudeLine(state: ClaudeParseState, parsed: any): void {
       const ask = goalAskFromUserTurn(text) ?? text;
       if (!state.firstUserMessage) state.firstUserMessage = cleanFirstUserMessage(ask);
       state.messageCount++;
-      state.userTexts.push(text);
+      // A compaction summary or hook context names models and tickets the person never asked about.
+      if (parsed.isCompactSummary !== true && !isSyntheticUserMessage(text)) {
+        state.userTexts.push(text);
+        state.lastUserMessage = cleanFirstUserMessage(ask) ?? state.lastUserMessage;
+      }
       if (!state.topic) state.topic = extractSessionTopic(ask);
       const slashCommand = extractSlashCommandName(text);
       if (slashCommand) {
@@ -3002,6 +3014,7 @@ export function finalizeClaudeScan(state: ClaudeParseState, sessionFile?: string
     model: state.model,
     topic: state.topic,
     firstUserMessage: state.firstUserMessage,
+    lastUserMessage: state.lastUserMessage,
     customTitle: state.customTitle,
     aiTitle: state.aiTitle,
     entrypoint: state.entrypoint,
@@ -3063,7 +3076,7 @@ export async function scanClaudeSession(filePath: string): Promise<ClaudeSession
 }
 
 export interface ClaudeParserState {
-  v: 9;
+  v: 10;
   subAgents: number;
   backgroundShells: number | undefined;
   offset: number;
@@ -3077,6 +3090,7 @@ export interface ClaudeParserState {
   firstTsMs?: number;
   topic?: string;
   firstUserMessage?: string;
+  lastUserMessage?: string;
   customTitle?: string;
   aiTitle?: string;
   recap?: SessionRecap;
@@ -3130,7 +3144,7 @@ export function serializeClaudeParserState(
     : allIds;
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 9,
+    v: 10,
     subAgents: state.subAgents,
     backgroundShells: state.backgroundShells,
     offset,
@@ -3144,6 +3158,7 @@ export function serializeClaudeParserState(
     firstTsMs: state.firstTsMs,
     topic: state.topic,
     firstUserMessage: state.firstUserMessage,
+    lastUserMessage: state.lastUserMessage,
     customTitle: state.customTitle,
     aiTitle: state.aiTitle,
     recap: state.recap,
@@ -3201,6 +3216,7 @@ export function hydrateClaudeParseState(prior: ClaudeParserState): ClaudeParseSt
     model: prior.model,
     topic: prior.topic,
     firstUserMessage: prior.firstUserMessage,
+    lastUserMessage: prior.lastUserMessage,
     customTitle: prior.customTitle,
     aiTitle: prior.aiTitle,
     recap: prior.recap,
@@ -3333,7 +3349,7 @@ function parsePriorClaudeState(row: { parserState: string | null } | undefined):
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as ClaudeParserState;
-    if (parsed?.v !== 9 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 10 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
@@ -3361,6 +3377,8 @@ interface CodexParseState {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
+  /** The latest turn the person typed; injected context is never it. */
+  lastUserMessage?: string;
   messageCount: number;
   tokenCount?: number;
   lastTotalTokenUsage?: any;
@@ -3394,6 +3412,7 @@ export function initCodexParseState(): CodexParseState {
     model: undefined,
     topic: undefined,
     firstUserMessage: undefined,
+    lastUserMessage: undefined,
     messageCount: 0,
     tokenCount: undefined,
     lastTotalTokenUsage: undefined,
@@ -3488,10 +3507,12 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
     if (!text) return;
     state.messageCount++;
     if (role === 'user') {
-      const genuine = cleanFirstUserMessage(text);
+      // Codex's developer role carries its instructions and injected context, never the person.
+      const genuine = payloadRole === 'user' ? cleanFirstUserMessage(text) : undefined;
       if (!genuine) return;
       state.userTexts.push(genuine);
-      if (payloadRole === 'user' && !state.firstUserMessage) state.firstUserMessage = genuine;
+      state.lastUserMessage = genuine;
+      if (!state.firstUserMessage) state.firstUserMessage = genuine;
       if (!state.topic) state.topic = extractSessionTopic(genuine);
     } else {
       state.assistantTexts.push(text);
@@ -3554,6 +3575,7 @@ export function finalizeCodexScan(state: CodexParseState): CodexSessionScan {
     model: state.model,
     topic: state.topic,
     firstUserMessage: state.firstUserMessage,
+    lastUserMessage: state.lastUserMessage,
     messageCount: state.messageCount,
     tokenCount: state.tokenCount,
     outputTokens,
@@ -3606,7 +3628,7 @@ async function scanCodexSession(filePath: string): Promise<CodexSessionScan> {
 }
 
 export interface CodexParserState {
-  v: 7;
+  v: 8;
   offset: number;
   jsonlDroppingOversizedLine?: boolean;
   sessionId?: string;
@@ -3617,6 +3639,7 @@ export interface CodexParserState {
   model?: string;
   topic?: string;
   firstUserMessage?: string;
+  lastUserMessage?: string;
   messageCount: number;
   tokenCount?: number;
   lastTotalTokenUsage?: any;
@@ -3646,7 +3669,7 @@ export function serializeCodexParserState(
 ): CodexParserState {
   const ticket = detectTicket(state.userTexts.join('\n') || undefined, state.gitBranch);
   return {
-    v: 7,
+    v: 8,
     offset,
     jsonlDroppingOversizedLine: jsonlDroppingOversizedLine || undefined,
     sessionId: state.sessionId,
@@ -3657,6 +3680,7 @@ export function serializeCodexParserState(
     model: state.model,
     topic: state.topic,
     firstUserMessage: state.firstUserMessage,
+    lastUserMessage: state.lastUserMessage,
     messageCount: state.messageCount,
     tokenCount: state.tokenCount,
     lastTotalTokenUsage: state.lastTotalTokenUsage,
@@ -3690,6 +3714,7 @@ export function hydrateCodexParseState(prior: CodexParserState): CodexParseState
     model: prior.model,
     topic: prior.topic,
     firstUserMessage: prior.firstUserMessage,
+    lastUserMessage: prior.lastUserMessage,
     messageCount: prior.messageCount,
     tokenCount: prior.tokenCount,
     lastTotalTokenUsage: prior.lastTotalTokenUsage,
@@ -3799,7 +3824,7 @@ function parsePriorCodexState(row: { parserState: string | null } | undefined): 
   if (!row?.parserState) return null;
   try {
     const parsed = JSON.parse(row.parserState) as CodexParserState;
-    if (parsed?.v !== 7 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
+    if (parsed?.v !== 8 || typeof parsed.offset !== 'number' || parsed.toolCalls?.v !== 1) return null;
     return parsed;
   } catch {
     return null;
