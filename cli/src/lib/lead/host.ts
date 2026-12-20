@@ -27,7 +27,7 @@ import {
   type LeadHistoryTool, type LeadSessionState,
 } from './store.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
-import { assertHeldArgv, editorContextLines, type EditorContext } from './shapes.js';
+import { assertHeldArgv, assertTicketId, editorContextLines, type EditorContext } from './shapes.js';
 import {
   LEAD_ALLOWED_TOOLS, leadChildEnv, leadRunArgs, writeAgentsShim, writeLeadSettings,
   type Launch, type LeadSessionStart,
@@ -383,17 +383,19 @@ export class LeadHost {
   }
 
   private open(req: { session?: string; pr?: number; ticket?: string }): { type: 'opened'; label: string } {
-    if (!this.active) throw new Error('Nothing to open on: no turn is running.');
+    if (!this.active || this.running !== 'owner') throw new Error('Nothing opened: the owner is not reading a turn right now.');
     let ref: LeadRef;
     if (req.session) {
       const row = this.findRow(req.session, Object.values(this.projectRoster()));
       if (!row) throw new Error(`No live session '${req.session}' in ${this.opts.project}; check the roster tool.`);
       ref = { kind: 'session', id: row.id, title: row.title, ...(row.host ? { host: row.host } : {}) };
     } else if (req.pr !== undefined) {
+      if (!Number.isInteger(req.pr) || req.pr <= 0) throw new Error(`Not a PR number: ${req.pr}`);
       const repo = projectRepo(this.opts.def);
       if (!repo) throw new Error(`${this.opts.project} has no GitHub repository to open a PR in.`);
       ref = { kind: 'pr', repo, number: req.pr, url: `https://github.com/${repo}/pull/${req.pr}` };
     } else if (req.ticket) {
+      assertTicketId(req.ticket);
       ref = { kind: 'ticket', id: req.ticket, url: linearIssueUrl(req.ticket) };
     } else throw new Error('Name one --session, --pr or --ticket to open.');
     this.active.emit({ type: 'open', ref });
@@ -462,7 +464,7 @@ export class LeadHost {
       void this.enqueue(draftTurnText(open.map((a) => formatAttention(a, rows[a.sessionId]))), undefined, (e) => {
         if (e.type !== 'error') return;
         this.log(`draft turn did not finish: ${e.message}`);
-        for (const a of open) this.draftedAsks.delete(a.key);
+        if (this.ownerWaiting > 0 || this.draftCancelled) for (const a of open) this.draftedAsks.delete(a.key);
       }, undefined, 'asks');
     }, DRAFT_BATCH_MS);
     this.draftTimer.unref?.();
@@ -554,6 +556,7 @@ export class LeadHost {
         this.running = null;
         this.busy = false;
         this.armIdle();
+        if (!trigger) this.noteNewAsks();
       }
       if (rotate) {
         const state = rotate;

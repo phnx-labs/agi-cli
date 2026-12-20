@@ -388,6 +388,13 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(isLeadRow({ title: 'Fix login', cwd: `${leadRoot()}-other` })).toBe(false);
   });
 
+  it('opens nothing when no owner turn is on screen', async () => {
+    const socket = await connectHost(PROJECT);
+    let reply: Record<string, unknown> | null = null;
+    await sendRequest(socket!, { op: 'open', session: 'abcd1234' }, (r) => { reply = r as Record<string, unknown>; });
+    expect(reply).toMatchObject({ type: 'error', message: 'Nothing opened: the owner is not reading a turn right now.' });
+  });
+
   it('answers status over the socket', async () => {
     const socket = await connectHost(PROJECT);
     let status: LeadStatus | null = null;
