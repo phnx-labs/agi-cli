@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.111
+
+- **OpenCode subagents settled by `wait`, and huge OpenCode sessions read within a budget.** sessions-cli 0.8.18 closes a background subagent call when OpenCode's `wait` tool returns its result inline, and reads only a huge OpenCode session's newest rows within the timeline's 20,000-event budget, so the card keeps its newest steps. Source: `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.18).
+
 ## 1.23.110
 
 - **Every reader of "which agent session am I in" now agrees, and the innermost agent wins.** Feed posts, event provenance, a nested `agents run`'s parent session, `agents teams` lineage, the event-log caller and the browser and computer contexts all read one resolver. Inside an OpenCode shell whose server inherited a Claude launch they all name the OpenCode session (before, events and nested runs still named the Claude one), and a Claude started by hand inside an OpenCode shell names its own session rather than OpenCode's. When two agents' session variables are both set, the nearer agent process in the parent chain decides. `agents run` now also clears `CLAUDE_CODE_SESSION_ID`, `CLAUDE_SESSION_ID` and `CODEX_THREAD_ID` from the agent it starts, as it already did `OPENCODE_SESSION_ID`. Source: `cli/src/lib/launch-identity.ts`.
