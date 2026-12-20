@@ -131,6 +131,9 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(first).not.toContain('lead-demo');
     expect(first).toContain('Fleet: 2 live sessions on 1 device (not counting you): 2 running.');
     expect(first).toContain('[Dictated by voice, 3.2s');
+    expect(first).toContain('[Open asks]\nOpen asks in demo (1):\n- box-a/abcd1234-0000-4000-8000-000000000001/4');
+    expect(first).not.toContain('Ship it?');
+    expect(first).toContain('1 more in other projects; the attention tool lists them.');
 
     expect(readHistory(paths)).toEqual([expect.objectContaining({ turn: turn.turn, ask: 'hello there', voice: 3.2, summary: 'Turn 1.' })]);
   });
