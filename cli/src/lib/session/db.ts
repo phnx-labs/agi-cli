@@ -34,7 +34,7 @@ const DB_PATH = getSessionsDbPath();
 
 export const SCHEMA_VERSION = 56;
 
-export const CONTENT_INDEX_VERSION = 12;
+export const CONTENT_INDEX_VERSION = 13;
 
 const RESOURCE_INDEX_VERSION = 2;
 
