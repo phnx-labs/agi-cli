@@ -220,6 +220,19 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(ran).toEqual([]);
   });
 
+  it('interrupts its own draft turn when the owner asks, and answers the owner first', async () => {
+    const draft: LeadEvent[] = [];
+    const owner: LeadEvent[] = [];
+    const drafting = host.enqueue('SLOW draft these asks', undefined, (e) => draft.push(e), undefined, 'asks');
+    await new Promise((r) => setTimeout(r, 300));
+    const t0 = Date.now();
+    await host.enqueue('hello again', undefined, (e) => owner.push(e));
+    await drafting;
+    expect(Date.now() - t0).toBeLessThan(3_000);
+    expect(draft.some((e) => e.type === 'error')).toBe(true);
+    expect(done(owner).text).toBeTruthy();
+  });
+
   it('carries the editor context into the turn so "this one" resolves', async () => {
     const before = harnessLog().length;
     done(await ask('what is this one doing?', undefined, { front: { sessionId: ROW_ID, title: 'Fix the flaky login test', tab: 3 } }));

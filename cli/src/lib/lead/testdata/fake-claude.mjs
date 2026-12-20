@@ -46,13 +46,27 @@ const toolCall = async (id, command, run) => {
 
 let turns = 0;
 let inited = false;
+let interrupted = false;
 const rl = readline.createInterface({ input: process.stdin });
 rl.on('line', async (line) => {
-  const content = JSON.parse(line).message.content;
+  const msg = JSON.parse(line);
+  if (msg.type === 'control_request' && msg.request?.subtype === 'interrupt') {
+    interrupted = true;
+    out({ type: 'control_response', response: { subtype: 'success', request_id: msg.request_id } });
+    return;
+  }
+  const content = msg.message.content;
   record({ input: content });
   turns++;
   if (!inited) { inited = true; out({ type: 'system', subtype: 'init', model: 'claude-sonnet-test', tools: ['Bash'] }); }
   if (content.includes('CRASH')) process.exit(3);
+  if (content.includes('SLOW')) {
+    interrupted = false;
+    for (let i = 0; i < 100 && !interrupted; i++) await new Promise((r) => setTimeout(r, 50));
+    if (interrupted) { out({ type: 'result', subtype: 'error_during_execution', is_error: true, result: '' }); return; }
+    streamText('Slow turn done.'); result('Slow turn done.');
+    return;
+  }
   if (content.includes('context is about to be rotated')) { streamText('- remembered: PHNX-1 goes to Claude'); result('- remembered: PHNX-1 goes to Claude'); return; }
   const stop = /STOP (\S+)/.exec(content);
   if (stop) {
