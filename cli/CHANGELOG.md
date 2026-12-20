@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.23.114
+
+- **`sessions -l`, and the session index keeps what the person typed.**
+  - sessions-cli 0.8.19 adds `sessions -l` (`--long`), one entry per session. Each entry shows the session's state, title, first and latest message, the agent's last reply, and the files, PRs and ticket it made.
+  - The index now stores each Claude and Codex session's latest typed message, which was empty for every row.
+  - Its ticket comes only from typed turns. A compaction summary, hook context (`## Goals`) or Codex's developer instructions ("You are Codex, an agent based on GPT-6") no longer set a session's ticket to `GPT-6` or `PHNX-4697`.
+  - Files a session wrote with shell commands or Codex `exec` cells count as files it made.
+  - Pasted screenshots count as images.
+  - Compaction summaries, hook context and Codex developer messages are no longer in a session's searchable text.
+  - The content index moves to version 13, so every session, including dormant ones, is rescanned once on the next index pass.
+  - Source: `cli/src/lib/session/discover.ts`, `cli/package.json` (`@phnx-labs/sessions-cli` 0.8.19).
+
 ## 1.23.113
 
 - **The Lead starts answering in about 1.5 s, and your question never waits behind its own drafting.** Every turn now carries the project's open asks as an `[Open asks]` block, so the Lead names the riskiest three with the answer it would send without calling the attention tool. A question that arrives while the Lead drafts replies to new asks interrupts that draft (Claude Code's stream-json interrupt, sent again once the turn starts so a draft whose process is still booting is caught too), and the asks are drafted again on the next batch; before, a question could wait out a whole 9 to 20 s draft turn. Measured on a Mac against 1.23.111 with the same model (Opus), medians of 3 rounds: first words on "what needs me" 3.3 s to 1.4 s warm and 7.7 s to 4.7 s cold, and "which ask is riskiest" done in 3.1 s instead of 6.7 s. Source: `cli/src/lib/lead/host.ts`, `cli/src/lib/lead/brief.ts`.
