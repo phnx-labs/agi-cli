@@ -134,3 +134,35 @@ describe('Grok scanner captures firstUserMessage (bounded chat_history read)', (
     expect(result?.meta.firstUserMessage).not.toMatch(/<user_query>/i);
   });
 });
+
+describe('the index keeps what the person typed: the latest message and the ticket', () => {
+  const SUMMARY = 'This session is being continued from a previous conversation that ran out of context. The Codex session ran GPT-6.3.';
+  const GOALS = '## Goals (1, ranked)\n### 1. Rush Cloud\nRung 1 (PHNX-4697): call the studio';
+
+  it('Claude: a compaction summary and hook context are neither the latest message nor the ticket', async () => {
+    const file = write('claude/typed.jsonl', [
+      { type: 'user', timestamp: '2026-12-19T00:00:00Z', message: { content: [{ type: 'text', text: 'Fix ENG-42: the pill padding.' }] } },
+      { type: 'user', timestamp: '2026-12-19T00:01:00Z', isCompactSummary: true, message: { content: SUMMARY } },
+      { type: 'user', timestamp: '2026-12-19T00:02:00Z', message: { content: [{ type: 'text', text: 'now ship it' }] } },
+      { type: 'user', timestamp: '2026-12-19T00:03:00Z', message: { content: GOALS } },
+    ]);
+    const scan = await scanClaudeSession(file);
+    expect(scan.lastUserMessage).toBe('now ship it');
+    expect(scan.ticketId).toBe('ENG-42');
+  });
+
+  it('Codex: developer instructions are neither the first ask, the latest message nor the ticket', async () => {
+    const file = write('codex/typed.jsonl', [
+      { type: 'session_meta', payload: { id: 'codex-2', timestamp: '2026-12-19T00:00:00Z', cwd: '/repo' } },
+      { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'You are Codex, an agent based on GPT-6.' }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Inspect session activity' }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'developer', content: [{ type: 'input_text', text: GOALS }] } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'make the page easier to read' }] } },
+    ]);
+    const size = fs.statSync(file).size;
+    const { scan } = await scanCodexSessionResumable(file, null, fs.statSync(file).mtimeMs, size);
+    expect(scan.firstUserMessage).toBe('Inspect session activity');
+    expect(scan.lastUserMessage).toBe('make the page easier to read');
+    expect(scan.ticketId).toBeUndefined();
+  });
+});
