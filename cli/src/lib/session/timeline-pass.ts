@@ -1,7 +1,9 @@
 
 import * as fs from 'fs';
 import type { ActiveSession } from './active.js';
-import { readSessionTimelineEntry, sessionSourceStamp, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
+
+export type TimelineSource = Pick<ActiveSession, 'sessionId' | 'sessionFile' | 'kind' | 'attachments' | 'activity' | 'pidAlive'>;
+import { querySessionsWithStaleTimeline, readSessionTimelineEntry, sessionSourceStamp, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
 import { parseClaudeContent, parseCodexItemsContent, parseSession, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { toolEvidenceSourcePath } from './tool-store.js';
 import type { SessionAgentId, SessionEvent } from '@phnx-labs/sessions-cli/reader';
@@ -45,7 +47,7 @@ interface TimelinePassResult {
 }
 
 interface TimelinePassOptions {
-  sessions?: ActiveSession[];
+  sessions?: TimelineSource[];
   budget?: number;
   maxBytes?: number;
   requireReader?: boolean;
@@ -224,7 +226,7 @@ function mib(bytes: number): number {
 }
 
 function foldSessionTimeline(
-  session: ActiveSession,
+  session: TimelineSource,
   filePath: string,
   fileSize: number,
   prior: SessionTimelineCacheRow | undefined,
@@ -348,7 +350,7 @@ export async function runTimelinePass(opts: TimelinePassOptions = {}): Promise<T
 }
 
 export function runTimelinePassSync(
-  opts: TimelinePassOptions & { sessions: ActiveSession[] },
+  opts: TimelinePassOptions & { sessions: TimelineSource[] },
 ): TimelinePassResult {
   const result: TimelinePassResult = { computed: 0, reused: 0, skipped: 0 };
   const sessions = opts.sessions;
@@ -404,5 +406,24 @@ export function runTimelinePassSync(
     result.computed++;
   }
 
+  return result;
+}
+
+const STALE_REFOLD_PER_TICK = 2;
+const staleRefoldFailed = new Set<string>();
+
+export function refoldStaleTimelines(nowMs: number = Date.now()): { computed: number; failed: number } {
+  const result = { computed: 0, failed: 0 };
+  const rows = querySessionsWithStaleTimeline(STALE_REFOLD_PER_TICK + staleRefoldFailed.size)
+    .filter((row) => !staleRefoldFailed.has(row.id))
+    .slice(0, STALE_REFOLD_PER_TICK);
+  for (const row of rows) {
+    const pass = runTimelinePassSync({ sessions: [{ sessionId: row.id, sessionFile: row.filePath, kind: row.agent }], nowMs });
+    if (pass.computed > 0 && readSessionTimelineEntry(row.id)) result.computed++;
+    else {
+      staleRefoldFailed.add(row.id);
+      result.failed++;
+    }
+  }
   return result;
 }

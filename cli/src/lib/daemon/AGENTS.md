@@ -63,7 +63,9 @@ record of `null` for it.
   account-state service into `AccountUsageService` and `AccountAuthService`, two
   periodic services with INDEPENDENT circuit breakers so a run of usage-refresh
   failures parks only usage and never starves the slower auth refresh), `session-index`
-  (`session-index-service.ts`) (all P1/P2), and — since P3 — `device-probe` (`device-probe-service.ts`), `self-heal`
+  (`session-index-service.ts`; after each scan it also refolds up to 2 ended sessions whose
+  stored timeline predates `TIMELINE_EXTRACTOR_VERSION`, since the active-session timeline
+  pass never revisits an ended session: `refoldStaleTimelines`, `timeline-pass.ts`) (all P1/P2), and — since P3 — `device-probe` (`device-probe-service.ts`), `self-heal`
   (`self-heal-service.ts`), and
   `state-dir-check` (`state-dir-check-service.ts`), `session-state`
   (`session-state-service.ts`), `feed-stream` (`feed-stream-service.ts`: owns the

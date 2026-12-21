@@ -1,7 +1,7 @@
 
 import { BasePeriodicService, type DaemonContext } from './service.js';
 import type { DaemonServiceId } from '../daemon-services.js';
-import { runDeferredToolIndex, runSessionIndexWarmTick } from '../daemon-ticks.js';
+import { runDeferredToolIndex, runSessionIndexWarmTick, runStaleTimelineRefold } from '../daemon-ticks.js';
 
 const SESSION_INDEX_WARM_TICK_MS = 20_000;
 const SESSION_INDEX_WARM_DEADLINE_MS = 60_000;
@@ -24,6 +24,8 @@ export class SessionIndexService extends BasePeriodicService {
     if (claimed) {
       const { indexed: toolIndexed } = await runDeferredToolIndex();
       if (toolIndexed > 0) ctx.log('INFO', `session-index deferred: tool-indexed ${toolIndexed} transcript(s)`);
+      const refold = await runStaleTimelineRefold();
+      if (refold.computed + refold.failed > 0) ctx.log('INFO', `session-index deferred: refolded ${refold.computed} stale timeline(s), ${refold.failed} failed`);
     }
   }
 }
