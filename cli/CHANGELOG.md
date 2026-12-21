@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.117
+
+- **Ended sessions pick up a new timeline extractor.** A session's files, PRs and last line come from a timeline summary stored in the index, which only the active-session pass rewrote. When sessions-cli's extractor improved (0.8.19 counts files written by shell commands and Codex `exec` cells), every ended session kept its old summary: on one machine 580 of 729 sessions, so `sessions -l` showed no files for a Codex session that wrote 12. The daemon's session index now refolds up to 2 such sessions per tick, newest first, until every summary is current.
+
 ## 1.23.116
 
 - **`agents upgrade` restarts a running daemon onto the new release.** The daemon keeps the code it booted with, so after an upgrade it ran the old release until its self-update check noticed, up to 75 minutes later. Until then the session index ran the old indexer: on 1.23.114 it kept rewriting rows the new indexer had fixed. `agents upgrade`, and the "Update available" prompt, now run the installed release's own `agents daemon restart` once the install is verified, only when a daemon is running. A stopped daemon stays stopped.
