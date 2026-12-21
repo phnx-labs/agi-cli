@@ -1,8 +1,6 @@
 
 import * as fs from 'fs';
 import type { ActiveSession } from './active.js';
-
-export type TimelineSource = Pick<ActiveSession, 'sessionId' | 'sessionFile' | 'kind' | 'attachments' | 'activity' | 'pidAlive'>;
 import { querySessionsWithStaleTimeline, readSessionTimelineEntry, sessionSourceStamp, writeSessionTimeline, type SessionTimelineCacheRow, type SessionTimelineEntry } from './db.js';
 import { parseClaudeContent, parseCodexItemsContent, parseSession, splitSessionFilePath } from '@phnx-labs/sessions-cli/reader';
 import { toolEvidenceSourcePath } from './tool-store.js';
@@ -45,6 +43,8 @@ interface TimelinePassResult {
   reused: number;
   skipped: number;
 }
+
+export type TimelineSource = Pick<ActiveSession, 'sessionId' | 'sessionFile' | 'kind' | 'attachments' | 'activity' | 'pidAlive'>;
 
 interface TimelinePassOptions {
   sessions?: TimelineSource[];
@@ -410,16 +410,53 @@ export function runTimelinePassSync(
 }
 
 const STALE_REFOLD_PER_TICK = 2;
+const STALE_REFOLD_MAX_BYTES_PER_TICK = 32 * 1024 * 1024;
 const staleRefoldFailed = new Set<string>();
+const staleRefoldResuming = new Map<string, { filePath: string; agent: string }>();
+
+type StaleRow = { id: string; filePath: string; agent: string };
+type RefoldOutcome = { status: 'done' | 'resume' | 'failed'; bytes: number };
+
+function refoldOne(row: StaleRow, nowMs: number, bytesLeft: number): RefoldOutcome {
+  const stamp = sessionSourceStamp(toolEvidenceSourcePath(row.filePath, row.agent));
+  if (!stamp) return { status: 'failed', bytes: 0 };
+  const session: TimelineSource = { sessionId: row.id, sessionFile: row.filePath, kind: row.agent };
+  if (!isResumableTimelineSource(row.agent)) {
+    const sharedStore = splitSessionFilePath(row.filePath).fragment !== undefined;
+    if (!sharedStore && stamp.size > TIMELINE_PASS_MAX_WHOLE_FILE_BYTES) return { status: 'failed', bytes: 0 };
+    const pass = runTimelinePassSync({ sessions: [session], nowMs, maxBytes: TIMELINE_PASS_MAX_WHOLE_FILE_BYTES });
+    const done = pass.computed > 0 && readSessionTimelineEntry(row.id) !== undefined;
+    return { status: done ? 'done' : 'failed', bytes: stamp.size };
+  }
+  let offset = readSessionTimelineEntry(row.id)?.state.offset ?? 0;
+  let bytes = 0;
+  while (bytes < bytesLeft) {
+    runTimelinePassSync({ sessions: [session], nowMs, maxBytes: TIMELINE_PASS_MAX_BYTES_PER_SESSION });
+    const next = readSessionTimelineEntry(row.id)?.state.offset;
+    if (next === undefined || next <= offset) return { status: next !== undefined && next >= stamp.size ? 'done' : 'failed', bytes };
+    bytes += next - offset;
+    offset = next;
+    if (offset >= stamp.size) return { status: 'done', bytes };
+  }
+  return { status: 'resume', bytes };
+}
 
 export function refoldStaleTimelines(nowMs: number = Date.now()): { computed: number; failed: number } {
   const result = { computed: 0, failed: 0 };
-  const rows = querySessionsWithStaleTimeline(STALE_REFOLD_PER_TICK + staleRefoldFailed.size)
-    .filter((row) => !staleRefoldFailed.has(row.id))
-    .slice(0, STALE_REFOLD_PER_TICK);
-  for (const row of rows) {
-    const pass = runTimelinePassSync({ sessions: [{ sessionId: row.id, sessionFile: row.filePath, kind: row.agent }], nowMs });
-    if (pass.computed > 0 && readSessionTimelineEntry(row.id)) result.computed++;
+  const resuming: StaleRow[] = [...staleRefoldResuming].map(([id, rest]) => ({ id, ...rest }));
+  const fresh = querySessionsWithStaleTimeline(STALE_REFOLD_PER_TICK + staleRefoldFailed.size + staleRefoldResuming.size)
+    .filter((row) => !staleRefoldFailed.has(row.id) && !staleRefoldResuming.has(row.id));
+  let bytesLeft = STALE_REFOLD_MAX_BYTES_PER_TICK;
+  for (const row of [...resuming, ...fresh].slice(0, STALE_REFOLD_PER_TICK)) {
+    if (bytesLeft <= 0) break;
+    const outcome = refoldOne(row, nowMs, bytesLeft);
+    bytesLeft -= outcome.bytes;
+    if (outcome.status === 'resume') {
+      staleRefoldResuming.set(row.id, { filePath: row.filePath, agent: row.agent });
+      continue;
+    }
+    staleRefoldResuming.delete(row.id);
+    if (outcome.status === 'done') result.computed++;
     else {
       staleRefoldFailed.add(row.id);
       result.failed++;

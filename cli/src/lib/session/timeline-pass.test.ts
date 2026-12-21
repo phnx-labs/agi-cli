@@ -387,6 +387,30 @@ describe('refoldStaleTimelines — ended sessions pick up a new extractor', () =
     expect(pass.refoldStaleTimelines()).toEqual({ computed: 0, failed: 0 });
   });
 
+  it('folds a transcript past the 4 MiB per-pass read to its end before calling it current', () => {
+    const big = path.join(tmpHome, 'ended-big.jsonl');
+    const body = fs.readFileSync(CLAUDE_FIXTURE, 'utf8');
+    fs.writeFileSync(big, body.repeat(Math.ceil((9 * 1024 * 1024) / Buffer.byteLength(body))));
+    endedSession('ended-big', big);
+    db.getDB().prepare(`INSERT OR REPLACE INTO session_timelines (session_id, file_mtime_ms, file_size, extractor_version, computed_at, projection_json, state_json) VALUES (?, 0, 0, ?, 0, '{}', '{}')`)
+      .run('ended-big', timeline.TIMELINE_EXTRACTOR_VERSION - 3);
+
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 1, failed: 0 });
+    expect(db.readSessionTimelineEntry('ended-big')!.state.offset).toBe(fs.statSync(big).size);
+  });
+
+  it('keeps an old whole-file summary rather than overwrite it with a too-large placeholder', () => {
+    const huge = path.join(tmpHome, 'ended-huge.json');
+    fs.writeFileSync(huge, Buffer.alloc(17 * 1024 * 1024, 32));
+    db.upsertSession({ id: 'ended-huge', shortId: 'ended-hu', agent: 'gemini', timestamp: '2026-12-19T20:00:00.000Z', filePath: huge }, '');
+    db.getDB().prepare(`INSERT OR REPLACE INTO session_timelines (session_id, file_mtime_ms, file_size, extractor_version, computed_at, projection_json, state_json) VALUES (?, 0, 0, ?, 0, '{"kept":true}', '{}')`)
+      .run('ended-huge', timeline.TIMELINE_EXTRACTOR_VERSION - 3);
+
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 0, failed: 1 });
+    const kept = db.getDB().prepare('SELECT projection_json AS p FROM session_timelines WHERE session_id = ?').get('ended-huge') as { p: string };
+    expect(kept.p).toBe('{"kept":true}');
+  });
+
   it('tries a session whose transcript is gone once, so it never holds up the others', () => {
     const gone = path.join(tmpHome, 'ended-gone.jsonl');
     fs.copyFileSync(CLAUDE_FIXTURE, gone);
