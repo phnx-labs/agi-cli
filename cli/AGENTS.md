@@ -1188,6 +1188,9 @@ account picker and an unattended one fails loud with `NO_VERIFIED_USAGE`
 (`formatNoVerifiedUsageError`); the stale candidates survive only in
 `rotation.healthy` for bounded post-rejection failover. The distinction is
 `hasStaleUsage` (a present-but-old number) vs blind (no number to be misled by).
+`balanced` never narrows its draw to verified accounts (spec GWT-E5e): a reading
+up to `USAGE_STALE_REFUSAL_MAX_AGE_MS` (40 min) old weighs its real headroom, and
+an older or missing one weighs `UNVERIFIED_WEIGHT`.
 The fan-out mirrors `fleet ping` (probe self in process, SSH each peer's
 `devices harnesses --local --json` worker, same per-device + overall deadlines).
 Everything but the collector is pure and unit-tested

@@ -3220,6 +3220,15 @@ snapshot's weekly window into the weekly-peak ledger beside the cache
 publish that ledger in its envelope (`usageHistory`), so the max-merged history
 behind `agents accounts usage` sees readings from every box.
 
+**GWT-E5e — A fresh account never shuts an idle one out of `balanced`.**
+Given a `balanced` pool where one account is verified and another healthy
+account is not; When `pickBalancedCandidate` draws; Then every healthy account
+MUST stay in the draw. A reading no older than `USAGE_STALE_REFUSAL_MAX_AGE_MS`
+(40 min) weighs `100 - usedPercent`, the same as a verified one; an older or
+absent reading weighs `UNVERIFIED_WEIGHT` (GWT-E5c). Only the account in use
+gets a new reading on every turn, so narrowing the draw to verified accounts
+locks `balanced` onto that account.
+
 **GWT-E5d — Entirely stale usage is never auto-picked (PHNX-2526 / W3).**
 Given a `balanced`/`available` pool where EVERY eligible account carries a usage
 snapshot older than its freshness bar and none is verified
