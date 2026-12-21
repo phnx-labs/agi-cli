@@ -155,6 +155,11 @@ export async function runSessionIndexWarmTick(): Promise<{ indexed: number; clai
   return { indexed: scanned, claimed: true };
 }
 
+export async function runStaleTimelineRefold(): Promise<{ computed: number; failed: number }> {
+  const { refoldStaleTimelines } = await import('./session/timeline-pass.js');
+  return refoldStaleTimelines();
+}
+
 export async function runDeferredToolIndex(): Promise<{ indexed: number }> {
   const { querySessionsForDeferredToolIndex } = await import('./session/db.js');
   const { ensureToolIndex } = await import('./session/tool-index.js');

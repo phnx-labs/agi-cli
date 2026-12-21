@@ -364,3 +364,38 @@ describe('runTimelinePass — the daemon\'s incremental fold', () => {
     expect(db.readSessionTimelineEntry('peer-1')!.state.offset).toBe(0);
   });
 });
+
+describe('refoldStaleTimelines — ended sessions pick up a new extractor', () => {
+  function endedSession(id: string, file: string): void {
+    db.upsertSession({ id, shortId: id.slice(0, 8), agent: 'claude', timestamp: '2026-12-19T20:00:00.000Z', filePath: file }, '');
+  }
+  function makeStale(id: string): void {
+    db.getDB().prepare(`UPDATE session_timelines SET extractor_version = ?, projection_json = '{}' WHERE session_id = ?`)
+      .run(timeline.TIMELINE_EXTRACTOR_VERSION - 3, id);
+  }
+
+  it('refolds a summary written by an older extractor, and leaves current ones alone', () => {
+    const file = path.join(tmpHome, 'ended-a.jsonl');
+    fs.copyFileSync(CLAUDE_FIXTURE, file);
+    endedSession('ended-a', file);
+    pass.runTimelinePassSync({ sessions: [row('ended-a', file)] });
+    makeStale('ended-a');
+    expect(db.readSessionTimelineEntry('ended-a')).toBeUndefined();
+
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 1, failed: 0 });
+    expect(db.readSessionTimelineEntry('ended-a')!.timeline.steps.length).toBeGreaterThan(0);
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 0, failed: 0 });
+  });
+
+  it('tries a session whose transcript is gone once, so it never holds up the others', () => {
+    const gone = path.join(tmpHome, 'ended-gone.jsonl');
+    fs.copyFileSync(CLAUDE_FIXTURE, gone);
+    endedSession('ended-gone', gone);
+    pass.runTimelinePassSync({ sessions: [row('ended-gone', gone)] });
+    makeStale('ended-gone');
+    fs.rmSync(gone);
+
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 0, failed: 1 });
+    expect(pass.refoldStaleTimelines()).toEqual({ computed: 0, failed: 0 });
+  });
+});
