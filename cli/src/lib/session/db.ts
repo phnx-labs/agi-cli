@@ -2808,7 +2808,7 @@ export function querySessionsWithStaleTimeline(limit: number): Array<{ id: strin
   return getDB().prepare(`
     SELECT s.id AS id, s.file_path AS filePath, s.agent AS agent
     FROM session_timelines t JOIN sessions s ON s.id = t.session_id
-    WHERE t.extractor_version < ? AND s.file_path IS NOT NULL
+    WHERE t.extractor_version < ? AND s.file_path IS NOT NULL AND s.file_path <> ''
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(TIMELINE_EXTRACTOR_VERSION, limit) as Array<{ id: string; filePath: string; agent: string }>;
