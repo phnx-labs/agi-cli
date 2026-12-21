@@ -25,6 +25,8 @@ import {
   matchAccountCandidate,
   candidateAccountKey,
   isUsageVerified,
+  usageCaveat,
+  usageTier,
   usageVerifiedMaxAgeMs,
   USAGE_SYNC_TRUST_MS,
   USAGE_DECISION_MAX_AGE_MS,
@@ -1053,6 +1055,15 @@ describe('routing refuses to decide on usage it cannot verify', () => {
     expect(pickShare([inUse, idleAged(41)], '2.1.253')).toBeLessThan(0.1);
   });
 
+  it('the run banner gives the age of a budget-paced reading instead of claiming there is none', () => {
+    const aged = (minutes: number) =>
+      candidate({ version: '1.0.0', usageSnapshot: snapshotAt(new Date(NOW - minutes * 60_000), [{ key: 'week', usedPercent: 11 }]) });
+    expect(usageCaveat(aged(1), NOW)).toBe('');
+    expect(usageCaveat(aged(12), NOW)).toBe(', usage read 12 minutes ago');
+    expect(usageCaveat(aged(41), NOW)).toContain('no recent usage reading');
+    expect(usageTier(aged(12), NOW)).toBe('recent');
+  });
+
   it('verified coverage of half the pool carries the draw, stale accounts keep a probe share', () => {
     const verifiedA = candidate({ version: '2.1.219', usageSnapshot: fresh(10) });
     const verifiedB = candidate({ version: '2.1.220', usageSnapshot: fresh(20) });
@@ -1321,6 +1332,19 @@ describe('pickHarnessWeighted (run auto — the cross-harness layer, RUSH-2132)'
     expect(claudePicks / ROLLS).toBeGreaterThan(0.8);
   });
 
+  it('a harness whose best reading is budget-paced competes on its real headroom', () => {
+    const paced = snapshotAt(new Date(NOW - 12 * 60_000), [{ key: 'week', usedPercent: 11 }]);
+    const byHarness = new Map<AgentId, RotateCandidate[]>([
+      ['claude', [harnessAcct('claude', '2.1.207', { usageSnapshot: freshSnap(60) })]],
+      ['codex', [harnessAcct('codex', '0.116.0', { usageSnapshot: paced })]],
+    ]);
+    let codexPicks = 0;
+    for (let i = 0; i < 2000; i++) {
+      if (pickHarnessWeighted(byHarness, NOW)!.picked.agent === 'codex') codexPicks++;
+    }
+    expect(codexPicks / 2000).toBeGreaterThan(0.6);
+  });
+
   it('capacity comes from the best account (min used), not the average — an exhausted sibling does not drag the harness down', () => {
     const byHarness = new Map<AgentId, RotateCandidate[]>([
       ['claude', [
@@ -1542,7 +1566,7 @@ describe('resolveRunVersion — never auto-pick from entirely stale usage (PHNX-
     const verified = candidate({ version: '2.1.219', usageSnapshot: freshSnap(20) });
     const resolved = await resolveRunVersion('claude', 'balanced', process.cwd(), async () => [stale, verified]);
     expect(resolved.noVerifiedUsage).toBeFalsy();
-    expect(resolved.version).toBe('2.1.219');
+    expect(['2.1.181', '2.1.219']).toContain(resolved.version);
   });
 
   it('a BLIND pool (no snapshots) still routes — the worker-box case is not "stale" (PHNX-3392)', async () => {
@@ -1736,7 +1760,7 @@ describe('buildRotationDecisionEvent (the observability contract for a bad pick)
     expect(ev.pickReason).toBe('verified-weighted');
     expect((ev.picked as { usageKey: string; tier: string }).usageKey).toBe('claude:org=verified');
     expect((ev.picked as { tier: string }).tier).toBe('verified');
-    expect(ev.freshness).toEqual({ verified: 1, stale: 1, blind: 1 });
+    expect(ev.freshness).toEqual({ verified: 1, recent: 0, stale: 1, blind: 1 });
     expect(ev.candidatesTotal).toBe(4);
 
     const s = byKey(ev, 'claude:org=stale');

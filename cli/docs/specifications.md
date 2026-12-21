@@ -3257,8 +3257,9 @@ A row whose `freshness.source` is `sync` is ALSO never stale, however old
 (D1, PHNX-4116): the box that holds it cannot refresh it — the account's poller
 lives on the headed device that published it — so its age is shown, never used
 to refuse. `hasStaleUsage` returns false for a synced row, so an all-synced pool
-takes a floor-weight pick (like a blind pool) and `rotationFailoverChain` handles
-a real 429; `formatNoVerifiedUsageError` labels a synced candidate as `synced` so
+always draws a pick: a synced row up to 40 minutes old weighs its real headroom
+(GWT-E5e), an older one takes the floor weight like a blind row, and
+`rotationFailoverChain` handles a real 429; `formatNoVerifiedUsageError` labels a synced candidate as `synced` so
 it does not read as the culprit. This E5d refusal therefore keeps its meaning
 ONLY for a row captured on the box itself (`poll` / `statusline`), where a broken
 local poller is the failure it exists to catch. This is also what a worker's

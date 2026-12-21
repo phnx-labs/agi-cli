@@ -166,6 +166,27 @@ export function hasStaleUsage(candidate: RotateCandidate, nowMs: number = Date.n
   return nowMs - capturedAt.getTime() > USAGE_STALE_REFUSAL_MAX_AGE_MS;
 }
 
+export type UsageTier = 'verified' | 'recent' | 'stale' | 'blind';
+
+export function usageTier(candidate: RotateCandidate, nowMs: number = Date.now()): UsageTier {
+  if (isUsageVerified(candidate, nowMs)) return 'verified';
+  if (hasWeighableUsage(candidate, nowMs)) return 'recent';
+  return hasStaleUsage(candidate, nowMs) ? 'stale' : 'blind';
+}
+
+function snapshotAgeMinutes(candidate: RotateCandidate, nowMs: number): number | null {
+  const capturedAt = candidate.usageSnapshot?.capturedAt;
+  if (!capturedAt || !candidate.usageSnapshot?.windows.length) return null;
+  return Math.max(0, Math.round((nowMs - capturedAt.getTime()) / 60_000));
+}
+
+export function usageCaveat(candidate: RotateCandidate, nowMs: number = Date.now()): string {
+  const tier = usageTier(candidate, nowMs);
+  if (tier === 'verified') return '';
+  if (tier === 'recent') return `, usage read ${snapshotAgeMinutes(candidate, nowMs)} minutes ago`;
+  return ', usage unverified — no recent usage reading';
+}
+
 function hasUsageAvailable(candidate: RotateCandidate, now: number = Date.now()): boolean {
 
   const snapshot = candidate.usageSnapshot;
@@ -499,12 +520,6 @@ export function formatNoHealthyAccountError(
   return `agents: no healthy ${agent} account under strategy '${strategy}' — excluded: ${excludedStr}; earliest window resets ${resetSummary}. Use --strategy pinned to force the default.`;
 }
 
-function snapshotAgeMinutes(candidate: RotateCandidate, nowMs: number): number | null {
-  const capturedAt = candidate.usageSnapshot?.capturedAt;
-  if (!capturedAt || !candidate.usageSnapshot?.windows.length) return null;
-  return Math.max(0, Math.round((nowMs - capturedAt.getTime()) / 60_000));
-}
-
 export function formatNoVerifiedUsageError(
   agent: AgentId,
   strategy: RunStrategy,
@@ -751,7 +766,7 @@ const ROTATION_EVENT_CANDIDATE_CAP = 32;
 function describeRotationCandidate(c: RotateCandidate, nowMs: number): Record<string, unknown> {
   const snap = c.usageSnapshot;
   const capturedAtMs = snap?.capturedAt ? snap.capturedAt.getTime() : null;
-  const tier = isUsageVerified(c, nowMs) ? 'verified' : hasStaleUsage(c, nowMs) ? 'stale' : 'blind';
+  const tier = usageTier(c, nowMs);
   const readiness = readinessFromCandidate(c);
   return {
     usageKey: c.usageKey,
@@ -782,16 +797,9 @@ export function buildRotationDecisionEvent(
   strategy: RunStrategy,
 ): EventPayload {
   const nowMs = Date.now();
-  const tally = { verified: 0, stale: 0, blind: 0 };
-  for (const c of rotation.healthy) {
-    const t = isUsageVerified(c, nowMs) ? 'verified' : hasStaleUsage(c, nowMs) ? 'stale' : 'blind';
-    tally[t] += 1;
-  }
-  const pickedTier = isUsageVerified(rotation.picked, nowMs)
-    ? 'verified'
-    : hasStaleUsage(rotation.picked, nowMs)
-      ? 'stale'
-      : 'blind';
+  const tally: Record<UsageTier, number> = { verified: 0, recent: 0, stale: 0, blind: 0 };
+  for (const c of rotation.healthy) tally[usageTier(c, nowMs)] += 1;
+  const pickedTier = usageTier(rotation.picked, nowMs);
   const pickReason = rotation.noVerifiedUsage
     ? 'refused-no-verified'
     : rotation.usageUnverified

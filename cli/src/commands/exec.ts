@@ -257,12 +257,11 @@ function writeRunStage(text: string, opts: { json?: boolean; quiet?: boolean }):
   if (line) process.stderr.write(line);
 }
 
-function formatRotationBanner(result: RotateResult, verb: string = 'balanced'): string {
+function formatRotationBanner(result: RotateResult, caveat: string, verb: string = 'balanced'): string {
   const { picked, healthy, excluded } = result;
   const who = picked.email || picked.accountLabel;
   const label = who ? `${who} · ${picked.agent}@${picked.version}` : `${picked.agent}@${picked.version}`;
   const ratio = `${healthy.length} of ${healthy.length + excluded.length} healthy`;
-  const caveat = result.usageUnverified ? ', usage unverified — no recent usage reading' : '';
   return `[agents] ${verb} picked ${label} (${ratio}${caveat})`;
 }
 
@@ -1836,7 +1835,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         { readAndResolveBundleEnv, describeBundle, remoteResolveEnv },
         { assertRemoteBundleFlagsUnsupported, splitBundleRef, resolveSecretsContextForRun },
         { resolveHostSshTarget },
-        { getConfiguredRunStrategy, normalizeRunStrategy, resolveRunVersion, rotationFailoverChain, DEFAULT_ROTATION_FAILOVER_LIMIT, shouldArmRotationFailover, preflightFallbackHandoff, preflightHandoffEligible, RUN_STRATEGIES, collectHarnessCandidates, pickHarnessWeighted, classifyHarnessCandidates, formatHarnessPickBanner, formatNoHealthyHarnessError, formatNoHealthyAccountError, formatNoVerifiedUsageError, signInRecoverableCandidates },
+        { getConfiguredRunStrategy, normalizeRunStrategy, resolveRunVersion, rotationFailoverChain, DEFAULT_ROTATION_FAILOVER_LIMIT, shouldArmRotationFailover, preflightFallbackHandoff, preflightHandoffEligible, RUN_STRATEGIES, collectHarnessCandidates, pickHarnessWeighted, classifyHarnessCandidates, formatHarnessPickBanner, formatNoHealthyHarnessError, formatNoHealthyAccountError, formatNoVerifiedUsageError, usageCaveat, signInRecoverableCandidates },
         { getGlobalDefault, getVersionHomePath, resolveVersion, resolveVersionAlias, ensureAgentRunnable },
         { resolveRunDefaults },
         { capableAgents },
@@ -2256,7 +2255,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 }
               }
               if (resolved.rotation && !options.quiet) {
-                const banner = formatRotationBanner(resolved.rotation, strategy);
+                const banner = formatRotationBanner(resolved.rotation, usageCaveat(resolved.rotation.picked), strategy);
                 process.stderr.write(chalk.gray(banner + '\n'));
               }
             } else if (!options.quiet) {
