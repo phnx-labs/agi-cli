@@ -64,7 +64,7 @@ export function extractRefs(text: string, ctx: RefContext): LeadRef[] {
     const title = escapeRe(s.title);
     const re = s.title.trim().split(/\s+/).length >= MIN_TITLE_WORDS
       ? new RegExp(`(^|[^\\w])${title}(?=$|[^\\w])`)
-      : new RegExp(`^\\s*[-•]\\s+${title}\\s*[:–—]`, 'm');
+      : new RegExp(`^\\s*[-•]\\s+["“]?${title}["”]?\\s*[:–—]`, 'm');
     if (re.test(text)) add(`session:${s.id}`, sessionRef(s));
   }
   return refs;

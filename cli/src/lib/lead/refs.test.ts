@@ -33,6 +33,7 @@ describe('extractRefs', () => {
     expect(extractRefs('Two are working:\n- Docs: rewriting the quickstart', ctx())).toEqual([
       { kind: 'session', id: '9bef2ef9-06ec-41f7-9037-a8f4a9479ef4', title: 'Docs', host: 'box-b' },
     ]);
+    expect(extractRefs('- "Docs": idle', ctx()).map((r) => r.kind)).toEqual(['session']);
     expect(extractRefs('- Docs moved to the wiki', ctx())).toEqual([]);
   });
 
