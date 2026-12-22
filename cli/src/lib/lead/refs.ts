@@ -59,11 +59,12 @@ export function extractRefs(text: string, ctx: RefContext): LeadRef[] {
     const hits = byShort.get(m[0]);
     if (hits && hits.length === 1) add(`session:${hits[0].id}`, sessionRef(hits[0]));
   }
-  const titled = ctx.sessions
-    .filter((s) => s.title.trim().split(/\s+/).length >= MIN_TITLE_WORDS)
-    .sort((a, b) => b.title.length - a.title.length);
+  const titled = ctx.sessions.filter((s) => s.title.trim()).sort((a, b) => b.title.length - a.title.length);
   for (const s of titled) {
-    const re = new RegExp(`(^|[^\\w])${escapeRe(s.title)}(?=$|[^\\w])`);
+    const title = escapeRe(s.title);
+    const re = s.title.trim().split(/\s+/).length >= MIN_TITLE_WORDS
+      ? new RegExp(`(^|[^\\w])${title}(?=$|[^\\w])`)
+      : new RegExp(`^\\s*[-•]\\s+${title}\\s*[:–—]`, 'm');
     if (re.test(text)) add(`session:${s.id}`, sessionRef(s));
   }
   return refs;

@@ -29,6 +29,13 @@ describe('extractRefs', () => {
     expect(extractRefs('#3607', ctx({ repo: undefined }))).toEqual([]);
   });
 
+  it('links a short title only where it heads a "- <title>:" line', () => {
+    expect(extractRefs('Two are working:\n- Docs: rewriting the quickstart', ctx())).toEqual([
+      { kind: 'session', id: '9bef2ef9-06ec-41f7-9037-a8f4a9479ef4', title: 'Docs', host: 'box-b' },
+    ]);
+    expect(extractRefs('- Docs moved to the wiki', ctx())).toEqual([]);
+  });
+
   it('dedupes repeated mentions', () => {
     expect(extractRefs('PHNX-1 and PHNX-1 again', ctx({ sessions: [] }))).toEqual([{ kind: 'ticket', id: 'PHNX-1' }]);
   });
