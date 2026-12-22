@@ -202,7 +202,7 @@ describe('Lead host over a fake stream-json harness', () => {
     const confirmEvents: LeadEvent[] = [];
     expect(await runConfirm(confirm.token, (e) => confirmEvents.push(e), recordLaunch(ran), { text: 'merge main instead' })).toBe(true);
     expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] merge main instead']]);
-    expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”, with your edit: “[Lead] merge main instead”.');
+    expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”, with your edit.');
   });
 
   it('sends to a session on another machine through that machine, and an edit keeps it there', async () => {

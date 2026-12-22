@@ -117,7 +117,7 @@ export async function runConfirm(
     outcome = await perform(record, paths, launch);
     secs = Math.round((Date.now() - startedAt) / 10) / 100;
     emit({ type: 'tool', id: toolId, label, state: outcome.ok ? 'ok' : 'fail', secs });
-    if (outcome.ok && choice.text !== undefined) outcome = { ok: true, text: `${outcome.text.replace(/\.$/, '')}, with your edit: “${record.detail}”.` };
+    if (outcome.ok && choice.text !== undefined) outcome = { ok: true, text: `${outcome.text.replace(/\.$/, '')}, with your edit.` };
   }
   if (!outcome.ok) {
     emit({ type: 'error', message: outcome.text });
