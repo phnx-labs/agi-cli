@@ -8,7 +8,7 @@ import { removeLeadDraft } from './drafts.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
 import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
-import { LeadToolError, answerArgv, assertHeldArgv, sendArgv } from './shapes.js';
+import { LeadToolError, answerArgv, assertHeldArgv, sendArgv, sendDevice } from './shapes.js';
 import { appendHistory } from './store.js';
 
 const LINEAR_TIMEOUT_MS = 20_000;
@@ -85,7 +85,7 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
 
 function edited(record: ConfirmRecord, text: string): ConfirmRecord {
   if (!isEditable(record)) throw new LeadToolError(`Only a message or a free-text answer can be edited, not: ${record.label}.`);
-  const argv = record.action === 'send' ? sendArgv(record.argv[4], text) : answerArgv(record.argv[2], { text });
+  const argv = record.action === 'send' ? sendArgv(record.argv[4], text, sendDevice(record.argv)) : answerArgv(record.argv[2], { text });
   return { ...record, argv, detail: argv[record.action === 'send' ? 6 : 4] };
 }
 

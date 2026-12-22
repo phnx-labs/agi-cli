@@ -69,8 +69,17 @@ export function linearPickupArgv(id: string, agent: string): string[] {
   return ['update', assertTicketId(id), '--pickup', '--delegate', assertAgent(agent)];
 }
 
-export function sendArgv(sessionId: string, text: string): string[] {
-  return ['send', '--channel', 'session', '--to', sessionId, '--text', assertSendText(text)];
+const DEVICE_RE = /^[A-Za-z0-9][\w.-]{0,63}$/;
+
+export function sendArgv(sessionId: string, text: string, device?: string): string[] {
+  const argv = ['send', '--channel', 'session', '--to', sessionId, '--text', assertSendText(text)];
+  if (device === undefined) return argv;
+  if (!DEVICE_RE.test(device)) throw new LeadToolError(`'${device}' is not a device name.`);
+  return [...argv, '--device', device];
+}
+
+export function sendDevice(argv: readonly string[]): string | undefined {
+  return argv[7] === '--device' ? argv[8] : undefined;
 }
 
 export function linearTasksArgv(def: ProjectDef, status: string, limit: number): string[] {
@@ -201,7 +210,7 @@ export function assertHeldArgv(held: { action: ConfirmAction; project: string; a
       break;
     case 'send':
       if (!(argv[6] ?? '').startsWith(SEND_LABEL)) throw new LeadToolError('A held send has lost its [Lead] label.');
-      rebuilt = sendArgv(assertSessionId(argv[4] ?? ''), (argv[6] ?? '').slice(SEND_LABEL.length));
+      rebuilt = sendArgv(assertSessionId(argv[4] ?? ''), (argv[6] ?? '').slice(SEND_LABEL.length), sendDevice(argv));
       break;
     case 'start':
     case 'dispatch':

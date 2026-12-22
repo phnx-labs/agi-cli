@@ -14,6 +14,7 @@ import { readMemory } from './store.js';
 import { execFile } from 'node:child_process';
 import { invocation, resolveSessionsBin } from '../sessions-client.js';
 import { machineId, normalizeHost } from '../machine-id.js';
+import { isSelfHost } from '../devices/self-host.js';
 
 export * from './shapes.js';
 
@@ -114,7 +115,8 @@ export async function toolSend(ctx: LeadToolContext, session: string, text: stri
   const argv = sendArgv(session, text);
   const reply = await hostRequest(ctx.project, { op: 'resolve', session });
   const id = String(reply.id);
-  return hold(ctx, { action: 'send', argv: sendArgv(id, text), sessionId: id, label: `Send to “${String(reply.title)}”`, detail: argv[6] });
+  const host = typeof reply.host === 'string' && !isSelfHost(reply.host) ? reply.host : undefined;
+  return hold(ctx, { action: 'send', argv: sendArgv(id, text, host), sessionId: id, label: `Send to “${String(reply.title)}”`, detail: argv[6] });
 }
 
 export async function toolAnswer(ctx: LeadToolContext, key: string, value: AnswerValue): Promise<string> {
