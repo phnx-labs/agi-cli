@@ -3220,6 +3220,15 @@ snapshot's weekly window into the weekly-peak ledger beside the cache
 publish that ledger in its envelope (`usageHistory`), so the max-merged history
 behind `agents accounts usage` sees readings from every box.
 
+**GWT-E5e — A fresh account never shuts an idle one out of `balanced`.**
+Given a `balanced` pool where one account is verified and another healthy
+account is not; When `pickBalancedCandidate` draws; Then every healthy account
+MUST stay in the draw. A reading no older than `USAGE_STALE_REFUSAL_MAX_AGE_MS`
+(40 min) weighs `100 - usedPercent`, the same as a verified one; an older or
+absent reading weighs `UNVERIFIED_WEIGHT` (GWT-E5c). Only the account in use
+gets a new reading on every turn, so narrowing the draw to verified accounts
+locks `balanced` onto that account.
+
 **GWT-E5d — Entirely stale usage is never auto-picked (PHNX-2526 / W3).**
 Given a `balanced`/`available` pool where EVERY eligible account carries a usage
 snapshot older than its freshness bar and none is verified
@@ -3248,8 +3257,9 @@ A row whose `freshness.source` is `sync` is ALSO never stale, however old
 (D1, PHNX-4116): the box that holds it cannot refresh it — the account's poller
 lives on the headed device that published it — so its age is shown, never used
 to refuse. `hasStaleUsage` returns false for a synced row, so an all-synced pool
-takes a floor-weight pick (like a blind pool) and `rotationFailoverChain` handles
-a real 429; `formatNoVerifiedUsageError` labels a synced candidate as `synced` so
+always draws a pick: a synced row up to 40 minutes old weighs its real headroom
+(GWT-E5e), an older one takes the floor weight like a blind row, and
+`rotationFailoverChain` handles a real 429; `formatNoVerifiedUsageError` labels a synced candidate as `synced` so
 it does not read as the culprit. This E5d refusal therefore keeps its meaning
 ONLY for a row captured on the box itself (`poll` / `statusline`), where a broken
 local poller is the failure it exists to catch. This is also what a worker's
