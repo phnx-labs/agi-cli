@@ -10,7 +10,6 @@ export interface RosterRow {
   ticket?: string;
   startedAtMs?: number;
   lastActivityMs?: number;
-  /** What the session last said, asks or waits on: the feed's `importantMessage`. */
   latest?: { text: string; kind: string };
 }
 
