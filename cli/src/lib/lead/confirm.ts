@@ -28,7 +28,7 @@ export interface ConfirmRecord extends HeldAction {
 }
 
 export function isEditable(held: Pick<HeldAction, 'action' | 'argv'>): boolean {
-  return held.action === 'send' || (held.action === 'answer' && held.argv[3] === '--text');
+  return Array.isArray(held.argv) && (held.action === 'send' || (held.action === 'answer' && held.argv[3] === '--text'));
 }
 
 export class ConfirmError extends Error {
