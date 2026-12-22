@@ -10,7 +10,7 @@ import { confirmsDir, ensureLeadDir, leadRoot, type LeadPaths } from './paths.js
 import { ConfirmError, type ConfirmAction, type ConfirmRecord } from './confirm.js';
 import { readHistory, readSessionState, writeSessionState } from './store.js';
 import { readLeadDraft } from './drafts.js';
-import { toolAnswer, toolAttention, toolDispatch, toolRoster, toolStart, toolStop } from './tools.js';
+import { toolAnswer, toolAttention, toolDispatch, toolRoster, toolSend, toolStart, toolStop } from './tools.js';
 import type { EditorContext } from './shapes.js';
 import type { LeadEvent } from './events.js';
 
@@ -203,6 +203,16 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(await runConfirm(confirm.token, (e) => confirmEvents.push(e), recordLaunch(ran), { text: 'merge main instead' })).toBe(true);
     expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] merge main instead']]);
     expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”, with your edit: “[Lead] merge main instead”.');
+  });
+
+  it('sends to a session on another machine through that machine, and an edit keeps it there', async () => {
+    const ctx = { project: PROJECT, def: DEF, paths };
+    expect(await toolSend(ctx, 'abcd1234', 'please rebase')).toContain('Queued for the owner\'s Confirm: Send to “Fix the flaky login test”');
+    const held = heldOf('send');
+    expect(held.argv).toEqual(['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] please rebase', '--device', 'box-a']);
+    const ran: string[][] = [];
+    expect(await runConfirm(held.token, () => {}, recordLaunch(ran), { text: 'merge main' })).toBe(true);
+    expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] merge main', '--device', 'box-a']]);
   });
 
   it('skips a held answer: nothing runs, the token is spent and the drafted answer leaves the ask', async () => {
