@@ -36,6 +36,22 @@ describe('roster delta', () => {
     expect(rosterDelta(cur, cur)).toEqual([]);
   });
 
+  it('carries what each session last said, asks or waits on, and reports a new line as a change', () => {
+    const now = Date.parse('2026-12-21T16:00:00.000Z');
+    const feed = (text: string, kind: string, status = 'running') => rosterRowFromFeed('box', {
+      sessionId: 'abcd1234-ffff', title: 'Fix login', status, machine: 'box', importantMessage: { text, kind },
+    })!;
+    const working = feed('Running the  login tests\nagain', 'activity');
+    expect(formatRosterRow(working, now)).toBe('- abcd1234 “Fix login” running on box · last said: “Running the login tests again”');
+    expect(formatRosterRow(feed('Merge #12?', 'question', 'input_required'), now)).toBe('- abcd1234 “Fix login” input_required on box · asks: “Merge #12?”');
+    expect(feed('x'.repeat(500), 'activity').latest!.text).toHaveLength(200);
+    const moved = feed('Tests pass; opening the PR', 'activity');
+    expect(rosterDelta({ [working.id]: working }, { [moved.id]: moved }, now)).toEqual([
+      '~ abcd1234 “Fix login” running · last said: “Tests pass; opening the PR”',
+    ]);
+    expect(rosterDelta({ [moved.id]: moved }, { [moved.id]: moved }, now)).toEqual([]);
+  });
+
   it('filters to the project by cwd, then confirmedProject, excluding the Lead itself', () => {
     const snap = {
       x: { id: 'x', title: 'X', status: 'running', host: 'h', cwd: '/p/demo' },

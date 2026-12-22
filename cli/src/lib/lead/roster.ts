@@ -10,6 +10,8 @@ export interface RosterRow {
   ticket?: string;
   startedAtMs?: number;
   lastActivityMs?: number;
+  /** What the session last said, asks or waits on: the feed's `importantMessage`. */
+  latest?: { text: string; kind: string };
 }
 
 export type RosterSnapshot = Record<string, RosterRow>;
@@ -50,7 +52,23 @@ export function rosterRowFromFeed(scope: string, agent: Row): RosterRow | null {
     ticket: str(agent.ticketId),
     startedAtMs: num(agent.startedAtMs),
     lastActivityMs: num(agent.lastActivityMs),
+    latest: latestFromFeed(agent.importantMessage),
   };
+}
+
+const MAX_LATEST_CHARS = 200;
+
+function latestFromFeed(v: unknown): RosterRow['latest'] {
+  const m = (v ?? {}) as Row;
+  const text = str(m.text)?.replace(/\s+/g, ' ').trim();
+  if (!text) return undefined;
+  return { text: text.length > MAX_LATEST_CHARS ? `${text.slice(0, MAX_LATEST_CHARS - 1)}…` : text, kind: str(m.kind) ?? 'activity' };
+}
+
+function latestPart(row: RosterRow): string {
+  if (!row.latest) return '';
+  const verb = row.latest.kind === 'question' ? 'asks' : row.latest.kind === 'needs_you' ? 'waits on you' : 'last said';
+  return ` · ${verb}: “${row.latest.text}”`;
 }
 
 export function attentionFromFeed(item: Row): LeadAttention | null {
@@ -182,7 +200,7 @@ export function formatRosterRow(row: RosterRow, nowMs: number): string {
   const ticket = row.ticket ? ` ${row.ticket}` : '';
   const started = row.startedAtMs ? ` · started ${ago(row.startedAtMs, nowMs)}` : '';
   const active = row.lastActivityMs ? ` · last active ${ago(row.lastActivityMs, nowMs)}` : '';
-  return `- ${row.id.slice(0, 8)} “${row.title}” ${row.status} on ${row.host}${ticket}${started}${active}`;
+  return `- ${row.id.slice(0, 8)} “${row.title}” ${row.status} on ${row.host}${ticket}${started}${active}${latestPart(row)}`;
 }
 
 export function rosterDelta(prev: RosterSnapshot | null, cur: RosterSnapshot, nowMs = Date.now()): string[] {
@@ -193,9 +211,10 @@ export function rosterDelta(prev: RosterSnapshot | null, cur: RosterSnapshot, no
   const lines: string[] = [];
   for (const row of Object.values(cur)) {
     const before = prev[row.id];
-    if (!before) lines.push(`+ started ${row.id.slice(0, 8)} “${row.title}” ${row.status} on ${row.host}`);
-    else if (before.status !== row.status) lines.push(`~ ${row.id.slice(0, 8)} “${row.title}” ${before.status} → ${row.status}`);
-    else if (before.title !== row.title) lines.push(`~ ${row.id.slice(0, 8)} renamed “${before.title}” → “${row.title}”`);
+    if (!before) lines.push(`+ started ${row.id.slice(0, 8)} “${row.title}” ${row.status} on ${row.host}${latestPart(row)}`);
+    else if (before.status !== row.status) lines.push(`~ ${row.id.slice(0, 8)} “${row.title}” ${before.status} → ${row.status}${latestPart(row)}`);
+    else if (before.title !== row.title) lines.push(`~ ${row.id.slice(0, 8)} renamed “${before.title}” → “${row.title}”${latestPart(row)}`);
+    else if (row.latest && before.latest?.text !== row.latest.text) lines.push(`~ ${row.id.slice(0, 8)} “${row.title}” ${row.status}${latestPart(row)}`);
   }
   for (const row of Object.values(prev)) {
     if (!cur[row.id]) lines.push(`- ended ${row.id.slice(0, 8)} “${row.title}” (was ${row.status} on ${row.host})`);
