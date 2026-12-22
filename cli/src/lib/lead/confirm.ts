@@ -27,6 +27,10 @@ export interface ConfirmRecord extends HeldAction {
   expiresAtMs: number;
 }
 
+export function isEditable(held: Pick<HeldAction, 'action' | 'argv'>): boolean {
+  return held.action === 'send' || (held.action === 'answer' && held.argv[3] === '--text');
+}
+
 export class ConfirmError extends Error {
   constructor(message: string, readonly reason: 'invalid' | 'unknown' | 'expired') {
     super(message);
@@ -50,7 +54,7 @@ export function mintConfirm(input: HeldAction, nowMs = Date.now()): ConfirmRecor
   return record;
 }
 
-export function claimConfirm(token: string, nowMs = Date.now()): ConfirmRecord {
+export function claimConfirm(token: string, nowMs = Date.now(), edit?: (record: ConfirmRecord) => ConfirmRecord): ConfirmRecord {
   if (!TOKEN_RE.test(token)) throw new ConfirmError(`'${token}' is not a confirm token (expected c_ and 16 hex characters).`, 'invalid');
   const file = tokenPath(token);
   const claimed = `${file}.claimed-${process.pid}`;
@@ -63,11 +67,19 @@ export function claimConfirm(token: string, nowMs = Date.now()): ConfirmRecord {
     throw err;
   }
   const record = JSON.parse(fs.readFileSync(claimed, 'utf-8')) as ConfirmRecord;
-  fs.unlinkSync(claimed);
   if (nowMs > record.expiresAtMs) {
+    fs.unlinkSync(claimed);
     throw new ConfirmError(`Confirm token ${token} expired ${Math.round((nowMs - record.expiresAtMs) / 1000)}s ago; ask the Lead again.`, 'expired');
   }
-  return record;
+  let out: ConfirmRecord;
+  try {
+    out = edit ? edit(record) : record;
+  } catch (err) {
+    fs.renameSync(claimed, file);
+    throw err;
+  }
+  fs.unlinkSync(claimed);
+  return out;
 }
 
 export function sweepExpiredConfirms(nowMs = Date.now()): number {

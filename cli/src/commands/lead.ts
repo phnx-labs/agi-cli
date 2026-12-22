@@ -215,6 +215,10 @@ export function registerLeadCommand(program: Command): void {
       # Anything that acts (answer, send, start, dispatch, stop, a PR action) is held; run the token it printed
       agents lead confirm c_0123456789abcdef
 
+      # Send a held message or free-text answer in your own words, or drop it
+      agents lead confirm c_0123456789abcdef --text "rebase on main first"
+      agents lead confirm c_0123456789abcdef --skip
+
       # What it said before, its state, and shutting it down
       agents lead history --project rush --limit 20 --json
       agents lead status --json
@@ -277,12 +281,14 @@ export function registerLeadCommand(program: Command): void {
     .command('confirm')
     .description('Run an action the Lead held for confirmation (answer, send, start, dispatch, stop or a PR action), by its token')
     .argument('<token>', 'The c_… token from the confirm event')
+    .option('--text <reply>', 'Send a held message or free-text answer with these words instead of the Lead\'s')
+    .option('--skip', 'Drop the held action without running it')
     .option('--json', 'Stream NDJSON events (tool, done, error)')
-    .action(async (token: string, opts: { json?: boolean }) => {
+    .action(async (token: string, opts: { json?: boolean; text?: string; skip?: boolean }) => {
       const emit = opts.json ? (e: LeadEvent) => printJsonLine(e) : humanRenderer();
       let ok = false;
       try {
-        ok = await runConfirm(token, emit);
+        ok = await runConfirm(token, emit, undefined, { text: opts.text, skip: opts.skip });
       } catch (err) {
         emit({ type: 'error', message: err instanceof ConfirmError || err instanceof Error ? err.message : String(err) });
       }

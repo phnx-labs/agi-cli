@@ -3,11 +3,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { claimConfirm, type ConfirmRecord } from './confirm.js';
+import { claimConfirm, isEditable, type ConfirmRecord } from './confirm.js';
+import { removeLeadDraft } from './drafts.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
 import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
-import { LeadToolError, assertHeldArgv } from './shapes.js';
+import { LeadToolError, answerArgv, assertHeldArgv, sendArgv } from './shapes.js';
 import { appendHistory } from './store.js';
 
 const LINEAR_TIMEOUT_MS = 20_000;
@@ -82,12 +83,22 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
   return { ok: true, text: `Done: ${record.label}.` };
 }
 
+function edited(record: ConfirmRecord, text: string): ConfirmRecord {
+  if (!isEditable(record)) throw new LeadToolError(`Only a message or a free-text answer can be edited, not: ${record.label}.`);
+  const argv = record.action === 'send' ? sendArgv(record.argv[4], text) : answerArgv(record.argv[2], { text });
+  return { ...record, argv, detail: argv[record.action === 'send' ? 6 : 4] };
+}
+
+export type ConfirmChoice = { text?: string; skip?: boolean };
+
 export async function runConfirm(
   token: string,
   emit: (e: LeadEvent) => void,
   launch: (args: string[]) => Launch = agentsCliLaunch,
+  choice: ConfirmChoice = {},
 ): Promise<boolean> {
-  const record = claimConfirm(token);
+  if (choice.skip && choice.text !== undefined) throw new LeadToolError('Choose --text or --skip, not both.');
+  const record = claimConfirm(token, Date.now(), choice.text === undefined ? undefined : (r) => edited(r, choice.text!));
   if (!Array.isArray(record.argv)) throw new LeadToolError(`Confirm token ${token} was minted by an older agents version; ask the Lead again.`);
   assertHeldArgv(record);
   const paths = ensureLeadDir(record.project);
@@ -96,10 +107,18 @@ export async function runConfirm(
   const cmd = `agents ${record.argv.join(' ')}`;
   const label = `agents ${record.argv.slice(0, CONFIRM_LABEL_WORDS[record.action]).join(' ')}`;
   const toolId = `confirm_${record.token}`;
-  emit({ type: 'tool', id: toolId, label, cmd, state: 'run' });
-  const outcome = await perform(record, paths, launch);
-  const secs = Math.round((Date.now() - startedAt) / 10) / 100;
-  emit({ type: 'tool', id: toolId, label, state: outcome.ok ? 'ok' : 'fail', secs });
+  let outcome: Outcome;
+  let secs = 0;
+  if (choice.skip) {
+    if (record.action === 'answer') removeLeadDraft(record.argv[2]);
+    outcome = { ok: true, text: `Skipped: ${record.label}. Nothing was sent.` };
+  } else {
+    emit({ type: 'tool', id: toolId, label, cmd, state: 'run' });
+    outcome = await perform(record, paths, launch);
+    secs = Math.round((Date.now() - startedAt) / 10) / 100;
+    emit({ type: 'tool', id: toolId, label, state: outcome.ok ? 'ok' : 'fail', secs });
+    if (outcome.ok && choice.text !== undefined) outcome = { ok: true, text: `${outcome.text.replace(/\.$/, '')}, with your edit: “${record.detail}”.` };
+  }
   if (!outcome.ok) {
     emit({ type: 'error', message: outcome.text });
     return false;
@@ -112,11 +131,11 @@ export async function runConfirm(
   appendHistory(paths, {
     turn,
     at: new Date(startedAt).toISOString(),
-    ask: `confirm ${record.token}: ${record.label}`,
+    ask: `${choice.skip ? 'skip' : 'confirm'} ${record.token}: ${record.label}`,
     text: outcome.text,
     summary,
     refs,
-    tools: [{ label, cmd, state: 'ok', secs }],
+    tools: choice.skip ? [] : [{ label, cmd, state: 'ok', secs }],
     session: record.sessionId ?? '',
     timing,
   });

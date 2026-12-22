@@ -9,6 +9,7 @@ import { runConfirm } from './act.js';
 import { confirmsDir, ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
 import { ConfirmError, type ConfirmAction, type ConfirmRecord } from './confirm.js';
 import { readHistory, readSessionState, writeSessionState } from './store.js';
+import { readLeadDraft } from './drafts.js';
 import { toolAnswer, toolAttention, toolDispatch, toolRoster, toolStart, toolStop } from './tools.js';
 import type { EditorContext } from './shapes.js';
 import type { LeadEvent } from './events.js';
@@ -181,7 +182,7 @@ describe('Lead host over a fake stream-json harness', () => {
     const confirm = events.find((e) => e.type === 'confirm');
     expect(confirm).toEqual({
       type: 'confirm', token: expect.stringMatching(/^c_[0-9a-f]{16}$/), action: 'send', label: 'Send to “Fix the flaky login test”',
-      detail: '[Lead] please rebase on main', sessionId: ROW_ID,
+      detail: '[Lead] please rebase on main', sessionId: ROW_ID, editable: true,
     });
     expect(events.some((e) => e.type === 'tool')).toBe(false);
     const ran: string[][] = [];
@@ -190,6 +191,39 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] please rebase on main']]);
     expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”.');
     expect(confirmEvents[0]).toMatchObject({ type: 'tool', label: 'agents send', state: 'run' });
+  });
+
+  it('sends a held message in the owner\'s words, and refuses an edit it cannot carry without spending the token', async () => {
+    const events = await ask('SEND abcd1234 please rebase on main');
+    const confirm = events.find((e) => e.type === 'confirm') as { token: string; editable?: boolean };
+    expect(confirm.editable).toBe(true);
+    const ran: string[][] = [];
+    await expect(runConfirm(confirm.token, () => {}, recordLaunch(ran), { text: 'line one\nline two' })).rejects.toThrow(/one line/);
+    const confirmEvents: LeadEvent[] = [];
+    expect(await runConfirm(confirm.token, (e) => confirmEvents.push(e), recordLaunch(ran), { text: 'merge main instead' })).toBe(true);
+    expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] merge main instead']]);
+    expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”, with your edit: “[Lead] merge main instead”.');
+  });
+
+  it('skips a held answer: nothing runs, the token is spent and the drafted answer leaves the ask', async () => {
+    const ctx = { project: PROJECT, def: DEF, paths };
+    await toolAnswer(ctx, `box-a/${OTHER_ID}/9`, { text: 'yes, ship it' });
+    const held = heldOf('answer');
+    expect(readLeadDraft(`box-a/${OTHER_ID}/9`)).toMatchObject({ text: 'yes, ship it' });
+    const ran: string[][] = [];
+    const confirmEvents: LeadEvent[] = [];
+    expect(await runConfirm(held.token, (e) => confirmEvents.push(e), recordLaunch(ran), { skip: true })).toBe(true);
+    expect(ran).toEqual([]);
+    expect(done(confirmEvents).text).toBe('Skipped: Answer “Other project work”. Nothing was sent.');
+    expect(readLeadDraft(`box-a/${OTHER_ID}/9`)).toBeUndefined();
+    await expect(runConfirm(held.token, () => {})).rejects.toBeInstanceOf(ConfirmError);
+  });
+
+  it('refuses to edit an answer that picks a choice', async () => {
+    const ctx = { project: PROJECT, def: DEF, paths };
+    await toolAnswer(ctx, `box-a/${ROW_ID}/4`, { choice: '2' });
+    const held = heldOf('answer');
+    await expect(runConfirm(held.token, () => {}, recordLaunch([]), { text: 'Staging' })).rejects.toThrow(/Only a message or a free-text answer/);
   });
 
   it('lists open asks fleet-wide from the feed, and answer holds only an open key with a real choice', async () => {

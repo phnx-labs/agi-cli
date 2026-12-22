@@ -12,7 +12,7 @@ import {
   type LeadEngine, type LeadEvent, type LeadRef, type LeadTiming, type TurnResult,
 } from './events.js';
 import { extractRefs, enrichTickets } from './refs.js';
-import { mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
+import { isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
 import { writeLeadDraft } from './drafts.js';
 import {
   FeedRoster, filterProject, formatAttention, formatRosterRow, rosterDelta, type LeadAttention, type RosterRow, type RosterSnapshot,
@@ -441,6 +441,7 @@ export class LeadHost {
       label: record.label,
       ...(record.detail !== undefined ? { detail: record.detail } : {}),
       ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
+      ...(isEditable(record) ? { editable: true } : {}),
     });
     this.log(`held ${record.action} (${record.label}) as ${record.token}`);
     return { type: 'held', token: record.token, label: record.label };
