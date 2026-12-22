@@ -33,6 +33,10 @@ export function writeLeadDraft(draft: LeadDraft): void {
   }
 }
 
+export function removeLeadDraft(key: string): void {
+  fs.rmSync(draftPath(key), { force: true });
+}
+
 export function readLeadDraft(key: string): LeadDraft | undefined {
   try {
     const d = JSON.parse(fs.readFileSync(draftPath(key), 'utf8')) as LeadDraft;
