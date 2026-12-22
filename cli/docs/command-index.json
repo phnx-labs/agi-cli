@@ -7183,7 +7183,7 @@
           "negate": false
         }
       ],
-      "examples": "# Ask the Lead (starts its warm host on first use; later turns reuse it)\nagents lead ask --project rush -- what is running?\nagents lead ask --project rush --json -- put Claude on PHNX-4365\n\n# Pass what the editor shows so \"this one\" resolves, and hear the answer as it streams\nagents lead ask --project rush --context '{\"front\":{\"sessionId\":\"4b2f1a9c-…\",\"title\":\"Fix login\",\"tab\":3}}' -- what is this one stuck on?\nagents lead ask --project rush --speak -- what needs me?\n\n# Anything that acts (answer, send, start, dispatch, stop, a PR action) is held; run the token it printed\nagents lead confirm c_0123456789abcdef\n\n# What it said before, its state, and shutting it down\nagents lead history --project rush --limit 20 --json\nagents lead status --json\nagents lead stop --project rush",
+      "examples": "# Ask the Lead (starts its warm host on first use; later turns reuse it)\nagents lead ask --project rush -- what is running?\nagents lead ask --project rush --json -- put Claude on PHNX-4365\n\n# Pass what the editor shows so \"this one\" resolves, and hear the answer as it streams\nagents lead ask --project rush --context '{\"front\":{\"sessionId\":\"4b2f1a9c-…\",\"title\":\"Fix login\",\"tab\":3}}' -- what is this one stuck on?\nagents lead ask --project rush --speak -- what needs me?\n\n# Anything that acts (answer, send, start, dispatch, stop, a PR action) is held; run the token it printed\nagents lead confirm c_0123456789abcdef\n\n# Send a held message or free-text answer in your own words, or drop it\nagents lead confirm c_0123456789abcdef --text \"rebase on main first\"\nagents lead confirm c_0123456789abcdef --skip\n\n# What it said before, its state, and shutting it down\nagents lead history --project rush --limit 20 --json\nagents lead status --json\nagents lead stop --project rush",
       "notes": "- One host process per project owns the Claude child and survives the caller exiting.\n  Its files live in ~/.agents/lead/<project>/ (session.json, memory.md, history.ndjson, host.log).\n- The Lead runs with isolated settings and may only run the fixed-shape agents lead tool commands.\n- Every action goes through a confirm token, which expires after 10 minutes; confirm runs the exact\n  agents argv the Lead queued (agents feed answer, agents send, agents run, agents ps stop, agents projects prs …).\n- The model is the lead.model setting (default sonnet): agents config set lead.model <model>.\n- --speak reads ELEVENLABS_API_KEY from the secrets bundle lead.voice.bundle (default elevenlabs) and plays\n  each finished sentence with afplay (macOS) or ffplay; a voice failure is one stderr line, never a failed turn.",
       "subcommands": [
         {
@@ -7272,6 +7272,24 @@
             }
           ],
           "options": [
+            {
+              "flags": "--text <reply>",
+              "description": "Send a held message or free-text answer with these words instead of the Lead's",
+              "long": "--text",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--skip",
+              "description": "Drop the held action without running it",
+              "long": "--skip",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
             {
               "flags": "--json",
               "description": "Stream NDJSON events (tool, done, error)",
