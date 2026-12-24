@@ -66,13 +66,28 @@ describe('WarmReads', () => {
     expect(gathers).toEqual({ live: 2, failed: 1 });
   });
 
-  it('starts a recapture early by the length of the last capture, so a slow peer never makes a read wait', async () => {
+  it('starts a recapture early by the length of the last capture, so an 8 s capture lands before the hold goes stale', async () => {
     const c = clock();
     const reads = new WarmReads(c.now);
     let gathers = 0;
     const slow = async () => { const capturedAt = c.now(); c.advance(8_000); gathers += 1; return { value: gathers, capturedAt }; };
     await reads.read('slow', within(15_000), slow);
     c.advance(5_000);
+    reads.tick(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gathers).toBe(2);
+  });
+
+  it('applies a short max age to its own read only, not to the background recapture', async () => {
+    const c = clock();
+    const reads = new WarmReads(c.now);
+    let gathers = 0;
+    const gather = async () => ({ value: ++gathers, capturedAt: c.now() });
+    await reads.read('peer', within(15_000), gather);
+    c.advance(2_000);
+    await reads.read('peer', within(1_000), gather, within(15_000));
+    expect(gathers).toBe(2);
+    c.advance(2_000);
     reads.tick(() => {});
     await new Promise((resolve) => setImmediate(resolve));
     expect(gathers).toBe(2);
