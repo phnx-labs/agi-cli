@@ -280,7 +280,6 @@ type DeviceAutoHostOptions = {
   device?: string;
   on?: string;
   computer?: string;
-  balanced?: boolean;
   strategy?: string;
 };
 
@@ -319,8 +318,8 @@ export async function applyDeviceAutoToOptions(
       options[k] = concrete ?? undefined;
     }
   }
-  if (!accountPickerRequested && !options.strategy && !options.balanced) {
-    options.balanced = true;
+  if (!accountPickerRequested && !options.strategy) {
+    options.strategy = 'balanced';
   }
   const hostLabel = concrete ?? 'local';
   const deviceHint = plan.candidates

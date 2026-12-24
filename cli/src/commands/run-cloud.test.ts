@@ -77,7 +77,6 @@ describe('runCloudConflicts', () => {
     expect(runCloudConflicts({ secrets: ['prod'] })).toContain('--secrets');
     expect(runCloudConflicts({ fallback: 'codex' })).toContain('--fallback');
     expect(runCloudConflicts({ strategy: 'balanced' })).toContain('--strategy');
-    expect(runCloudConflicts({ balanced: true })).toContain('--balanced');
     expect(runCloudConflicts({ cwd: '/tmp/x' })).toContain('--cwd');
     expect(runCloudConflicts({ env: ['A=B'] })).toContain('--env');
     expect(runCloudConflicts({ notify: true })).toContain('--notify');

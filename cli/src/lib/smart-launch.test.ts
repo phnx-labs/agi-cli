@@ -362,7 +362,7 @@ describe('resolveDeviceAuto', () => {
 });
 
 describe('applyDeviceAutoToOptions', () => {
-  it('rewrites --device auto to a concrete remote host and enables balanced', async () => {
+  it('rewrites --device auto to a concrete remote host and asks for the balanced strategy', async () => {
     const options = { device: 'auto' as string | undefined };
     const result = await applyDeviceAutoToOptions(options, {
       resolve: () => ({
@@ -375,7 +375,7 @@ describe('applyDeviceAutoToOptions', () => {
       }),
     });
     expect(options.device).toBe('yosemite-s1');
-    expect(options.balanced).toBe(true);
+    expect(options.strategy).toBe('balanced');
     expect(result.attempted).toBe(true);
     expect(result.banner?.hostLabel).toBe('yosemite-s1');
     expect(result.banner?.deviceHint).toContain('yosemite-s1:5%');
@@ -412,14 +412,14 @@ describe('applyDeviceAutoToOptions', () => {
   });
 
   it('preserves the auto request and throws on placement failure', async () => {
-    const options = { device: 'auto' as string | undefined, balanced: undefined as boolean | undefined };
+    const options = { device: 'auto' as string | undefined, strategy: undefined as string | undefined };
     await expect(applyDeviceAutoToOptions(options, {
       resolve: () => {
         throw new Error('db locked');
       },
     })).rejects.toThrow('db locked');
     expect(options.device).toBe('auto');
-    expect(options.balanced).toBeUndefined();
+    expect(options.strategy).toBeUndefined();
   });
 
   it('preserves strategy override and account-picker note', async () => {
@@ -439,7 +439,6 @@ describe('applyDeviceAutoToOptions', () => {
       },
     });
     expect(options.strategy).toBe('round-robin');
-    expect(options.balanced).toBeUndefined();
     expect(result.banner?.acctNote).toBe('accounts=picker');
   });
 });

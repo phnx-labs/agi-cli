@@ -164,10 +164,10 @@ describe('selected resume argv', () => {
         'run', 'claude', '--resume', 'abc12345', '--name', '--all', '--', '--all', '--since', '1d', '-n', '2',
       ]);
       expect(buildSelectedResumeArgs('abc12345', {
-        runArgs: ['run', 'claude', '--resume', '--teams', '--since=60d', '-bn5', '--name', '-bn5', '--', '-bn5'],
-      })).toEqual(['run', 'claude', '--resume', 'abc12345', '-b', '--name', '-bn5', '--', '-bn5']);
-      expect(buildSelectedResumeArgs('abc12345', { runArgs: ['run', 'claude', '--resume', '-bn', '5'] }))
-        .toEqual(['run', 'claude', '--resume', 'abc12345', '-b']);
+        runArgs: ['run', 'claude', '--resume', '--teams', '--since=60d', '-yn5', '--name', '-yn5', '--', '-yn5'],
+      })).toEqual(['run', 'claude', '--resume', 'abc12345', '-y', '--name', '-yn5', '--', '-yn5']);
+      expect(buildSelectedResumeArgs('abc12345', { runArgs: ['run', 'claude', '--resume', '-yn', '5'] }))
+        .toEqual(['run', 'claude', '--resume', 'abc12345', '-y']);
     } finally {
       setArgvCommandTree(undefined);
     }

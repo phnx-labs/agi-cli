@@ -3024,7 +3024,7 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
 broadcast (`--broadcast`/`--task`/`--list-tasks`/`--results`/`--concurrency`), resume
 (`--resume`/`--session-id`/`--name`, picker filters `--all`/`--teams`/`--since`/`--limit`),
 notification (`--notify`/`--no-trace-sync`), `--terminal`, tmux (`--raw`),
-reliability (`--timeout`/`--fallback`/`--balanced`/`--strategy`/`--account`), `--acp`, budget (`--yes`),
+reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), `--acp`, budget (`--yes`),
 loop (`--loop`/`--resume-checkpoint`/`--max-iterations`/`--budget`/`--until`/`--interval`), placement
 and host/lease dispatch (`--where`/`--local`/`--device`/`--remote-cwd`/`--no-follow`/`--any`/
 `--lease`/`--box`/`--keep-box`/`--fresh`/`--reuse`/`--bare`/`--tailscale`/`--no-tailscale`),

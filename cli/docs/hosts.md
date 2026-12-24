@@ -271,7 +271,7 @@ agents run claude#@   # pick the account, then the device that runs it
 
 The pickers remain interactive, and a cancelled menu launches nothing.
 Account selection (`#`) cannot be combined with another account selector such
-as `--account`, `--strategy`, `--balanced`, `--resume`, `--lease`, or `--box`;
+as `--account`, `--strategy`, `--resume`, `--lease`, or `--box`;
 device selection (`@`) cannot be combined with `--device`/`--on`/`--computer`/
 `--host` or with `--lease`/`--box`. A pin for the same dimension is equally
 invalid (`claude@2.1.218#`, `claude#work#`); `claude#work@` is the valid

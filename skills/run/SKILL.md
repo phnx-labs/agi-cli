@@ -133,7 +133,6 @@ Controls which installed version/account gets the work.
 
 ```bash
 agents run claude "..." --strategy balanced
-agents run claude "..." -b                  # shortcut for --strategy balanced
 ```
 
 Strategy is ignored when `@version` is pinned, a profile is used, or `--fallback` is set.
@@ -205,7 +204,7 @@ Run options follow a strict forwarding contract on `--device` runs — nothing
 silently drops at the SSH boundary:
 
 - **Forwarded** (same behavior remote as local): `--mode --model --name
-  --effort --env --add-dir --timeout --strategy/--balanced/--fallback`, the
+  --effort --env --add-dir --timeout --strategy/--fallback`, the
   `--loop` family, `--json --verbose --yes --acp`, `--resume <id>`, and `--
   <passthrough>`.
 - **Rejected loud** (exit non-zero before dispatch): `--secrets/--secrets-keys/
@@ -413,7 +412,6 @@ Emits a unified event stream; ndjson when combined with `--json`.
 | `--interval <dur>` | Loop delay between iterations (`0` back-to-back) |
 | `--resume-checkpoint <file>` | Resume a killed loop from its `checkpoint.json` |
 | `--fallback codex,gemini` | Rate-limit fallback chain |
-| `-b, --balanced` | Shortcut for `--strategy balanced` |
 | `--strategy pinned\|available\|balanced` | Version selection |
 | `--acp` | Route via Agent Client Protocol |
 | `-y, --yes` | Skip the budget confirm prompt (never skips a hard block) |

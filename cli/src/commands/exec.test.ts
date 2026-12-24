@@ -296,10 +296,9 @@ describe('run picker markers (# account, @ device)', () => {
     expect(runAccountPickerConflicts({
       resume: true,
       strategy: 'balanced',
-      balanced: true,
       lease: true,
       box: 'warm-one',
-    })).toEqual(['--resume', '--strategy', '--balanced', '--lease', '--box']);
+    })).toEqual(['--resume', '--strategy', '--lease', '--box']);
     expect(runAccountPickerConflicts({ device: 'worker-1' })).toEqual([]);
     expect(runAccountPickerConflicts({ account: 'work' })).toEqual(['--account work']);
   });
