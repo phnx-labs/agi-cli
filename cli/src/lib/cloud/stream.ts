@@ -1,4 +1,3 @@
-
 import chalk from 'chalk';
 import type { CloudEvent } from './types.js';
 import { normalizeProviderStatus } from './types.js';
@@ -53,7 +52,6 @@ export interface SSEFrame {
   id?: string;
 }
 
-/** The frames of an event stream, in order; `event` is empty when the frame named none. */
 export async function* sseFrames(response: Response): AsyncIterable<SSEFrame> {
   if (!response.body) return;
 

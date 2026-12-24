@@ -1,14 +1,3 @@
-/**
- * Page comments (PHNX-4836): the page owner's comment on a page that a live session on this
- * box published is typed into that session once it is idle, through `agents send`'s delivery
- * (`sessionProvider`). Candidate pages are the sessions' `sharedLinks`; the owner's share
- * listing names the session that published each, so a session that only mentioned a page
- * hears nothing. Each page's `/__collab/events` stream is followed here as the artifacts-cli
- * login that published it. A comment that mentions anyone is for them (@Rush starts a cloud
- * run, rush/api `run-file-agent.ts`), and a session running `artifacts comments <page> --wait`
- * hears it itself. `<state>/page-comments/` keeps each page's cursor and delivered comments.
- */
-
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -101,7 +90,6 @@ interface PageCommentsServiceOptions {
   now?: () => number;
 }
 
-/** The artifacts-cli Phoenix login (`artifacts auth login`): the identity that publishes, and owns, the pages. */
 export async function readArtifactsLogin(): Promise<ArtifactsLogin | null> {
   const dir = process.env.ARTIFACTS_CONFIG ? path.dirname(process.env.ARTIFACTS_CONFIG) : path.join(os.homedir(), '.artifacts');
   try {
@@ -114,7 +102,6 @@ export async function readArtifactsLogin(): Promise<ArtifactsLogin | null> {
   }
 }
 
-/** The newest comment of a thread when it is the owner's, new since `sinceMs`, and addressed to no one. */
 export function commentForAgent(thread: CollabThread, ownerId: string, sinceMs: number): CollabComment | null {
   const last = thread.comments.at(-1);
   if (!last || last.deleted || !last.body?.trim()) return null;
@@ -124,7 +111,6 @@ export function commentForAgent(thread: CollabThread, ownerId: string, sinceMs: 
   return Number.isFinite(at) && at >= sinceMs ? last : null;
 }
 
-/** A commenter's text on one terminal line: no control or bidi characters, no newlines. */
 function oneLine(value: string, max: number): string {
   const flat = value
     .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ')
@@ -184,7 +170,6 @@ export class PageCommentsService extends BasePeriodicService {
     this.now = opts.now ?? Date.now;
   }
 
-  /** Pages followed right now, for tests and diagnostics. */
   followedPages(): string[] {
     return [...this.follows.keys()];
   }
@@ -231,7 +216,6 @@ export class PageCommentsService extends BasePeriodicService {
     await this.deliver(ctx, sessions);
   }
 
-  /** Each live session's own pages: in its `sharedLinks` and published by it, per the owner's listing. */
   private async wantedPages(ctx: DaemonContext, login: ArtifactsLogin, sessions: ActiveSession[]): Promise<Map<string, { sessionId: string; title: string; publishedAtMs: number }>> {
     const candidates: Array<{ url: string; sessionId: string; atMs: number; namespace: string }> = [];
     for (const session of sessions) {
@@ -286,7 +270,6 @@ export class PageCommentsService extends BasePeriodicService {
     this.listedAt = this.now();
   }
 
-  /** Follows one page's event stream until stopped, reconnecting from the last cursor. */
   private async run(follow: Follow, ownerId: string): Promise<void> {
     let backoff = 1000;
     while (!follow.stopped) {
@@ -362,7 +345,6 @@ export class PageCommentsService extends BasePeriodicService {
     await this.writeState(follow);
   }
 
-  /** Types each queued comment into its session once that session is idle, one per session per tick. */
   private async deliver(ctx: DaemonContext, sessions: ActiveSession[]): Promise<void> {
     if (!this.pending.length) return;
     const byId = new Map(sessions.filter((s) => s.sessionId).map((s) => [s.sessionId!, s]));
@@ -418,7 +400,6 @@ export class PageCommentsService extends BasePeriodicService {
     return { cursor: 0, sinceMs: publishedAtMs, delivered: [] };
   }
 
-  /** The cursor saved is the one before the oldest comment still waiting, so a restart replays it. */
   private async writeState(follow: Follow): Promise<void> {
     const waiting = this.pending.filter((p) => p.follow === follow).map((p) => p.cursor - 1);
     const cursor = Math.min(follow.state.cursor, ...waiting);
@@ -431,12 +412,10 @@ export class PageCommentsService extends BasePeriodicService {
   }
 }
 
-/** Waiting at its prompt: idle, or idle with no terminal attached (`orphaned`), never mid-turn or on an ask. */
 export function atPrompt(session: Pick<ActiveSession, 'status' | 'activity'>): boolean {
   return session.status === 'idle' || (session.status === 'orphaned' && session.activity === 'idle');
 }
 
-/** A `artifacts comments <page> --wait` the session started: it wakes the session on its own. */
 export function waitsOnPage(procs: AgentProcess[], sessionPid: number | undefined, share: string): boolean {
   if (!sessionPid) return false;
   const tree = new Set(descendantsOf(procs, [sessionPid]));

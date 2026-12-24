@@ -1,11 +1,6 @@
 import * as http from 'http';
 import type { AddressInfo } from 'net';
 
-/**
- * The two share.getrush.ai routes the page-comments service reads, served over real HTTP:
- * the owner's listing (`/<user>?format=json&scope=mine`) and a page's `/__collab/events`
- * stream, which replays events after `after` and then streams new ones, as Rush does.
- */
 
 export interface StandinComment {
   id: string;
