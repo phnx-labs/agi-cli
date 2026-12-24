@@ -2,6 +2,8 @@ import type { Command } from 'commander';
 import chalk from 'chalk';
 import {
   ensureFeedPublishHook,
+  listAskStats,
+  listBlocks,
   recordNotified,
   buildDeclaredBlock,
   deriveBlockState,
@@ -37,38 +39,40 @@ import { getSessionById, resolveFullSessionId } from '../lib/session/db.js';
 import { readMeta } from '../lib/state.js';
 import type { Meta } from '../lib/types.js';
 import {
+  enrichBlocksFromSessions,
   groupBlocksByOutcome,
   isUnambiguousOutcomeAnswer,
   openBlocksForOutcome,
   stampBlockOutcomes,
   type OutcomeGroup,
+  type SessionOutcomeHint,
 } from '../lib/feed-outcome.js';
 import {
   classifyBlock,
+  filterBlocksForFeed,
+  suppressionDigest,
 } from '../lib/ask-classifier.js';
-import { machineId } from '../lib/machine-id.js';
+import { machineId, normalizeHost } from '../lib/machine-id.js';
 import { relTime } from '../lib/format.js';
 import { gatherRemoteAgentsJson } from '../lib/remote-agents-json.js';
 import { loadPolicy, applyPolicyToBlock, isPhoneUrgent } from '../lib/feed-policy.js';
 import { notifyUrgentBlock } from '../lib/notify.js';
 import { registerFeedWatchCommand } from './feed-watch.js';
 import {
-  assembleFeedBlocks,
-  FEED_NO_FANOUT_ENV,
-  gatherFeedSessions,
-  remoteFeedHostsToDial,
-  shouldIncludeLocalFeed,
-  type DaemonFeed,
-} from '../lib/feed/view.js';
-import {
   AnswerError, answerOwnerIsLocal, checkAnswerDelivery, claimAndRouteAttentionAnswer, forwardFeedAnswer,
   parseAttentionKey, type FeedAnswerResult,
 } from '../lib/feed/answer.js';
 import { gcMailbox } from '../lib/mailbox-gc.js';
+import { isValidMailboxId } from '../lib/mailbox.js';
+import { backfillActiveRowsFromMeta, getActiveSessions } from '../lib/session/active.js';
 import { mailboxIdForActiveSession } from '../lib/mailbox-target.js';
 import { GLYPH, masthead } from '../lib/comms-render.js';
+import { discoverSessions } from '../lib/session/discover.js';
 import { resolveProvider } from '../lib/cloud/registry.js';
 import {
+  buildSessionSignals,
+  rankFeedBlocks,
+  synthesizeControlCards,
   type FeedSessionSignal,
 } from '../lib/feed-ranking.js';
 
@@ -126,6 +130,7 @@ your account (agents auth login); a block is a needs_you event. The account's
 preferences pick email, Slack or iMessage.
 `;
 
+const FEED_NO_FANOUT_ENV = 'AGENTS_FEED_LOCAL';
 
 export function formatFeedMastheadRight(blocks: OpenBlock[]): string {
   const agents = new Set(blocks.map((b) => b.mailboxId)).size;
@@ -135,6 +140,34 @@ export function formatFeedMastheadRight(blocks: OpenBlock[]): string {
 export function formatFeedReplyHint(block: Pick<OpenBlock, 'host' | 'sessionId' | 'generation' | 'ts'>): string {
   const key = `${block.host}/${block.sessionId}/${block.generation ?? block.ts}`;
   return `↳ ag feed answer ${key} --text "…"`;
+}
+
+export function parseRemoteFeed(stdout: string, machine: string): OpenBlock[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stdout);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const blocks: OpenBlock[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const block = item as Partial<OpenBlock>;
+    if (!block.blockId || !block.sessionId || !block.mailboxId || !block.questions?.length) continue;
+    if (!isValidMailboxId(block.mailboxId)) continue;
+    blocks.push({ ...block, host: machine } as OpenBlock);
+  }
+  return blocks;
+}
+
+export function mergeFeedBlocks(...groups: OpenBlock[][]): OpenBlock[] {
+  const byIdentity = new Map<string, OpenBlock>();
+  for (const block of groups.flat()) {
+    const key = `${normalizeHost(block.host)}:${block.blockId}`;
+    if (!byIdentity.has(key)) byIdentity.set(key, block);
+  }
+  return [...byIdentity.values()].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 }
 
 type FeedControlAction = 'pause' | 'kill';
@@ -176,6 +209,33 @@ export async function controlFeedSession(
 
   process.kill(signal.pid, 'SIGTERM');
   return `killed pid ${signal.pid}`;
+}
+
+function hostToken(host: string): string {
+  return normalizeHost(host.split('@').pop() || host);
+}
+
+export function shouldIncludeLocalFeed(hosts: string[] | undefined, self: string): boolean {
+  return !hosts?.length || hosts.some((host) => hostToken(host) === self);
+}
+
+export function remoteFeedHostsToDial(hosts: string[] | undefined, self: string): string[] | undefined {
+  if (!hosts?.length) return undefined;
+  return hosts.filter((host) => hostToken(host) !== self);
+}
+
+export function prepareLocalFeedBlocks(
+  localBlocks: OpenBlock[],
+  opts: { includeLocal: boolean; all?: boolean; dispatch?: boolean },
+): { visible: OpenBlock[]; dispatch: OpenBlock[]; filter: ReturnType<typeof filterBlocksForFeed> } {
+  const filter = filterBlocksForFeed(localBlocks, {
+    apply: opts.includeLocal && (!opts.all || opts.dispatch === true),
+  });
+  return {
+    visible: opts.all ? localBlocks : filter.surfaced,
+    dispatch: filter.surfaced,
+    filter,
+  };
 }
 
 function renderBlock(b: OpenBlock, localHost: string, indent = ''): void {
@@ -282,6 +342,52 @@ function renderOutcomeGroup(group: OutcomeGroup, localHost: string): void {
   }
 }
 
+export function sessionHintsFromActive(
+  sessions: Array<{
+    sessionId?: string;
+    agentId?: string;
+    cwd?: string;
+    ticket?: { id?: string };
+    pr?: { url?: string; number?: number };
+    worktree?: { slug?: string };
+    host?: string;
+  }>,
+): SessionOutcomeHint[] {
+  return sessions.map((s) => ({
+    sessionId: s.sessionId,
+    agentId: s.agentId,
+    mailboxId: s.agentId ?? s.sessionId,
+    ticketId: s.ticket?.id,
+    prNumber: s.pr?.number,
+    prUrl: s.pr?.url,
+    worktreeSlug: s.worktree?.slug,
+    project: s.cwd ? projectKeyFromCwd(s.cwd) : undefined,
+    host: s.host,
+  }));
+}
+
+export function isSqliteBusyError(err: unknown): boolean {
+  if (err == null) return false;
+  const msg = err instanceof Error ? err.message : String(err);
+  const code = typeof err === 'object' && err !== null && 'code' in err
+    ? String((err as { code?: unknown }).code ?? '')
+    : '';
+  return /SQLITE_BUSY|database is locked/i.test(msg) || /SQLITE_BUSY/i.test(code);
+}
+
+export async function loadSessionMetasForFeedEnrichment<T>(
+  load: () => Promise<T[]>,
+): Promise<{ metas: T[]; skippedLock: boolean }> {
+  try {
+    return { metas: await load(), skippedLock: false };
+  } catch (err) {
+    if (isSqliteBusyError(err)) {
+      return { metas: [], skippedLock: true };
+    }
+    throw err;
+  }
+}
+
 function renderAnswerResult(result: FeedAnswerResult): string {
   switch (result.status) {
     case 'failed':
@@ -292,16 +398,6 @@ function renderAnswerResult(result: FeedAnswerResult): string {
       return `Already answered — ${result.receipt?.status ?? 'claimed'}${result.receipt ? ` as ${result.receipt.msgId}` : ''} at ${result.receipt?.at ?? result.attempt}.`;
     default:
       return `Delivered ${result.receipt?.msgId} (${result.receipt?.status}).`;
-  }
-}
-
-async function readFeedFromDaemon(opts: { all?: boolean }): Promise<DaemonFeed | undefined> {
-  const { callDaemon, DaemonRpcError } = await import('../lib/feed/hub-server.js');
-  try {
-    return await callDaemon<DaemonFeed>('feed.list', { all: opts.all === true });
-  } catch (error) {
-    if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
-    throw error;
   }
 }
 
@@ -534,48 +630,81 @@ export function registerFeedCommand(program: Command): void {
         return;
       }
 
-      const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
-      const servedByDaemon = includeLocal && !forceLocal && !opts.device?.length && !opts.dispatch && !opts.pause && !opts.kill
-        ? await readFeedFromDaemon({ all: opts.all })
-        : undefined;
-      let assembled: { blocks: OpenBlock[]; dispatch: OpenBlock[]; digest: string };
-      if (servedByDaemon) {
-        for (const warning of servedByDaemon.warnings) console.error(chalk.yellow(warning));
-        assembled = { blocks: servedByDaemon.blocks, dispatch: [], digest: servedByDaemon.digest };
-      } else {
-        const gathered = await gatherFeedSessions(includeLocal);
-        for (const warning of gathered.warnings) console.error(chalk.yellow(warning));
-        const { sessions, localSignals } = gathered;
-
-        if (opts.pause || opts.kill) {
-          if (!includeLocal) {
-            throw new Error('Feed controls run on the local machine. Re-run against the target host with --local.');
-          }
-          const action = opts.pause ? 'pause' : 'kill';
-          const target = opts.pause ?? opts.kill ?? '';
-          console.log(await controlFeedSession(action, target, localSignals));
-          return;
+      let sessions: Awaited<ReturnType<typeof getActiveSessions>> = [];
+      if (includeLocal) {
+        sessions = await getActiveSessions();
+      }
+      let sessionMetas: Awaited<ReturnType<typeof discoverSessions>> = [];
+      if (includeLocal && sessions.length > 0) {
+        const loaded = await loadSessionMetasForFeedEnrichment(
+          () => discoverSessions({ all: true, limit: 5000 }),
+        );
+        if (loaded.skippedLock) {
+          console.error(chalk.yellow(
+            'Feed: session index is locked; skipping local outcome enrichment',
+          ));
         }
+        sessionMetas = loaded.metas;
+        backfillActiveRowsFromMeta(sessions, new Map(sessionMetas.map((meta) => [meta.id, meta])));
+      }
+      const localSignals = buildSessionSignals(sessions, sessionMetas);
 
-        if (opts.dispatch && includeLocal) {
-          const activeBoxIds = new Set(sessions.map(mailboxIdForActiveSession).filter((id): id is string => !!id));
-          const gcResult = gcMailbox(activeBoxIds);
-          if (gcResult.blocksRemoved > 0 || gcResult.messagesDroppedDead > 0) {
-            console.log(
-              chalk.yellow(`gc: ${gcResult.messagesDroppedDead} dead messages, ${gcResult.blocksRemoved} stale blocks removed`),
-            );
-          }
+      if (opts.pause || opts.kill) {
+        if (!includeLocal) {
+          throw new Error('Feed controls run on the local machine. Re-run against the target host with --local.');
         }
-        assembled = await assembleFeedBlocks(gathered, {
-          includeLocal, all: opts.all, dispatch: opts.dispatch, hosts: opts.device, forceLocal, self,
-        });
+        const action = opts.pause ? 'pause' : 'kill';
+        const target = opts.pause ?? opts.kill ?? '';
+        console.log(await controlFeedSession(action, target, localSignals));
+        return;
       }
 
-      const blocks = assembled.blocks.filter((b) => blockMatchesProject(b, opts.project));
+      if (opts.dispatch && includeLocal) {
+        const activeBoxIds = new Set(sessions.map(mailboxIdForActiveSession).filter((id): id is string => !!id));
+        const gcResult = gcMailbox(activeBoxIds);
+        if (gcResult.blocksRemoved > 0 || gcResult.messagesDroppedDead > 0) {
+          console.log(
+            chalk.yellow(`gc: ${gcResult.messagesDroppedDead} dead messages, ${gcResult.blocksRemoved} stale blocks removed`),
+          );
+        }
+      }
+
+      let localBlocks = includeLocal
+        ? [...listBlocks(), ...synthesizeControlCards(localSignals, listAskStats())]
+        : [];
+
+      if (sessions.length > 0) {
+        localBlocks = enrichBlocksFromSessions(localBlocks, sessionHintsFromActive(sessions));
+      }
+
+      const preparedLocal = prepareLocalFeedBlocks(localBlocks, {
+        includeLocal,
+        all: opts.all,
+        dispatch: opts.dispatch,
+      });
+      const visibleLocalBlocks = preparedLocal.visible;
+      const dispatchBlocks = preparedLocal.dispatch;
+
+      let blocks = visibleLocalBlocks;
+      const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
+      if (!forceLocal) {
+        const remoteHosts = remoteFeedHostsToDial(opts.device, self);
+        if (!opts.device?.length || (remoteHosts && remoteHosts.length > 0)) {
+          const remote = await gatherRemoteAgentsJson({
+            args: ['feed', '--json'],
+            noFanoutEnv: FEED_NO_FANOUT_ENV,
+            hosts: remoteHosts,
+            parse: parseRemoteFeed,
+          });
+          blocks = mergeFeedBlocks(visibleLocalBlocks, remote.items);
+        }
+      }
+
+      blocks = rankFeedBlocks(blocks, localSignals).filter((b) => blockMatchesProject(b, opts.project));
       const dispatchBlocksProject = opts.project
-        ? assembled.dispatch.filter((b) => blockMatchesProject(b, opts.project))
-        : assembled.dispatch;
-      const digest = assembled.digest;
+        ? dispatchBlocks.filter((b) => blockMatchesProject(b, opts.project))
+        : dispatchBlocks;
+      const digest = suppressionDigest(preparedLocal.filter);
       if (digest && !opts.json) {
         console.log(chalk.dim(digest));
       }

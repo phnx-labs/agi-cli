@@ -67,39 +67,44 @@ toggles that filter. The roster renderer lives in `src/commands/ps-roster.ts`
 
 ### Warm reads from the daemon
 
-`agents ps`, `agents feed` and `agents devices list` read from the daemon when it is
-running, so a repeated read costs a socket round trip instead of an SSH sweep. The
-daemon answers on the feed stream's socket (`<cache>/helpers/feed/feed-stream.sock`,
+`agents ps`, `agents feed` and `agents devices list` read the rest of the fleet from the
+daemon when it is running, so a repeated read costs a socket round trip instead of an
+SSH sweep that waits out the 12 s timeout of every peer that is down. This machine's
+own sessions and feed blocks are still read fresh on every call, from the snapshot the
+`session-state` service publishes and the block files.
+
+The daemon answers on the feed stream's socket (`<cache>/helpers/feed/feed-stream.sock`,
 mode 0600; a named pipe on Windows): a client sends one JSON-RPC 2.0 request line
 instead of the `{"v":1,"scope":…}` stream handshake and gets one reply line, then the
 socket closes.
 
 ```
-→ {"jsonrpc":"2.0","id":1,"method":"ps.list","params":{"scope":"fleet"}}
-← {"jsonrpc":"2.0","id":1,"result":{"sessions":[…],"remoteDeviceCount":9,"capturedAt":1767000000000}}
-← {"jsonrpc":"2.0","id":1,"error":{"code":"METHOD_NOT_FOUND","message":"the daemon has no method \"x\""}}
+→ {"jsonrpc":"2.0","id":1,"method":"fleet.fanout","params":{"args":["ps","--local","--json"],"noFanoutEnv":"AGENTS_SESSIONS_LOCAL"}}
+← {"jsonrpc":"2.0","id":1,"result":{"targets":[…],"discoveryFailed":false,"captures":{"yosemite-m2":{"code":0,"stdout":"[…]"}}}}
+← {"jsonrpc":"2.0","id":1,"error":{"code":"INVALID_PARAMS","message":"the daemon does not hold \"projects list --json|…\""}}
 ```
 
 | Method | Params | Answers | CLI reader |
 |---|---|---|---|
-| `ps.list` | `scope` (`fleet` or `local`), `maxAgeMs` | `gatherActiveSessions` rows | `agents ps`, the session picker, `menubar snapshot` |
-| `feed.list` | `all` | ranked open blocks before any `--project` filter, the suppression digest, warnings | `agents feed` with no `--device`, `--local`, `--dispatch`, `--pause` or `--kill` |
-| `fleet.list` | `devices` (names), `maxAgeMs` | per-device stats as `loadFleetStats` returns them | `agents devices list` without `--refresh` or `--live` |
+| `fleet.fanout` | `args`, `noFanoutEnv`, `hosts` | each peer's captured answer to `agents ps --local --json` or `agents feed --json`, the only two it holds | `gatherRemoteAgentsJson` (`src/lib/remote-agents-json.ts`), so `ps`, `ps -D`, the session picker, `menubar snapshot` and `feed` |
+| `fleet.list` | `devices` (names) | per-device stats as `loadFleetStats` returns them | `agents devices list` without `--refresh` or `--live` |
 
-Error codes: `METHOD_NOT_FOUND`, `INVALID_PARAMS`, `METHOD_FAILED`. Each method runs
-the loader the CLI runs in-process (`src/lib/daemon/warm-reads.ts`) and holds its last
-answer. A read within `maxAgeMs` (30 s by default, the same as the stored roster) is
-answered from memory; an older one waits for one shared gather. Once read, an answer
-is regathered every 15 s for 10 minutes after its last reader, so a UI that polls
-never waits on SSH; nobody reading means no gathers. Measured on yosemite-s1 against
-the real fleet (18 devices): `ps.list` 10.6 s cold, 2.5 ms warm (P50 of 20);
-`feed.list` 11.1 s cold, 0.3 ms warm; `fleet.list` 8.0 s cold, 0.1 ms warm.
+Error codes: `METHOD_NOT_FOUND`, `INVALID_PARAMS`, `METHOD_FAILED`. The daemon holds
+each peer's capture on its own (`src/lib/daemon/warm-reads.ts`). A peer that answered is
+served from the hold for 15 s, the live-status bound above; a peer that did not answer,
+and device stats, for 30 s, since they carry no live status. An older hold waits for
+that one peer's capture. Once read, a hold is refreshed every 10 s for 5 minutes after
+its last reader; nobody reading means no SSH. Parsing, merging, enrichment and the
+`<peer>: unreachable … skipped` lines stay in the CLI, so the output is the same either
+way. When no daemon answers, or the running one predates these methods, the CLI
+captures in-process as before. `devices list --refresh`, lookups that stop at the first
+match, and every other fan-out still capture in-process.
 
-When no daemon answers, or the running one predates these methods, the CLI reads
-in-process exactly as before. A failing gather in the daemon is reported, not retried
-in-process. `--max-age 0` makes the daemon gather fresh. `-D`,
-`AGENTS_SESSIONS_FORCE_REFRESH=1`, `devices list --refresh` and a peer's fan-out call
-(`AGENTS_SESSIONS_LOCAL` / `AGENTS_FEED_LOCAL`) always read in-process.
+Measured on yosemite-s1 against the real fleet (18 devices, 7 of 14 dialable peers
+answering): `fleet.fanout` for `ps` 10.2 s cold, 13.0 ms warm (P50 of 20); for `feed`
+10.0 s cold, 10.1 ms warm; `fleet.list` 8.0 s cold, 0.4 ms warm. Reading in-process,
+the installed 1.23.119 took 11.1 s for `ps`, 12.3 s for `feed` and 5-11 s for
+`devices list`; the local part alone is 0.3 s for `ps --local` and 1.7 s for `feed`.
 
 The local snapshot the daemon publishes (`publishLocalActiveSessions`) stamps every
 row with this machine's id. A row without `machine` fails `isRunningLiveSession`, so

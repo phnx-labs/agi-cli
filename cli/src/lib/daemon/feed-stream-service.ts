@@ -19,7 +19,7 @@ export class FeedStreamService extends BaseDaemonService {
       ctx.log('WARN', `warm read ${key} failed to refresh: ${error.message}`, { event: 'daemon.warm-read.failed', key, error: error.message });
     }), WARM_READ_REFRESH_MS);
     this.refreshTimer.unref();
-    ctx.log('INFO', 'Feed stream hub listening (fan-out starts on first reader; ps.list, feed.list and fleet.list stay warm while read)');
+    ctx.log('INFO', 'Feed stream hub listening (fan-out starts on first reader; fleet.fanout and fleet.list stay warm while read)');
   }
 
   protected async onStop(): Promise<void> {

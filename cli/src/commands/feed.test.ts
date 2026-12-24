@@ -8,20 +8,18 @@ import {
   formatFeedRuntime,
   formatFeedReplyHint,
   formatOutcomeHeader,
-  resolveFeedFilter,
-  registerFeedCommand,
-  FEED_POST_HELP,
-} from './feed.js';
-import {
   isSqliteBusyError,
   loadSessionMetasForFeedEnrichment,
   mergeFeedBlocks,
   parseRemoteFeed,
   prepareLocalFeedBlocks,
   remoteFeedHostsToDial,
+  resolveFeedFilter,
   sessionHintsFromActive,
   shouldIncludeLocalFeed,
-} from '../lib/feed/view.js';
+  registerFeedCommand,
+  FEED_POST_HELP,
+} from './feed.js';
 import { groupBlocksByOutcome } from '../lib/feed-outcome.js';
 import { GLYPH } from '../lib/comms-render.js';
 import { formatActivityLine } from '../lib/feed/activity.js';
