@@ -774,33 +774,6 @@ describe.skipIf(process.platform === 'win32')('agents run — harness not instal
   });
 });
 
-describe.skipIf(process.platform === 'win32')('--copy-creds refusal (RUSH-2527)', () => {
-  const bunBin = () => execFileSync('sh', ['-c', 'command -v bun'], { encoding: 'utf-8' }).trim();
-  const appRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
-
-  it('exits 1 and prints the refusal message — no agent launched', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'copy-creds-'));
-    try {
-      fs.mkdirSync(path.join(root, '.agents', '.system', '.git'), { recursive: true });
-      fs.writeFileSync(path.join(root, '.agents', 'agents.yaml'), 'agents: {}\n');
-      const result = spawnSync(
-        bunBin(),
-        [path.join(appRoot, 'src', 'index.ts'), 'run', 'claude', '--device', 'dummy-device', '--copy-creds', '--mode', 'plan', 'probe'],
-        {
-          cwd: appRoot,
-          env: { ...process.env, HOME: root },
-          encoding: 'utf8',
-        },
-      );
-      expect(result.status).toBe(1);
-      expect(`${result.stdout}${result.stderr}`).toContain('Refusing --copy-creds');
-      expect(`${result.stdout}${result.stderr}`).toContain('agents accounts sync');
-    } finally {
-      fs.rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
 describe('runStageLine — progress lines only for a person watching a terminal', () => {
   it('names the step on a terminal and stays silent for --json, --quiet and piped stderr', () => {
     expect(runStageLine('Placing on the fleet…', {}, true)).toContain('Placing on the fleet…\n');

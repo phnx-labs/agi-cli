@@ -27,8 +27,8 @@ export const LEASE_RUNTIMES: RuntimeCred[] = [
  * invalidates every other copy (`docs/specifications.md` SING-1b,
  * `docs/secrets.md`). The set is derived from
  * `LEASE_RUNTIMES` so a newly-added runtime can never be silently exempted. This
- * is the single canonical predicate; `--copy-creds` (`hosts/credentials.ts`) and
- * `--lease` (this module's `buildCredentialScript`) both refuse against it.
+ * is the single canonical predicate; `--lease` (this module's
+ * `buildCredentialScript`) refuses against it.
  */
 const NATIVE_OAUTH_RUNTIMES = new Set<AgentId>(LEASE_RUNTIMES.map((c) => c.id));
 

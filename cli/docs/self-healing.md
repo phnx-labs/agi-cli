@@ -134,7 +134,7 @@ so a launch that still fails lands in the caller's shell instead of a bare
 `[detached]`. A fast failure (dead before attach) always recaps; a post-attach
 **nonzero** exit recaps too; a clean exit or a manual `Ctrl-b d` detach stays
 quiet. Interactive runs spawn directly by default. On a device where
-`tmux.enabled` is on, `--no-tmux` / `--disable-tmux` (or `AGENTS_NO_TMUX=1`)
+`tmux.enabled` is on, `--raw` (or `AGENTS_NO_TMUX=1`)
 bypasses the wrapper for one run, and `agents config set devices.<name>.tmux off`
 turns it off durably on that machine.
 

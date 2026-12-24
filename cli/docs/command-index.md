@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 329 commands._
+_42 command groups · 300 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -140,7 +140,6 @@ agents devices lease stop <slug>               Stop (release) a leased crabbox b
 agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description.
 agents devices pick                            Print the device automatic placement would choose for offloaded machine work (the suite, a build) — least-loaded, reachable, POSIX, never the box you are sitting at. Writes just the name to stdout so scripts can consume it.
 agents devices ping                            Live auth health: complete a real request for every agent account across the fleet (unlike the cached "signed in" flag). Writes the shared auth-health cache read by `agents view` and `fleet status`.
-agents devices ps                              List agent tasks dispatched to devices with `agents run --device <name> --no-follow`. Reconciles each still-`running` record against the remote before listing. View a log with `agents events logs <id>`.
 agents devices register <name>                 Register a discovered node and record the approval in this box's device doc (fleet.discovery), unioned fleet-wide.
 agents devices remove <name>                   Remove a device from the registry.
 agents devices render                          Render the registry to ssh_config. Prints to stdout, or use --write to update ~/.ssh/config.d/agents.
@@ -149,7 +148,6 @@ agents devices run <cmd...>                    Run a command on every online reg
 agents devices show <name>                     Show the full profile for one device.
 agents devices snapshot                        One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync status` for drift.
 agents devices status                          Fleet health at a glance: online/offline rollup, a NEEDS ATTENTION list (each with its fix command), and quiet per-device rows grouped by OS. Use --verbose for the full auth/CLI/sync grid.
-agents devices stop <id>                       Terminate a running dispatched task from this machine (SIGTERM the remote process group; marks it failed/143).
 agents devices sync                            Ingest `tailscale status --json` into device profiles. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
 agents devices unignore <name>                 Undo `ignore`: allow a node to be discovered and registered again.
 agents devices update [version]                Roll out agents-cli to every online registered device (`agents upgrade --yes` on each), then verify each box actually runs the new version. Offline devices are skipped.
@@ -246,33 +244,12 @@ agents inspect <target>  Inspect one installed agent harness at one version (not
 ## lead: Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents
 
 ```
-agents lead                          Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents
-agents lead ask <text...>            Send one message to the project Lead and stream its reply
-agents lead confirm <token>          Run an action the Lead held for confirmation (answer, send, start, dispatch, stop or a PR action), by its token
-agents lead history                  Print finished Lead turns for a project, oldest first
-agents lead status                   Show whether each project Lead is warm, cold or stopped, with its session and context use
-agents lead stop                     Stop a project Lead host and its Claude process (its session stays resumable)
-agents lead tool                     The fixed-shape commands a Lead may run (only inside a Lead; the harness allows nothing else)
-agents lead tool answer              Queue an answer to one open ask for the owner's Confirm (feed answer runs on confirm)
-agents lead tool attention           List every open ask across the fleet from the Lead host's live feed: key, session, host, project, age, question, choices
-agents lead tool dispatch            Queue for Confirm: move a ticket to In Progress, delegate it, and start the agent on it in edit mode
-agents lead tool linear              Read this project's Linear tickets, or create one
-agents lead tool linear create       Create a ticket in this project
-agents lead tool linear tasks        List tickets of this project
-agents lead tool linear view <id>    Show one ticket
-agents lead tool open                Open one session, PR or ticket on the owner's screen at once (it changes nothing, so it needs no Confirm)
-agents lead tool prs                 This project's open PRs: list them, or queue one action on one for Confirm
-agents lead tool prs close           Queue for Confirm: agents projects prs close on one PR of this project
-agents lead tool prs comment         Queue for Confirm: agents projects prs comment on one PR of this project
-agents lead tool prs list            List this project's open PRs (repo#number, draft, title)
-agents lead tool prs merge           Queue for Confirm: agents projects prs merge on one PR of this project
-agents lead tool prs ready           Queue for Confirm: agents projects prs ready on one PR of this project
-agents lead tool prs rerun           Queue for Confirm: agents projects prs rerun on one PR of this project
-agents lead tool remember <note...>  Save one short note to the Lead's memory.md
-agents lead tool roster              List live sessions for this project (or --project) from the Lead host's live feed; --session shows one session's last two turns
-agents lead tool send <text...>      Queue for Confirm: type a message into a running session of this project (slash commands are refused)
-agents lead tool start <task...>     Queue for Confirm: start an agent in edit mode on a task with no ticket
-agents lead tool stop                Queue for Confirm: stop a session; mints a confirm token, never stops anything
+agents lead                  Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents
+agents lead ask <text...>    Send one message to the project Lead and stream its reply
+agents lead confirm <token>  Run an action the Lead held for confirmation (answer, send, start, dispatch, stop or a PR action), by its token
+agents lead history          Print finished Lead turns for a project, oldest first
+agents lead status           Show whether each project Lead is warm, cold or stopped, with its session and context use
+agents lead stop             Stop a project Lead host and its Claude process (its session stays resumable)
 ```
 
 ## mcp: Connect agents to external tools via Model Context Protocol servers
@@ -321,19 +298,13 @@ agents permissions view [name]    Read the allow and deny rules for a stored per
 ## plugins: Bundle skills, hooks, and permissions into distributable packages
 
 ```
-agents plugins                                Bundle skills, hooks, and permissions into distributable packages
-agents plugins add <spec>                     Install a plugin from a git URL or local path (format: name@source or source)
-agents plugins list                           Show plugins in a table with sync status across agent versions
-agents plugins marketplaces                   List plugin marketplaces — one per DotAgents repo with a plugins/ directory
-agents plugins marketplaces add [target]      Redirects to 'agents repo add' — marketplaces follow repos
-agents plugins marketplaces disable [target]  Redirects to 'agents repo disable' — marketplaces follow repos
-agents plugins marketplaces enable [target]   Redirects to 'agents repo enable' — marketplaces follow repos
-agents plugins marketplaces install [target]  Redirects to 'agents repo install' — marketplaces follow repos
-agents plugins marketplaces remove [target]   Redirects to 'agents repo remove' — marketplaces follow repos
-agents plugins marketplaces rm [target]       Redirects to 'agents repo rm' — marketplaces follow repos
-agents plugins remove [name]                  Unsync a plugin from all agent versions and optionally delete its source directory
-agents plugins update [name]                  Re-pull a plugin from its original source and re-sync to all versions
-agents plugins view [name]                    Show plugin metadata, resources, and installation status across agent versions
+agents plugins                Bundle skills, hooks, and permissions into distributable packages
+agents plugins add <spec>     Install a plugin from a git URL or local path (format: name@source or source)
+agents plugins list           Show plugins in a table with sync status across agent versions
+agents plugins marketplaces   List plugin marketplaces — one per DotAgents repo with a plugins/ directory
+agents plugins remove [name]  Unsync a plugin from all agent versions and optionally delete its source directory
+agents plugins update [name]  Re-pull a plugin from its original source and re-sync to all versions
+agents plugins view [name]    Show plugin metadata, resources, and installation status across agent versions
 ```
 
 ## projects: Named multi-repo projects with a progress rollup.

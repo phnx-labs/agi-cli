@@ -673,8 +673,8 @@ agents run claude --device auto "…"                        # same — auto is 
 agents view kimi --device all                            # fan out across every registered device (grouped-by-OS roster)
 agents insights output --device all                      # per-device burn vs shipped output across the fleet
 agents view --device all --json                          # machine-readable fleet inventory
-agents devices ps                       # list dispatched runs + terminal status
-agents devices stop <id>                # terminate a hung/detached run (alias: kill)
+agents events logs                      # list dispatched runs + terminal status, pick one
+agents ps stop <id>                     # terminate a hung/detached run
 agents events logs --device gpu-box       # pick a dispatched run — concise summary by default
 agents events logs <id> --full          # the full raw transcript / stdout (token-heavy)
 agents events logs <id> -f              # re-attach to a running one and follow
@@ -724,7 +724,7 @@ scp mac-mini:/abs/log.json /tmp/        # fleet file transfer; host:path or abs 
 scp -r /tmp/src/ yosemite-s0:~/dst/     # ~ and $HOME expand on the REMOTE, never locally
 
 # Devices as a task backend
-agents cloud run "nightly benchmark" --device gpu-box --agent claude   # task in cloud list AND devices ps
+agents cloud run "nightly benchmark" --device gpu-box --agent claude   # task in cloud list AND events logs
 ```
 
 `agents devices list` shows normalized load, memory pressure, and an
@@ -809,7 +809,7 @@ evidence, so re-adding the same name needs `teams remove <team> <name>` first.
 
 ## Cloud
 
-Some work shouldn't tie up your laptop. `agents cloud run` hands a task to a managed provider that clones the repo, plans, implements, tests, and opens a PR -- while your terminal stays free. The `host` provider dispatches the same way onto machines you own: `agents cloud run "…" --device gpu-box` (tasks track in `agents cloud ps` and `agents devices ps` alike).
+Some work shouldn't tie up your laptop. `agents cloud run` hands a task to a managed provider that clones the repo, plans, implements, tests, and opens a PR -- while your terminal stays free. The `host` provider dispatches the same way onto machines you own: `agents cloud run "…" --device gpu-box` (tasks track in `agents cloud list` and `agents events logs` alike).
 
 <p align="center">
   <img src="assets/cloud.svg" alt="agents cloud run dispatches one prompt to a managed provider (Rush, Codex, Cursor, Factory, or Antigravity) that runs while you keep working" width="100%" />

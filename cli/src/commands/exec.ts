@@ -59,8 +59,6 @@ interface ExecCommandActionOptions {
   terminal?: string | boolean;
   verbose?: boolean;
   raw?: boolean;
-  tmux?: boolean;
-  disableTmux?: boolean;
   timeout?: string;
   fallback?: string;
   balanced?: boolean;
@@ -87,7 +85,6 @@ interface ExecCommandActionOptions {
   remoteCwd?: string;
   follow?: boolean;
   any?: boolean;
-  copyCreds?: boolean;
   lease?: string | boolean;
   box?: string;
   keepBox?: boolean;
@@ -522,7 +519,7 @@ export function registerRunCommand(program: Command): void {
       []
     )
     .option('--json', 'Stream events as JSON lines (for parsing by other tools)')
-    .option('--quiet', 'Suppress preamble (rotation banner, "Running:" line). Useful when piping JSON events to a parser.', false)
+    .option('--quiet', 'Suppress preamble (rotation banner, "Running:" line). --json implies it.', false)
     .option('--headless', 'Force headless mode. Auto-enabled when a prompt is provided; pass explicitly to stay headless with no prompt (reads the prompt from stdin).', false)
     .option('--no-auth-check', 'Skip the pre-launch "looks logged out" warning on an interactive run (advisory; never blocks anyway). Also silenced by AGENTS_NO_AUTH_CHECK=1.')
     .option('-i, --interactive', 'Force interactive mode even when a prompt is provided. Mutually exclusive with --headless.')
@@ -546,8 +543,6 @@ export function registerRunCommand(program: Command): void {
     )
     .option('--verbose', 'Show detailed execution logs')
     .option('--raw', 'Keep this interactive run direct when the device has opted into tmux wrapping. A no-op under the default tmux-off configuration; equivalent to AGENTS_NO_TMUX=1.')
-    .option('--no-tmux', 'Keep this run direct when tmux wrapping is enabled for the device. Same effect as --raw / AGENTS_NO_TMUX=1; it is a no-op under the default tmux-off configuration.')
-    .option('--disable-tmux', 'Compatibility alias for --no-tmux; a no-op when tmux wrapping is already off.')
     .option('--timeout <duration>', 'Kill the agent after this duration (e.g., 30m, 1h, 2h30m)')
     .option(
       '--fallback <agents>',
@@ -608,12 +603,8 @@ export function registerRunCommand(program: Command): void {
       'Offload this run onto another machine over SSH — a registered device, or user@host. Pass "auto" to pick the least-loaded reachable device where the requested agent is installed and signed in, keeping the run local when no remote is better, or "interactive" for the machine pinned as interactive.host (the box a human is sitting at). Naming this machine runs locally, no SSH. Same as --where device:<name>. See `agents devices`.',
     )
     .option('--remote-cwd <dir>', "Explicit device working directory for --device runs, used VERBATIM (overrides --cwd; usually --cwd suffices — it re-roots a local-home path onto the remote home). Pass a single-quoted '$HOME/…' or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you).")
-    .option('--no-follow', 'With --device, dispatch detached and return immediately (track via `agents devices ps` and `agents events logs`).')
+    .option('--no-follow', 'With --device, dispatch detached and return immediately (track via `agents events logs`, stop with `agents ps stop <id>`).')
     .option('--any', 'With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.')
-    .option(
-      '--copy-creds',
-      'Deprecated refusal: native OAuth/session credentials cannot be copied between devices. Use `agents accounts sync <account> --device <device>` for a portable provider credential.',
-    )
     .option(
       '--lease [backend]',
       "Run on a cloud box (via crabbox) and tear it down after — reuses a warm box from the repo's profile pool when one is ready (--fresh forces a new box). Optional backend selects the cloud (hetzner/aws/do). Same as --where lease[:backend]. Unlike --device, no machine is registered.",
@@ -701,8 +692,8 @@ agents run auto --device yosemite-s0 "fix the flaky test"   # pin the device
       agents run claude --terminal
       agents run claude --terminal ghostty
 
-      # Pipe JSON events to a parser (--quiet drops the preamble)
-      agents run claude "..." --json --quiet | jq
+      # Pipe JSON events to a parser (--json drops the preamble)
+      agents run claude "..." --json | jq
 
       # Bounded run — kill the agent after 30 minutes
       agents run claude "generate sales report for yesterday" --mode plan --timeout 30m
@@ -801,6 +792,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
 
   runCmd.action(async (agentSpec: string | undefined, prompt: string | undefined, options: ExecCommandActionOptions, command: Command) => {
       bootMark('run-action:enter');
+      if (options.json) options.quiet = true;
       const rawArgs: string[] = process.argv;
       const pickerConflict = resumePickerOptionConflict(options);
       if (pickerConflict) {
@@ -1503,14 +1495,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           for (const msg of hostRejects) console.error(chalk.red(msg));
           process.exit(1);
         }
-        if (options.copyCreds) {
-          console.error(chalk.red(
-            'Refusing --copy-creds: native OAuth/session credentials are device-local and cannot be copied. ' +
-            'Create a portable provider account and run `agents accounts sync <account> --device <device>` instead.',
-          ));
-          process.exit(1);
-          return;
-        }
         let host;
         try {
           host = await resolveHostRunTarget(hostName, { any: options.any });
@@ -1543,8 +1527,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           const mirrorHostCwd = explicitHostCwd === undefined;
           const hostAddDirs = options.addDir.length > 0 ? options.addDir.map(toRemotePortable) : undefined;
           const resumeId = typeof options.resume === 'string' ? options.resume : undefined;
-
-          let hostCopyCreds: undefined;
 
           if (options.interactive && options.headless) {
             console.error(chalk.red('--interactive and --headless are mutually exclusive. Pass one, or neither (mode is inferred from prompt presence).'));
@@ -1581,7 +1563,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               });
             }
             recordRelayedLaunch({ host: host.name, agent: runAgent, cwd: process.cwd(), sessionId: hostSessionId ?? resolvedResumeSource?.id ?? resumeId, launchId: correlationLaunchId });
-            const isRaw = options.raw || options.tmux === false || options.disableTmux === true;
+            const isRaw = options.raw === true;
             const { recordRemoteAttach, endRemoteAttach, forgetRemoteAttach, markRemoteAttachReconnecting } = await import('../lib/hosts/session-index.js');
             let attachedId = hostSessionId ?? resolvedResumeSource?.id ?? resumeId;
             if (attachedId && !isRaw) recordRemoteAttach({ sessionId: attachedId, host: host.name, agent: runAgent, cwd: process.cwd() });
@@ -1631,7 +1613,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               passthroughArgs,
               raw: isRaw,
               forceInteractive: options.interactive,
-              copyCreds: hostCopyCreds,
             }).catch((err: unknown) => {
               if (attachedId) forgetRemoteAttach(attachedId, process.pid);
               throw err;
@@ -1728,7 +1709,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             sessionId: options.sessionId,
             follow: options.follow !== false,
             passthroughArgs,
-            copyCreds: hostCopyCreds,
           });
           if (options.follow === false) {
             const handle = task.name ?? task.id;
@@ -2503,7 +2483,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         resume: resumeNative,
         verbose: options.verbose,
         modeWarningState: { quiet: options.quiet },
-        raw: options.raw || options.tmux === false || options.disableTmux === true,
+        raw: options.raw === true,
         timeout: options.timeout,
         env,
         passthroughArgs,

@@ -31,7 +31,6 @@ const RUN_CLOUD_CONFLICTS: Array<{ field: string; flag: string; set: (v: unknown
   { field: 'secretsKeys', flag: '--secrets-keys', set: (v) => v !== undefined },
   { field: 'allowExpired', flag: '--allow-expired', set: (v) => v === true },
   { field: 'autoSecrets', flag: '--no-auto-secrets', set: (v) => v === false },
-  { field: 'copyCreds', flag: '--copy-creds', set: (v) => v === true },
   { field: 'fallback', flag: '--fallback', set: (v) => v !== undefined },
   { field: 'strategy', flag: '--strategy', set: (v) => v !== undefined },
   { field: 'balanced', flag: '--balanced', set: (v) => v === true },

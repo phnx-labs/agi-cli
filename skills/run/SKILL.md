@@ -194,8 +194,8 @@ detaches and returns immediately.
 agents run claude "profile this build" --device gpu-box   # follows live
 agents run claude "..." --device gpu-box --no-follow       # detach
 
-agents devices ps          # list dispatched runs
-agents devices stop <id>   # terminate a hung/detached run (alias: kill)
+agents events logs         # list dispatched runs and their status
+agents ps stop <id>        # terminate a hung/detached run
 agents events logs --device gpu-box   # pick a host-dispatch run
 agents events logs <id> -f        # follow a host-task log
 sessions <id>             # session transcript
@@ -220,7 +220,7 @@ Hosts are also a task backend (`agents cloud run "…" --device <name>` — see 
 `cloud` skill).
 
 `agents events logs <id>` shows a dispatched run's output or a session transcript; `agents events` is the timeline.
-`agents devices stop <id>` (alias `kill`) terminates the remote process group from
+`agents ps stop <id>` terminates a dispatched run's remote process group from
 this machine without deleting the remote log.
 
 ### Working directory on the host

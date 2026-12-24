@@ -197,9 +197,8 @@ interface SecretPushDecision {
  *      values without deciding to (RUSH-1968's shape of accident).
  *   2. The device must be reachable — nothing to push to otherwise.
  *   3. The host key must be PINNED. This moves credential values to another
- *      machine, so it reuses the same bar `agents exec --copy-creds` already
- *      sets (EXEC-34): an unpinned device earns its pin through a normal
- *      `agents ssh <device>` first.
+ *      machine, so it holds the EXEC-34 bar for credential transfers: an
+ *      unpinned device earns its pin through a normal `agents ssh <device>`.
  *
  * Backend follows the platform, and this is the load-bearing default of the
  * whole feature: **file on Linux, keychain on macOS/Windows**. A headless Linux

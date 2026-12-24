@@ -5,7 +5,6 @@ import { resolveHost, resolveHostByCap } from './registry.js';
 import { dispatchToHost } from './dispatch.js';
 import type { DispatchResult } from './dispatch.js';
 import { registerHostSession, captureRemoteSessionId } from './session-index.js';
-import type { HostCredentials } from './credentials.js';
 
 export class HostResolutionError extends Error {
   constructor(message: string) {
@@ -61,7 +60,6 @@ export interface HostPromptRun {
   acp?: boolean;
   autoSecrets?: boolean;
   passthroughArgs?: string[];
-  copyCreds?: HostCredentials;
 }
 
 export function resolveHostSessionId(agent: string, resume?: string, sessionId?: string): string | undefined {
@@ -108,7 +106,6 @@ export async function dispatchPromptToHost(host: Host, opts: HostPromptRun): Pro
     acp: opts.acp,
     autoSecrets: opts.autoSecrets,
     passthroughArgs: opts.passthroughArgs,
-    copyCreds: opts.copyCreds,
   });
   const task = emitSessionId ? captureRemoteSessionId(result.task) ?? result.task : result.task;
   registerHostSession(task, { cwd: opts.cwd ?? process.cwd(), prompt: opts.prompt });

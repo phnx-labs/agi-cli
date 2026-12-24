@@ -125,7 +125,7 @@ When to use:
     .option('--json', 'Emit machine-readable JSON')
     .action(runList);
 
-  const marketplacesCmd = pluginsCmd
+  pluginsCmd
     .command('marketplaces')
     .description('List plugin marketplaces — one per DotAgents repo with a plugins/ directory')
     .option('--json', 'Emit machine-readable JSON')
@@ -157,18 +157,6 @@ When to use:
       console.log();
       console.log(chalk.gray(`${rows.length} marketplace(s) — manage via 'agents repo'.`));
     });
-
-  const marketplaceRedirect = (verb: string) => () => {
-    console.log(
-      chalk.gray(`Use 'agents repo ${verb === 'add' ? 'add' : verb} <path|gh:user/repo>' to ${verb} a marketplace (one repo = one marketplace).`)
-    );
-  };
-  for (const verb of ['add', 'remove', 'enable', 'disable', 'install', 'rm']) {
-    marketplacesCmd
-      .command(`${verb} [target]`)
-      .description(`Redirects to 'agents repo ${verb}' — marketplaces follow repos`)
-      .action(marketplaceRedirect(verb));
-  }
 
   withAliases(pluginsCmd
     .command('view [name]'), 'view')

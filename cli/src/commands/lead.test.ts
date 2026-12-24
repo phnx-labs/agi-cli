@@ -54,6 +54,12 @@ describe('agents lead', () => {
     expect(tool.commands.map((c) => c.name()).sort()).toEqual([...LEAD_TOOL_NAMES].sort());
   });
 
+  it('lead --help leaves out the tool group only the Lead runs', () => {
+    const lead = program().commands.find((c) => c.name() === 'lead')!;
+    expect(lead.helpInformation()).not.toMatch(/^\s+tool\b/m);
+    expect(lead.helpInformation()).toMatch(/^\s+ask\b/m);
+  });
+
   it('lead tools accept no flags beyond their fixed shape', async () => {
     await expect(program().parseAsync(['node', 'agents', 'lead', 'tool', 'dispatch', '--ticket', 'PHNX-1', '--mode', 'skip']))
       .rejects.toThrow(/unknown option '--mode'/);

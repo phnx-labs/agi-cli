@@ -10,8 +10,6 @@ import { resolveRemoteOsSync } from './remote-os.js';
 import { resolveActor, actorEnv } from '../actor.js';
 import { saveTask, updateTask, terminalPatch, type HostTask } from './tasks.js';
 import { followHostTask } from './progress.js';
-import { wrapHostCommandWithCredentials, type HostCredentials } from './credentials.js';
-import { hostKeyCheckingOpts } from '../devices/known-hosts.js';
 import { deriveMirroredCwd, homeRemainder, remoteCdPrefix } from '../project-root.js';
 import { RUN_AUTO_KEYWORD, RUN_AUTO_HOST_RESOLVED_ENV, REMOTE_INTERACTIVE_ENV } from '../types.js';
 
@@ -202,7 +200,6 @@ interface LaunchOptions {
   promptLabel: string;
   sessionId?: string;
   name?: string;
-  copyCreds?: HostCredentials;
 }
 
 async function launchDetached(host: Host, target: string, opts: LaunchOptions): Promise<DispatchResult> {
@@ -214,12 +211,7 @@ async function launchDetached(host: Host, target: string, opts: LaunchOptions): 
   const invocation = ['agents', ...opts.forwardedArgs].map(shellQuote).join(' ');
   const cwd = remoteCdPrefix(opts.remoteCwd, { mirror: opts.mirrorCwd });
   const prelude = remoteRunShellPrelude(opts.agentLabel);
-  let inner = `${prelude}${cwd}${invocation} > ${remoteLog} 2>&1; echo $? > ${remoteExit}`;
-  if (opts.copyCreds) {
-    inner = wrapHostCommandWithCredentials(inner, opts.copyCreds);
-  }
-
-  const credHostKeyOpts = opts.copyCreds ? hostKeyCheckingOpts(true) : undefined;
+  const inner = `${prelude}${cwd}${invocation} > ${remoteLog} 2>&1; echo $? > ${remoteExit}`;
 
   const launch = remoteShell === 'powershell'
     ? buildWindowsDetachedLaunchCommand({
@@ -233,8 +225,7 @@ async function launchDetached(host: Host, target: string, opts: LaunchOptions): 
     : `mkdir -p ${REMOTE_DIR}; ${buildDetachedLaunchCommand(inner)}`;
   const res = sshExec(target, launch, {
     timeoutMs: 30000,
-    multiplex: !opts.copyCreds,
-    hostKeyOpts: credHostKeyOpts,
+    multiplex: true,
     extraSshArgs: hostIdentityArgs(host),
   });
   if (res.code !== 0) {
@@ -323,7 +314,6 @@ export interface DispatchOptions {
   emitSessionId?: boolean;
   follow?: boolean;
   timeoutMs?: number;
-  copyCreds?: HostCredentials;
 }
 
 function runAgentSpecArg(opts: {
@@ -398,7 +388,6 @@ export interface InteractiveDispatchOptions {
   env?: string[];
   balanced?: boolean;
   fallback?: string;
-  copyCreds?: HostCredentials;
 }
 
 export function buildInteractiveRunForwardedArgs(opts: InteractiveDispatchOptions): string[] {
@@ -438,7 +427,6 @@ export function buildInteractiveRemoteCommand(remoteShell: ReturnType<typeof rem
   const forwardedArgs = buildInteractiveRunForwardedArgs(opts);
   const env = { [REMOTE_INTERACTIVE_ENV]: '1' };
   if (remoteShell === 'powershell') {
-    if (opts.copyCreds) throw new Error('--copy-creds cannot ride an interactive dispatch to a Windows host');
     return buildWindowsAgentsCommand({
       args: forwardedArgs,
       env: remoteRunEnv(opts.agent, env),
@@ -448,8 +436,7 @@ export function buildInteractiveRemoteCommand(remoteShell: ReturnType<typeof rem
   }
   const invocation = ['agents', ...forwardedArgs].map(shellQuote).join(' ');
   const cwd = remoteCdPrefix(opts.remoteCwd, { mirror: opts.mirrorCwd });
-  const remoteCmd = `${remoteRunShellPrelude(opts.agent, env)}${cwd}${invocation}`;
-  return opts.copyCreds ? wrapHostCommandWithCredentials(remoteCmd, opts.copyCreds) : remoteCmd;
+  return `${remoteRunShellPrelude(opts.agent, env)}${cwd}${invocation}`;
 }
 
 export async function runInteractiveOnHost(host: Host, opts: InteractiveDispatchOptions): Promise<number> {
@@ -458,11 +445,9 @@ export async function runInteractiveOnHost(host: Host, opts: InteractiveDispatch
   for (const w of warnings) process.stderr.write(`[hosts] warning: ${w}\n`);
 
   const remoteCmd = buildInteractiveRemoteCommand(remoteShellFor(host.os ?? resolveRemoteOsSync(host.name)), opts);
-  const credHostKeyOpts = opts.copyCreds ? hostKeyCheckingOpts(true) : undefined;
   return sshStream(target, remoteCmd, {
     tty: process.stdin.isTTY,
     multiplex: false,
-    hostKeyOpts: credHostKeyOpts,
     extraSshArgs: hostIdentityArgs(host),
   });
 }
@@ -482,7 +467,6 @@ export async function dispatchToHost(host: Host, opts: DispatchOptions): Promise
     promptLabel: opts.prompt,
     name: opts.name,
     sessionId: opts.resume ?? opts.sessionId,
-    copyCreds: opts.copyCreds,
   });
 }
 

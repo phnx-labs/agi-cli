@@ -11,7 +11,7 @@
 > `src/lib/hosts/remote-cmd.ts`) — forwarded, rejected loud, or local-only;
 > nothing silently drops at the SSH boundary. The former `agents hosts` group
 > is removed; the registry is `agents devices` and dispatched runs are tracked
-> with `agents devices ps` / `agents events logs` (see
+> with `agents events logs` and stopped with `agents ps stop` (see
 > [design-decisions.md](design-decisions.md#removed-on-purpose)). This document is
 > the design rationale; see [concepts.md](concepts.md#devices-placement-and-projects) for
 > the concept overview and the Tailscale-backed
@@ -557,7 +557,7 @@ agents run <agent> ["<task>"] --device <device>
 
 > Shipped surface: dispatch is `agents run <agent> ["<task>"] --device <name>`.
 > With a prompt, the run is headless, follows live by default, and `--no-follow`
-> detaches; track with `agents devices ps` and `agents events logs <id>`. With no
+> detaches; track with `agents events logs <id>` and stop with `agents ps stop <id>`. With no
 > prompt (and a local TTY), the local TTY is forwarded over SSH and the agent runs
 > interactively on the remote host (`ssh -tt`). The remote machine spawns it
 > directly unless its device-local `tmux.enabled` setting opts into the wrapper.
@@ -634,23 +634,23 @@ agents run <agent> ["<task>"] --device <device>
 > mouse reporting on and stray `^[[I` characters at the prompt.
 >
 > Pass `--name <slug>` at dispatch to give the run a durable handle instead of an
-> opaque id: `agents devices ps` shows it under a **NAME** column, and
-> `agents events logs <name>` resolves by name (case-insensitive, newest-wins). The
+> opaque id: `agents events logs <name>` and `agents ps stop <name>` resolve by
+> name (case-insensitive, newest-wins). The
 > name also seeds the run's **session label**, so it shows up as `<name>` in
 > `sessions` and `sessions <name>` resolves it. Omitting `--name` is
-> a no-op — unnamed runs stay id-only, render `-` in the NAME column, and show the
+> a no-op — unnamed runs stay id-only and show the
 > `[host/<name>]` tag as their session label.
 >
-> `agents devices ps` re-probes each still-`running` task against the remote `.exit`
+> `agents events logs` re-probes each still-`running` task against the remote `.exit`
 > marker so a finished (or crashed) run does not stay stuck at `running` after the
-> local follower dies. `agents devices stop <id>` (alias `kill`) terminates the
+> local follower dies. `agents ps stop <id>` terminates the
 > remote process group from this machine, writes exit `143`, and keeps the log
 > for `agents events logs <id>`.
 >
 > **Steering a detached dispatch.** Type into the live session on the box that
 > runs it with `agents send --channel session --to <session-id> --device <box>
 > --text "<text>"`, or queue a mailbox note with `agents send --channel mailbox
-> --to <session-id> --text "<text>"`. `agents devices ps` shows which box owns each
+> --to <session-id> --text "<text>"`. `agents events logs` shows which box owns each
 > dispatch.
 
 ### Host sources — owned (registered) + leased on demand (crabbox)
@@ -809,8 +809,8 @@ Host dispatch has two shapes, chosen by whether a prompt is present:
 
 Headless dispatch supports Linux, macOS, and Windows OpenSSH hosts. Windows uses
 a hidden detached PowerShell process plus the same durable per-task log and exit
-sentinel as POSIX hosts; follow, reconnect, `agents events logs`, `agents devices ps`, and
-`agents devices stop` select the matching remote protocol from the task record. An
+sentinel as POSIX hosts; follow, reconnect, `agents events logs`, and
+`agents ps stop` select the matching remote protocol from the task record. An
 interactive run (TTY forwarded) speaks the peer's shell too: a Windows host gets
 one rendered `powershell -NoProfile` script carrying the env, the mirrored cwd
 and the `agents run` argv, where a POSIX host gets the `export …; cd … && agents
@@ -900,8 +900,8 @@ dispatch. Online-gating is the same lazy SSH probe `ensureHostReady` already doe
 ### 6. Tracking — a local task store
 
 Dispatched runs are recorded in a **local** task store
-(`src/lib/hosts/tasks.ts`), not in the `agents cloud` store: `agents devices ps`
-lists them, `agents events logs <id|name>` shows a log, and `agents devices stop <id>`
+(`src/lib/hosts/tasks.ts`), not in the `agents cloud` store: `agents events logs`
+lists them and shows one's log by `<id|name>`, and `agents ps stop <id>`
 ends one. The original plan to fold host runs into `src/lib/cloud/store.ts` as a
 `host` provider was not built.
 
@@ -1135,7 +1135,7 @@ Resolved decisions.
 | Per-agent transcript dirs | `src/lib/session/discover.ts:getAgentSessionDirs` |
 | Cross-machine transcript transport | `src/commands/sessions-migrate.ts` (direct SSH, shipped) — the CRDT G-Set / R2 background-sync substrate this row originally named has been removed |
 | Scheduling | the OS scheduler (cron, systemd timers, launchd) invoking `agents run` |
-| Task tracking store | `src/lib/hosts/tasks.ts` (local dispatch records behind `agents devices ps`) |
+| Task tracking store | `src/lib/hosts/tasks.ts` (local dispatch records behind `agents events logs` and `agents ps stop`) |
 | Config schema | `src/lib/types.ts` (`Meta`) + `src/lib/state.ts` (`readMeta`) |
 | Config bootstrap on host | `agents repo pull user` (git-backed) |
 | Secret push (on demand) | the standalone `secrets` CLI: `secrets export <bundle> --host <target>`; target validation is `SSH_TARGET_RE`/`assertValidSshTarget` (`src/lib/ssh-exec.ts`) |

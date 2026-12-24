@@ -31,7 +31,7 @@ function toolAction<A extends unknown[]>(fn: (...args: A) => Promise<string> | s
 
 export function registerLeadToolCommands(lead: Command): void {
   const tool = lead
-    .command('tool')
+    .command('tool', { hidden: true })
     .description('The fixed-shape commands a Lead may run (only inside a Lead; the harness allows nothing else)');
   setHelpSections(tool, {
     notes: `

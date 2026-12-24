@@ -113,8 +113,8 @@ default; `--no-follow` detaches and returns immediately.
 agents run claude "profile this build" --device gpu-box   # run there, follow live
 agents run claude "..." --device gpu-box --no-follow        # detach
 
-agents devices ps              # list dispatched runs and their status
-agents devices stop <id>       # terminate a hung/detached run (alias: kill)
+agents events logs             # list dispatched runs and their status
+agents ps stop <id>            # terminate a hung/detached run
 agents events logs --device gpu-box   # pick a run on that host
 agents events logs <id> -f        # follow a host-task log
 ```
@@ -122,7 +122,7 @@ agents events logs <id> -f        # follow a host-task log
 `agents events logs <id>` shows a dispatched run's output or a local session by id,
 filters with `--device`/`--agent`/`--version`, and `-f` follows a live one;
 `agents events` is the timeline.
-`agents devices stop <id>` SIGTERMs the remote process group from this machine and
+`agents ps stop <id>` SIGTERMs a dispatched run's remote process group from this machine and
 keeps the log for later inspection.
 
 Registered devices are part of the host pool automatically: they appear in
