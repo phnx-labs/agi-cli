@@ -476,7 +476,7 @@ export class PageCommentsService extends BasePeriodicService {
       if (!session || !atPrompt(session) || busy.has(follow.sessionId) || item.retryAt > nowMs) continue;
       busy.add(follow.sessionId);
       const live = await this.readLive(follow.sessionId);
-      if (!live || !atPrompt(live)) continue;
+      if (!live || !atPrompt(live) || !this.pending.includes(item)) continue;
       const typed = [...item.comments];
       let result: SendResult;
       try {
