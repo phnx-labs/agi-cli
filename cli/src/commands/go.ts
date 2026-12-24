@@ -90,6 +90,7 @@ export async function gatherLiveTargets(
     try {
       const remote = await gatherRemoteActive(opts.hosts, {
         earlyExit: liveSelectorEarlyExit(opts.selector),
+        maxAgeMs: 0,
       });
       active = dedupeByMachineSession([...localActive, ...remote.sessions], remote.answered);
     } catch {  }

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
-import { WarmReads, WARM_READ_DEMAND_MS, WARM_READ_REFRESH_MS, warmReadMethods } from './warm-reads.js';
+import { WarmReads, WARM_READ_DEMAND_MS, warmReadMethods } from './warm-reads.js';
 import { FeedHubServer, callDaemon, feedHubEndpoint, feedHubSocketPath } from '../feed/hub-server.js';
 import { FeedHub } from '../feed/hub.js';
 import { upsertDevice } from '../devices/registry.js';
@@ -43,7 +43,7 @@ describe('WarmReads', () => {
     let gathers = 0;
     const gather = async () => ({ value: ++gathers, capturedAt: c.now() });
     await reads.read('ps', within(15_000), gather);
-    c.advance(WARM_READ_REFRESH_MS);
+    c.advance(14_500);
     reads.tick(() => {});
     await new Promise((resolve) => setImmediate(resolve));
     expect(gathers).toBe(2);
@@ -60,10 +60,22 @@ describe('WarmReads', () => {
     const gathers = { live: 0, failed: 0 };
     await reads.read('live', within(15_000), async () => ({ value: ++gathers.live, capturedAt: c.now() }));
     await reads.read('failed', within(30_000), async () => ({ value: ++gathers.failed, capturedAt: c.now() }));
-    c.advance(WARM_READ_REFRESH_MS);
+    c.advance(14_500);
     reads.tick(() => {});
     await new Promise((resolve) => setImmediate(resolve));
     expect(gathers).toEqual({ live: 2, failed: 1 });
+  });
+
+  it('starts a recapture early by the length of the last capture, so a slow peer never makes a read wait', async () => {
+    const c = clock();
+    const reads = new WarmReads(c.now);
+    let gathers = 0;
+    const slow = async () => { const capturedAt = c.now(); c.advance(8_000); gathers += 1; return { value: gathers, capturedAt }; };
+    await reads.read('slow', within(15_000), slow);
+    c.advance(5_000);
+    reads.tick(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gathers).toBe(2);
   });
 
   it('reports a refresh that fails and keeps serving what it held', async () => {
@@ -73,7 +85,7 @@ describe('WarmReads', () => {
     const gather = async () => { if (fail) throw new Error('ssh down'); return { value: 'ok', capturedAt: c.now() }; };
     await reads.read('feed', within(15_000), gather);
     fail = true;
-    c.advance(WARM_READ_REFRESH_MS);
+    c.advance(14_500);
     const errors: string[] = [];
     reads.tick((key, error) => errors.push(`${key}: ${error.message}`));
     await new Promise((resolve) => setImmediate(resolve));

@@ -4,7 +4,7 @@ import { DaemonRpcError } from '../feed/hub-server.js';
 export interface Held<T> { value: T; capturedAt: number }
 
 export const WARM_READ_DEMAND_MS = 5 * 60_000;
-export const WARM_READ_REFRESH_MS = 10_000;
+export const WARM_READ_TICK_MS = 1_000;
 export const LIVE_STATUS_MAX_AGE_MS = 15_000;
 const NON_LIVE_HOLD_MS = 30_000;
 
@@ -12,6 +12,7 @@ export class WarmRead<T> {
   private held: Held<T> | undefined;
   private inflight: Promise<Held<T>> | undefined;
   private fresh: (held: Held<T>, ageMs: number) => boolean = () => false;
+  private lastGatherMs = 0;
   lastReadMs = 0;
 
   constructor(private readonly gather: () => Promise<Held<T>>, private readonly now: () => number = Date.now) {}
@@ -24,14 +25,15 @@ export class WarmRead<T> {
     return this.refresh();
   }
 
-  dueBy(ms: number): boolean {
+  due(): boolean {
     const held = this.held;
-    return !held || !this.fresh(held, this.now() - held.capturedAt + ms);
+    return !held || !this.fresh(held, this.now() - held.capturedAt + WARM_READ_TICK_MS + this.lastGatherMs);
   }
 
   refresh(): Promise<Held<T>> {
+    const startedMs = this.now();
     this.inflight ??= this.gather()
-      .then((next) => { this.held = next; return next; })
+      .then((next) => { this.held = next; this.lastGatherMs = this.now() - startedMs; return next; })
       .finally(() => { this.inflight = undefined; });
     return this.inflight;
   }
@@ -56,7 +58,7 @@ export class WarmReads {
   tick(onError: (key: string, error: Error) => void): void {
     this.forgetIdle(WARM_READ_DEMAND_MS);
     for (const [key, entry] of this.reads) {
-      if (entry.refreshing || !entry.dueBy(WARM_READ_REFRESH_MS)) continue;
+      if (entry.refreshing || !entry.due()) continue;
       entry.refresh().catch((error: unknown) => onError(key, error instanceof Error ? error : new Error(String(error))));
     }
   }
