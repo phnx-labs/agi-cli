@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.123
+
+- **`agents run` no longer takes `-b`/`--balanced` (PHNX-4818).** It was a second spelling of `--strategy balanced`, which stays. Balanced is also the default when neither `--strategy` nor `run.<agent>.strategy` says otherwise. A run that still passes `-b` or `--balanced` now fails with `error: unknown option`. `--device auto` asks for `--strategy balanced` on the chosen worker, and a run forwarded to another device sends `--strategy`, which every CLI since 1.21.0 takes. AGI Menu has sent `--strategy balanced` since menubar 1.24.1, the helper floor this release requires. Source: `cli/src/commands/exec.ts`, `cli/src/lib/smart-launch.ts`, `cli/src/lib/hosts/dispatch.ts`, `cli/src/lib/hosts/run-target.ts`, `cli/src/lib/hosts/remote-cmd.ts`, `cli/src/commands/run-cloud.ts`, `cli/src/lib/helper-versions.ts`.
+
 ## 1.23.122
 
 - **The page-comments service follows pages on a large share namespace (PHNX-4836).** The owner's share listing, which names each page's publishing session, takes 14-15 s for about 1,900 pages, and 1.23.121 gave it 15 s inside the service's 5 s tick, so on such a namespace the read timed out (`share listing for <user> unreachable: The operation was aborted due to timeout`) and no page was followed. The listing is now read in the background with a 90 s limit, one read at a time, and a tick never waits for it. Source: `cli/src/lib/daemon/page-comments-service.ts`.
