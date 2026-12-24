@@ -23,6 +23,7 @@ export type DaemonServiceId =
   | 'feed-stream'
   | 'session-summarizer'
   | 'attention-notify'
+  | 'page-comments'
   | 'harness-update';
 
 interface DaemonServiceDef {
@@ -96,6 +97,11 @@ export const DAEMON_SERVICES: DaemonServiceDef[] = [
     id: 'attention-notify',
     title: 'Attention desktop banners',
     description: 'Posts one actionable desktop banner per new attention item (question / permission / plan review / stall) so the macOS helper can answer it through agents feed answer (PHNX-4004).',
+  },
+  {
+    id: 'page-comments',
+    title: 'Page comments',
+    description: 'Types the owner\'s comment on a page a live session published into that session once it is idle, so an agent hears a comment without being asked (PHNX-4836).',
   },
   {
     id: 'session-title',
