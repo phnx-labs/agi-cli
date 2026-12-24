@@ -73,6 +73,8 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     service = make();
     await service.start(ctx);
     await tick();
+    await service.listingSettled();
+    await tick();
     await until(() => standin.streams() === 1);
     await settle();
   };
@@ -91,6 +93,8 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     sessions = [session(PUBLISHER, 'running', 4242, [URL_, 'https://share.getrush.ai/teammate/their-page']), session(MENTIONER, 'idle', 5151)];
     service = make();
     await service.start(ctx);
+    await tick();
+    await service.listingSettled();
     await tick();
     await until(() => standin.streams() === 1);
   });
@@ -200,6 +204,8 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     service = make2;
     await service.start(ctx);
     await tick();
+    await service.listingSettled();
+    await tick();
     await until(() => standin.streams() === 1);
     standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First')]));
     await settle();
@@ -243,11 +249,37 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     expect(sent.map((s) => said(s.text))).toEqual(['First']);
   });
 
+  it('does not hold a tick on a slow share listing', async () => {
+    await service.stop();
+    await until(() => standin.streams() === 0);
+    service = new PageCommentsService({
+      getSessions: async () => sessions,
+      send: async (text, sessionId) => { sent.push({ text, sessionId }); return reply(text); },
+      readLogin: async () => ({ token: TOKEN, userId: OWNER }),
+      fetch: async (url, init) => {
+        if (url.includes('format=json')) await new Promise((r) => setTimeout(r, 1500));
+        return fetch(url.replace('https://share.getrush.ai', standin.origin), init);
+      },
+      readProcesses: async () => [],
+      stateDir,
+    });
+    await service.start(ctx);
+    const started = Date.now();
+    await tick();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(service.followedPages()).toEqual([]);
+    await service.listingSettled();
+    await tick();
+    expect(service.followedPages()).toEqual([URL_]);
+  });
+
   it('follows nothing when the page was published by a session that is not live here', async () => {
     standin.pages[0]!.session = '33333333-3333-4333-8333-333333333333';
     await service.stop();
     service = make();
     await service.start(ctx);
+    await tick();
+    await service.listingSettled();
     await tick();
     expect(service.followedPages()).toEqual([]);
   });
