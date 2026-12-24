@@ -9,7 +9,8 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { getFeedDir } from '../state.js';
 import { clearLiveSignalsCacheForTest, computeLiveSignals, type ActiveSession } from '../session/active.js';
 import type { SessionWatchRow } from '../session/remote/watch.js';
-import { blockIdForSession, readBlock } from './feed.js';
+import { blockIdForSession, listBlocks, readBlock } from './feed.js';
+import { prepareLocalFeedBlocks } from '../../commands/feed.js';
 import { reconcileAttention } from './attention.js';
 import { AttentionNotifyService } from '../daemon/attention-notify-service.js';
 import { FeedWatchState, projectSessionEnvelope, type FeedWatchEnvelope } from './watch.js';
@@ -69,6 +70,8 @@ const PROSE = 'fixture-prose-question';
 const NOW = Date.parse('2026-09-10T10:02:04.000Z');
 const DECLARED = 'fixture-declared-ask';
 const DECLARED_NOW = Date.parse('2026-12-07T13:35:00.000Z');
+const ASK = 'fixture-ask-esc';
+const ASK_NOW = Date.parse('2026-12-20T09:01:00.000Z');
 
 beforeEach(() => {
   clearLiveSignalsCacheForTest();
@@ -218,5 +221,104 @@ describe('a declared ask stays open until the owner writes after it (PHNX-4439)'
     expect(reconcileAttention({ block, session: row, nowMs: DECLARED_NOW })).toBeUndefined();
     const envelopes = await project(row);
     expect(envelopes.map((e) => e.type)).toEqual(['agent.upsert', 'attention.remove']);
+  });
+});
+
+describe('an AskUserQuestion picker closed with Esc leaves no card behind (PHNX-4829)', () => {
+  it('the open picker is a question card with its options, and the notifier posts it', async () => {
+    installBlock('block-askuserquestion.json', ASK);
+    const row = liveRow(ASK, transcript('claude-askuserquestion-pending.jsonl', '2026-12-20T09:00:21.000Z'), ASK_NOW);
+    expect(row).toMatchObject({ activity: 'waiting_input', awaitingReason: 'question' });
+    const item = reconcileAttention({ block: readBlock(blockIdForSession(ASK), getFeedDir()), session: row, nowMs: ASK_NOW })!;
+    expect(item).toMatchObject({ kind: 'question', source: 'hook', state: 'open', key: `zion/${ASK}/2026-12-20T09:00:21.400000+00:00` });
+    expect(item.choices?.map((c) => c.label)).toEqual(['users', 'orders']);
+    expect((await project(row)).map((e) => e.type)).toEqual(['agent.upsert', 'attention.upsert']);
+  });
+
+  it('after the Esc the card and its banner go, though the block file is still there', async () => {
+    installBlock('block-askuserquestion.json', ASK);
+    const file = transcript('claude-askuserquestion-pending.jsonl', '2026-12-20T09:00:21.000Z');
+    const pending = liveRow(ASK, file, ASK_NOW);
+    const posts: DesktopNotification[] = [];
+    const withdrawn: string[] = [];
+    const ledgerDir = fs.mkdtempSync(path.join(os.tmpdir(), 'attention-truth-ledger-'));
+    scratch.push(ledgerDir);
+    let rows = [pending];
+    let nowMs = ASK_NOW;
+    const service = new AttentionNotifyService({
+      getSessions: async () => rows, notify: (n) => posts.push(n), withdraw: (keys) => withdrawn.push(...keys),
+      feedRoot: getFeedDir(), ledgerDir, now: () => nowMs, settings: postAtOnce, gc: () => {},
+    });
+    await service.tick({ log: () => {} }, new AbortController().signal);
+    expect(posts.map((p) => p.key)).toEqual([`zion/${ASK}/2026-12-20T09:00:21.400000+00:00`]);
+
+    fs.appendFileSync(file, fs.readFileSync(path.join(TESTDATA, 'claude-askuserquestion-esc-tail.jsonl')));
+    const mtime = new Date(Date.parse('2026-12-20T09:03:41.000Z'));
+    fs.utimesSync(file, mtime, mtime);
+    for (const later of [Date.parse('2026-12-20T09:03:50.000Z'), Date.parse('2026-12-20T11:04:00.000Z')]) {
+      clearLiveSignalsCacheForTest();
+      const row = liveRow(ASK, file, later);
+      expect(row).toMatchObject({ activity: 'idle', lastEventMs: Date.parse('2026-12-20T09:03:40.005Z') });
+      expect(row.awaitingReason).toBeUndefined();
+      expect(readBlock(blockIdForSession(ASK), getFeedDir())).toMatchObject({ kind: 'question' });
+      expect(reconcileAttention({ block: readBlock(blockIdForSession(ASK), getFeedDir()), session: row, nowMs: later })).toBeUndefined();
+      expect((await project(row)).map((e) => e.type)).toEqual(['agent.upsert', 'attention.remove']);
+      rows = [row];
+      nowMs = later;
+      await service.tick({ log: () => {} }, new AbortController().signal);
+    }
+    expect(withdrawn).toEqual([posts[0].key]);
+    expect(posts).toHaveLength(1);
+  });
+
+  it('agents feed lists the open picker and drops it after the Esc, though the block file stays', () => {
+    installBlock('block-askuserquestion.json', ASK);
+    const file = transcript('claude-askuserquestion-pending.jsonl', '2026-12-20T09:00:21.000Z');
+    const listed = () => prepareLocalFeedBlocks(listBlocks(getFeedDir()), { includeLocal: true, sessions: [liveRow(ASK, file, ASK_NOW)] });
+    expect(listed().visible.map((b) => b.sessionId)).toEqual([ASK]);
+
+    fs.appendFileSync(file, fs.readFileSync(path.join(TESTDATA, 'claude-askuserquestion-esc-tail.jsonl')));
+    clearLiveSignalsCacheForTest();
+    const after = listed();
+    expect(after.visible).toEqual([]);
+    expect(after.dispatch).toEqual([]);
+    expect(listBlocks(getFeedDir()).map((b) => b.sessionId)).toEqual([ASK]);
+    expect(prepareLocalFeedBlocks(listBlocks(getFeedDir()), { includeLocal: true }).visible.map((b) => b.sessionId)).toEqual([ASK]);
+  });
+});
+
+describe('19 labelled cards through the recorded stop-judge verdict and the attention path (PHNX-4829)', () => {
+  const cards = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'turn-cards.json'), 'utf8')) as Array<{ id: string; label: 'asks' | 'not'; final: string }>;
+  const judged = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'turn-cards.verdicts.json'), 'utf8')) as {
+    verdicts: Array<{ id: string; kind: 'asks' | 'not_done' | 'waiting' | 'done' | 'unjudged'; quote: string; choices: string[] }>;
+  };
+  const atMs = Date.parse('2026-12-23T12:00:00.000Z');
+  const cardFor = (id: string) => {
+    const v = judged.verdicts.find((x) => x.id === id)!;
+    const session = {
+      context: 'terminal', kind: 'claude', host: 'zion', sessionId: `card-${id}`, pidAlive: true, status: 'idle', activity: 'idle',
+      lastEventMs: atMs - 1_000, turnVerdict: { kind: v.kind, quote: v.quote, choices: v.choices, atMs },
+    } as ActiveSession;
+    return { v, item: reconcileAttention({ session, nowMs: atMs + 60_000 }) };
+  };
+
+  it('every card the owner must answer opens a card and none of the other four does', () => {
+    expect(cards).toHaveLength(19);
+    expect(judged.verdicts.map((v) => v.id)).toEqual(cards.map((c) => c.id));
+    const table = { asks: { card: 0, none: 0 }, not: { card: 0, none: 0 } };
+    for (const c of cards) table[c.label][cardFor(c.id).item ? 'card' : 'none'] += 1;
+    expect(table).toEqual({ asks: { card: 15, none: 0 }, not: { card: 0, none: 4 } });
+  });
+
+  it('an asks verdict shows the agent\'s question; a push-back shows the step as Not done', () => {
+    const asks = cardFor('c02-pick-design');
+    const pushed = cardFor('c01-merge');
+    expect([asks.v.kind, pushed.v.kind]).toEqual(['asks', 'not_done']);
+    for (const { v, item } of [asks, pushed]) {
+      expect(item).toMatchObject({ kind: 'question', source: 'lifecycle', state: 'open' });
+      expect(item!.question?.text).toBe(v.quote);
+    }
+    expect(asks.item!.question?.header).toBeUndefined();
+    expect(pushed.item!.question?.header).toBe('Not done');
   });
 });
