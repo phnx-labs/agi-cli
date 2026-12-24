@@ -445,17 +445,20 @@ touches the endpoint.
   PHNX-4836) reads `sharedLinks` to hear comments on a session's own pages. For each
   share.getrush.ai link on a live row whose owner listing (`/<user>?format=json&scope=mine`,
   read as the artifacts-cli login) names that same session as the page's publisher, it
-  follows the page's `/__collab/events` stream. The page owner's new comment that mentions no
-  one is typed into the session through the `agents send` session delivery once the row is
-  `idle` (or `orphaned` with activity `idle`, at its prompt with no terminal attached), one
-  line that ends with the `artifacts comments reply` command for that thread. A comment by
-  anyone else, a comment that mentions someone (an `@Rush` mention starts a Rush Cloud run
-  instead), the agent's own reply, a resolve or an edit types nothing, and neither does a
-  session that runs `artifacts comments <page> --wait` itself. A session that only mentioned
-  a page another session published is not followed. `~/.agents/.cache/state/page-comments/`
-  keeps each page's cursor and delivered comment ids, so a restart re-sends nothing and a
-  comment that arrived mid-turn is still delivered. A box with no artifacts-cli login follows
-  nothing. Turn it off with `agents daemon services disable page-comments`.
+  follows the page's `/__collab/events` stream. The owner's comments that end a thread (after
+  its last answer) and mention no one are typed into the session through the `agents send`
+  session delivery once the row is `idle` (or `orphaned` with activity `idle`, at its prompt
+  with no terminal attached), on one line that ends with the `artifacts comments reply`
+  command for that thread. A comment by anyone else, a comment that mentions someone (an
+  `@Rush` mention starts a Rush Cloud run instead), a comment the agent answered while busy,
+  and a comment that arrived while the session ran `artifacts comments <page> --wait` itself
+  type nothing. Text the terminal took without confirming is not typed again; an unreachable
+  session is retried with backoff. A session that only mentioned a page another session
+  published is not followed, and another user's page (listing 403) is skipped.
+  `~/.agents/.cache/state/page-comments/` keeps each page's cursor and delivered comment ids,
+  so a restart re-sends nothing and a comment that arrived mid-turn is still delivered. A box
+  with no artifacts-cli login follows nothing. Turn it off with
+  `agents daemon services disable page-comments`.
 - A live row's **`artifacts`** also lists the files its agent named in a reply,
   not only the ones it wrote with Write/Edit: an agent that renders
   `~/Desktop/reel.mp4` with ffmpeg in a shell call and says where it is gets
