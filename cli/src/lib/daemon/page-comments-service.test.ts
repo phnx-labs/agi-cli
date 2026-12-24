@@ -324,10 +324,10 @@ describe('waitsOnPage', () => {
   it('sees an artifacts --wait for exactly this page under the session', () => {
     const procs = [
       { pid: 10, ppid: 1, args: 'codex' },
-      { pid: 11, ppid: 10, args: 'bash -c artifacts comments https://share.getrush.ai/muqsit/retry-plan-v2 --wait' },
-      { pid: 12, ppid: 10, args: 'bash -c artifacts comments https://share.getrush.ai/muqsit/other --wait' },
+      { pid: 11, ppid: 10, args: '/usr/bin/node /home/u/.local/bin/artifacts comments https://share.getrush.ai/muqsit/retry-plan-v2 --wait' },
+      { pid: 12, ppid: 10, args: 'artifacts comments https://share.getrush.ai/muqsit/other --wait' },
       { pid: 20, ppid: 1, args: 'codex' },
-      { pid: 21, ppid: 20, args: 'node /usr/lib/node_modules/@phnx-labs/artifacts-cli/dist/cli.js artifacts comments https://share.getrush.ai/muqsit/retry-plan --wait' },
+      { pid: 21, ppid: 20, args: 'node /home/u/.local/bin/artifacts comments https://share.getrush.ai/muqsit/retry-plan --wait' },
     ];
     expect(waitsOnPage(procs, 10, SHARE)).toEqual([]);
     expect(waitsOnPage(procs, 10, '/muqsit/other')).toEqual([12]);
@@ -335,5 +335,6 @@ describe('waitsOnPage', () => {
     expect(waitsOnPage([{ pid: 30, ppid: 1, args: 'claude' }, { pid: 31, ppid: 30, args: 'artifacts comments plan.md --wait' }], 30, SHARE, true)).toEqual([31]);
     expect(waitsOnPage([{ pid: 30, ppid: 1, args: 'claude' }, { pid: 31, ppid: 30, args: 'artifacts comments plan.md --wait' }], 30, SHARE, false)).toEqual([]);
     expect(waitsOnPage([{ pid: 40, ppid: 1, args: 'claude --session-id x Publish it. Do not run artifacts comments --wait.' }], 40, SHARE, true)).toEqual([]);
+    expect(waitsOnPage([{ pid: 50, ppid: 1, args: 'node /bin/codex' }, { pid: 51, ppid: 50, args: '/opt/codex/bin/codex exec Do not run artifacts comments --wait' }], 50, SHARE, true)).toEqual([]);
   });
 });

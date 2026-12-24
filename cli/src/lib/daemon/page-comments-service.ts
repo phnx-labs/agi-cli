@@ -167,7 +167,7 @@ export function waitsOnPage(procs: AgentProcess[], sessionPid: number | undefine
   const tree = new Set(descendantsOf(procs, [sessionPid]).filter((pid) => pid !== sessionPid));
   const page = new RegExp(`${share.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.%-])`);
   return procs
-    .filter((p) => tree.has(p.pid) && /(^|[\s/'"])artifacts\s+comments\s/.test(p.args) && /\s--wait\b/.test(p.args))
+    .filter((p) => tree.has(p.pid) && /^(\S*\/)?((node|bun)\s+(\S*\/)?)?artifacts\s+comments\s/.test(p.args) && /\s--wait\b/.test(p.args))
     .filter((p) => page.test(p.args) || (onlyPage && !/https?:\/\//.test(p.args)))
     .map((p) => p.pid);
 }
