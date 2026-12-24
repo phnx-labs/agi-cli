@@ -6,7 +6,7 @@ import { stopInteractive } from './detach.js';
 import { clearDetachRecord } from '../lib/session/detached.js';
 import { runOnPeer } from '../lib/session/remote/remote-list.js';
 import { setHelpSections } from '../lib/help.js';
-import { resolveTaskRef, type HostTask } from '../lib/hosts/tasks.js';
+import { findTaskByName, loadTask, type HostTask } from '../lib/hosts/tasks.js';
 import { reconcileRunningTasks } from '../lib/hosts/reconcile.js';
 import { stopDispatchedTask } from '../lib/hosts/dispatch.js';
 
@@ -38,14 +38,15 @@ export function registerSessionsStopCommand(program: Command): void {
       A session that lives on another machine is stopped THERE over SSH — its pid
       and tmux socket only mean something where it actually runs.
 
-      A dispatched run's id (agents events logs lists them) SIGTERMs its remote
-      process group and records it failed/143.
+      A dispatched run's id or --name (agents events logs lists them) SIGTERMs its
+      remote process group and records it failed/143. A session id always means the
+      live session, and --local never reaches a dispatched run.
     `,
   });
 }
 
 async function stopSessionAction(id: string, opts: { local?: boolean } = {}): Promise<void> {
-  const found = resolveTaskRef(id);
+  const found = opts.local ? null : loadTask(id) ?? findTaskByName(id);
   const task = found ? reconcileRunningTasks([found])[0] ?? found : null;
   if (task?.status === 'running') {
     stopTask(task);

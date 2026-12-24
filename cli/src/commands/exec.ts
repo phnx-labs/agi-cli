@@ -519,7 +519,7 @@ export function registerRunCommand(program: Command): void {
       []
     )
     .option('--json', 'Stream events as JSON lines (for parsing by other tools)')
-    .option('--quiet', 'Suppress preamble (rotation banner, "Running:" line). --json implies it.', false)
+    .option('--quiet', 'Suppress preamble (rotation banner, account line, "Running:" line) and warnings. --json drops the preamble alone.', false)
     .option('--headless', 'Force headless mode. Auto-enabled when a prompt is provided; pass explicitly to stay headless with no prompt (reads the prompt from stdin).', false)
     .option('--no-auth-check', 'Skip the pre-launch "looks logged out" warning on an interactive run (advisory; never blocks anyway). Also silenced by AGENTS_NO_AUTH_CHECK=1.')
     .option('-i, --interactive', 'Force interactive mode even when a prompt is provided. Mutually exclusive with --headless.')
@@ -792,7 +792,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
 
   runCmd.action(async (agentSpec: string | undefined, prompt: string | undefined, options: ExecCommandActionOptions, command: Command) => {
       bootMark('run-action:enter');
-      if (options.json) options.quiet = true;
       const rawArgs: string[] = process.argv;
       const pickerConflict = resumePickerOptionConflict(options);
       if (pickerConflict) {
@@ -1176,7 +1175,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             ? undefined
             : (resolveAgentName(normalizedAgentSpec.split('#')[0].split('@')[0]) ?? undefined),
         });
-        if (!options.quiet && result.banner) {
+        if (!options.quiet && !options.json && result.banner) {
           const { hostLabel, deviceHint, acctNote } = result.banner;
           process.stderr.write(
             chalk.gray(
@@ -2031,7 +2030,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 const { installation } = await ensureHarnessInstallation(agent);
                 version = installation.label;
               }
-              if (!options.quiet) process.stderr.write(chalk.gray(`[agents] account '${spawnAccount.name}' · ${agent}\n`));
+              if (!options.quiet && !options.json) process.stderr.write(chalk.gray(`[agents] account '${spawnAccount.name}' · ${agent}\n`));
             }
           } else {
             accountEnv = spawnAccount.env;
@@ -2235,7 +2234,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                   process.exit(1);
                 }
               }
-              if (resolved.rotation && !options.quiet) {
+              if (resolved.rotation && !options.quiet && !options.json) {
                 const banner = formatRotationBanner(resolved.rotation, strategy);
                 process.stderr.write(chalk.gray(banner + '\n'));
               }
@@ -2657,7 +2656,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       }
 
       const cmd = buildExecCommand(execOptions);
-      if (!options.quiet) {
+      if (!options.quiet && !options.json) {
         process.stderr.write(chalk.gray(`Running: ${cmd.join(' ')}\n\n`));
       }
 
