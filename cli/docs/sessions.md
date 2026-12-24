@@ -451,8 +451,10 @@ touches the endpoint.
   with no terminal attached), on one line that ends with the `artifacts comments reply`
   command for that thread. A comment by anyone else, a comment that mentions someone (an
   `@Rush` mention starts a Rush Cloud run instead), a comment the agent answered while busy,
-  and a comment that arrived while the session ran `artifacts comments <page> --wait` itself
-  type nothing. Text the terminal took without confirming is not typed again; an unreachable
+  a resolved thread, and a comment made after the session started its own
+  `artifacts comments <page> --wait` (a wait on a file counts when the session follows one
+  page) type nothing. A teammate's reply does not count as an answer. The row is re-read
+  live just before typing, so a session that left its prompt gets nothing. Text the terminal took without confirming is not typed again; an unreachable
   session is retried with backoff. A session that only mentioned a page another session
   published is not followed, and another user's page (listing 403) is skipped.
   `~/.agents/.cache/state/page-comments/` keeps each page's cursor and delivered comment ids,

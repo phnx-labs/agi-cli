@@ -47,6 +47,9 @@ describe('PageCommentsService against a share Worker stand-in', () => {
   let sent: Array<{ text: string; sessionId: string }>;
   let reply: (text: string) => SendResult;
   let procs: AgentProcess[];
+  let waitStart: number;
+  let live: ActiveSession[] | null;
+  let clock: number;
   let service: PageCommentsService;
 
   const make = () => new PageCommentsService({
@@ -58,6 +61,9 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     readLogin: async () => ({ token: TOKEN, userId: OWNER }),
     fetch: (url, init) => fetch(url.replace('https://share.getrush.ai', standin.origin), init),
     readProcesses: async () => procs,
+    processStart: async () => waitStart,
+    readLive: async (id) => (live ?? sessions).find((s) => s.sessionId === id),
+    now: () => clock,
     stateDir,
   });
   const tick = () => service.tick(ctx, new AbortController().signal);
@@ -78,6 +84,9 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'page-comments-'));
     sent = [];
     procs = [];
+    waitStart = Date.parse('2026-12-24T07:30:00.000Z');
+    live = null;
+    clock = Date.now();
     reply = () => ({ ok: true, channel: 'session', id: PUBLISHER, backend: 'tmux', writes: 1 });
     sessions = [session(PUBLISHER, 'running', 4242, [URL_, 'https://share.getrush.ai/teammate/their-page']), session(MENTIONER, 'idle', 5151)];
     service = make();
@@ -160,7 +169,78 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     standin.emit(SHARE, thread('t2', [comment('c2', 'owner', 'Second')]));
     await settle();
     await tick();
+    await tick();
     expect(sent.map((s) => said(s.text))).toEqual(['First', 'Second']);
+    clock += 60_000;
+    reply = () => ({ ok: true, channel: 'session', id: PUBLISHER, backend: 'tmux', writes: 1 });
+    await tick();
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['First', 'Second', 'Second']);
+  });
+
+  it('marks delivered only what it typed when a comment lands mid-send', async () => {
+    sessions = [session(PUBLISHER, 'idle')];
+    let release!: () => void;
+    reply = () => ({ ok: true, channel: 'session', id: PUBLISHER, backend: 'tab', writes: 1 });
+    const make2 = new PageCommentsService({
+      getSessions: async () => sessions,
+      send: async (text, sessionId) => {
+        sent.push({ text, sessionId });
+        if (sent.length === 1) await new Promise<void>((r) => { release = r; });
+        return reply(text);
+      },
+      readLogin: async () => ({ token: TOKEN, userId: OWNER }),
+      fetch: (url, init) => fetch(url.replace('https://share.getrush.ai', standin.origin), init),
+      readProcesses: async () => [],
+      readLive: async (id) => sessions.find((s) => s.sessionId === id),
+      stateDir,
+    });
+    await service.stop();
+    await until(() => standin.streams() === 0);
+    service = make2;
+    await service.start(ctx);
+    await tick();
+    await until(() => standin.streams() === 1);
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First')]));
+    await settle();
+    const sending = tick();
+    await until(() => sent.length === 1);
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First'), comment('c2', 'owner', 'Second')]));
+    await settle();
+    release();
+    await sending;
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['First', 'Second']);
+  });
+
+  it('re-reads the session live before typing, so a stale idle row types nothing', async () => {
+    sessions = [session(PUBLISHER, 'idle')];
+    live = [session(PUBLISHER, 'input_required')];
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First')]));
+    await settle();
+    await tick();
+    expect(sent).toEqual([]);
+    live = null;
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['First']);
+  });
+
+  it('still types the owner\'s comment after a teammate replies in the thread', async () => {
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First'), comment('c2', 'guest', '+1')]));
+    await settle();
+    sessions = [session(PUBLISHER, 'idle')];
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['First']);
+  });
+
+  it('types a comment made before the session started its --wait, which that wait never returns', async () => {
+    waitStart = Date.parse('2026-12-24T09:00:00.000Z');
+    procs = [{ pid: 4300, ppid: 4242, args: `node artifacts comments ${URL_} --wait` }];
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', 'First')]));
+    await settle();
+    sessions = [session(PUBLISHER, 'idle')];
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['First']);
   });
 
   it('follows nothing when the page was published by a session that is not live here', async () => {
@@ -180,6 +260,7 @@ describe('commentsForAgent', () => {
 
   it('takes the owner\'s unaddressed comments after the last answer, made since the page was published', () => {
     expect(ids([owner('a'), { ...owner('r'), author: { id: OWNER, name: 'M', kind: 'agent' } }, owner('b'), owner('c')])).toEqual(['b', 'c']);
+    expect(commentsForAgent({ id: 't', status: 'resolved', comments: [owner('a')] }, OWNER, since)).toEqual([]);
     expect(ids([owner('a', { created_at: '2026-12-24T06:59:59Z' })])).toEqual([]);
     expect(ids([owner('a', { mentions: ['user-2'] })])).toEqual([]);
     expect(ids([owner('a', { author: { id: 'other', name: 'X', kind: 'human' } })])).toEqual([]);
@@ -215,8 +296,10 @@ describe('waitsOnPage', () => {
       { pid: 12, ppid: 10, args: 'bash -c artifacts comments https://share.getrush.ai/muqsit/other --wait' },
       { pid: 20, ppid: 1, args: 'node artifacts comments https://share.getrush.ai/muqsit/retry-plan --wait' },
     ];
-    expect(waitsOnPage(procs, 10, SHARE)).toBe(false);
-    expect(waitsOnPage(procs, 10, '/muqsit/other')).toBe(true);
-    expect(waitsOnPage(procs, 20, SHARE)).toBe(true);
+    expect(waitsOnPage(procs, 10, SHARE)).toEqual([]);
+    expect(waitsOnPage(procs, 10, '/muqsit/other')).toEqual([12]);
+    expect(waitsOnPage(procs, 20, SHARE)).toEqual([20]);
+    expect(waitsOnPage([{ pid: 30, ppid: 1, args: 'artifacts comments plan.md --wait' }], 30, SHARE, true)).toEqual([30]);
+    expect(waitsOnPage([{ pid: 30, ppid: 1, args: 'artifacts comments plan.md --wait' }], 30, SHARE, false)).toEqual([]);
   });
 });

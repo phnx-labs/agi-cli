@@ -1,6 +1,8 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { atomicWriteFile } from '../fs-atomic.js';
 import { getRuntimeStateDir } from '../state.js';
 import type { ActiveSession } from '../session/active.js';
@@ -21,6 +23,8 @@ const CONNECT_TIMEOUT_MS = 30_000;
 const STREAM_MAX_MS = 11 * 60_000;
 const RETRY_MAX_MS = 5 * 60_000;
 const SEND_RETRY_MS = 5_000;
+const UNLISTED_TTL_MS = 3 * 60_000;
+const HEALTHY_STREAM_MS = 30_000;
 const MAX_PAGES = 32;
 const DELIVERED_KEEP = 200;
 const BODY_MAX = 1500;
@@ -43,6 +47,7 @@ export interface CollabComment {
 
 export interface CollabThread {
   id: string;
+  status?: 'open' | 'resolved';
   anchor?: { quote?: string };
   comments: CollabComment[];
   cursor?: number;
@@ -90,6 +95,8 @@ interface PageCommentsServiceOptions {
   readLogin?: () => Promise<ArtifactsLogin | null>;
   fetch?: FetchFn;
   readProcesses?: () => Promise<AgentProcess[]>;
+  processStart?: (pid: number) => Promise<number | null>;
+  readLive?: (sessionId: string) => Promise<ActiveSession | undefined>;
   stateDir?: string;
   now?: () => number;
 }
@@ -107,11 +114,12 @@ export async function readArtifactsLogin(): Promise<ArtifactsLogin | null> {
 }
 
 export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number): CollabComment[] {
+  if (thread.status === 'resolved') return [];
   const run: CollabComment[] = [];
   for (let i = thread.comments.length - 1; i >= 0; i -= 1) {
     const c = thread.comments[i]!;
-    if (c.author.kind !== 'human' || c.author.id !== ownerId) break;
-    run.unshift(c);
+    if (c.author.kind === 'agent') break;
+    if (c.author.id === ownerId) run.unshift(c);
   }
   return run.filter((c) => {
     if (c.deleted || !c.body?.trim() || c.mentions?.length) return false;
@@ -154,11 +162,26 @@ export function atPrompt(session: Pick<ActiveSession, 'status' | 'activity'>): b
   return session.status === 'idle' || (session.status === 'orphaned' && session.activity === 'idle');
 }
 
-export function waitsOnPage(procs: AgentProcess[], sessionPid: number | undefined, share: string): boolean {
-  if (!sessionPid) return false;
+export function waitsOnPage(procs: AgentProcess[], sessionPid: number | undefined, share: string, onlyPage = false): number[] {
+  if (!sessionPid) return [];
   const tree = new Set(descendantsOf(procs, [sessionPid]));
   const page = new RegExp(`${share.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.%-])`);
-  return procs.some((p) => tree.has(p.pid) && /\bcomments\b/.test(p.args) && /--wait\b/.test(p.args) && page.test(p.args));
+  return procs
+    .filter((p) => tree.has(p.pid) && /\bartifacts\b.*\bcomments\b/.test(p.args) && /--wait\b/.test(p.args))
+    .filter((p) => page.test(p.args) || (onlyPage && !/https?:\/\//.test(p.args)))
+    .map((p) => p.pid);
+}
+
+const execFileAsync = promisify(execFile);
+
+async function processStartedMs(pid: number): Promise<number | null> {
+  try {
+    const { stdout } = await execFileAsync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8', timeout: 5_000 });
+    const at = Date.parse(stdout.trim());
+    return Number.isFinite(at) ? at : null;
+  } catch {
+    return null;
+  }
 }
 
 export class PageCommentsService extends BasePeriodicService {
@@ -171,13 +194,15 @@ export class PageCommentsService extends BasePeriodicService {
   private readonly readLogin: () => Promise<ArtifactsLogin | null>;
   private readonly fetch: FetchFn;
   private readonly readProcesses: () => Promise<AgentProcess[]>;
+  private readonly processStart: (pid: number) => Promise<number | null>;
+  private readonly readLive: (sessionId: string) => Promise<ActiveSession | undefined>;
   private readonly stateDir: string;
   private readonly now: () => number;
   private readonly follows = new Map<string, Follow>();
   private pending: Pending[] = [];
   private sessions = new Map<string, ActiveSession>();
   private listing = new Map<string, ListedPage>();
-  private unlisted = new Set<string>();
+  private unlisted = new Map<string, number>();
   private listedAt = 0;
   private listingTriedAt = 0;
   private loggedNoLogin = false;
@@ -190,6 +215,8 @@ export class PageCommentsService extends BasePeriodicService {
     this.readLogin = opts.readLogin ?? readArtifactsLogin;
     this.fetch = opts.fetch ?? ((url, init) => fetch(url, init));
     this.readProcesses = opts.readProcesses ?? (() => readAgentProcesses());
+    this.processStart = opts.processStart ?? processStartedMs;
+    this.readLive = opts.readLive ?? (async (id) => (await loadLocalActiveSessions({ forceRefresh: true })).sessions.find((s) => s.sessionId === id));
     this.stateDir = opts.stateDir ?? path.join(getRuntimeStateDir(), 'page-comments');
     this.now = opts.now ?? Date.now;
   }
@@ -251,12 +278,18 @@ export class PageCommentsService extends BasePeriodicService {
       }
     }
     const nowMs = this.now();
-    const unknown = candidates.some((c) => !this.listing.has(c.url.toLowerCase()) && !this.unlisted.has(c.url.toLowerCase()));
+    const unknown = candidates.some((c) => {
+      const key = c.url.toLowerCase();
+      return !this.listing.has(key) && nowMs - (this.unlisted.get(key) ?? -Infinity) >= UNLISTED_TTL_MS;
+    });
     const stale = nowMs - this.listedAt >= LISTING_TTL_MS;
     if (candidates.length && (unknown || stale) && nowMs - this.listingTriedAt >= LISTING_RETRY_MS) {
       this.listingTriedAt = nowMs;
-      await this.refreshListing(ctx, login, [...new Set(candidates.map((c) => c.namespace))]);
-      this.unlisted = new Set(candidates.map((c) => c.url.toLowerCase()).filter((u) => !this.listing.has(u)));
+      const answered = await this.refreshListing(ctx, login, [...new Set(candidates.map((c) => c.namespace))]);
+      for (const c of candidates) {
+        const key = c.url.toLowerCase();
+        if (answered.has(c.namespace) && !this.listing.has(key)) this.unlisted.set(key, nowMs);
+      }
     }
     const wanted = new Map<string, { sessionId: string; title: string; publishedAtMs: number }>();
     for (const c of candidates.sort((a, b) => b.atMs - a.atMs)) {
@@ -268,8 +301,9 @@ export class PageCommentsService extends BasePeriodicService {
     return wanted;
   }
 
-  private async refreshListing(ctx: DaemonContext, login: ArtifactsLogin, namespaces: string[]): Promise<void> {
+  private async refreshListing(ctx: DaemonContext, login: ArtifactsLogin, namespaces: string[]): Promise<Set<string>> {
     let anyListed = false;
+    const answered = new Set<string>();
     for (const namespace of namespaces) {
       const listUrl = `https://${SHARE_HOST}/${encodeURIComponent(namespace)}?format=json&scope=mine`;
       let objects: Array<{ url?: string; session?: string | null; publishedAt?: string; label?: string | null }>;
@@ -278,6 +312,7 @@ export class PageCommentsService extends BasePeriodicService {
         if (res.status === 403 || res.status === 404) {
           await res.body?.cancel().catch(() => undefined);
           this.replaceNamespace(namespace, []);
+          answered.add(namespace);
           continue;
         }
         if (!res.ok) {
@@ -298,9 +333,11 @@ export class PageCommentsService extends BasePeriodicService {
         pages.push([page.url.toLowerCase(), { namespace, session: o.session ?? null, publishedAtMs: Number.isFinite(at) ? at : 0, label: o.label ?? null }]);
       }
       this.replaceNamespace(namespace, pages);
+      answered.add(namespace);
       anyListed = true;
     }
     if (anyListed) this.listedAt = this.now();
+    return answered;
   }
 
   private replaceNamespace(namespace: string, pages: Array<[string, ListedPage]>): void {
@@ -330,12 +367,14 @@ export class PageCommentsService extends BasePeriodicService {
           clearTimeout(connect);
           if (res.ok) {
             reading = true;
+            const openedAt = Date.now();
             for await (const frame of sseFrames(res)) {
               await this.onFrame(follow, frame, ownerId);
               backoff = 1000;
               retryMs = 1000;
             }
-            retryMs = Math.min(retryMs, backoff);
+            if (Date.now() - openedAt >= HEALTHY_STREAM_MS) backoff = 1000;
+            retryMs = backoff;
           } else {
             await res.body?.cancel().catch(() => undefined);
             if (res.status === 404) {
@@ -399,15 +438,33 @@ export class PageCommentsService extends BasePeriodicService {
       queued.comments = fresh;
     }
     if (!added.length) return;
-    const session = this.sessions.get(follow.sessionId);
-    if (session && waitsOnPage(await this.readProcesses(), session.pid, follow.share)) {
-      if (queued) this.pending = this.pending.filter((p) => p !== queued);
-      await this.markDelivered(follow, fresh);
-      this.log('INFO', `page-comments: session ${follow.sessionId.slice(0, 8)} is waiting on ${follow.url} itself; not typing`, { event: 'page_comments.self_wait', url: follow.url });
+    const heard = await this.heardByWait(follow, added);
+    if (heard.length) {
+      await this.markDelivered(follow, heard);
+      const left = fresh.filter((c) => !heard.includes(c));
+      if (queued) {
+        if (left.length) queued.comments = left;
+        else this.pending = this.pending.filter((p) => p !== queued);
+      }
+      this.log('INFO', `page-comments: session ${follow.sessionId.slice(0, 8)} is waiting on ${follow.url} itself; not typing ${heard.length} comment(s)`, { event: 'page_comments.self_wait', url: follow.url });
+      if (!left.length || heard.length === added.length) return;
+      if (!queued) this.pending.push({ follow, thread, comments: left, cursor, attempts: 0, retryAt: 0 });
       return;
     }
     if (!queued) this.pending.push({ follow, thread, comments: fresh, cursor, attempts: 0, retryAt: 0 });
     this.log('INFO', `page-comments: queued ${added.length} comment(s) on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.queued', url: follow.url, thread: thread.id });
+  }
+
+  private async heardByWait(follow: Follow, comments: CollabComment[]): Promise<CollabComment[]> {
+    const session = this.sessions.get(follow.sessionId);
+    if (!session) return [];
+    const onlyPage = [...this.follows.values()].filter((f) => f.sessionId === follow.sessionId).length === 1;
+    const pids = waitsOnPage(await this.readProcesses(), session.pid, follow.share, onlyPage);
+    if (!pids.length) return [];
+    const starts = (await Promise.all(pids.map((pid) => this.processStart(pid)))).filter((at): at is number => at !== null);
+    if (!starts.length) return [];
+    const since = Math.min(...starts);
+    return comments.filter((c) => Date.parse(c.created_at) >= since);
   }
 
   private async deliver(ctx: DaemonContext): Promise<void> {
@@ -418,15 +475,25 @@ export class PageCommentsService extends BasePeriodicService {
       const session = this.sessions.get(follow.sessionId);
       if (!session || !atPrompt(session) || busy.has(follow.sessionId) || item.retryAt > nowMs) continue;
       busy.add(follow.sessionId);
+      const live = await this.readLive(follow.sessionId);
+      if (!live || !atPrompt(live)) continue;
+      const typed = [...item.comments];
       let result: SendResult;
       try {
-        result = await this.send(commentPrompt(follow, item.thread, item.comments), follow.sessionId);
+        result = await this.send(commentPrompt(follow, item.thread, typed), follow.sessionId);
       } catch (err) {
         result = { ok: false, channel: 'session', id: follow.sessionId, error: (err as Error).message, writes: 0 };
       }
       if (result.ok || (result.writes ?? 0) > 0) {
-        this.pending = this.pending.filter((p) => p !== item);
-        await this.markDelivered(follow, item.comments);
+        const left = item.comments.filter((c) => !typed.includes(c) && !typed.some((t) => t.id === c.id));
+        if (left.length) {
+          item.comments = left;
+          item.attempts = 0;
+          item.retryAt = 0;
+        } else {
+          this.pending = this.pending.filter((p) => p !== item);
+        }
+        await this.markDelivered(follow, typed);
         if (result.ok) ctx.log('INFO', `page-comments: delivered a comment on ${follow.url} to session ${follow.sessionId.slice(0, 8)} (${result.backend ?? 'session'})`, { event: 'page_comments.delivered', url: follow.url, thread: item.thread.id, backend: result.backend });
         else ctx.log('WARN', `page-comments: typed a comment on ${follow.url} into session ${follow.sessionId.slice(0, 8)} but could not confirm it: ${result.error ?? 'unknown error'}; not typing it again`, { event: 'page_comments.unconfirmed', url: follow.url });
         continue;
