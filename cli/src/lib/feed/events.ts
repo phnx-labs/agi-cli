@@ -174,6 +174,7 @@ export type EventType =
   | 'factory.action'
   | 'factory.uri'
   | 'factory.launch'
+  | 'tab.delivery'
   | 'friction'
   | 'error'
   | 'warn'
@@ -206,6 +207,7 @@ const EVENT_TYPE_TABLE: Record<EventType, true> = {
   'artifact.created': true, 'task.completed': true, 'checklist.created': true, 'status.posted': true,
   'file.edited': true,
   'factory.command': true, 'factory.action': true, 'factory.uri': true, 'factory.launch': true,
+  'tab.delivery': true,
   'friction': true, 'error': true, 'warn': true, 'info': true, 'debug': true,
 };
 

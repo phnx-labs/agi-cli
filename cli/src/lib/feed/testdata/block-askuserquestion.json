@@ -1,0 +1,30 @@
+{
+  "blockId": "block-fixture-ask-esc",
+  "sessionId": "fixture-ask-esc",
+  "mailboxId": "fixture-ask-esc",
+  "host": "zion",
+  "runtime": "claude",
+  "ts": "2026-12-20T09:00:21.400000+00:00",
+  "sourceCursor": {
+    "lastActivityMs": 1797757221400
+  },
+  "questions": [
+    {
+      "text": "Which table moves first?",
+      "header": "First table",
+      "multiSelect": false,
+      "options": [
+        {
+          "label": "users",
+          "description": "Smaller, fewer writers"
+        },
+        {
+          "label": "orders",
+          "description": "The one the incident touched"
+        }
+      ]
+    }
+  ],
+  "kind": "question",
+  "project": "repo"
+}
