@@ -209,6 +209,17 @@ function pctCell(v: number | undefined, width: number): string {
 
 const SPEC_WIDTH_MIN = 12;
 
+async function readFleetStatsFromDaemon(devices: string[]): Promise<{ stats: Map<string, DeviceStats>; oldestFetchedAt: number | null; servedFromCache: boolean } | undefined> {
+  const { callDaemon, DaemonRpcError } = await import('../lib/feed/hub-server.js');
+  try {
+    const res = await callDaemon<{ stats: Record<string, DeviceStats>; oldestFetchedAt: number | null; servedFromCache: boolean }>('fleet.list', { devices });
+    return { stats: new Map(Object.entries(res.stats)), oldestFetchedAt: res.oldestFetchedAt, servedFromCache: res.servedFromCache };
+  } catch (error) {
+    if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
+    throw error;
+  }
+}
+
 function specText(stats: DeviceStats | undefined): string {
   if (!stats?.ncpu) return '—';
   return `${stats.ncpu}c ${fmtBytes(stats.memTotalBytes)} ${fmtBytes(stats.diskTotalBytes)}`;
@@ -1569,7 +1580,8 @@ function registerDevicesCommands(program: Command): void {
         ? ora(`Probing ${probeable.length} device${probeable.length === 1 ? '' : 's'}…`).start()
         : undefined;
       try {
-        const res = await loadFleetStats(probeable, { forceRefresh, selfName: self });
+        const res = (forceRefresh ? undefined : await readFleetStatsFromDaemon(probeable.map((d) => d.name)))
+          ?? await loadFleetStats(probeable, { forceRefresh, selfName: self });
         statsMap = res.stats;
         freshness = res;
       } finally {

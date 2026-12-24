@@ -21,7 +21,18 @@ export type FeedHubLimits = { backlogBytes?: number; backlogGraceMs?: number; dr
 
 export const HUB_HANDSHAKE_GRACE_MS = 2_000;
 const HUB_HANDSHAKE_MAX_BYTES = 1024;
+const DAEMON_RPC_TIMEOUT_MS = 60_000;
 const HUB_SCOPES = new Set(['fleet', 'local']);
+
+export type DaemonMethods = Record<string, (params: Record<string, unknown>) => Promise<unknown>>;
+
+export class DaemonRpcError extends Error {
+  constructor(readonly code: 'DAEMON_UNAVAILABLE' | 'METHOD_NOT_FOUND' | 'INVALID_PARAMS' | 'METHOD_FAILED' | 'PROTOCOL', message: string) {
+    super(message);
+  }
+}
+
+let servingInThisProcess = false;
 
 export function feedHubSocketPath(): string {
   return path.join(getHelpersDir(), 'feed', SOCKET_NAME);
@@ -136,6 +147,7 @@ export class FeedHubServer {
   private readonly detachers = new Map<net.Socket, () => void>();
   private readonly attachedTo = new Map<net.Socket, FeedHub>();
   private readonly writers = new Map<net.Socket, ReaderWriter>();
+  private readonly answering = new Set<net.Socket>();
   private readonly limits: Required<FeedHubLimits>;
   droppedForBacklog = 0;
   droppedForStall = 0;
@@ -146,6 +158,7 @@ export class FeedHubServer {
     private readonly socketPathOverride?: string,
     private readonly localHub?: FeedHub,
     limits: FeedHubLimits = {},
+    private readonly methods: DaemonMethods = {},
   ) {
     this.limits = {
       backlogBytes: limits.backlogBytes ?? HUB_CLIENT_BACKLOG_LIMIT,
@@ -175,7 +188,29 @@ export class FeedHubServer {
     return total;
   }
 
+  private async answer(request: { method?: unknown; params?: unknown; id?: unknown }, writer: ReaderWriter): Promise<void> {
+    const id = typeof request.id === 'string' || typeof request.id === 'number' ? request.id : null;
+    const reply = (body: { result: unknown } | { error: { code: string; message: string } }) => {
+      writer.write(JSON.stringify({ jsonrpc: '2.0', id, ...body }));
+      writer.end();
+    };
+    const method = typeof request.method === 'string' ? request.method : '';
+    const handler = Object.hasOwn(this.methods, method) ? this.methods[method] : undefined;
+    if (!handler) { reply({ error: { code: 'METHOD_NOT_FOUND', message: `the daemon has no method ${JSON.stringify(request.method)}` } }); return; }
+    const params = request.params ?? {};
+    if (typeof params !== 'object' || params === null || Array.isArray(params)) {
+      reply({ error: { code: 'INVALID_PARAMS', message: `${method} takes an object of params` } });
+      return;
+    }
+    try { reply({ result: await handler(params as Record<string, unknown>) }); }
+    catch (error) {
+      const code = error instanceof DaemonRpcError ? error.code : 'METHOD_FAILED';
+      reply({ error: { code, message: error instanceof Error ? error.message : String(error) } });
+    }
+  }
+
   async start(): Promise<void> {
+    servingInThisProcess = true;
     const socketPath = this.socketPathOverride ?? feedHubSocketPath();
     const endpoint = this.socketPathOverride ?? feedHubEndpoint();
     const dir = path.dirname(socketPath);
@@ -192,6 +227,7 @@ export class FeedHubServer {
         this.detachers.get(socket)?.();
         this.detachers.delete(socket);
         this.attachedTo.delete(socket);
+        this.answering.delete(socket);
         this.writers.get(socket)?.dispose();
         this.writers.delete(socket);
       };
@@ -225,6 +261,7 @@ export class FeedHubServer {
       let handshake = '';
       socket.on('data', (chunk: Buffer) => {
         if (socket.destroyed) return;
+        if (this.answering.has(socket)) return;
         if (this.detachers.has(socket)) { reject('scope sent after the stream was already open'); return; }
         handshake += chunk.toString('utf-8');
         const newline = handshake.indexOf('\n');
@@ -233,9 +270,15 @@ export class FeedHubServer {
           return;
         }
         clearTimeout(grace);
-        let scope: unknown;
-        try { scope = (JSON.parse(handshake.slice(0, newline)) as { scope?: unknown }).scope; }
+        let line: { scope?: unknown; method?: unknown; params?: unknown; id?: unknown };
+        try { line = JSON.parse(handshake.slice(0, newline)) as typeof line; }
         catch { reject('scope line is not valid JSON'); return; }
+        if (line && typeof line === 'object' && 'method' in line) {
+          this.answering.add(socket);
+          void this.answer(line, writer);
+          return;
+        }
+        const scope = line?.scope;
 
         if (typeof scope !== 'string' || !HUB_SCOPES.has(scope)) {
           reject(`unknown scope ${JSON.stringify(scope)}; expected "fleet" or "local"`);
@@ -265,6 +308,7 @@ export class FeedHubServer {
   }
 
   async stop(): Promise<void> {
+    servingInThisProcess = false;
     for (const detach of this.detachers.values()) detach();
     for (const [socket, writer] of this.writers) { writer.dispose(); socket.destroy(); }
     this.detachers.clear();
@@ -276,6 +320,47 @@ export class FeedHubServer {
     await this.hub.close();
     await this.localHub?.close();
   }
+}
+
+export function callDaemon<T>(
+  method: string,
+  params: Record<string, unknown> = {},
+  options: { endpoint?: string; timeoutMs?: number } = {},
+): Promise<T> {
+  if (servingInThisProcess && !options.endpoint) {
+    return Promise.reject(new DaemonRpcError('DAEMON_UNAVAILABLE', 'the daemon does not call its own socket'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const socket = net.createConnection(options.endpoint ?? feedHubEndpoint());
+    let settled = false;
+    const settle = (fn: () => void) => { if (settled) return; settled = true; clearTimeout(timer); socket.destroy(); fn(); };
+    const timer = setTimeout(() => settle(() => reject(new DaemonRpcError('DAEMON_UNAVAILABLE', `${method} had no answer within ${options.timeoutMs ?? DAEMON_RPC_TIMEOUT_MS}ms`))), options.timeoutMs ?? DAEMON_RPC_TIMEOUT_MS);
+    timer.unref();
+    let buffer = '';
+    socket.setEncoding('utf-8');
+    socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method, params })}\n`));
+    socket.on('error', (error) => settle(() => reject(new DaemonRpcError('DAEMON_UNAVAILABLE', `the daemon socket is not answering: ${error.message}`))));
+    socket.on('data', (chunk: string) => {
+      buffer += chunk;
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) return;
+      let reply: { jsonrpc?: unknown; result?: unknown; error?: { code?: string; message?: string } };
+      try { reply = JSON.parse(buffer.slice(0, newline)); }
+      catch { settle(() => reject(new DaemonRpcError('PROTOCOL', `${method}: the daemon answered a line that is not JSON`))); return; }
+      if (reply?.jsonrpc !== '2.0') {
+        settle(() => reject(new DaemonRpcError('DAEMON_UNAVAILABLE', `${method}: the running daemon predates its RPC methods`)));
+        return;
+      }
+      if (reply.error) {
+        const code = reply.error.code;
+        const known = code === 'METHOD_NOT_FOUND' || code === 'INVALID_PARAMS' || code === 'METHOD_FAILED' ? code : 'PROTOCOL';
+        settle(() => reject(new DaemonRpcError(known, `${method}: ${reply.error!.message ?? 'failed'}`)));
+        return;
+      }
+      settle(() => resolve(reply.result as T));
+    });
+    socket.on('close', () => settle(() => reject(new DaemonRpcError('DAEMON_UNAVAILABLE', `${method}: the daemon closed the socket without an answer`))));
+  });
 }
 
 export async function waitForHub(endpoint = feedHubEndpoint(), deadlineMs = 10_000, intervalMs = 100): Promise<boolean> {

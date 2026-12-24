@@ -4,7 +4,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { FeedHub } from './hub.js';
-import { FeedHubServer, streamFeedFromHub, waitForHub, HUB_CLIENT_BACKLOG_LIMIT, HUB_HANDSHAKE_GRACE_MS } from './hub-server.js';
+import { FeedHubServer, callDaemon, DaemonRpcError, streamFeedFromHub, waitForHub, HUB_CLIENT_BACKLOG_LIMIT, HUB_HANDSHAKE_GRACE_MS } from './hub-server.js';
 import { FeedWatchState, type FeedWatchEnvelope } from './envelope.js';
 import type { SessionWatchRow } from '../session/remote/watch.js';
 
@@ -610,5 +610,39 @@ describe('a collector that cannot start is reported to its readers', () => {
     expect(lines.join('')).toContain('"type":"error"');
     socket.destroy();
     await server.stop();
+  });
+});
+
+describe('daemon RPC on the feed socket', () => {
+  it('answers a method with one JSON-RPC line, refuses unknown methods and reports a failing handler by code', async () => {
+    const endpoint = socketPath();
+    const { hub, starts } = hubWithControllableFanOut();
+    const server = new FeedHubServer(hub, endpoint, undefined, {}, {
+      'ps.list': async (params) => ({ echoed: params.scope }),
+      'fleet.list': async () => { throw new Error('probe exploded'); },
+    });
+    await server.start();
+    try {
+      await expect(callDaemon('ps.list', { scope: 'local' }, { endpoint })).resolves.toEqual({ echoed: 'local' });
+      await expect(callDaemon('nope', {}, { endpoint })).rejects.toMatchObject({ code: 'METHOD_NOT_FOUND' });
+      await expect(callDaemon('fleet.list', {}, { endpoint })).rejects.toMatchObject({ code: 'METHOD_FAILED', message: 'fleet.list: probe exploded' });
+      expect(starts).toHaveLength(0);
+      expect(server.clientCount).toBe(0);
+    } finally { await server.stop(); }
+  });
+
+  it('reads no daemon, and a daemon that predates RPC, as unavailable so the caller reads in-process', async () => {
+    await expect(callDaemon('ps.list', {}, { endpoint: socketPath() })).rejects.toMatchObject({ code: 'DAEMON_UNAVAILABLE' });
+
+    const endpoint = socketPath();
+    const old = net.createServer((socket) => socket.once('data', () => {
+      socket.end(`${JSON.stringify({ v: 1, type: 'error', scope: '', error: 'feed handshake rejected: unknown scope undefined' })}\n`);
+    }));
+    await new Promise<void>((resolve) => old.listen(endpoint, resolve));
+    try {
+      const error = await callDaemon('ps.list', {}, { endpoint }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(DaemonRpcError);
+      expect((error as DaemonRpcError).code).toBe('DAEMON_UNAVAILABLE');
+    } finally { await new Promise<void>((resolve) => old.close(() => resolve())); }
   });
 });

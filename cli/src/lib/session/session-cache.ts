@@ -15,7 +15,7 @@ const SNAPSHOT_FILE = '.active-sessions.json';
 const IMMUTABLE_FILE = '.active-session-immutable.json';
 const JOURNAL_FILE = '.active-sessions.journal.jsonl';
 
-export const DEFAULT_ACTIVE_CACHE_MAX_AGE_MS = 15_000;
+export const DEFAULT_ACTIVE_CACHE_MAX_AGE_MS = 30_000;
 
 export type ActiveCacheScope = 'local' | 'fleet';
 
