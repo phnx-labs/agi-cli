@@ -18,7 +18,7 @@ const TICK_MS = 5_000;
 const DEADLINE_MS = 60_000;
 const LISTING_TTL_MS = 30 * 60_000;
 const LISTING_RETRY_MS = 60_000;
-const LISTING_TIMEOUT_MS = 15_000;
+const LISTING_TIMEOUT_MS = 90_000;
 const CONNECT_TIMEOUT_MS = 30_000;
 const STREAM_MAX_MS = 11 * 60_000;
 const RETRY_MAX_MS = 5 * 60_000;
@@ -205,6 +205,7 @@ export class PageCommentsService extends BasePeriodicService {
   private unlisted = new Map<string, number>();
   private listedAt = 0;
   private listingTriedAt = 0;
+  private refreshing: Promise<void> | null = null;
   private loggedNoLogin = false;
   private ctxRef: DaemonContext | null = null;
 
@@ -219,6 +220,10 @@ export class PageCommentsService extends BasePeriodicService {
     this.readLive = opts.readLive ?? (async (id) => (await loadLocalActiveSessions({ forceRefresh: true })).sessions.find((s) => s.sessionId === id));
     this.stateDir = opts.stateDir ?? path.join(getRuntimeStateDir(), 'page-comments');
     this.now = opts.now ?? Date.now;
+  }
+
+  async listingSettled(): Promise<void> {
+    await this.refreshing;
   }
 
   followedPages(): string[] {
@@ -283,13 +288,17 @@ export class PageCommentsService extends BasePeriodicService {
       return !this.listing.has(key) && nowMs - (this.unlisted.get(key) ?? -Infinity) >= UNLISTED_TTL_MS;
     });
     const stale = nowMs - this.listedAt >= LISTING_TTL_MS;
-    if (candidates.length && (unknown || stale) && nowMs - this.listingTriedAt >= LISTING_RETRY_MS) {
+    if (candidates.length && (unknown || stale) && !this.refreshing && nowMs - this.listingTriedAt >= LISTING_RETRY_MS) {
       this.listingTriedAt = nowMs;
-      const answered = await this.refreshListing(ctx, login, [...new Set(candidates.map((c) => c.namespace))]);
-      for (const c of candidates) {
-        const key = c.url.toLowerCase();
-        if (answered.has(c.namespace) && !this.listing.has(key)) this.unlisted.set(key, nowMs);
-      }
+      this.refreshing = this.refreshListing(ctx, login, [...new Set(candidates.map((c) => c.namespace))])
+        .then((answered) => {
+          for (const c of candidates) {
+            const key = c.url.toLowerCase();
+            if (answered.has(c.namespace) && !this.listing.has(key)) this.unlisted.set(key, this.now());
+          }
+        })
+        .catch((err: Error) => ctx.log('WARN', `page-comments: share listing failed: ${err.message}`, { event: 'page_comments.listing_failed', upstream: SHARE_HOST }))
+        .finally(() => { this.refreshing = null; });
     }
     const wanted = new Map<string, { sessionId: string; title: string; publishedAtMs: number }>();
     for (const c of candidates.sort((a, b) => b.atMs - a.atMs)) {
