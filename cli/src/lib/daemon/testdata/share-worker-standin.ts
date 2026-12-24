@@ -44,6 +44,10 @@ export async function startShareStandin(opts: { user: string; token: string }): 
       res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"forbidden"}');
       return;
     }
+    if (url.searchParams.get('format') === 'json' && url.pathname !== `/${opts.user}`) {
+      res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"namespace mismatch"}');
+      return;
+    }
     if (url.pathname === `/${opts.user}` && url.searchParams.get('format') === 'json') {
       const objects = pages.map((p) => ({ slug: p.slug, url: `https://share.getrush.ai/${opts.user}/${p.slug}`, session: p.session, publishedAt: p.publishedAt, label: p.label }));
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ user: opts.user, count: objects.length, objects }));
@@ -54,7 +58,9 @@ export async function startShareStandin(opts: { user: string; token: string }): 
       const after = Number(url.searchParams.get('after') ?? 0);
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' });
       res.write('retry: 1000\n\n');
-      for (const e of events) if (e.share === share && e.seq > after) res.write(frame(e.seq, e.thread));
+      const latest = new Map<string, (typeof events)[number]>();
+      for (const e of events) if (e.share === share && e.seq > after) latest.set(e.thread.id, e);
+      for (const e of [...latest.values()].sort((a, b) => a.seq - b.seq)) res.write(frame(e.seq, e.thread));
       open.set(res, share);
       req.on('close', () => open.delete(res));
       return;
