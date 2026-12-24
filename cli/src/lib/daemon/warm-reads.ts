@@ -17,9 +17,9 @@ export class WarmRead<T> {
 
   constructor(private readonly gather: () => Promise<Held<T>>, private readonly now: () => number = Date.now) {}
 
-  read(fresh: (held: Held<T>, ageMs: number) => boolean): Promise<Held<T>> {
+  read(fresh: (held: Held<T>, ageMs: number) => boolean, keep = fresh): Promise<Held<T>> {
     this.lastReadMs = this.now();
-    this.fresh = fresh;
+    this.fresh = keep;
     const held = this.held;
     if (held && fresh(held, this.now() - held.capturedAt)) return Promise.resolve(held);
     return this.refresh();
@@ -46,13 +46,18 @@ export class WarmReads {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  read<T>(key: string, fresh: (held: Held<T>, ageMs: number) => boolean, gather: () => Promise<Held<T>>): Promise<Held<T>> {
+  read<T>(
+    key: string,
+    fresh: (held: Held<T>, ageMs: number) => boolean,
+    gather: () => Promise<Held<T>>,
+    keep: (held: Held<T>, ageMs: number) => boolean = fresh,
+  ): Promise<Held<T>> {
     let entry = this.reads.get(key) as WarmRead<T> | undefined;
     if (!entry) {
       entry = new WarmRead<T>(gather, this.now);
       this.reads.set(key, entry as WarmRead<unknown>);
     }
-    return entry.read(fresh as (held: Held<unknown>, ageMs: number) => boolean) as Promise<Held<T>>;
+    return entry.read(fresh as (held: Held<unknown>, ageMs: number) => boolean, keep as (held: Held<unknown>, ageMs: number) => boolean) as Promise<Held<T>>;
   }
 
   tick(onError: (key: string, error: Error) => void): void {
@@ -96,12 +101,15 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
       const liveMaxAgeMs = Math.min(maxAgeMs, LIVE_STATUS_MAX_AGE_MS);
       const { targets, discoveryFailed } = await fanoutTargets();
       const captures = Object.fromEntries(await Promise.all(targets.map(async (target) => {
+        const within = (liveMs: number) => (h: Held<{ code: number | null; stdout: string }>, age: number) =>
+          age <= (h.value.code === 0 ? liveMs : NON_LIVE_HOLD_MS);
         const held = await reads.read(`fanout:${read}:${JSON.stringify([target.target, target.os, target.extraSshArgs])}`,
-          (h: Held<{ code: number | null; stdout: string }>, age) => age <= (h.value.code === 0 ? liveMaxAgeMs : NON_LIVE_HOLD_MS),
+          within(liveMaxAgeMs),
           async () => {
             const capturedAt = Date.now();
             return { value: await captureFanoutTarget(target, { args, noFanoutEnv }), capturedAt };
-          });
+          },
+          within(LIVE_STATUS_MAX_AGE_MS));
         return [target.name, { ...held.value, capturedAt: held.capturedAt }] as const;
       })));
       return { targets, discoveryFailed, captures };
