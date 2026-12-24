@@ -33,6 +33,7 @@ interface RemoteActiveResult {
   skipped: string[];
   answered: string[];
   discoveryFailed: boolean;
+  capturedAt: number;
 }
 
 export async function gatherRemoteActive(
@@ -40,6 +41,7 @@ export async function gatherRemoteActive(
   opts?: {
     quiet?: boolean;
     earlyExit?: { isDefinitive: (item: ActiveSession, machine: string) => boolean };
+    maxAgeMs?: number;
   },
 ): Promise<RemoteActiveResult> {
   const result = await gatherRemoteAgentsJson({
@@ -49,6 +51,7 @@ export async function gatherRemoteActive(
     parse: parseRemoteActive,
     quiet: opts?.quiet,
     earlyExit: opts?.earlyExit,
+    maxAgeMs: opts?.maxAgeMs,
   });
   return {
     sessions: result.items,
@@ -56,5 +59,6 @@ export async function gatherRemoteActive(
     skipped: result.skipped,
     answered: result.answered,
     discoveryFailed: result.discoveryFailed,
+    capturedAt: result.capturedAt,
   };
 }

@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
-import { WarmReads, WARM_READ_DEMAND_MS, warmReadMethods } from './warm-reads.js';
+import { WarmReads, WARM_READ_DEMAND_MS, WARM_READ_REFRESH_MS, warmReadMethods } from './warm-reads.js';
 import { FeedHubServer, callDaemon, feedHubEndpoint, feedHubSocketPath } from '../feed/hub-server.js';
 import { FeedHub } from '../feed/hub.js';
 import { upsertDevice } from '../devices/registry.js';
@@ -43,6 +43,7 @@ describe('WarmReads', () => {
     let gathers = 0;
     const gather = async () => ({ value: ++gathers, capturedAt: c.now() });
     await reads.read('ps', within(15_000), gather);
+    c.advance(WARM_READ_REFRESH_MS);
     reads.tick(() => {});
     await new Promise((resolve) => setImmediate(resolve));
     expect(gathers).toBe(2);
@@ -53,6 +54,18 @@ describe('WarmReads', () => {
     expect([gathers, reads.size]).toEqual([2, 0]);
   });
 
+  it('refreshes on a tick only the holds that would go stale before the next one', async () => {
+    const c = clock();
+    const reads = new WarmReads(c.now);
+    const gathers = { live: 0, failed: 0 };
+    await reads.read('live', within(15_000), async () => ({ value: ++gathers.live, capturedAt: c.now() }));
+    await reads.read('failed', within(30_000), async () => ({ value: ++gathers.failed, capturedAt: c.now() }));
+    c.advance(WARM_READ_REFRESH_MS);
+    reads.tick(() => {});
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(gathers).toEqual({ live: 2, failed: 1 });
+  });
+
   it('reports a refresh that fails and keeps serving what it held', async () => {
     const c = clock();
     const reads = new WarmReads(c.now);
@@ -60,11 +73,12 @@ describe('WarmReads', () => {
     const gather = async () => { if (fail) throw new Error('ssh down'); return { value: 'ok', capturedAt: c.now() }; };
     await reads.read('feed', within(15_000), gather);
     fail = true;
+    c.advance(WARM_READ_REFRESH_MS);
     const errors: string[] = [];
     reads.tick((key, error) => errors.push(`${key}: ${error.message}`));
     await new Promise((resolve) => setImmediate(resolve));
     expect(errors).toEqual(['feed: ssh down']);
-    expect((await reads.read('feed', within(15_000), gather)).value).toBe('ok');
+    expect((await reads.read('feed', within(30_000), gather)).value).toBe('ok');
   });
 });
 
@@ -91,6 +105,26 @@ describe('the fleet fan-out through the real daemon socket', () => {
     const again = await gatherRemoteActive(undefined, { quiet: true });
     expect(performance.now() - started).toBeLessThan(500);
     expect(again.skipped).toEqual(viaDaemon.skipped);
+  });
+
+  it('reads in-process for a forced read and for named hosts, and holds a changed address apart', async () => {
+    await upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.1' } });
+    const reads = new WarmReads();
+    server = new FeedHubServer(new FeedHub({ watch: async () => {} }), feedHubSocketPath(), undefined, {}, warmReadMethods(reads));
+    await server.start();
+
+    await gatherRemoteActive(undefined, { quiet: true, maxAgeMs: 0 });
+    const lines: string[] = [];
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation((chunk) => { lines.push(String(chunk)); return true; });
+    try { await gatherRemoteActive(['no-such-box-4818'], { quiet: true }); }
+    finally { write.mockRestore(); }
+    expect(lines.join('')).toContain('no-such-box-4818: not a resolvable ssh target');
+    expect(reads.size).toBe(0);
+
+    await gatherRemoteActive(undefined, { quiet: true });
+    await upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.2' } });
+    await gatherRemoteActive(undefined, { quiet: true });
+    expect(reads.size).toBe(2);
   });
 
   it('refuses a fan-out the daemon does not hold, and devices it is not given', async () => {

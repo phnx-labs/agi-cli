@@ -26,6 +26,7 @@ interface RemoteAgentsJsonOptions<T> {
   parse: (stdout: string, machine: string) => T[] | RemoteAgentsJsonParseResult<T>;
   quiet?: boolean;
   timeoutMs?: number;
+  maxAgeMs?: number;
   earlyExit?: {
     isDefinitive: (item: T, machine: string) => boolean;
   };
@@ -53,6 +54,7 @@ interface RemoteAgentsJsonResult<T> {
   parseFailed: string[];
   answered: string[];
   discoveryFailed: boolean;
+  capturedAt: number;
 }
 
 export function normalizeRemoteAgentsJsonParse<T>(
@@ -134,7 +136,7 @@ const sshCapture: SshCaptureFn = (target, remoteCmd, { timeoutMs, signal, extraS
 };
 
 export type FanoutTarget = { target: string; machine: string; name: string; os?: string; extraSshArgs?: string[] };
-export type FanoutCapture = { code: number | null; stdout: string };
+export type FanoutCapture = { code: number | null; stdout: string; capturedAt?: number };
 
 export async function fanoutTargets(hosts?: string[]): Promise<{ targets: FanoutTarget[]; discoveryFailed: boolean }> {
   const self = machineId();
@@ -190,10 +192,10 @@ export function warmFanoutKey(args: string[], noFanoutEnv: string): string {
 
 type DaemonFanout = { targets: FanoutTarget[]; discoveryFailed: boolean; captures: Record<string, FanoutCapture> };
 
-async function readFanoutFromDaemon(args: string[], noFanoutEnv: string, hosts?: string[]): Promise<DaemonFanout | undefined> {
+async function readFanoutFromDaemon(args: string[], noFanoutEnv: string, maxAgeMs?: number): Promise<DaemonFanout | undefined> {
   const { callDaemon, DaemonRpcError } = await import('./feed/hub-server.js');
   try {
-    return await callDaemon<DaemonFanout>('fleet.fanout', { args, noFanoutEnv, ...(hosts?.length ? { hosts } : {}) });
+    return await callDaemon<DaemonFanout>('fleet.fanout', { args, noFanoutEnv, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) });
   } catch (error) {
     if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
     throw error;
@@ -205,12 +207,15 @@ export async function gatherRemoteAgentsJson<T>(
   deps: GatherRemoteAgentsJsonDeps = {},
 ): Promise<RemoteAgentsJsonResult<T>> {
   const capture = deps.capture ?? sshCapture;
+  const startedAt = Date.now();
   const warm = !deps.capture && !options.earlyExit && options.timeoutMs === undefined && options.bin === undefined
+    && !options.hosts?.length && options.maxAgeMs !== 0
     && WARM_FANOUT_READS.has(warmFanoutKey(options.args, options.noFanoutEnv))
-    ? await readFanoutFromDaemon(options.args, options.noFanoutEnv, options.hosts)
+    ? await readFanoutFromDaemon(options.args, options.noFanoutEnv, options.maxAgeMs)
     : undefined;
   const { targets, discoveryFailed } = warm ?? await fanoutTargets(options.hosts);
-  if (discoveryFailed) return { items: [], deviceCount: 0, skipped: [], parseFailed: [], answered: [], discoveryFailed: true };
+  if (discoveryFailed) return { items: [], deviceCount: 0, skipped: [], parseFailed: [], answered: [], discoveryFailed: true, capturedAt: startedAt };
+  let capturedAt = startedAt;
 
   const skipped: string[] = [];
   const parseFailed: string[] = [];
@@ -221,9 +226,7 @@ export async function gatherRemoteAgentsJson<T>(
   let earlyResolved = false;
 
   const results = await Promise.all(targets.map(async (target) => {
-    const result = warm
-      ? warm.captures[target.name] ?? { code: null, stdout: '' }
-      : await captureFanoutTarget(target, options, controller?.signal, capture);
+    const result = warm ? warm.captures[target.name]! : await captureFanoutTarget(target, options, controller?.signal, capture);
     const cancelled = controller?.signal.aborted ?? false;
     if (result.code !== 0) {
       if (!cancelled) {
@@ -245,6 +248,7 @@ export async function gatherRemoteAgentsJson<T>(
       return [] as T[];
     }
     answered.push(target.machine);
+    if (result.capturedAt !== undefined) capturedAt = Math.min(capturedAt, result.capturedAt);
     if (controller && options.earlyExit && !earlyResolved
       && parsed.items.some((item) => options.earlyExit!.isDefinitive(item, target.machine))) {
       earlyResolved = true;
@@ -253,5 +257,5 @@ export async function gatherRemoteAgentsJson<T>(
     return parsed.items;
   }));
 
-  return { items: results.flat(), deviceCount: targets.length, skipped, parseFailed, answered, discoveryFailed: false };
+  return { items: results.flat(), deviceCount: targets.length, skipped, parseFailed, answered, discoveryFailed: false, capturedAt };
 }

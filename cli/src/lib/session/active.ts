@@ -2057,7 +2057,7 @@ export async function gatherActiveSessions(
     const loaded = await loadFleetActiveSessions({
       forceRefresh,
       maxAgeMs: opts.maxAgeMs,
-      gather: () => gatherActiveSessionsLive({ local: false }),
+      gather: () => gatherActiveSessionsLive({ local: false }, forceRefresh ? 0 : opts.maxAgeMs),
     });
     return {
       sessions: loaded.sessions,
@@ -2072,11 +2072,13 @@ export async function gatherActiveSessions(
 
 async function gatherActiveSessionsLive(
   opts: { local?: boolean; hosts?: string[] } = {},
+  peerMaxAgeMs?: number,
 ): Promise<{
   sessions: ActiveSession[];
   remoteDeviceCount: number;
   remoteSkipped: string[];
   remoteDiscoveryFailed: boolean;
+  capturedAt?: number;
 }> {
   const self = machineId();
   const local = shouldIncludeLocal(opts.hosts, self)
@@ -2087,11 +2089,13 @@ async function gatherActiveSessionsLive(
   let remoteDeviceCount = 0;
   let remoteSkipped: string[] = [];
   let remoteDiscoveryFailed = false;
+  let capturedAt: number | undefined;
   let merged = local;
   if (!opts.local) {
     const remoteHosts = remoteHostsToDial(opts.hosts, self);
     if (!opts.hosts?.length || (remoteHosts && remoteHosts.length > 0)) {
-      const remote = await gatherRemoteActive(remoteHosts);
+      const remote = await gatherRemoteActive(remoteHosts, { maxAgeMs: peerMaxAgeMs });
+      capturedAt = remote.capturedAt;
       remoteDeviceCount = remote.deviceCount;
       remoteSkipped = remote.skipped;
       remoteDiscoveryFailed = remote.discoveryFailed;
@@ -2103,5 +2107,6 @@ async function gatherActiveSessionsLive(
     remoteDeviceCount,
     remoteSkipped,
     remoteDiscoveryFailed,
+    capturedAt,
   };
 }
