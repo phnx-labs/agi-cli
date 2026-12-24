@@ -96,9 +96,11 @@ from the hold for 15 s (or the caller's shorter `--max-age`), the live-status bo
 above, and a fleet snapshot written from held captures is stamped with the oldest
 one's time; a peer that did not answer, and device stats, for 30 s, since they carry
 no live status. An older hold waits for that one peer's capture. For 5 minutes after
-its last reader, a 10 s tick recaptures each hold that would go stale before the next
-tick, so a peer that answers is recaptured about every 10 s and a dead one about every
-30 s; nobody reading means no SSH. Parsing, merging, enrichment and the
+its last reader, a once-a-second check starts a recapture early enough that it lands
+before the hold goes stale (it allows for how long the last capture took), so a polled
+read does not wait: a peer that answers in 1 s is recaptured about every 13 s, a dead
+one (12 s timeout) about every 17 s; nobody reading means no SSH. `ps stop`, `focus`,
+`detach` and `topic` always dial live. Parsing, merging, enrichment and the
 `<peer>: unreachable … skipped` lines stay in the CLI, so the output is the same either
 way. When no daemon answers, or the running one predates these methods, the CLI
 captures in-process as before. `-D`/`--device` hosts, `--max-age 0`,
