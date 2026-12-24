@@ -2043,11 +2043,6 @@ export async function gatherActiveSessions(
     || process.env[NO_FANOUT_ENV] === '1';
   const scoped = (opts.hosts?.length ?? 0) > 0;
 
-  if (!scoped && !forceRefresh) {
-    const warm = await readRosterFromDaemon(opts.local ? 'local' : 'fleet', opts.maxAgeMs);
-    if (warm) return warm;
-  }
-
   if (opts.local && !scoped) {
     const { loadLocalActiveSessions } = await import('./session-cache.js');
     const loaded = await loadLocalActiveSessions({ forceRefresh, maxAgeMs: opts.maxAgeMs });
@@ -2073,18 +2068,6 @@ export async function gatherActiveSessions(
   }
 
   return gatherActiveSessionsLive(opts);
-}
-
-type GatheredRoster = Awaited<ReturnType<typeof gatherActiveSessions>>;
-
-async function readRosterFromDaemon(scope: 'fleet' | 'local', maxAgeMs: number | undefined): Promise<GatheredRoster | undefined> {
-  const { callDaemon, DaemonRpcError } = await import('../feed/hub-server.js');
-  try {
-    return await callDaemon<GatheredRoster>('ps.list', { scope, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) });
-  } catch (error) {
-    if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
-    throw error;
-  }
 }
 
 async function gatherActiveSessionsLive(

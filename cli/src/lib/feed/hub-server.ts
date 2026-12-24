@@ -21,7 +21,7 @@ export type FeedHubLimits = { backlogBytes?: number; backlogGraceMs?: number; dr
 
 export const HUB_HANDSHAKE_GRACE_MS = 2_000;
 const HUB_HANDSHAKE_MAX_BYTES = 1024;
-const DAEMON_RPC_TIMEOUT_MS = 60_000;
+const DAEMON_RPC_TIMEOUT_MS = 20_000;
 const HUB_SCOPES = new Set(['fleet', 'local']);
 
 export type DaemonMethods = Record<string, (params: Record<string, unknown>) => Promise<unknown>>;
@@ -32,7 +32,6 @@ export class DaemonRpcError extends Error {
   }
 }
 
-let servingInThisProcess = false;
 
 export function feedHubSocketPath(): string {
   return path.join(getHelpersDir(), 'feed', SOCKET_NAME);
@@ -210,7 +209,6 @@ export class FeedHubServer {
   }
 
   async start(): Promise<void> {
-    servingInThisProcess = true;
     const socketPath = this.socketPathOverride ?? feedHubSocketPath();
     const endpoint = this.socketPathOverride ?? feedHubEndpoint();
     const dir = path.dirname(socketPath);
@@ -308,7 +306,6 @@ export class FeedHubServer {
   }
 
   async stop(): Promise<void> {
-    servingInThisProcess = false;
     for (const detach of this.detachers.values()) detach();
     for (const [socket, writer] of this.writers) { writer.dispose(); socket.destroy(); }
     this.detachers.clear();
@@ -327,9 +324,6 @@ export function callDaemon<T>(
   params: Record<string, unknown> = {},
   options: { endpoint?: string; timeoutMs?: number } = {},
 ): Promise<T> {
-  if (servingInThisProcess && !options.endpoint) {
-    return Promise.reject(new DaemonRpcError('DAEMON_UNAVAILABLE', 'the daemon does not call its own socket'));
-  }
   return new Promise<T>((resolve, reject) => {
     const socket = net.createConnection(options.endpoint ?? feedHubEndpoint());
     let settled = false;

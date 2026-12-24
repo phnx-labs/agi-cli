@@ -133,22 +133,21 @@ const sshCapture: SshCaptureFn = (target, remoteCmd, { timeoutMs, signal, extraS
   return captureBoundedStdout(child, { timeoutMs, signal });
 };
 
-export async function gatherRemoteAgentsJson<T>(
-  options: RemoteAgentsJsonOptions<T>,
-  deps: GatherRemoteAgentsJsonDeps = {},
-): Promise<RemoteAgentsJsonResult<T>> {
-  const capture = deps.capture ?? sshCapture;
-  const self = machineId();
-  const targets: Array<{ target: string; machine: string; name: string; os?: string; extraSshArgs?: string[] }> = [];
+export type FanoutTarget = { target: string; machine: string; name: string; os?: string; extraSshArgs?: string[] };
+export type FanoutCapture = { code: number | null; stdout: string };
 
-  if (options.hosts && options.hosts.length > 0) {
-    targets.push(...await resolveExplicitTargets(options.hosts));
+export async function fanoutTargets(hosts?: string[]): Promise<{ targets: FanoutTarget[]; discoveryFailed: boolean }> {
+  const self = machineId();
+  const targets: FanoutTarget[] = [];
+
+  if (hosts && hosts.length > 0) {
+    targets.push(...await resolveExplicitTargets(hosts));
   } else {
     let devices: Record<string, DeviceProfile>;
     try {
       devices = await loadDevices();
     } catch {
-      return { items: [], deviceCount: 0, skipped: [], parseFailed: [], answered: [], discoveryFailed: true };
+      return { targets, discoveryFailed: true };
     }
     for (const device of Object.values(devices)) {
       if (!isDialableDevice(device)) continue;
@@ -167,6 +166,51 @@ export async function gatherRemoteAgentsJson<T>(
       }
     }
   }
+  return { targets, discoveryFailed: false };
+}
+
+export function captureFanoutTarget(
+  target: FanoutTarget,
+  options: { args: string[]; noFanoutEnv: string; bin?: RemoteToolBin; timeoutMs?: number },
+  signal?: AbortSignal,
+  capture: SshCaptureFn = sshCapture,
+): Promise<FanoutCapture> {
+  return capture(target.target, remoteAgentsJsonCommand(options.args, options.noFanoutEnv, target.os, options.bin), {
+    timeoutMs: options.timeoutMs ?? REMOTE_TIMEOUT_MS,
+    signal,
+    extraSshArgs: target.extraSshArgs,
+  });
+}
+
+export const WARM_FANOUT_READS = new Set(['ps --local --json|AGENTS_SESSIONS_LOCAL', 'feed --json|AGENTS_FEED_LOCAL']);
+
+export function warmFanoutKey(args: string[], noFanoutEnv: string): string {
+  return `${args.join(' ')}|${noFanoutEnv}`;
+}
+
+type DaemonFanout = { targets: FanoutTarget[]; discoveryFailed: boolean; captures: Record<string, FanoutCapture> };
+
+async function readFanoutFromDaemon(args: string[], noFanoutEnv: string, hosts?: string[]): Promise<DaemonFanout | undefined> {
+  const { callDaemon, DaemonRpcError } = await import('./feed/hub-server.js');
+  try {
+    return await callDaemon<DaemonFanout>('fleet.fanout', { args, noFanoutEnv, ...(hosts?.length ? { hosts } : {}) });
+  } catch (error) {
+    if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
+    throw error;
+  }
+}
+
+export async function gatherRemoteAgentsJson<T>(
+  options: RemoteAgentsJsonOptions<T>,
+  deps: GatherRemoteAgentsJsonDeps = {},
+): Promise<RemoteAgentsJsonResult<T>> {
+  const capture = deps.capture ?? sshCapture;
+  const warm = !deps.capture && !options.earlyExit && options.timeoutMs === undefined && options.bin === undefined
+    && WARM_FANOUT_READS.has(warmFanoutKey(options.args, options.noFanoutEnv))
+    ? await readFanoutFromDaemon(options.args, options.noFanoutEnv, options.hosts)
+    : undefined;
+  const { targets, discoveryFailed } = warm ?? await fanoutTargets(options.hosts);
+  if (discoveryFailed) return { items: [], deviceCount: 0, skipped: [], parseFailed: [], answered: [], discoveryFailed: true };
 
   const skipped: string[] = [];
   const parseFailed: string[] = [];
@@ -177,12 +221,9 @@ export async function gatherRemoteAgentsJson<T>(
   let earlyResolved = false;
 
   const results = await Promise.all(targets.map(async (target) => {
-    const command = remoteAgentsJsonCommand(options.args, options.noFanoutEnv, target.os, options.bin);
-    const result = await capture(target.target, command, {
-      timeoutMs: options.timeoutMs ?? REMOTE_TIMEOUT_MS,
-      signal: controller?.signal,
-      extraSshArgs: target.extraSshArgs,
-    });
+    const result = warm
+      ? warm.captures[target.name] ?? { code: null, stdout: '' }
+      : await captureFanoutTarget(target, options, controller?.signal, capture);
     const cancelled = controller?.signal.aborted ?? false;
     if (result.code !== 0) {
       if (!cancelled) {

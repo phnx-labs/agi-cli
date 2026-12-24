@@ -3,10 +3,11 @@ import { DaemonRpcError } from '../feed/hub-server.js';
 
 export interface Held<T> { value: T; capturedAt: number }
 
-// Keep refreshing a read for this long after its last caller, so a UI that polls never waits on SSH.
-export const WARM_READ_DEMAND_MS = 10 * 60_000;
-export const WARM_READ_REFRESH_MS = 15_000;
-const MAX_KEYS = 16;
+export const WARM_READ_DEMAND_MS = 5 * 60_000;
+export const WARM_READ_REFRESH_MS = 10_000;
+export const LIVE_STATUS_MAX_AGE_MS = 15_000;
+const NON_LIVE_HOLD_MS = 30_000;
+const MAX_KEYS = 64;
 
 export class WarmRead<T> {
   private held: Held<T> | undefined;
@@ -15,10 +16,10 @@ export class WarmRead<T> {
 
   constructor(private readonly gather: () => Promise<Held<T>>, private readonly now: () => number = Date.now) {}
 
-  read(maxAgeMs: number): Promise<Held<T>> {
+  read(fresh: (held: Held<T>, ageMs: number) => boolean): Promise<Held<T>> {
     this.lastReadMs = this.now();
     const held = this.held;
-    if (held && this.now() - held.capturedAt <= maxAgeMs) return Promise.resolve(held);
+    if (held && fresh(held, this.now() - held.capturedAt)) return Promise.resolve(held);
     return this.refresh();
   }
 
@@ -37,17 +38,17 @@ export class WarmReads {
 
   constructor(private readonly now: () => number = Date.now) {}
 
-  read<T>(key: string, maxAgeMs: number, gather: () => Promise<Held<T>>): Promise<Held<T>> {
+  read<T>(key: string, fresh: (held: Held<T>, ageMs: number) => boolean, gather: () => Promise<Held<T>>): Promise<Held<T>> {
     let entry = this.reads.get(key) as WarmRead<T> | undefined;
     if (!entry) {
       if (this.reads.size >= MAX_KEYS) this.forgetIdle(0);
+      if (this.reads.size >= MAX_KEYS) throw new DaemonRpcError('INVALID_PARAMS', `the daemon already holds ${MAX_KEYS} reads`);
       entry = new WarmRead<T>(gather, this.now);
       this.reads.set(key, entry as WarmRead<unknown>);
     }
-    return entry.read(maxAgeMs);
+    return entry.read(fresh as (held: Held<unknown>, ageMs: number) => boolean) as Promise<Held<T>>;
   }
 
-  // One tick: refresh every read a caller wanted recently, drop the rest.
   tick(onError: (key: string, error: Error) => void): void {
     this.forgetIdle(WARM_READ_DEMAND_MS);
     for (const [key, entry] of this.reads) {
@@ -66,62 +67,51 @@ export class WarmReads {
   get size(): number { return this.reads.size; }
 }
 
-function maxAgeParam(params: Record<string, unknown>, fallback: number): number {
-  const value = params.maxAgeMs;
-  if (value === undefined) return fallback;
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
-    throw new DaemonRpcError('INVALID_PARAMS', 'maxAgeMs must be a non-negative number');
+function stringList(value: unknown, name: string): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
+    throw new DaemonRpcError('INVALID_PARAMS', `${name} must be a list of strings`);
   }
   return value;
 }
 
-// The read methods the daemon answers on the feed socket. Each runs the same loader the CLI runs in-process.
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
   return {
-    'ps.list': async (params) => {
-      const scope = params.scope ?? 'fleet';
-      if (scope !== 'fleet' && scope !== 'local') throw new DaemonRpcError('INVALID_PARAMS', 'scope must be "fleet" or "local"');
-      const [{ gatherActiveSessions }, { DEFAULT_ACTIVE_CACHE_MAX_AGE_MS }] = await Promise.all([
-        import('../session/active.js'),
-        import('../session/session-cache.js'),
-      ]);
-      const held = await reads.read(`ps.list:${scope}`, maxAgeParam(params, DEFAULT_ACTIVE_CACHE_MAX_AGE_MS), async () => {
-        const capturedAt = Date.now();
-        const value = await gatherActiveSessions({ local: scope === 'local', forceRefresh: true });
-        return { value, capturedAt };
-      });
-      return { ...held.value, capturedAt: held.capturedAt };
+    'fleet.fanout': async (params) => {
+      const args = stringList(params.args, 'args') ?? [];
+      const noFanoutEnv = typeof params.noFanoutEnv === 'string' ? params.noFanoutEnv : '';
+      const { WARM_FANOUT_READS, warmFanoutKey, fanoutTargets, captureFanoutTarget } = await import('../remote-agents-json.js');
+      const read = warmFanoutKey(args, noFanoutEnv);
+      if (!WARM_FANOUT_READS.has(read)) throw new DaemonRpcError('INVALID_PARAMS', `the daemon does not hold ${JSON.stringify(read)}`);
+      const { targets, discoveryFailed } = await fanoutTargets(stringList(params.hosts, 'hosts'));
+      const captures = Object.fromEntries(await Promise.all(targets.map(async (target) => {
+        const held = await reads.read(`fanout:${read}:${target.name}`,
+          (h: Held<{ code: number | null; stdout: string }>, age) => age <= (h.value.code === 0 ? LIVE_STATUS_MAX_AGE_MS : NON_LIVE_HOLD_MS),
+          async () => {
+            const capturedAt = Date.now();
+            return { value: await captureFanoutTarget(target, { args, noFanoutEnv }), capturedAt };
+          });
+        return [target.name, held.value] as const;
+      })));
+      return { targets, discoveryFailed, captures };
     },
     'fleet.list': async (params) => {
-      const names = params.devices;
-      if (!Array.isArray(names) || !names.every((n) => typeof n === 'string')) {
-        throw new DaemonRpcError('INVALID_PARAMS', 'devices must be a list of device names');
-      }
+      const names = stringList(params.devices, 'devices');
+      if (!names) throw new DaemonRpcError('INVALID_PARAMS', 'devices must be a list of device names');
       const [{ loadDevices }, { loadFleetStats }, { machineId }] = await Promise.all([
         import('../devices/registry.js'),
         import('../devices/stats-cache.js'),
         import('../machine-id.js'),
       ]);
       const sorted = [...names].sort();
-      const held = await reads.read(`fleet.list:${sorted.join(',')}`, maxAgeParam(params, WARM_READ_REFRESH_MS * 2), async () => {
+      const held = await reads.read(`fleet.list:${sorted.join(',')}`, (_h, age) => age <= NON_LIVE_HOLD_MS, async () => {
         const capturedAt = Date.now();
         const reg = await loadDevices();
         const devices = sorted.flatMap((name) => (reg[name] ? [reg[name]] : []));
         const res = await loadFleetStats(devices, { selfName: machineId() });
         return { value: { stats: Object.fromEntries(res.stats), oldestFetchedAt: res.oldestFetchedAt, servedFromCache: res.servedFromCache }, capturedAt };
       });
-      return { ...held.value, capturedAt: held.capturedAt };
-    },
-    'feed.list': async (params) => {
-      const all = params.all === true;
-      const { gatherFeedBlocks } = await import('../feed/view.js');
-      const { DEFAULT_ACTIVE_CACHE_MAX_AGE_MS } = await import('../session/session-cache.js');
-      const held = await reads.read(`feed.list:${all ? 'all' : 'open'}`, maxAgeParam(params, DEFAULT_ACTIVE_CACHE_MAX_AGE_MS), async () => {
-        const capturedAt = Date.now();
-        const value = await gatherFeedBlocks({ all });
-        return { value, capturedAt };
-      });
-      return { ...held.value, capturedAt: held.capturedAt };
+      return held.value;
     },
   };
 }
