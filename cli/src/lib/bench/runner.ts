@@ -40,7 +40,7 @@ async function executeCellViaAgentsRun(
     "--cwd",
     request.cwd,
     "--headless",
-    "--no-tmux",
+    "--raw",
   ];
   if (request.model) args.push("--model", request.model);
   const launch = getCliLaunch(args);

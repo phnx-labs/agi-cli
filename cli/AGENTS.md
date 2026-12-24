@@ -1506,7 +1506,7 @@ dispatcher exports `AGENTS_REMOTE_INTERACTIVE=1` (`REMOTE_INTERACTIVE_ENV`,
 `tmux.enabled`. A remote interactive run on a box with **no tmux installed** is
 refused (`undurable`) rather than started as something a blink would kill.
 
-`--no-tmux`, `--raw`, and `AGENTS_NO_TMUX=1` remain per-run opt-outs and beat the
+`--raw` and `AGENTS_NO_TMUX=1` remain per-run opt-outs and beat the
 forced wrap too, so the escape hatch keeps working over `--device`. The gate
 is `resolveTmuxWrap` ([`src/lib/exec.ts`](src/lib/exec.ts)) — three outcomes
 (`wrap` / `bare` / `undurable`), reading `isTmuxEnabled()` and the marker.

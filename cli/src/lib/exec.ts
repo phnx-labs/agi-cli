@@ -1065,7 +1065,7 @@ async function runInTmux(options: ExecOptions, executable: string, args: string[
   const name = slugifyName(`ag-${options.agent}-${idSeed}`);
 
   const RED = '\x1b[31m', GRAY = '\x1b[90m', OFF = '\x1b[0m';
-  const NO_TMUX_TIP = `${GRAY}  This run used the opt-in tmux wrap. Re-run with --no-tmux for a direct launch, or turn the wrap off: agents config set devices.${machineId()}.tmux off${OFF}\n\n`;
+  const NO_TMUX_TIP = `${GRAY}  This run used the opt-in tmux wrap. Re-run with --raw for a direct launch, or turn the wrap off: agents config set devices.${machineId()}.tmux off${OFF}\n\n`;
 
   const capturePaneTail = async (pane: string | undefined): Promise<string> => {
     if (!pane) return '';

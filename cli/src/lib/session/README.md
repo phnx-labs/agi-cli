@@ -159,7 +159,7 @@ the one lossy field:
   both body paths, so a remote row shows the same fan-out a local one does. Two
   invariants that keep it honest: the counts mean "started / left behind", never "still
   running" (a transcript records a start and never a death — the same trap
-  `agents devices ps` documents); and `undefined` (not scanned / harness cannot report
+  a dispatched run's record has until `agents events logs` reconciles it); and `undefined` (not scanned / harness cannot report
   it) is distinct from `0` (scanned, none found), with the segment omitted for both, so
   the line can never assert "nothing is running". Background shells are per-harness —
   claude/kimi flag `Bash` with `run_in_background`, grok flags `run_terminal_command`

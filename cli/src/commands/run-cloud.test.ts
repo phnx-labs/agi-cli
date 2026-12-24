@@ -75,7 +75,6 @@ describe('runCloudConflicts', () => {
     expect(runCloudConflicts({ resume: 'abc123' })).toContain('--resume');
     expect(runCloudConflicts({ sessionId: 'uuid' })).toContain('--session-id');
     expect(runCloudConflicts({ secrets: ['prod'] })).toContain('--secrets');
-    expect(runCloudConflicts({ copyCreds: true })).toContain('--copy-creds');
     expect(runCloudConflicts({ fallback: 'codex' })).toContain('--fallback');
     expect(runCloudConflicts({ strategy: 'balanced' })).toContain('--strategy');
     expect(runCloudConflicts({ balanced: true })).toContain('--balanced');

@@ -8,6 +8,7 @@ import { renderSessionLog, renderSessionLogJson } from '../lib/session/presentat
 import { runSessions } from '../lib/sessions-client.js';
 import { showHostTaskLog, hostTaskLogJson } from '../lib/hosts/logs.js';
 import { listTasks, type HostTask } from '../lib/hosts/tasks.js';
+import { reconcileRunningTasks } from '../lib/hosts/reconcile.js';
 import { itemPicker } from '../lib/picker.js';
 import { setHelpSections } from '../lib/help.js';
 import { sessionHeadline } from '../lib/session/title.js';
@@ -113,7 +114,7 @@ async function runLogs(id: string | undefined, opts: LogsOptions): Promise<void>
 
   const candidates: Candidate[] = [];
 
-  let tasks = listTasks();
+  let tasks = reconcileRunningTasks(listTasks());
   if (opts.device) tasks = tasks.filter((t) => t.host === opts.device);
   if (agent) tasks = tasks.filter((t) => t.agent === agent);
   for (const t of tasks) candidates.push({ kind: 'task', task: t });
@@ -170,7 +171,7 @@ export function registerEventsLogsCommand(events: Command): void {
 
   setHelpSections(logs, {
     examples: `
-      # Follow one dispatched run. The id is the one agents devices ps prints.
+      # Follow one dispatched run, by the id --no-follow printed.
       agents events logs <id> -f
 
       # Runs dispatched to one device. One match shows; several ask you to pick.
@@ -188,7 +189,8 @@ export function registerEventsLogsCommand(events: Command): void {
       same run as the positional id.
 
       --device filters those runs on this machine. It does not send the command
-      to that device; pass the id from agents devices ps to read one run.
+      to that device; pass a run's id to read it. Stop a running one with
+      agents ps stop <id>.
     `,
   });
 }

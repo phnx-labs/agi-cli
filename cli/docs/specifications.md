@@ -2827,9 +2827,9 @@ schema (`--json` passes through each agent's native stream format).
   The auto-injected share token (`autoSecrets`, classified `'forward'`)
   instead resolves from the REMOTE host's own keychain, never the
   launcher's.
-- **EXEC-34 (MUST NOT).** `--copy-creds` and lease placement MUST NOT resolve,
-  serialize, or transfer native OAuth/session credentials. `--copy-creds` is a
-  deprecated fail-loud flag. Portable provider credentials move only through
+- **EXEC-34 (MUST NOT).** Device and lease placement MUST NOT resolve,
+  serialize, or transfer native OAuth/session credentials (the former
+  `--copy-creds` refusal flag was removed, PHNX-4818). Portable provider credentials move only through
   explicit `agents accounts sync <account> <device>`, which requires an already
   pinned managed SSH host key and disables SSH multiplexing.
 - **EXEC-35 (MUST).** A `~`/`$HOME`-anchored `--cwd` MUST be re-rooted onto
@@ -2920,7 +2920,7 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   (`lib/hosts/reconnect.ts`). The wrap is forced only when the dispatched run has no TTY, since
   the detached pane is then its only interface (`resolveTmuxWrap`, `lib/exec.ts:952-962`, keyed
   on `REMOTE_INTERACTIVE_ENV` which `runInteractiveOnHost` exports via `remoteRunShellPrelude`,
-  `lib/hosts/dispatch.ts:439-452`; PHNX-3316). The per-run opt-outs (`--raw`, `--no-tmux`,
+  `lib/hosts/dispatch.ts:439-452`; PHNX-3316). The per-run opt-outs (`--raw`,
   `AGENTS_NO_TMUX=1`) still win, and Windows is excluded by EXEC-42. *Given* a peer with
   `tmux.enabled` unset; *When* a followed interactive `--device` run lands there and the link
   drops; *Then* the in-flight turn is lost and reconnect resumes the session rather than
@@ -3023,11 +3023,11 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
 (`--json`/`--quiet`/`--verbose`), interactivity (`--headless`/`--interactive`/`--no-auth-check`),
 broadcast (`--broadcast`/`--task`/`--list-tasks`/`--results`/`--concurrency`), resume
 (`--resume`/`--session-id`/`--name`, picker filters `--all`/`--teams`/`--since`/`--limit`),
-notification (`--notify`/`--no-trace-sync`), `--terminal`, tmux (`--raw`/`--no-tmux`/`--disable-tmux`),
+notification (`--notify`/`--no-trace-sync`), `--terminal`, tmux (`--raw`),
 reliability (`--timeout`/`--fallback`/`--balanced`/`--strategy`/`--account`), `--acp`, budget (`--yes`),
 loop (`--loop`/`--resume-checkpoint`/`--max-iterations`/`--budget`/`--until`/`--interval`), placement
 and host/lease dispatch (`--where`/`--local`/`--device`/`--remote-cwd`/`--no-follow`/`--any`/
-`--copy-creds`/`--lease`/`--box`/`--keep-box`/`--fresh`/`--reuse`/`--bare`/`--tailscale`/`--no-tailscale`),
+`--lease`/`--box`/`--keep-box`/`--fresh`/`--reuse`/`--bare`/`--tailscale`/`--no-tailscale`),
 and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
 
 #### 4.2 Exit code contract (STABLE)
@@ -3136,7 +3136,7 @@ and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
   (EXEC-21's four sites are all reachable only from a path that knows the
   exit code). The launcher exits before an outcome is known, so a
   `--no-follow` dispatch produces no local audit trail unless later
-  reconciled through `agents devices ps` / `agents events logs`.
+  reconciled through `agents events logs`.
 
 ---
 
