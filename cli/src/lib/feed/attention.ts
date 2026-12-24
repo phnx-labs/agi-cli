@@ -198,7 +198,7 @@ function kindFromBlock(block: OpenBlock): AttentionKind | undefined {
   }
 }
 
-function resolvedByLaterEvidence(block: OpenBlock, session: ActiveSession): boolean {
+export function resolvedByLaterEvidence(block: OpenBlock, session: ActiveSession): boolean {
   switch (blockSource(block)) {
     case 'hook': {
       if (session.pidAlive === false) return true;

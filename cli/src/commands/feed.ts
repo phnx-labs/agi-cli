@@ -64,7 +64,8 @@ import {
 } from '../lib/feed/answer.js';
 import { gcMailbox } from '../lib/mailbox-gc.js';
 import { isValidMailboxId } from '../lib/mailbox.js';
-import { backfillActiveRowsFromMeta, getActiveSessions } from '../lib/session/active.js';
+import { backfillActiveRowsFromMeta, getActiveSessions, type ActiveSession } from '../lib/session/active.js';
+import { resolvedByLaterEvidence } from '../lib/feed/attention.js';
 import { mailboxIdForActiveSession } from '../lib/mailbox-target.js';
 import { GLYPH, masthead } from '../lib/comms-render.js';
 import { discoverSessions } from '../lib/session/discover.js';
@@ -225,9 +226,14 @@ export function remoteFeedHostsToDial(hosts: string[] | undefined, self: string)
 }
 
 export function prepareLocalFeedBlocks(
-  localBlocks: OpenBlock[],
-  opts: { includeLocal: boolean; all?: boolean; dispatch?: boolean },
+  blocks: OpenBlock[],
+  opts: { includeLocal: boolean; all?: boolean; dispatch?: boolean; sessions?: ActiveSession[] },
 ): { visible: OpenBlock[]; dispatch: OpenBlock[]; filter: ReturnType<typeof filterBlocksForFeed> } {
+  const live = new Map((opts.sessions ?? []).filter((s) => s.sessionId).map((s) => [s.sessionId as string, s]));
+  const localBlocks = blocks.filter((b) => {
+    const session = live.get(b.sessionId);
+    return !session || !resolvedByLaterEvidence(b, session);
+  });
   const filter = filterBlocksForFeed(localBlocks, {
     apply: opts.includeLocal && (!opts.all || opts.dispatch === true),
   });
@@ -681,6 +687,7 @@ export function registerFeedCommand(program: Command): void {
         includeLocal,
         all: opts.all,
         dispatch: opts.dispatch,
+        sessions,
       });
       const visibleLocalBlocks = preparedLocal.visible;
       const dispatchBlocks = preparedLocal.dispatch;

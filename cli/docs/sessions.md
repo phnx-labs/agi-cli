@@ -383,7 +383,7 @@ touches the endpoint.
   cannot address (no host recorded), and wait up to 15 seconds for the transcript to
   take the text (or, for a picker key, a tool result) appended after the hand-off as the
   receipt; then the record is removed either way, so nothing types it later. When nothing
-  reached the transcript the answer's claim is released, so it can be sent again. The `codium --open-url …/inject` rail is gone.
+  reached the transcript the answer's claim is released, so it can be sent again. The `codium --open-url …/inject` rail is gone. Each hand-off writes `tab.delivery` lines to the event log: `phase: sent` when the record is written, then `received` (with `ms`) or `no_receipt` (with `ms` and `touched`), or a single `refused` when the session has no transcript; each carries `toSession`, `deliveryId`, `enter` and `chars`, never the text, and the event's `transport` (`local` or `ssh`) says whether the answer came over SSH from another machine. Count them with `agents events --event tab.delivery --json`.
 - A live Claude row carries what the session **acted on but did not create**,
   newest first, the last action per item winning, at most 50 of each, and no
   field when there are none:

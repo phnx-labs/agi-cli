@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getFeedDir } from '../state.js';
+import { emit } from './events.js';
 
 export interface TabDelivery {
   id: string;
@@ -79,6 +80,7 @@ export async function deliverToTab(input: {
   timeoutMs?: number;
 }): Promise<TabDeliveryResult> {
   if (!input.transcript) {
+    emit('tab.delivery', { phase: 'refused', toSession: input.sessionId, reason: 'no_transcript' });
     return { delivered: false, id: '', touched: false, reason: 'This session has no transcript to confirm a delivery, so nothing was sent.' };
   }
   const at = new Date();
@@ -94,18 +96,23 @@ export async function deliverToTab(input: {
   const file = deliveryPath(input.sessionId, input.root);
   fs.writeFileSync(`${file}.tmp`, JSON.stringify(delivery), { mode: 0o600 });
   fs.renameSync(`${file}.tmp`, file);
+  const line = { toSession: input.sessionId, deliveryId: delivery.id, enter: delivery.enter, chars: input.text.length };
+  emit('tab.delivery', { phase: 'sent', ...line });
   const deadline = at.getTime() + Math.min(input.timeoutMs ?? TAB_DELIVERY_TTL_MS, TAB_DELIVERY_TTL_MS);
   try {
     while (Date.now() < deadline) {
       if (input.transcript && received(appendedSince(input.transcript, from), input.text)) {
+        emit('tab.delivery', { phase: 'received', ...line, ms: Date.now() - at.getTime() });
         return { delivered: true, id: delivery.id };
       }
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
+    const touched = sizeOf(input.transcript) > from;
+    emit('tab.delivery', { phase: 'no_receipt', ...line, ms: Date.now() - at.getTime(), touched });
     return {
       delivered: false,
       id: delivery.id,
-      touched: sizeOf(input.transcript) > from,
+      touched,
       reason: `No editor window holding this session's tab typed it within ${Math.round(TAB_DELIVERY_TTL_MS / 1000)} seconds.`,
     };
   } finally {
