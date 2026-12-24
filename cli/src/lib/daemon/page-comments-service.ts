@@ -164,10 +164,10 @@ export function atPrompt(session: Pick<ActiveSession, 'status' | 'activity'>): b
 
 export function waitsOnPage(procs: AgentProcess[], sessionPid: number | undefined, share: string, onlyPage = false): number[] {
   if (!sessionPid) return [];
-  const tree = new Set(descendantsOf(procs, [sessionPid]));
+  const tree = new Set(descendantsOf(procs, [sessionPid]).filter((pid) => pid !== sessionPid));
   const page = new RegExp(`${share.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w.%-])`);
   return procs
-    .filter((p) => tree.has(p.pid) && /\bartifacts\b.*\bcomments\b/.test(p.args) && /--wait\b/.test(p.args))
+    .filter((p) => tree.has(p.pid) && /(^|[\s/'"])artifacts\s+comments\s/.test(p.args) && /\s--wait\b/.test(p.args))
     .filter((p) => page.test(p.args) || (onlyPage && !/https?:\/\//.test(p.args)))
     .map((p) => p.pid);
 }
@@ -298,7 +298,10 @@ export class PageCommentsService extends BasePeriodicService {
           }
         })
         .catch((err: Error) => ctx.log('WARN', `page-comments: share listing failed: ${err.message}`, { event: 'page_comments.listing_failed', upstream: SHARE_HOST }))
-        .finally(() => { this.refreshing = null; });
+        .finally(() => {
+          this.refreshing = null;
+          this.listingTriedAt = this.now();
+        });
     }
     const wanted = new Map<string, { sessionId: string; title: string; publishedAtMs: number }>();
     for (const c of candidates.sort((a, b) => b.atMs - a.atMs)) {
