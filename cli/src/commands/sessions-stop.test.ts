@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { isTmuxInstalled } from '../lib/tmux/binary.js';
 import { createSession, hasSession, killAll } from '../lib/tmux/session.js';
 import { stopInteractive } from './detach.js';
@@ -70,5 +72,47 @@ describe('sessions stop — plain-process teardown', () => {
     await exited;
 
     expect(() => process.kill(pid, 0)).toThrow();
+  });
+});
+
+describe('ps stop — a dispatched run is reached by its id or name, never by a session id (PHNX-4818)', () => {
+  const sessionId = '11111111-2222-4333-8444-555555555555';
+  let home: string;
+
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ps-stop-task-'));
+    fs.mkdirSync(path.join(home, '.agents', '.system', '.git'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.agents', 'agents.yaml'), 'agents: {}\n');
+    const dir = path.join(home, '.agents', '.cache', 'hosts');
+    fs.mkdirSync(dir, { recursive: true });
+    const base = { host: 'gone-box', target: 'nobody@203.0.113.1', agent: 'claude', prompt: 'p', pid: 4242, createdAt: '2026-12-23T00:00:00.000Z' };
+    fs.writeFileSync(path.join(dir, 'aa11bb22.json'), JSON.stringify({ ...base, id: 'aa11bb22', name: 'nightly', remoteLog: '/tmp/a.log', remoteExit: '/tmp/a.exit', status: 'completed', exitCode: 0 }));
+    fs.writeFileSync(path.join(dir, 'cc33dd44.json'), JSON.stringify({ ...base, id: 'cc33dd44', sessionId, remoteLog: '/tmp/c.log', remoteExit: '/tmp/c.exit', status: 'running' }));
+  });
+
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  const stop = (...args: string[]) => {
+    const tsxImport = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+    const r = spawnSync('node', ['--import', tsxImport, path.resolve(import.meta.dirname, '..', 'index.ts'), 'ps', 'stop', ...args], {
+      cwd: path.resolve(import.meta.dirname, '..', '..'),
+      env: { ...process.env, HOME: home, AGENTS_EVENTS_PATH: path.join(home, 'events.jsonl') },
+      encoding: 'utf8', timeout: 60_000,
+    });
+    return { status: r.status, out: `${r.stdout}${r.stderr}` };
+  };
+
+  it('names a finished run by its --name instead of stopping anything', () => {
+    const r = stop('nightly');
+    expect(r.status, r.out).toBe(1);
+    expect(r.out).toContain('Run aa11bb22 is already completed (exit 0).');
+  });
+
+  it('a session id that a running record also carries goes to the live-session path', () => {
+    const r = stop(sessionId);
+    expect(r.out).not.toContain('Stopped run');
+    expect(r.out).not.toContain('cc33dd44');
+    expect(r.out).not.toContain('not set up');
+    expect(r.status, r.out).toBe(1);
   });
 });

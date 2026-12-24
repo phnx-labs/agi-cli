@@ -33,7 +33,7 @@ function candidateLabel(c: Candidate): string {
     const status = t.status === 'completed' ? chalk.green(t.status)
       : t.status === 'failed' ? chalk.red(t.status)
       : chalk.yellow(t.status);
-    return `${chalk.gray('task')} ${t.id.slice(0, 8).padEnd(9)} ${t.host.padEnd(14)} ${t.agent.padEnd(8)} ${status}  ${t.prompt.slice(0, 40)}`;
+    return `${chalk.gray('task')} ${t.id.slice(0, 8).padEnd(9)} ${t.host.padEnd(14)} ${t.agent.padEnd(8)} ${status}  ${t.name ? `${chalk.cyan(t.name)} ` : ''}${t.prompt.slice(0, 40)}`;
   }
   const s = c.session;
   const ver = s.version ? chalk.gray(`@${s.version}`) : '';
@@ -114,10 +114,10 @@ async function runLogs(id: string | undefined, opts: LogsOptions): Promise<void>
 
   const candidates: Candidate[] = [];
 
-  let tasks = reconcileRunningTasks(listTasks());
+  let tasks = listTasks();
   if (opts.device) tasks = tasks.filter((t) => t.host === opts.device);
   if (agent) tasks = tasks.filter((t) => t.agent === agent);
-  for (const t of tasks) candidates.push({ kind: 'task', task: t });
+  for (const t of reconcileRunningTasks(tasks)) candidates.push({ kind: 'task', task: t });
 
   if (!opts.device) {
     const sessions = await discoverSessions({ agent, version: wantVersion, limit: 50 });
