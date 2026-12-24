@@ -540,6 +540,7 @@ export async function runDaemon(): Promise<void> {
     { SessionStateService },
     { FeedStreamService },
     { AttentionNotifyService },
+    { PageCommentsService },
     { HeartbeatService },
     { TmuxReapService },
   ] = await Promise.all([
@@ -557,6 +558,7 @@ export async function runDaemon(): Promise<void> {
     import('./session-state-service.js'),
     import('./feed-stream-service.js'),
     import('./attention-notify-service.js'),
+    import('./page-comments-service.js'),
     import('./heartbeat-service.js'),
     import('./tmux-reap-service.js'),
   ]);
@@ -655,6 +657,9 @@ export async function runDaemon(): Promise<void> {
 
   if (isEnabled('attention-notify')) supervisor.register(new AttentionNotifyService());
   else log('INFO', 'Attention-notify service disabled');
+
+  if (isEnabled('page-comments')) supervisor.register(new PageCommentsService());
+  else log('INFO', 'Page-comments service disabled');
 
   if (isEnabled('session-title')) supervisor.register(new SessionTitleService());
   else log('INFO', 'Session-title service disabled');

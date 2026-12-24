@@ -47,14 +47,21 @@ function decodeSSEFrame(name: string, data: string, timestamp: string): CloudEve
   }
 }
 
-export async function* parseSSE(response: Response): AsyncIterable<CloudEvent> {
+export interface SSEFrame {
+  event: string;
+  data: string;
+  id?: string;
+}
+
+/** The frames of an event stream, in order; `event` is empty when the frame named none. */
+export async function* sseFrames(response: Response): AsyncIterable<SSEFrame> {
   if (!response.body) return;
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
-  let currentEvent = '';
-  let currentData = '';
+  let frame: SSEFrame = { event: '', data: '' };
+  const pending = () => frame.event !== '' || frame.data !== '' || frame.id !== undefined;
 
   try {
     while (true) {
@@ -69,24 +76,29 @@ export async function* parseSSE(response: Response): AsyncIterable<CloudEvent> {
         if (line.startsWith(':')) continue;
 
         if (line.startsWith('event: ')) {
-          currentEvent = line.slice(7).trim();
+          frame.event = line.slice(7).trim();
         } else if (line.startsWith('data: ')) {
-          currentData += (currentData ? '\n' : '') + line.slice(6);
+          frame.data += (frame.data ? '\n' : '') + line.slice(6);
+        } else if (line.startsWith('id: ')) {
+          frame.id = line.slice(4).trim();
         } else if (line === '') {
-          if (currentEvent || currentData) {
-            yield decodeSSEFrame(currentEvent || 'output', currentData, new Date().toISOString());
-            currentEvent = '';
-            currentData = '';
+          if (pending()) {
+            yield frame;
+            frame = { event: '', data: '' };
           }
         }
       }
     }
 
-    if (currentEvent || currentData) {
-      yield decodeSSEFrame(currentEvent || 'output', currentData, new Date().toISOString());
-    }
+    if (pending()) yield frame;
   } finally {
     reader.releaseLock();
+  }
+}
+
+export async function* parseSSE(response: Response): AsyncIterable<CloudEvent> {
+  for await (const { event, data } of sseFrames(response)) {
+    if (event || data) yield decodeSSEFrame(event || 'output', data, new Date().toISOString());
   }
 }
 
