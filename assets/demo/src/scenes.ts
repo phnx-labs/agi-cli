@@ -234,7 +234,7 @@ export const SCENES: Scene[] = [
     caption: 'Rotate across accounts — never hit a usage limit again.',
     clear: true,
     lines: [
-      { text: '$ agents run claude --balanced "run full test suite"', color: W, typing: true, delay: 0 },
+      { text: '$ agents run claude --strategy balanced "run full test suite"', color: W, typing: true, delay: 0 },
       { text: '', delay: 25 },
       { text: 'Checking usage across 3 Claude accounts...', color: D, delay: 30 },
       { text: '  claude@2.1.187 (you@example.com)    89% used', color: Y, delay: 40 },

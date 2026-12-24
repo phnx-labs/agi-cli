@@ -61,7 +61,6 @@ interface ExecCommandActionOptions {
   raw?: boolean;
   timeout?: string;
   fallback?: string;
-  balanced?: boolean;
   strategy?: string;
   account?: string;
   /**
@@ -180,7 +179,6 @@ export function pinLocalWhenTargetIsSelf(
 export function runAccountPickerConflicts(options: {
   resume?: string | boolean;
   strategy?: string;
-  balanced?: boolean;
   lease?: string | boolean;
   box?: string;
   account?: string;
@@ -192,7 +190,6 @@ export function runAccountPickerConflicts(options: {
   const conflicts: string[] = [];
   if (options.resume !== undefined) conflicts.push('--resume');
   if (options.strategy !== undefined) conflicts.push('--strategy');
-  if (options.balanced) conflicts.push('--balanced');
   if (options.lease) conflicts.push('--lease');
   if (options.box) conflicts.push('--box');
   if (options.account) conflicts.push(`--account ${options.account}`);
@@ -549,10 +546,6 @@ export function registerRunCommand(program: Command): void {
       'Comma-separated agents to try on rate-limit failure. Each entry accepts an optional @version pin (e.g., codex@0.116.0,antigravity). The primary runs first; if it exits with a rate-limit error, the next agent picks up via /continue handoff.',
     )
     .option(
-      '-b, --balanced',
-      'Shortcut for --strategy balanced. Ignored when @version is pinned.',
-    )
-    .option(
       '--strategy <strategy>',
       'Version/account selection strategy: pinned | available | balanced. Defaults to run.<agent>.strategy, then balanced (spreads load across healthy accounts and skips any that are rate-limited). (Legacy `rotate` accepted as alias for `balanced`.)',
     )
@@ -749,7 +742,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         available  use pinned if it can run right now; otherwise switch to another signed-in version
         balanced   distribute load across healthy accounts by remaining capacity (default)
         A version/account is skipped when it is rate-limited right now — any usage window (incl. the 5-hour session window) at 100%, matching the 'agents view' badge.
-        --balanced is shorthand for --strategy balanced. Ignored when @version is pinned, when a profile is used, or with --fallback.
+        A strategy is ignored when @version is pinned, when a profile is used, or with --fallback.
         Zero healthy accounts under balanced/available (or a logged-out pinned default with no signed-in sibling) exits nonzero naming each
         excluded account and the earliest window reset — use --strategy pinned to force a rate-limited default; a logged-out default is never forced.
 
@@ -764,7 +757,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         disabled. A trailing @ opens the device picker (agents run claude@);
         #@ asks both, account first, then device. The pickers cannot combine
         with an explicit pin of the same thing (--account, --device/--on/
-        --computer/--host) or with --strategy/--balanced/--resume/--lease/--box.
+        --computer/--host) or with --strategy/--resume/--lease/--box.
 
       Interactive placement: a bare 'agents run <harness>' runs on this
         machine. Placement is opt-in: --device auto (a fleet worker runs it,
@@ -1513,11 +1506,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             console.error(chalk.red(`Invalid strategy: ${options.strategy}. Use ${RUN_STRATEGIES.join(', ')}.`));
             process.exit(1);
           }
-          if (options.balanced && explicitStrategy && explicitStrategy !== 'balanced') {
-            console.error(chalk.red('--balanced conflicts with --strategy. Use one strategy override.'));
-            process.exit(1);
-          }
-          const runStrategy = options.balanced ? 'balanced' : explicitStrategy ?? undefined;
+          const runStrategy = explicitStrategy ?? undefined;
 
           const { toRemotePortable } = await import('../lib/project-root.js');
           const { deriveMirroredCwd } = await import('../lib/hosts/dispatch.js');
@@ -2102,11 +2091,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         console.error(chalk.red(`Invalid strategy: ${options.strategy}. Use ${RUN_STRATEGIES.join(', ')}.`));
         process.exit(1);
       }
-      if (options.balanced && explicitStrategy && explicitStrategy !== 'balanced') {
-        console.error(chalk.red('--balanced conflicts with --strategy. Use one strategy override.'));
-        process.exit(1);
-      }
-      const strategy = options.balanced ? 'balanced' : explicitStrategy ?? configuredStrategy;
+      const strategy = explicitStrategy ?? configuredStrategy;
 
       const applyPickedCandidate = async (candidate: import('../lib/accounting/rotate.js').RotateCandidate): Promise<void> => {
         if (!candidate.nativeAccount || options.host || options.device) return;
@@ -2127,7 +2112,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         if (Object.keys(launchAccount.env).length > 0) accountEnv = { ...accountEnv, ...launchAccount.env };
       };
       preflight: for (;;) {
-      if (!accountPickerRequested && !configuredAccount && (!version || strategy !== 'pinned' || options.balanced || explicitStrategy)) {
+      if (!accountPickerRequested && !configuredAccount && (!version || strategy !== 'pinned' || explicitStrategy)) {
         if (version) {
           process.stderr.write(chalk.yellow(`[agents] strategy ${strategy} ignored: version ${version} is pinned\n`));
         } else if (fromProfile) {

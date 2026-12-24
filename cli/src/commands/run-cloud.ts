@@ -33,7 +33,6 @@ const RUN_CLOUD_CONFLICTS: Array<{ field: string; flag: string; set: (v: unknown
   { field: 'autoSecrets', flag: '--no-auto-secrets', set: (v) => v === false },
   { field: 'fallback', flag: '--fallback', set: (v) => v !== undefined },
   { field: 'strategy', flag: '--strategy', set: (v) => v !== undefined },
-  { field: 'balanced', flag: '--balanced', set: (v) => v === true },
   { field: 'cwd', flag: '--cwd', set: (v) => v !== undefined },
   { field: 'project', flag: '--project', set: (v) => v !== undefined },
   { field: 'addDir', flag: '--add-dir', set: (v) => Array.isArray(v) && (v as string[]).length > 0 },

@@ -287,7 +287,6 @@ export interface DispatchOptions {
   version?: string;
   strategy?: string;
   account?: string;
-  balanced?: boolean;
   fallback?: string;
   mode?: string;
   model?: string;
@@ -340,7 +339,6 @@ export function buildRunForwardedArgs(opts: DispatchOptions): string[] {
   if (opts.timeout) args.push('--timeout', opts.timeout);
   if (opts.strategy) args.push('--strategy', opts.strategy);
   if (opts.account) args.push('--account', opts.account);
-  if (opts.balanced) args.push('--balanced');
   if (opts.fallback) args.push('--fallback', opts.fallback);
   if (opts.loop) args.push('--loop');
   if (opts.maxIterations) args.push('--max-iterations', opts.maxIterations);
@@ -386,7 +384,6 @@ export interface InteractiveDispatchOptions {
   raw?: boolean;
   forceInteractive?: boolean;
   env?: string[];
-  balanced?: boolean;
   fallback?: string;
 }
 
@@ -406,7 +403,6 @@ export function buildInteractiveRunForwardedArgs(opts: InteractiveDispatchOption
   if (opts.timeout) args.push('--timeout', opts.timeout);
   if (opts.strategy) args.push('--strategy', opts.strategy);
   if (opts.account) args.push('--account', opts.account);
-  if (opts.balanced) args.push('--balanced');
   if (opts.fallback) args.push('--fallback', opts.fallback);
   if (opts.json) args.push('--json');
   if (opts.verbose) args.push('--verbose');

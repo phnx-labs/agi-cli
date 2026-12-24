@@ -132,9 +132,9 @@ describe('option-aware routing scan over the registered command tree', () => {
   it('finds a selector inside a short-option cluster and keeps the rest of the cluster', () => {
     const run = ['run', 'claude'];
     setArgvCommandTree(registerRunTree());
-    expect(flagValue([...run, '-bDpeer'], 'device', 'D')).toBe('peer');
-    expect(stripRoutingFlags([...run, '-bD', 'peer', '--', '-bDx'], ROUTING_OPTION_SPECS)).toEqual([...run, '-b', '--', '-bDx']);
-    expect(stripRoutingFlags([...run, '--name', '-bDpeer'], ROUTING_OPTION_SPECS)).toEqual([...run, '--name', '-bDpeer']);
+    expect(flagValue([...run, '-yDpeer'], 'device', 'D')).toBe('peer');
+    expect(stripRoutingFlags([...run, '-yD', 'peer', '--', '-yDx'], ROUTING_OPTION_SPECS)).toEqual([...run, '-y', '--', '-yDx']);
+    expect(stripRoutingFlags([...run, '--name', '-yDpeer'], ROUTING_OPTION_SPECS)).toEqual([...run, '--name', '-yDpeer']);
   });
 
   it('consumes a variadic option value only up to the next dash-led token', () => {

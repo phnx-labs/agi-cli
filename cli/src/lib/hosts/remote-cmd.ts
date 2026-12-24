@@ -34,7 +34,6 @@ export const RUN_OPTION_FORWARDING: Record<string, RunOptionForwarding> = {
   sessionId: 'forward',
   timeout: 'forward',
   fallback: 'forward',
-  balanced: 'forward',
   strategy: 'forward',
   account: 'forward',
   loop: 'forward',
