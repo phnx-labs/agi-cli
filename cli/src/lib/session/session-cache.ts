@@ -544,6 +544,7 @@ interface LoadFleetActiveSessionsOptions {
     remoteDeviceCount: number;
     remoteSkipped?: string[];
     remoteDiscoveryFailed?: boolean;
+    capturedAt?: number;
   }>;
   readCache?: typeof readActiveSessionsCache;
   writeCache?: typeof writeActiveSessionsCache;
@@ -596,7 +597,7 @@ export async function loadFleetActiveSessions(
   if (self !== undefined) enrichLiveWork(live.sessions.filter((s) => sessionProcessIsLocal(s, self)), now);
   updateImmutableMemos(live.sessions, now);
   const snap = writeCache('fleet', live.sessions, {
-    capturedAt: now,
+    capturedAt: Math.min(now, live.capturedAt ?? now),
     remoteDeviceCount: live.remoteDeviceCount,
   });
   if (self !== undefined) {

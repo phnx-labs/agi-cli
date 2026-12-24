@@ -86,19 +86,24 @@ socket closes.
 
 | Method | Params | Answers | CLI reader |
 |---|---|---|---|
-| `fleet.fanout` | `args`, `noFanoutEnv`, `hosts` | each peer's captured answer to `agents ps --local --json` or `agents feed --json`, the only two it holds | `gatherRemoteAgentsJson` (`src/lib/remote-agents-json.ts`), so `ps`, `ps -D`, the session picker, `menubar snapshot` and `feed` |
+| `fleet.fanout` | `args`, `noFanoutEnv`, `maxAgeMs` | each registered peer's captured answer to `agents ps --local --json` or `agents feed --json` (the only two it holds), with its `capturedAt` | `gatherRemoteAgentsJson` (`src/lib/remote-agents-json.ts`), so `ps`, the session picker, `menubar snapshot` and `feed` |
 | `fleet.list` | `devices` (names) | per-device stats as `loadFleetStats` returns them | `agents devices list` without `--refresh` or `--live` |
 
 Error codes: `METHOD_NOT_FOUND`, `INVALID_PARAMS`, `METHOD_FAILED`. The daemon holds
-each peer's capture on its own (`src/lib/daemon/warm-reads.ts`). A peer that answered is
-served from the hold for 15 s, the live-status bound above; a peer that did not answer,
-and device stats, for 30 s, since they carry no live status. An older hold waits for
-that one peer's capture. Once read, a hold is refreshed every 10 s for 5 minutes after
-its last reader; nobody reading means no SSH. Parsing, merging, enrichment and the
+each peer's capture on its own (`src/lib/daemon/warm-reads.ts`), keyed by the SSH
+target it dials, so a changed address starts a new hold. A peer that answered is served
+from the hold for 15 s (or the caller's shorter `--max-age`), the live-status bound
+above, and a fleet snapshot written from held captures is stamped with the oldest
+one's time; a peer that did not answer, and device stats, for 30 s, since they carry
+no live status. An older hold waits for that one peer's capture. For 5 minutes after
+its last reader, a 10 s tick recaptures each hold that would go stale before the next
+tick, so a peer that answers is recaptured about every 10 s and a dead one about every
+30 s; nobody reading means no SSH. Parsing, merging, enrichment and the
 `<peer>: unreachable … skipped` lines stay in the CLI, so the output is the same either
 way. When no daemon answers, or the running one predates these methods, the CLI
-captures in-process as before. `devices list --refresh`, lookups that stop at the first
-match, and every other fan-out still capture in-process.
+captures in-process as before. `-D`/`--device` hosts, `--max-age 0`,
+`AGENTS_SESSIONS_FORCE_REFRESH=1`, `devices list --refresh`, lookups that stop at the
+first match, and every other fan-out still capture in-process.
 
 Measured on yosemite-s1 against the real fleet (18 devices, 7 of 14 dialable peers
 answering): `fleet.fanout` for `ps` 10.2 s cold, 13.0 ms warm (P50 of 20); for `feed`

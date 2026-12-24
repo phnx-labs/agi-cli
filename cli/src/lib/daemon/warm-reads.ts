@@ -7,20 +7,26 @@ export const WARM_READ_DEMAND_MS = 5 * 60_000;
 export const WARM_READ_REFRESH_MS = 10_000;
 export const LIVE_STATUS_MAX_AGE_MS = 15_000;
 const NON_LIVE_HOLD_MS = 30_000;
-const MAX_KEYS = 64;
 
 export class WarmRead<T> {
   private held: Held<T> | undefined;
   private inflight: Promise<Held<T>> | undefined;
+  private fresh: (held: Held<T>, ageMs: number) => boolean = () => false;
   lastReadMs = 0;
 
   constructor(private readonly gather: () => Promise<Held<T>>, private readonly now: () => number = Date.now) {}
 
   read(fresh: (held: Held<T>, ageMs: number) => boolean): Promise<Held<T>> {
     this.lastReadMs = this.now();
+    this.fresh = fresh;
     const held = this.held;
     if (held && fresh(held, this.now() - held.capturedAt)) return Promise.resolve(held);
     return this.refresh();
+  }
+
+  dueBy(ms: number): boolean {
+    const held = this.held;
+    return !held || !this.fresh(held, this.now() - held.capturedAt + ms);
   }
 
   refresh(): Promise<Held<T>> {
@@ -41,8 +47,6 @@ export class WarmReads {
   read<T>(key: string, fresh: (held: Held<T>, ageMs: number) => boolean, gather: () => Promise<Held<T>>): Promise<Held<T>> {
     let entry = this.reads.get(key) as WarmRead<T> | undefined;
     if (!entry) {
-      if (this.reads.size >= MAX_KEYS) this.forgetIdle(0);
-      if (this.reads.size >= MAX_KEYS) throw new DaemonRpcError('INVALID_PARAMS', `the daemon already holds ${MAX_KEYS} reads`);
       entry = new WarmRead<T>(gather, this.now);
       this.reads.set(key, entry as WarmRead<unknown>);
     }
@@ -52,7 +56,7 @@ export class WarmReads {
   tick(onError: (key: string, error: Error) => void): void {
     this.forgetIdle(WARM_READ_DEMAND_MS);
     for (const [key, entry] of this.reads) {
-      if (entry.refreshing) continue;
+      if (entry.refreshing || !entry.dueBy(WARM_READ_REFRESH_MS)) continue;
       entry.refresh().catch((error: unknown) => onError(key, error instanceof Error ? error : new Error(String(error))));
     }
   }
@@ -83,15 +87,20 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
       const { WARM_FANOUT_READS, warmFanoutKey, fanoutTargets, captureFanoutTarget } = await import('../remote-agents-json.js');
       const read = warmFanoutKey(args, noFanoutEnv);
       if (!WARM_FANOUT_READS.has(read)) throw new DaemonRpcError('INVALID_PARAMS', `the daemon does not hold ${JSON.stringify(read)}`);
-      const { targets, discoveryFailed } = await fanoutTargets(stringList(params.hosts, 'hosts'));
+      const maxAgeMs = params.maxAgeMs ?? LIVE_STATUS_MAX_AGE_MS;
+      if (typeof maxAgeMs !== 'number' || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+        throw new DaemonRpcError('INVALID_PARAMS', 'maxAgeMs must be a non-negative number');
+      }
+      const liveMaxAgeMs = Math.min(maxAgeMs, LIVE_STATUS_MAX_AGE_MS);
+      const { targets, discoveryFailed } = await fanoutTargets();
       const captures = Object.fromEntries(await Promise.all(targets.map(async (target) => {
-        const held = await reads.read(`fanout:${read}:${target.name}`,
-          (h: Held<{ code: number | null; stdout: string }>, age) => age <= (h.value.code === 0 ? LIVE_STATUS_MAX_AGE_MS : NON_LIVE_HOLD_MS),
+        const held = await reads.read(`fanout:${read}:${JSON.stringify([target.target, target.os, target.extraSshArgs])}`,
+          (h: Held<{ code: number | null; stdout: string }>, age) => age <= (h.value.code === 0 ? liveMaxAgeMs : NON_LIVE_HOLD_MS),
           async () => {
             const capturedAt = Date.now();
             return { value: await captureFanoutTarget(target, { args, noFanoutEnv }), capturedAt };
           });
-        return [target.name, held.value] as const;
+        return [target.name, { ...held.value, capturedAt: held.capturedAt }] as const;
       })));
       return { targets, discoveryFailed, captures };
     },
