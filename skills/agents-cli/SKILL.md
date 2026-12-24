@@ -74,7 +74,7 @@ agents run claude --account work "audit the auth middleware"
 agents accounts default claude work
 
 # Spread load automatically across the accounts you're signed into
-agents run claude -b "fix the failing test"     # -b = --strategy balanced
+agents run claude "fix the failing test"        # balanced is the default (--strategy balanced)
 ```
 
 `agents view` shows every installed version, its bound account, and that account's
@@ -92,7 +92,7 @@ manual babysitting.
 agents run claude --fallback codex,antigravity "finish the refactor"
 
 # 2. Balanced account rotation: pick the signed-in account you've used least recently
-agents run claude -b "keep going"
+agents run claude --strategy balanced "keep going"
 
 # 3. Full-auto: pick the harness with the most account headroom AND a fresh account
 agents run auto "fix the flaky test" --mode edit
