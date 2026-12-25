@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { spawn, type ChildProcess } from 'child_process';
 import { Command } from 'commander';
 import type { OpenBlock } from '../lib/feed/feed.js';
+import type { ActiveSession } from '../lib/session/active.js';
 import {
   controlFeedSession,
   formatFeedMastheadRight,
@@ -196,6 +197,32 @@ describe('prepareLocalFeedBlocks', () => {
 
     expect(prepared.visible.map((b) => b.sessionId)).toEqual(['stall-all']);
     expect(prepared.dispatch).toEqual([]);
+  });
+
+  describe('an ask whose session has ended', () => {
+    const nowMs = Date.parse('2026-12-24T12:00:00Z');
+    const decision = (id: string, ts: string) => block(id, 'zion', ts, {
+      kind: 'declared',
+      questions: [{ header: 'Decision', text: 'Approve option (a) for AWS Secrets Manager, or keep option (b)?' }],
+    });
+    const months = decision('2c98d076-f8d1-4eb4-ab68-00ed316924ed', '2026-09-13T09:01:08Z');
+    const yesterday = decision('fd0fd62c-ac1b-4b94-b61b-24f49aa4670a', '2026-12-23T10:31:32Z');
+    const longLived = decision('12069272', '2026-12-01T00:00:00Z');
+    const sessions = [{ sessionId: '12069272-aaaa-bbbb-cccc-000000000000' }] as ActiveSession[];
+
+    it('leaves the inbox and the dispatch list after 7 days, and --all still shows it', () => {
+      const prepared = prepareLocalFeedBlocks([months, yesterday, longLived], { includeLocal: false, sessions, nowMs });
+      expect(prepared.visible.map((b) => b.sessionId)).toEqual([yesterday.sessionId, '12069272']);
+      expect(prepared.dispatch.map((b) => b.sessionId)).toEqual([yesterday.sessionId, '12069272']);
+
+      const all = prepareLocalFeedBlocks([months, yesterday, longLived], { includeLocal: false, all: true, sessions, nowMs });
+      expect(all.visible.map((b) => b.sessionId)).toEqual([months.sessionId, yesterday.sessionId, '12069272']);
+    });
+
+    it('is kept when the caller did not say which sessions are live', () => {
+      const prepared = prepareLocalFeedBlocks([months], { includeLocal: false, nowMs });
+      expect(prepared.visible.map((b) => b.sessionId)).toEqual([months.sessionId]);
+    });
   });
 });
 
