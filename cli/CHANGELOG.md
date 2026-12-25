@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.124
+
+- **The daemon starts again after a failed pid write left `daemon.lock` empty (#4256).** `acquireStartLock` creates `daemon.lock` with O_EXCL and then writes the pid. When that write failed (ENOSPC on a full disk) the empty file stayed, and every later start read it as held, logged `Another daemon owns lifecycle state or is mid-takeover` and exited on each systemd restart. With no daemon, no service ran: no hourly `gcMailbox`, so `agents feed` kept asks from long-gone sessions, and no self-update. yosemite-m5 looped this way from Oct 14 (11 stale asks, stuck on 1.23.97) and yosemite-m2 from Dec 19. The lock is now removed when the pid write fails, and a lock with no pid that is more than 2 s old (either way) is stale. A host already stuck recovers on its first start under this release. Source: `cli/src/lib/daemon/daemon.ts`.
+
 ## 1.23.123
 
 - **`agents run` no longer takes `-b`/`--balanced` (PHNX-4818).** It was a second spelling of `--strategy balanced`, which stays. Balanced is also the default when neither `--strategy` nor `run.<agent>.strategy` says otherwise. A run that still passes `-b` or `--balanced` now fails with `error: unknown option`. `--device auto` asks for `--strategy balanced` on the chosen worker, and a run forwarded to another device sends `--strategy`, which every CLI since 1.21.0 takes. AGI Menu has sent `--strategy balanced` since menubar 1.24.1, the helper floor this release requires. Source: `cli/src/commands/exec.ts`, `cli/src/lib/smart-launch.ts`, `cli/src/lib/hosts/dispatch.ts`, `cli/src/lib/hosts/run-target.ts`, `cli/src/lib/hosts/remote-cmd.ts`, `cli/src/commands/run-cloud.ts`, `cli/src/lib/helper-versions.ts`.
