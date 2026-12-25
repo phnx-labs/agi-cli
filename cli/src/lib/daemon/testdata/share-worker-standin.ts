@@ -29,6 +29,8 @@ export interface ShareStandin {
   pages: StandinPage[];
   emit(share: string, thread: StandinThread): void;
   streams(): number;
+  refuseReplies: boolean;
+  dropReplies: boolean;
   requests: Array<{ method: string; path: string; headers: http.IncomingHttpHeaders; body?: unknown }>;
   close(): Promise<void>;
 }
@@ -58,6 +60,8 @@ export async function startShareStandin(opts: { user: string; token: string }): 
       req.on('end', () => {
         const body = JSON.parse(raw || '{}') as { body?: string };
         requests.push({ method: 'POST', path: url.pathname, headers: req.headers, body });
+        if (standin.dropReplies) { req.socket.destroy(); return; }
+        if (standin.refuseReplies) { res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"unavailable"}'); return; }
         const thread = threads.get(decodeURIComponent(reply[1]!));
         if (req.headers.authorization !== `Bearer ${opts.token}` || !thread) {
           res.writeHead(thread ? 403 : 404, { 'content-type': 'application/json' }).end('{"error":"refused"}');
@@ -101,7 +105,9 @@ export async function startShareStandin(opts: { user: string; token: string }): 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
-  return {
+  const standin: ShareStandin = {
+    refuseReplies: false,
+    dropReplies: false,
     origin: `http://127.0.0.1:${port}`,
     pages,
     requests,
@@ -115,6 +121,7 @@ export async function startShareStandin(opts: { user: string; token: string }): 
       await new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };
+  return standin;
 }
 
 function frame(seq: number, thread: StandinThread): string {

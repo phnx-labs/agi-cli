@@ -27,6 +27,8 @@ const UNLISTED_TTL_MS = 3 * 60_000;
 const HEALTHY_STREAM_MS = 30_000;
 const MAX_PAGES = 32;
 const DELIVERED_KEEP = 200;
+const CLAIM_WINDOW_MS = 15_000;
+const CLAIM_TEXT = 'Queued for your session on ';
 const BODY_MAX = 1500;
 const QUOTE_MAX = 200;
 const SHARE_HOST = 'share.getrush.ai';
@@ -64,7 +66,6 @@ interface PageState {
   cursor: number;
   sinceMs: number;
   delivered: string[];
-  claims?: string[];
 }
 
 interface Follow {
@@ -119,12 +120,14 @@ export function mentionsSession(comment: CollabComment, sessionId: string): bool
   return !!comment.mentions?.some((id) => id.endsWith(`+${sessionId}`));
 }
 
-export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number, sessionId = '', claims: string[] = []): CollabComment[] {
+const isClaim = (c: CollabComment): boolean => c.author.kind === 'agent' && !!c.body?.startsWith(CLAIM_TEXT);
+
+export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number, sessionId = ''): CollabComment[] {
   if (thread.status === 'resolved') return [];
   const run: CollabComment[] = [];
   for (let i = thread.comments.length - 1; i >= 0; i -= 1) {
     const c = thread.comments[i]!;
-    if (claims.includes(c.id)) continue;
+    if (isClaim(c)) continue;
     if (c.author.kind === 'agent') break;
     if (c.author.id === ownerId) run.unshift(c);
   }
@@ -446,21 +449,29 @@ export class PageCommentsService extends BasePeriodicService {
   }
 
   private async track(follow: Follow, thread: CollabThread, cursor: number, ownerId: string): Promise<void> {
-    const fresh = commentsForAgent(thread, ownerId, follow.state.sinceMs, follow.sessionId, follow.state.claims)
+    let fresh = commentsForAgent(thread, ownerId, follow.state.sinceMs, follow.sessionId)
       .filter((c) => !follow.state.delivered.includes(c.id));
     const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id);
     if (!fresh.length) {
       if (queued) this.pending = this.pending.filter((p) => p !== queued);
       return;
     }
-    const added = fresh.filter((c) => !queued?.comments.some((q) => q.id === c.id));
+    let added = fresh.filter((c) => !queued?.comments.some((q) => q.id === c.id));
     if (queued) {
       queued.thread = thread;
       queued.comments = fresh;
     }
     if (!added.length) return;
-    const mention = added.find((c) => mentionsSession(c, follow.sessionId));
-    if (mention) await this.claim(follow, thread, mention);
+    const ceded: CollabComment[] = [];
+    for (const c of added) if (mentionsSession(c, follow.sessionId) && !(await this.claim(follow, thread, c))) ceded.push(c);
+    if (ceded.length) {
+      await this.markDelivered(follow, ceded);
+      fresh = fresh.filter((c) => !ceded.includes(c));
+      added = added.filter((c) => !ceded.includes(c));
+      if (queued) queued.comments = fresh;
+      if (!fresh.length && queued) this.pending = this.pending.filter((p) => p !== queued);
+      if (!added.length) return;
+    }
     const heard = await this.heardByWait(follow, added);
     if (heard.length) {
       await this.markDelivered(follow, heard);
@@ -482,31 +493,39 @@ export class PageCommentsService extends BasePeriodicService {
     return { 'x-share-session': follow.sessionId, ...(follow.harness ? { 'x-share-agent': follow.harness } : {}) };
   }
 
-  private async claim(follow: Follow, thread: CollabThread, mention: CollabComment): Promise<void> {
+  private async claim(follow: Follow, thread: CollabThread, mention: CollabComment): Promise<boolean> {
+    const at = thread.comments.findIndex((c) => c.id === mention.id);
+    if (thread.comments.slice(at + 1).some(isClaim)) return true;
+    const ceded = (why: string, fields: Record<string, unknown> = {}) => {
+      this.log('INFO', `page-comments: left a mention on ${follow.url} to Rush: ${why}`, { event: 'page_comments.claim_ceded', url: follow.url, thread: thread.id, reason: why, ...fields });
+      return false;
+    };
+    if (this.now() - Date.parse(mention.created_at) > CLAIM_WINDOW_MS) return ceded('late');
     const login = await this.readLogin();
-    if (!login || !follow.harness) return;
+    if (!login || !follow.harness) return ceded(login ? 'no_agent' : 'no_login');
     const host = os.hostname().split('.')[0];
+    let res: Response;
     try {
-      const res = await this.fetch(`${follow.origin}/__collab/threads/${encodeURIComponent(thread.id)}/replies?${new URLSearchParams({ share: follow.share })}`, {
+      res = await this.fetch(`${follow.origin}/__collab/threads/${encodeURIComponent(thread.id)}/replies?${new URLSearchParams({ share: follow.share })}`, {
         method: 'POST',
         headers: {
           authorization: `Bearer ${login.token}`, accept: 'application/json', 'content-type': 'application/json',
           'x-collab-actor-kind': 'agent', 'x-collab-agent': follow.harness, 'idempotency-key': `claim:${mention.id}`,
         },
-        body: JSON.stringify({ body: `Queued for your session on ${host}. It answers here when it is next free.` }),
+        body: JSON.stringify({ body: `${CLAIM_TEXT}${host}. It answers here when it is next free.` }),
+        signal: AbortSignal.timeout(10_000),
       });
-      if (!res.ok) {
-        await res.body?.cancel().catch(() => undefined);
-        this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${res.status}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST, status: res.status });
-        return;
-      }
-      const posted = ((await res.json()) as { thread?: CollabThread }).thread?.comments.at(-1)?.id;
-      if (posted) follow.state.claims = [...(follow.state.claims ?? []), posted].slice(-DELIVERED_KEEP);
-      await this.writeState(follow);
-      this.log('INFO', `page-comments: claimed a mention on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.claimed', url: follow.url, thread: thread.id });
     } catch (err) {
-      this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${(err as Error).message}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST });
+      this.log('WARN', `page-comments: claim on ${follow.url} got no answer: ${(err as Error).message}`, { event: 'page_comments.claim_unknown', upstream: SHARE_HOST });
+      return true;
     }
+    await res.body?.cancel().catch(() => undefined);
+    if (!res.ok) {
+      this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${res.status}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST, status: res.status });
+      return ceded('refused', { status: res.status });
+    }
+    this.log('INFO', `page-comments: claimed a mention on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.claimed', url: follow.url, thread: thread.id });
+    return true;
   }
 
   private async heardByWait(follow: Follow, comments: CollabComment[]): Promise<CollabComment[]> {
