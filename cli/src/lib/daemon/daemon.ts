@@ -114,7 +114,7 @@ function acquireStartLock(): (() => void) | null {
             return acquireStartLock();
           }
         }
-        if (Date.now() - fs.statSync(lockPath).mtimeMs > UNWRITTEN_LOCK_STALE_MS) {
+        if (Math.abs(Date.now() - fs.statSync(lockPath).mtimeMs) > UNWRITTEN_LOCK_STALE_MS) {
           fs.unlinkSync(lockPath);
           return acquireStartLock();
         }
