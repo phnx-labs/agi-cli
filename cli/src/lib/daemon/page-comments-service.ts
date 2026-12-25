@@ -64,7 +64,6 @@ interface PageState {
   cursor: number;
   sinceMs: number;
   delivered: string[];
-  /** Replies this daemon posted to claim a mention for its session; never read as the session answering. */
   claims?: string[];
 }
 
@@ -73,7 +72,6 @@ interface Follow {
   origin: string;
   share: string;
   sessionId: string;
-  /** The session's agent (`claude`, `codex`): what its claim posts as. */
   harness: string;
   title: string;
   state: PageState;
@@ -117,7 +115,6 @@ export async function readArtifactsLogin(): Promise<ArtifactsLogin | null> {
   }
 }
 
-/** A mention of the session that published the page: Rush offers it as `<harness>+<session id>`. */
 export function mentionsSession(comment: CollabComment, sessionId: string): boolean {
   return !!comment.mentions?.some((id) => id.endsWith(`+${sessionId}`));
 }
@@ -485,7 +482,6 @@ export class PageCommentsService extends BasePeriodicService {
     return { 'x-share-session': follow.sessionId, ...(follow.harness ? { 'x-share-agent': follow.harness } : {}) };
   }
 
-  /** Tells the thread at once that this session will answer, so Rush does not start a cloud run for it. */
   private async claim(follow: Follow, thread: CollabThread, mention: CollabComment): Promise<void> {
     const login = await this.readLogin();
     if (!login || !follow.harness) return;
