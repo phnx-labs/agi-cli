@@ -27,7 +27,7 @@ const UNLISTED_TTL_MS = 3 * 60_000;
 const HEALTHY_STREAM_MS = 30_000;
 const MAX_PAGES = 32;
 const DELIVERED_KEEP = 200;
-const CLAIM_WINDOW_MS = 15_000;
+const CLAIM_WINDOW_MS = 8_000;
 const CLAIM_TEXT = 'Queued for your session on ';
 const BODY_MAX = 1500;
 const QUOTE_MAX = 200;
@@ -520,6 +520,10 @@ export class PageCommentsService extends BasePeriodicService {
       return true;
     }
     await res.body?.cancel().catch(() => undefined);
+    if (res.status >= 500) {
+      this.log('WARN', `page-comments: claim on ${follow.url} answered ${res.status}`, { event: 'page_comments.claim_unknown', upstream: SHARE_HOST, status: res.status });
+      return true;
+    }
     if (!res.ok) {
       this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${res.status}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST, status: res.status });
       return ceded('refused', { status: res.status });

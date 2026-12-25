@@ -61,7 +61,7 @@ export async function startShareStandin(opts: { user: string; token: string }): 
         const body = JSON.parse(raw || '{}') as { body?: string };
         requests.push({ method: 'POST', path: url.pathname, headers: req.headers, body });
         if (standin.dropReplies) { req.socket.destroy(); return; }
-        if (standin.refuseReplies) { res.writeHead(503, { 'content-type': 'application/json' }).end('{"error":"unavailable"}'); return; }
+        if (standin.refuseReplies) { res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"forbidden"}'); return; }
         const thread = threads.get(decodeURIComponent(reply[1]!));
         if (req.headers.authorization !== `Bearer ${opts.token}` || !thread) {
           res.writeHead(thread ? 403 : 404, { 'content-type': 'application/json' }).end('{"error":"refused"}');
