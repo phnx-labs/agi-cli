@@ -29,7 +29,6 @@ export interface ShareStandin {
   pages: StandinPage[];
   emit(share: string, thread: StandinThread): void;
   streams(): number;
-  /** Every request's method, path and headers, in order. */
   requests: Array<{ method: string; path: string; headers: http.IncomingHttpHeaders; body?: unknown }>;
   close(): Promise<void>;
 }

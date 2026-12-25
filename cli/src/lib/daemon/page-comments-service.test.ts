@@ -287,7 +287,6 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     expect(claim.path).toBe('/__collab/threads/t1/replies');
     expect(claim.headers).toMatchObject({ 'x-collab-actor-kind': 'agent', 'x-collab-agent': 'codex', 'idempotency-key': 'claim:c1' });
     expect((claim.body as { body: string }).body).toMatch(/^Queued for your session on /);
-    // Busy: nothing typed yet, and the claim (an agent reply) does not read as the session answering.
     await settle();
     await tick();
     expect(sent).toEqual([]);
