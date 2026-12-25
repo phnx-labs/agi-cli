@@ -449,7 +449,14 @@ touches the endpoint.
   its last answer) and mention no one are typed into the session through the `agents send`
   session delivery once the row is `idle` (or `orphaned` with activity `idle`, at its prompt
   with no terminal attached), on one line that ends with the `artifacts comments reply`
-  command for that thread. A comment by anyone else, a comment that mentions someone (an
+  command for that thread. A comment that mentions this session (`<agent>+<session id>`, which
+  Rush offers the owner as the page's agent) is claimed first: the daemon replies in the thread
+  as the session's agent, "Queued for your session on <host>.", so Rush starts no cloud run for it
+  (Rush waits 20 s for that reply), and then types it the same way. A mention more than 8 s old,
+  or whose claim is refused, is left to Rush and not typed; a claim with no answer (a timeout or a
+  5xx) is typed, since it may have landed. The claim is told apart from an answer by its text. The
+  events stream sends `x-share-session` and `x-share-agent`, so the page shows the session as open
+  ("On <host>, now"). A comment by anyone else, a comment that mentions someone else (an
   `@Rush` mention starts a Rush Cloud run instead), a comment the agent answered while busy,
   a resolved thread, and a comment made after the session started its own
   `artifacts comments <page> --wait` (a wait on a file counts when the session follows one
