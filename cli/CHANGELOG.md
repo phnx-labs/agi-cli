@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.125
+
+- **Tagging the session that made a page reaches that session (#4259).** On share.getrush.ai the page's owner can now @-mention the agent session that published it; Rush offers it as `<agent>+<session id>`, shown as "On <host>, now" while this machine follows the page. The daemon, which already follows the pages of live sessions, claims each such mention at once by replying in the thread as the session's agent ("Queued for your session on <host>. It answers here when it is next free."), so Rush does not start a cloud run for it, then types the comment into the session at its next prompt. A mention more than 8 s old, or one whose claim is refused, is left to Rush and not typed, so the owner never gets two answers; a claim that got no answer (a timeout or a 5xx) is typed, since it may have landed. The claim is recognized by its text, so it never reads as the session answering. The events stream now sends `x-share-session` and `x-share-agent`. A mention of anyone else is still neither claimed nor typed. Source: `cli/src/lib/daemon/page-comments-service.ts`.
+
 ## 1.23.124
 
 - **The daemon starts again after a failed pid write left `daemon.lock` empty (#4256).** `acquireStartLock` creates `daemon.lock` with O_EXCL and then writes the pid. When that write failed (ENOSPC on a full disk) the empty file stayed, and every later start read it as held, logged `Another daemon owns lifecycle state or is mid-takeover` and exited on each systemd restart. With no daemon, no service ran: no hourly `gcMailbox`, so `agents feed` kept asks from long-gone sessions, and no self-update. yosemite-m5 looped this way from Oct 14 (11 stale asks, stuck on 1.23.97) and yosemite-m2 from Dec 19. The lock is now removed when the pid write fails, and a lock with no pid that is more than 2 s old (either way) is stale. A host already stuck recovers on its first start under this release. Source: `cli/src/lib/daemon/daemon.ts`.
