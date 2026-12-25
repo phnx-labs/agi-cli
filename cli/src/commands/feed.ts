@@ -227,8 +227,6 @@ export function remoteFeedHostsToDial(hosts: string[] | undefined, self: string)
 
 export const ENDED_SESSION_ASK_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
-// A headless or team run often declares a block and exits, and that ask stays real for days.
-// Months later nobody is waiting on the answer, so the block only buries the live asks.
 function endedSessionAskExpired(block: OpenBlock, liveIds: string[], nowMs: number): boolean {
   if (liveIds.some((id) => id.startsWith(block.sessionId) || block.sessionId.startsWith(id))) return false;
   const openedMs = Date.parse(block.ts);
