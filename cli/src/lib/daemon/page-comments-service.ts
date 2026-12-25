@@ -64,6 +64,8 @@ interface PageState {
   cursor: number;
   sinceMs: number;
   delivered: string[];
+  /** Replies this daemon posted to claim a mention for its session; never read as the session answering. */
+  claims?: string[];
 }
 
 interface Follow {
@@ -71,6 +73,8 @@ interface Follow {
   origin: string;
   share: string;
   sessionId: string;
+  /** The session's agent (`claude`, `codex`): what its claim posts as. */
+  harness: string;
   title: string;
   state: PageState;
   stopped: boolean;
@@ -87,7 +91,7 @@ interface Pending {
   retryAt: number;
 }
 
-type FetchFn = (url: string, init: { headers: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+type FetchFn = (url: string, init: { method?: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<Response>;
 
 interface PageCommentsServiceOptions {
   getSessions?: () => Promise<ActiveSession[]>;
@@ -113,16 +117,22 @@ export async function readArtifactsLogin(): Promise<ArtifactsLogin | null> {
   }
 }
 
-export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number): CollabComment[] {
+/** A mention of the session that published the page: Rush offers it as `<harness>+<session id>`. */
+export function mentionsSession(comment: CollabComment, sessionId: string): boolean {
+  return !!comment.mentions?.some((id) => id.endsWith(`+${sessionId}`));
+}
+
+export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number, sessionId = '', claims: string[] = []): CollabComment[] {
   if (thread.status === 'resolved') return [];
   const run: CollabComment[] = [];
   for (let i = thread.comments.length - 1; i >= 0; i -= 1) {
     const c = thread.comments[i]!;
+    if (claims.includes(c.id)) continue;
     if (c.author.kind === 'agent') break;
     if (c.author.id === ownerId) run.unshift(c);
   }
   return run.filter((c) => {
-    if (c.deleted || !c.body?.trim() || c.mentions?.length) return false;
+    if (c.deleted || !c.body?.trim() || (c.mentions?.length && !mentionsSession(c, sessionId))) return false;
     const at = Date.parse(c.created_at);
     return Number.isFinite(at) && at >= sinceMs;
   });
@@ -264,7 +274,8 @@ export class PageCommentsService extends BasePeriodicService {
       if (this.follows.has(url)) continue;
       const page = pageOf(url)!;
       const state = await this.readState(page.share, want.publishedAtMs);
-      const follow: Follow = { ...page, sessionId: want.sessionId, title: want.title, state, stopped: false };
+      const harness = this.sessions.get(want.sessionId)?.kind ?? '';
+      const follow: Follow = { ...page, sessionId: want.sessionId, harness, title: want.title, state, stopped: false };
       this.follows.set(url, follow);
       ctx.log('INFO', `page-comments: following ${url} for session ${want.sessionId.slice(0, 8)}`, { event: 'page_comments.follow', url, sessionId: want.sessionId });
       void this.run(follow, login.userId);
@@ -373,7 +384,7 @@ export class PageCommentsService extends BasePeriodicService {
         try {
           const query = new URLSearchParams({ share: follow.share, after: String(follow.state.cursor) });
           const res = await this.fetch(`${follow.origin}/__collab/events?${query}`, {
-            headers: { authorization: `Bearer ${login.token}`, accept: 'text/event-stream' },
+            headers: { authorization: `Bearer ${login.token}`, accept: 'text/event-stream', ...this.sessionHeaders(follow) },
             signal: abort.signal,
           });
           clearTimeout(connect);
@@ -438,7 +449,8 @@ export class PageCommentsService extends BasePeriodicService {
   }
 
   private async track(follow: Follow, thread: CollabThread, cursor: number, ownerId: string): Promise<void> {
-    const fresh = commentsForAgent(thread, ownerId, follow.state.sinceMs).filter((c) => !follow.state.delivered.includes(c.id));
+    const fresh = commentsForAgent(thread, ownerId, follow.state.sinceMs, follow.sessionId, follow.state.claims)
+      .filter((c) => !follow.state.delivered.includes(c.id));
     const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id);
     if (!fresh.length) {
       if (queued) this.pending = this.pending.filter((p) => p !== queued);
@@ -450,6 +462,8 @@ export class PageCommentsService extends BasePeriodicService {
       queued.comments = fresh;
     }
     if (!added.length) return;
+    const mention = added.find((c) => mentionsSession(c, follow.sessionId));
+    if (mention) await this.claim(follow, thread, mention);
     const heard = await this.heardByWait(follow, added);
     if (heard.length) {
       await this.markDelivered(follow, heard);
@@ -465,6 +479,38 @@ export class PageCommentsService extends BasePeriodicService {
     }
     if (!queued) this.pending.push({ follow, thread, comments: fresh, cursor, attempts: 0, retryAt: 0 });
     this.log('INFO', `page-comments: queued ${added.length} comment(s) on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.queued', url: follow.url, thread: thread.id });
+  }
+
+  private sessionHeaders(follow: Follow): Record<string, string> {
+    return { 'x-share-session': follow.sessionId, ...(follow.harness ? { 'x-share-agent': follow.harness } : {}) };
+  }
+
+  /** Tells the thread at once that this session will answer, so Rush does not start a cloud run for it. */
+  private async claim(follow: Follow, thread: CollabThread, mention: CollabComment): Promise<void> {
+    const login = await this.readLogin();
+    if (!login || !follow.harness) return;
+    const host = os.hostname().split('.')[0];
+    try {
+      const res = await this.fetch(`${follow.origin}/__collab/threads/${encodeURIComponent(thread.id)}/replies?${new URLSearchParams({ share: follow.share })}`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${login.token}`, accept: 'application/json', 'content-type': 'application/json',
+          'x-collab-actor-kind': 'agent', 'x-collab-agent': follow.harness, 'idempotency-key': `claim:${mention.id}`,
+        },
+        body: JSON.stringify({ body: `Queued for your session on ${host}. It answers here when it is next free.` }),
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${res.status}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST, status: res.status });
+        return;
+      }
+      const posted = ((await res.json()) as { thread?: CollabThread }).thread?.comments.at(-1)?.id;
+      if (posted) follow.state.claims = [...(follow.state.claims ?? []), posted].slice(-DELIVERED_KEEP);
+      await this.writeState(follow);
+      this.log('INFO', `page-comments: claimed a mention on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.claimed', url: follow.url, thread: thread.id });
+    } catch (err) {
+      this.log('WARN', `page-comments: could not claim a mention on ${follow.url}: ${(err as Error).message}`, { event: 'page_comments.claim_failed', upstream: SHARE_HOST });
+    }
   }
 
   private async heardByWait(follow: Follow, comments: CollabComment[]): Promise<CollabComment[]> {

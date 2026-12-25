@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { PageCommentsService, atPrompt, commentsForAgent, commentPrompt, waitsOnPage, type CollabThread } from './page-comments-service.js';
+import { PageCommentsService, atPrompt, commentsForAgent, commentPrompt, mentionsSession, waitsOnPage, type CollabThread } from './page-comments-service.js';
 import { startShareStandin, type ShareStandin, type StandinComment, type StandinThread } from './testdata/share-worker-standin.js';
 import type { ActiveSession } from '../session/active.js';
 import type { SendResult } from '../channels/registry.js';
@@ -273,6 +273,40 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     expect(service.followedPages()).toEqual([URL_]);
   });
 
+  it('names its session on the events stream, so the page shows it open', async () => {
+    const follow = standin.requests.find((r) => r.path === '/__collab/events')!;
+    expect(follow.headers['x-share-session']).toBe(PUBLISHER);
+    expect(follow.headers['x-share-agent']).toBe('codex');
+  });
+
+  it('claims a mention of its session in the thread at once, then types it at the next prompt', async () => {
+    const asked = comment('c1', 'owner', '@Codex rerun with jitter', { mentions: [`codex+${PUBLISHER}`] });
+    standin.emit(SHARE, thread('t1', [asked]));
+    await until(() => standin.requests.some((r) => r.method === 'POST'));
+    const claim = standin.requests.find((r) => r.method === 'POST')!;
+    expect(claim.path).toBe('/__collab/threads/t1/replies');
+    expect(claim.headers).toMatchObject({ 'x-collab-actor-kind': 'agent', 'x-collab-agent': 'codex', 'idempotency-key': 'claim:c1' });
+    expect((claim.body as { body: string }).body).toMatch(/^Queued for your session on /);
+    // Busy: nothing typed yet, and the claim (an agent reply) does not read as the session answering.
+    await settle();
+    await tick();
+    expect(sent).toEqual([]);
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['@Codex rerun with jitter']);
+    expect(standin.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+  });
+
+  it('neither claims nor types a mention of someone else', async () => {
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', '@Rush look', { mentions: ['rush'] })]));
+    standin.emit(SHARE, thread('t2', [comment('c2', 'owner', '@other', { mentions: [`claude+${MENTIONER}`] })]));
+    await settle();
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent).toEqual([]);
+    expect(standin.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
   it('follows nothing when the page was published by a session that is not live here', async () => {
     standin.pages[0]!.session = '33333333-3333-4333-8333-333333333333';
     await service.stop();
@@ -297,6 +331,15 @@ describe('commentsForAgent', () => {
     expect(ids([owner('a', { mentions: ['user-2'] })])).toEqual([]);
     expect(ids([owner('a', { author: { id: 'other', name: 'X', kind: 'human' } })])).toEqual([]);
     expect(ids([owner('a', { deleted: true })])).toEqual([]);
+  });
+
+  it('takes a mention of its own session, and reads past its own claim to it', () => {
+    const asked = owner('a', { mentions: [`claude+${PUBLISHER}`] });
+    const claim = { ...owner('q'), author: { id: OWNER, name: 'M', kind: 'agent' as const } };
+    expect(mentionsSession(asked, PUBLISHER)).toBe(true);
+    expect(mentionsSession(asked, MENTIONER)).toBe(false);
+    expect(commentsForAgent({ id: 't', comments: [asked, claim] }, OWNER, since, PUBLISHER, ['q']).map((c) => c.id)).toEqual(['a']);
+    expect(commentsForAgent({ id: 't', comments: [asked, claim] }, OWNER, since, PUBLISHER).map((c) => c.id)).toEqual([]);
   });
 });
 

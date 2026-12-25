@@ -29,6 +29,8 @@ export interface ShareStandin {
   pages: StandinPage[];
   emit(share: string, thread: StandinThread): void;
   streams(): number;
+  /** Every request's method, path and headers, in order. */
+  requests: Array<{ method: string; path: string; headers: http.IncomingHttpHeaders; body?: unknown }>;
   close(): Promise<void>;
 }
 
@@ -37,9 +39,39 @@ export async function startShareStandin(opts: { user: string; token: string }): 
   const events: Array<{ seq: number; share: string; thread: StandinThread }> = [];
   const open = new Map<http.ServerResponse, string>();
   const pages: StandinPage[] = [];
+  const requests: ShareStandin['requests'] = [];
+  const threads = new Map<string, StandinThread>();
+  const publish = (share: string, thread: StandinThread) => {
+    seq += 1;
+    const snapshot = JSON.parse(JSON.stringify({ ...thread, cursor: seq })) as StandinThread;
+    threads.set(thread.id, snapshot);
+    events.push({ seq, share, thread: snapshot });
+    for (const [res, s] of open) if (s === share) res.write(frame(seq, snapshot));
+    return snapshot;
+  };
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://standin');
+    const reply = /^\/__collab\/threads\/([^/]+)\/replies$/.exec(url.pathname);
+    if (req.method === 'POST' && reply) {
+      let raw = '';
+      req.on('data', (chunk) => { raw += chunk; });
+      req.on('end', () => {
+        const body = JSON.parse(raw || '{}') as { body?: string };
+        requests.push({ method: 'POST', path: url.pathname, headers: req.headers, body });
+        const thread = threads.get(decodeURIComponent(reply[1]!));
+        if (req.headers.authorization !== `Bearer ${opts.token}` || !thread) {
+          res.writeHead(thread ? 403 : 404, { 'content-type': 'application/json' }).end('{"error":"refused"}');
+          return;
+        }
+        const kind = req.headers['x-collab-actor-kind'] === 'agent' ? 'agent' as const : 'human' as const;
+        const posted = publish(url.searchParams.get('share') ?? '', { ...thread, comments: [...thread.comments,
+          { id: `r${seq + 1}`, body: body.body ?? '', author: { id: 'owner-0001', name: 'Muqsit', kind }, created_at: new Date().toISOString() }] });
+        res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ thread: posted }));
+      });
+      return;
+    }
+    requests.push({ method: req.method ?? 'GET', path: url.pathname, headers: req.headers });
     if (req.headers.authorization !== `Bearer ${opts.token}`) {
       res.writeHead(403, { 'content-type': 'application/json' }).end('{"error":"forbidden"}');
       return;
@@ -73,11 +105,9 @@ export async function startShareStandin(opts: { user: string; token: string }): 
   return {
     origin: `http://127.0.0.1:${port}`,
     pages,
+    requests,
     emit(share, thread) {
-      seq += 1;
-      const snapshot = JSON.parse(JSON.stringify({ ...thread, cursor: seq })) as StandinThread;
-      events.push({ seq, share, thread: snapshot });
-      for (const [res, s] of open) if (s === share) res.write(frame(seq, snapshot));
+      publish(share, thread);
     },
     streams: () => open.size,
     async close() {
