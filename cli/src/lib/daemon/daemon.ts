@@ -80,6 +80,8 @@ function getPidPath(): string {
   return path.join(ensureDaemonDir(), PID_FILE);
 }
 
+const UNWRITTEN_LOCK_STALE_MS = 2_000;
+
 function getLockPath(): string {
   return path.join(ensureDaemonDir(), LOCK_FILE);
 }
@@ -89,7 +91,12 @@ function acquireStartLock(): (() => void) | null {
   const lockPath = getLockPath();
   try {
     const fd = fs.openSync(lockPath, fs.constants.O_CREAT | fs.constants.O_EXCL | fs.constants.O_WRONLY);
-    fs.writeSync(fd, String(process.pid));
+    try {
+      fs.writeSync(fd, String(process.pid));
+    } catch (writeErr) {
+      try { fs.closeSync(fd); fs.unlinkSync(lockPath); } catch {  }
+      throw writeErr;
+    }
     fs.closeSync(fd);
     return () => {
       try { fs.unlinkSync(lockPath); } catch {  }
@@ -106,6 +113,10 @@ function acquireStartLock(): (() => void) | null {
             fs.unlinkSync(lockPath);
             return acquireStartLock();
           }
+        }
+        if (Date.now() - fs.statSync(lockPath).mtimeMs > UNWRITTEN_LOCK_STALE_MS) {
+          fs.unlinkSync(lockPath);
+          return acquireStartLock();
         }
       } catch {  }
       return null;

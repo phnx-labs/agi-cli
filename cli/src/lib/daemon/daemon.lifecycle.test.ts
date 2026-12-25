@@ -100,6 +100,19 @@ describe('startDetached (integration: daemon stays alive)', () => {
       verify: (home) => expect(fs.readFileSync(ledgerPath(home), 'utf-8')).toBe(ledger),
     });
   }, 30_000);
+
+  it('starts on a home left with an empty daemon.lock by a pid write that failed on a full disk', async () => {
+    await expectDetachedDaemonStaysUp({
+      seed: (home) => {
+        const daemonDir = path.join(home, '.agents', '.cache', 'helpers', 'daemon');
+        fs.mkdirSync(daemonDir, { recursive: true });
+        const lockPath = path.join(daemonDir, 'daemon.lock');
+        fs.writeFileSync(lockPath, '');
+        const crashedAt = new Date('2026-10-14T07:55:00Z');
+        fs.utimesSync(lockPath, crashedAt, crashedAt);
+      },
+    });
+  }, 30_000);
 });
 
 describe('startDaemon (RUSH-2417: the start lock is released before the child-pid wait)', () => {
