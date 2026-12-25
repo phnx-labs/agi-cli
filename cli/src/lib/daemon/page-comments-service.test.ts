@@ -280,7 +280,7 @@ describe('PageCommentsService against a share Worker stand-in', () => {
   });
 
   it('claims a mention of its session in the thread at once, then types it at the next prompt', async () => {
-    const asked = comment('c1', 'owner', '@Codex rerun with jitter', { mentions: [`codex+${PUBLISHER}`] });
+    const asked = comment('c1', 'owner', '@Codex rerun with jitter', { mentions: [`codex+${PUBLISHER}`], created_at: new Date(clock).toISOString() });
     standin.emit(SHARE, thread('t1', [asked]));
     await until(() => standin.requests.some((r) => r.method === 'POST'));
     const claim = standin.requests.find((r) => r.method === 'POST')!;
@@ -294,6 +294,44 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     await tick();
     expect(sent.map((s) => said(s.text))).toEqual(['@Codex rerun with jitter']);
     expect(standin.requests.filter((r) => r.method === 'POST')).toHaveLength(1);
+  });
+
+  it('claims each mention, and never twice: one already claimed before a restart is typed without a second claim', async () => {
+    const at = new Date(clock).toISOString();
+    const first = comment('c1', 'owner', '@Codex one', { mentions: [`codex+${PUBLISHER}`], created_at: at });
+    const claimed = comment('q1', 'agent', 'Queued for your session on box. It answers here when it is next free.', { created_at: at });
+    const second = comment('c2', 'owner', '@Codex two', { mentions: [`codex+${PUBLISHER}`], created_at: at });
+    standin.emit(SHARE, thread('t1', [first, claimed, second]));
+    await until(() => standin.requests.some((r) => r.method === 'POST'));
+    await settle();
+    expect(standin.requests.filter((r) => r.method === 'POST').map((r) => r.headers['idempotency-key'])).toEqual(['claim:c2']);
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain('@Codex one');
+    expect(sent[0]!.text).toContain('@Codex two');
+  });
+
+  it('leaves a mention to Rush when it is too old to claim in time, or the claim is refused', async () => {
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', '@Codex old', { mentions: [`codex+${PUBLISHER}`], created_at: new Date(clock - 60_000).toISOString() })]));
+    standin.refuseReplies = true;
+    standin.emit(SHARE, thread('t2', [comment('c2', 'owner', '@Codex refused', { mentions: [`codex+${PUBLISHER}`], created_at: new Date(clock).toISOString() })]));
+    await until(() => standin.requests.some((r) => r.method === 'POST'));
+    await settle();
+    expect(standin.requests.filter((r) => r.method === 'POST').map((r) => r.headers['idempotency-key'])).toEqual(['claim:c2']);
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent).toEqual([]);
+  });
+
+  it('types a mention whose claim got no answer, since the claim may have landed', async () => {
+    standin.dropReplies = true;
+    standin.emit(SHARE, thread('t1', [comment('c1', 'owner', '@Codex lost', { mentions: [`codex+${PUBLISHER}`], created_at: new Date(clock).toISOString() })]));
+    await until(() => standin.requests.some((r) => r.method === 'POST'));
+    await settle();
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent.map((s) => said(s.text))).toEqual(['@Codex lost']);
   });
 
   it('neither claims nor types a mention of someone else', async () => {
@@ -337,8 +375,8 @@ describe('commentsForAgent', () => {
     const claim = { ...owner('q'), author: { id: OWNER, name: 'M', kind: 'agent' as const } };
     expect(mentionsSession(asked, PUBLISHER)).toBe(true);
     expect(mentionsSession(asked, MENTIONER)).toBe(false);
-    expect(commentsForAgent({ id: 't', comments: [asked, claim] }, OWNER, since, PUBLISHER, ['q']).map((c) => c.id)).toEqual(['a']);
-    expect(commentsForAgent({ id: 't', comments: [asked, claim] }, OWNER, since, PUBLISHER).map((c) => c.id)).toEqual([]);
+    expect(commentsForAgent({ id: 't', comments: [asked, { ...claim, body: 'Queued for your session on box. It answers here when it is next free.' }] }, OWNER, since, PUBLISHER).map((c) => c.id)).toEqual(['a']);
+    expect(commentsForAgent({ id: 't', comments: [asked, { ...claim, body: 'Here is the answer' }] }, OWNER, since, PUBLISHER).map((c) => c.id)).toEqual([]);
   });
 });
 
