@@ -456,7 +456,7 @@ touches the endpoint.
   or whose claim is refused, is left to Rush and not typed; a claim with no answer (a timeout or a
   5xx) is typed, since it may have landed. The claim is told apart from an answer by its text. The
   events stream sends `x-share-session` and `x-share-agent`, so the page shows the session as open
-  ("On <host>, now"). A comment by anyone else, a comment that mentions someone else (an
+  ("On <host>" with a green dot). A comment by anyone else, a comment that mentions someone else (an
   `@Rush` mention starts a Rush Cloud run instead), a comment the agent answered while busy,
   a resolved thread, and a comment made after the session started its own
   `artifacts comments <page> --wait` (a wait on a file counts when the session follows one
