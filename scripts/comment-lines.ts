@@ -42,6 +42,7 @@ type SlashMode = 'code' | 'double' | 'jsx-tag' | 'jsx-text' | 'regex' | 'single'
 const DIRECTIVE = /(?:@ts-|biome-ignore|cspell:|deno-lint-ignore|eslint-|istanbul ignore|noqa|prettier-ignore|shellcheck|type:\s*ignore|vite-ignore|webpackIgnore)/i;
 const CODE_EXTENSIONS = new Map<string, string>([
   ['.bash', 'shell'],
+  ['.blood', 'javascript'],
   ['.cjs', 'javascript'],
   ['.css', 'css'],
   ['.fish', 'shell'],

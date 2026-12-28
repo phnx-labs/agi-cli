@@ -1,0 +1,11 @@
+name: atlas
+aliases: [old-atlas]
+description: "Maps é and more"
+root: &root /srv/atlas
+repo: example/atlas
+goals:
+  - objective: Ship it
+    measure: users >= 10
+  - measure: dropped, it has no objective
+docs: [README.md, 7]
+dispatch: { enabled: yes, maxAgents: 0x10, host: alder }

@@ -1,0 +1,253 @@
+namespace view
+
+pub fn json(only: Option<str>)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let w = accounts.World.load()?
+    let versions: Vec<std.json.Value> = []
+    for h in w.harnesses.clone() { versions.push(installations(mut w, h, shown(only, h.id))?) }
+    let named: Vec<std.json.Value> = if only is .None { models.profiles()? } else { [] }
+    let native = accounts.native(mut w)?
+    let note = ""
+    let providers = accounts.providers() catch {
+        secrets.Unavailable { code, refusal } => {
+            if refusal.len() > 0 { fail store.Fatal { message: refusal } }
+            note = "secrets unavailable ($code) — provider accounts not shown; native logins and the rest are current."
+            []
+        },
+        store.Fatal { message } => fail store.Fatal { message: message },
+    }
+    let out: Vec<std.json.Value> = []
+    for i in 0..w.harnesses.len() {
+        let h = w.harnesses[i].clone()
+        if !shown(only, h.id) { continue }
+        let row = js.Object.new()
+        row.set("agent", js.text(h.id))
+        row.set("versions", versions[i])
+        let rows: Vec<std.json.Value> = []
+        for a in native { if a.0 == h.id { rows.push(a.1.clone()) } }
+        for p in providers { if p.serves.contains(h.id) { rows.push(p.json(w.meta, h.id)) } }
+        row.set("accounts", js.list(rows))
+        if readiness(mut w, h)? is .Some(ready) { row.set("runReady", ready) }
+        let mine: Vec<std.json.Value> = []
+        for p in named { if (js.get_text(p, "agent") ?? "") == h.id { mine.push(p.clone()) } }
+        row.set("harnesses", js.list(mine))
+        out.push(row.finish())
+    }
+    if note.len() > 0 { std.sys.Stdio.eprintln(term.Paint.detect().yellow(note)) }
+    std.sys.Stdio.write_out("${js.stringify_pretty(if only is .Some(_) { out[0].clone() } else { js.list(out) })}\n")?
+}
+
+priv fn shown(only: Option<str>, id: str) -> bool { if only is .Some(want) { want == id } else { true } }
+
+priv fn installations(mut w: accounts.World, h: harness.Harness, wanted: bool) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let rows: Vec<(str, bool, std.json.Value)> = []
+    let labels = w.versions(h.id)
+    if !wanted || labels.len() == 0 { return js.list([]) }
+    let live: Option<str> = if h.shares_binary() { installs.live(h) } else { .None }
+    let logins: Vec<identity.Account> = []
+    for label in labels { logins.push(identity.read(mut w.look, h, installs.home(h.id, label))?) }
+    for i in 0..labels.len() {
+        let label = labels[i].clone()
+        let home = installs.home(h.id, label)
+        let a = logins[i].clone()
+        let seen = w.usage_of(a)
+        if a.lookup_key() is .Some(key) {
+            let latest = a.clone()
+            let found = false
+            for other in logins {
+                if other.lookup_key() != .Some(key.clone()) { continue }
+                if !found || (other.last_active ?? -1) > (latest.last_active ?? -1) { latest = other.clone() }
+                found = true
+            }
+            let plan: Option<str> = if seen.snapshot is .Some(s) { s.plan } else { .None }
+            a.plan = if plan is .Some(_) { plan } else { latest.plan }
+            a.status = usage.status(seen.snapshot, w.now)
+            a.credits = latest.credits
+        }
+        let is_default = installs.default_of(w.meta, "agents", h.id) == .Some(label.clone())
+        let health = w.health(h.id, label)
+        let record = installs.record(h.id, label)?
+        if record.is_null() { fail store.Fatal { message: "not ported: recording ${h.id}@$label" } }
+        let out = js.Object.new()
+        for key in ["id", "createdAt", "updatedAt"] { if js.get(record, key) is .Some(v) { out.set(key, v) } }
+        out.set("version", js.text(label))
+        out.set("releaseVersion", js.text(live ?? installs.release(h.id, label)?))
+        out.set("isDefault", js.bool(is_default))
+        out.set("isolated", js.bool(installs.isolated(h.id, label)))
+        out.set("isIsolatedDefault", js.bool(installs.default_of(w.meta, "isolatedAgents", h.id) == .Some(label.clone())))
+        out.set("signedIn", js.bool(a.signed_in))
+        out.set("launchable", js.bool(identity.launchable(mut w.look, h, home, a)?))
+        out.set("authVerdict", js.member(health, "verdict"))
+        out.set("authCheckedAt", js.member(health, "checkedAt"))
+        out.set("email", js.text_or_null(a.email))
+        out.set("accountId", js.text_or_null(a.id))
+        out.set("organizationType", a.org_type)
+        out.set("organizationName", a.org_name)
+        out.set("plan", js.text_or_null(a.plan))
+        out.set("usageStatus", js.text_or_null(a.status))
+        out.set("usageCapturedAt", js.iso_or_null(if seen.snapshot is .Some(s) { s.captured } else { .None }))
+        let credits: std.json.Value = .Null
+        if a.credits is .Some(c) {
+            let grant = js.Object.new()
+            grant.set("amount", js.number(c.0))
+            grant.set("currency", js.text(c.1))
+            credits = grant.finish()
+        }
+        out.set("overageCredits", credits)
+        out.set("usageError", if seen.missing { js.text(usage.NOT_COLLECTED) } else { .Null })
+        let windows: Vec<std.json.Value> = []
+        if seen.snapshot is .Some(s) { for one in s.windows {
+            let row = js.Object.new()
+            for key in ["key", "label", "usedPercent", "resetsAt"] { if js.get(one.json, key) is .Some(v) { row.set(key, v) } }
+            windows.push(row.finish())
+        } }
+        out.set("windows", js.list(windows))
+        if seen.snapshot is .Some(s) { if s.unavailable is .Some(u) {
+            let why = js.Object.new()
+            why.set("reason", js.text(u.reason))
+            if u.resets is .Some(t) { why.set("resetsAt", js.text(js.iso(t))) }
+            out.set("unavailable", why.finish())
+        } }
+        out.set("lastActive", js.iso_or_null(a.last_active))
+        out.set("path", js.text(installs.dir(h.id, label)))
+        out.set("configuredModel", models.configured(w.meta, h, label, home, w.now)?)
+        rows.push((label, is_default, out.finish()))
+    }
+    rows.sort_by { (a: (str, bool, std.json.Value), b: (str, bool, std.json.Value)) -> std.Ordering =>
+        if a.1 != b.1 { if a.1 { .Less } else { .Greater } } else { compare_labels(b.0, a.0) }
+    }
+    let out: Vec<std.json.Value> = []
+    for r in rows { out.push(r.2.clone()) }
+    js.list(out)
+}
+
+priv fn compare_labels(a: str, b: str) -> std.Ordering {
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..std.num.min(3, std.num.min(x.len(), y.len())) {
+        let p = std.num.parse_u64(x[i]) ?? continue
+        let q = std.num.parse_u64(y[i]) ?? continue
+        if p != q { return p.cmp(q) }
+    }
+    .Equal
+}
+
+priv fn readiness(mut w: accounts.World, h: harness.Harness) -> Option<std.json.Value>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let rows: Vec<std.json.Value> = []
+    let taken: Set<str> = Set.new()
+    let labels = w.versions(h.id)
+    let first = installs.managed(h, w.meta) ?? if labels.len() > 0 { labels[0].clone() } else { "" }
+    let first_ready: Option<str> = .None
+    let reasons: Vec<str> = []
+    if first.len() > 0 {
+        for account in accounts.saved(w.meta) {
+            if (js.get_text(account, "agent") ?? "") != h.id { continue }
+            let id = js.get_text(account, "id") ?? ""
+            let slot = accounts.slot_of(w.meta, id)
+            let home = js.get_text(slot, "slotDir") ?? ""
+            let label = first.clone()
+            if home.len() == 0 || !installs.exists(home) {
+                slot = .Null
+                let Option.Some(found) = home_for(mut w, h, account)? else { continue }
+                label = found
+                home = installs.home(h.id, label)
+            }
+            let health = w.health(h.id, if slot.is_null() { label } else { "slot:$id" })
+            if w.now.to_f64() - (js.get_number(health, "checkedAt") ?? 0.0) > 1200000.0 { health = .Null }
+            let verdict = js.get_text(health, "verdict") ?? js.get_text(slot, "verdict") ?? ""
+            let checked = if health.is_null() { js.date(js.member(slot, "checkedAt")) } else { js.date(js.member(health, "checkedAt")) }
+            let a = identity.read(mut w.look, h, home)?
+            let ok = identity.launchable(mut w.look, h, home, a)? && (slot.is_null() || verdict == "live" || verdict == "unverified")
+            let reason = why_not(w, h, a, ok, verdict, checked, "account:$id", label, home)?
+            let name = js.get_text(account, "name") ?? ""
+            if name.len() == 0 && identity.launchable(mut w.look, h, home, a)? { name = a.label() }
+            add(mut rows, mut reasons, mut first_ready, if name.len() > 0 { name } else { label }, reason)
+            let _ = taken.insert(proc.resolve(home) ?? home)
+        }
+    }
+    for label in labels {
+        let home = installs.home(h.id, label)
+        let real = proc.resolve(home) ?? home
+        if taken.contains(real) { continue }
+        let a = identity.read(mut w.look, h, home)?
+        let ok = (h.isolated || adopted(h, home)) && identity.launchable(mut w.look, h, home, a)?
+        let health = w.health(h.id, label)
+        let checked = js.date(js.member(health, "checkedAt"))
+        let reason = why_not(w, h, a, ok, js.get_text(health, "verdict") ?? "", checked, "context:$real", label, home)?
+        let name = if ok { a.label() } else { "" }
+        add(mut rows, mut reasons, mut first_ready, if name.len() > 0 { name } else { label }, reason)
+    }
+    if rows.len() == 0 { return .None }
+    let out = js.Object.new()
+    out.set("ready", js.bool(first_ready is .Some(_)))
+    let summary = if first_ready is .Some(name) { "ready ($name)" } else if reasons.len() == 1 { "all ${reasons[0]}" } else { std.text.join(reasons, ", ") }
+    out.set("reason", js.text(summary))
+    out.set("accounts", js.list(rows))
+    .Some(out.finish())
+}
+
+priv fn add(mut rows: Vec<std.json.Value>, mut reasons: Vec<str>, mut first_ready: Option<str>, name: str, reason: str) {
+    let row = js.Object.new()
+    row.set("name", js.text(name))
+    row.set("ready", js.bool(reason == "ready"))
+    row.set("reason", js.text(reason))
+    rows.push(row.finish())
+    if reason == "ready" { if first_ready is .None { first_ready = .Some(name.clone()) } }
+    else if !reasons.contains(reason) { reasons.push(reason.clone()) }
+}
+
+priv fn home_for(mut w: accounts.World, h: harness.Harness, account: std.json.Value) -> Option<str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let tied = accounts.home_of(w.meta, js.get_text(account, "id") ?? "")
+    if tied is .Some(label) { if label.len() > 0 && installs.exists(installs.home(h.id, label)) { return .Some(label) } }
+    let wanted: Vec<str> = []
+    for key in ["identityKey", "identityLabel"] { if js.get_trimmed(account, key) is .Some(v) { wanted.push(std.text.lower(v)) } }
+    let name = js.get_text(account, "name") ?? ""
+    if wanted.len() == 0 && name.contains("@") { wanted.push(std.text.lower(name.trim().clone())) }
+    for label in w.versions(h.id) {
+        let home = installs.home(h.id, label)
+        if !installs.exists(home) { continue }
+        let a = identity.read(mut w.look, h, home)?
+        if !identity.launchable(mut w.look, h, home, a)? { continue }
+        if wanted.contains(std.text.lower(a.key.clone() ?? "")) || wanted.contains(std.text.lower(a.email.clone() ?? "")) { return .Some(label.clone()) }
+    }
+    .None
+}
+
+priv fn adopted(h: harness.Harness, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    if (try std.sys.Fs.read_link("${installs.real_home()}/${h.config}")) is .Ok(target) { target == "$home/${h.config}" } else { false }
+}
+
+priv fn why_not(w: accounts.World, h: harness.Harness, a: identity.Account, signed_in: bool, verdict: str, checked: Option<i64>, key: str, label: str, home: str) -> str
+    needs { std.sys.Fs, std.sys.Env }
+    fails { store.Fatal }
+{
+    if !signed_in { return "signed_out" }
+    let recent = if checked is .Some(at) { w.now - at <= 1200000 } else { true }
+    if recent && verdict == "revoked" { return "revoked" }
+    if h.id == "claude" && usage.has_refusals(w.usage, key) {
+        let model = js.get_text(models.configured(w.meta, h, label, home, w.now)?, "model") ?? ""
+        if js.one_of(model, ["cheap", "default", "best", "ultra"]) {
+            fail store.Fatal { message: "not ported: the model tier '$model' of claude@$label" }
+        }
+        if model.len() > 0 && usage.model_refused(w.usage, key, model, w.now) { return "model_limited" }
+    }
+    let seen = w.usage_of(a)
+    let state = a.status.clone() ?? ""
+    if usage.status(seen.snapshot, w.now) is .Some(measured) {
+        if measured != "rate_limited" { return "ready" }
+        let windows = if seen.snapshot is .Some(s) { s.windows.len() } else { 0 }
+        return if windows == 0 && state == "out_of_credits" { state } else { "rate_limited" }
+    }
+    if state == "out_of_credits" || state == "rate_limited" { state } else { "ready" }
+}

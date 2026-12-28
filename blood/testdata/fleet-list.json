@@ -1,0 +1,44 @@
+{
+  "stats": {
+    "alder": {
+      "host": "alder",
+      "reachable": true,
+      "loadAvg1": 3.25,
+      "ncpu": 12,
+      "loadPercent": 27.083333333333332,
+      "memPercent": 81.5,
+      "memTotalBytes": 68719476736,
+      "memFreeBytes": 12713103196,
+      "diskTotalBytes": 994662584320,
+      "diskFreeBytes": 18253611008,
+      "diskUsedPercent": 98.2,
+      "fetchedAt": 1767225600000,
+      "specsFetchedAt": 1767225600000
+    },
+    "birch": {
+      "host": "birch",
+      "reachable": true,
+      "loadAvg1": 0,
+      "ncpu": 64,
+      "loadPercent": 0,
+      "memPercent": 39.5,
+      "memTotalBytes": 269777633280,
+      "memFreeBytes": 163208757248,
+      "diskTotalBytes": 2199023255552,
+      "diskFreeBytes": 1374389534720,
+      "diskUsedPercent": 37.5,
+      "fetchedAt": 1767225600000
+    },
+    "cedar": {
+      "host": "cedar",
+      "reachable": true,
+      "ncpu": 8,
+      "loadPercent": 74.5,
+      "memTotalBytes": 34359738368,
+      "memFreeBytes": 10000000000,
+      "fetchedAt": 1767225600000
+    }
+  },
+  "oldestFetchedAt": 1767225600000,
+  "servedFromCache": true
+}

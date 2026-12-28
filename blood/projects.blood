@@ -1,0 +1,205 @@
+namespace projects
+
+priv struct Def { name: str, aliases: Vec<str>, json: std.json.Value }
+
+pub fn is_safe_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > 64 { return false }
+    let bytes: [u8] = name
+    if !std.text.is_ascii_alnum(bytes[0]) { return false }
+    for b in bytes {
+        if !(std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-') { return false }
+    }
+    true
+}
+
+priv fn bad(message: str) -> store.Fatal { store.Fatal { message: message.clone() } }
+
+priv fn validate(raw: std.json.Value, source: str) -> Def fails { store.Fatal } {
+    if !raw.is_object() { fail bad("Project $source is not a YAML mapping") }
+    if js.get_present(raw, "name") is .Some(given) {
+        let text = given.as_str() ?? ""
+        if !given.is_str() || !is_safe_name(text) {
+            fail bad("Project $source: \"name\" must be a valid slug (got ${given.encode()})")
+        }
+        if text != source {
+            fail bad("Project $source: \"name\" (${given.encode()}) must match the filename — the filename is the stable id")
+        }
+    }
+    let out = js.Object.new()
+    out.set("name", js.text(source))
+    let aliases = read_aliases(raw, source)?
+    if aliases.len() > 0 { out.set("aliases", js.list(aliases.map { a => js.text(a) })) }
+    copy_text(raw, mut out, ["description", "root", "defaultPath", "repo"])
+    copy_list(raw, mut out, "repos", ["slug"], ["subpath", "path"])
+    copy_list(raw, mut out, "contexts", ["path", "purpose"], [])
+    copy_list(raw, mut out, "goals", ["objective"], ["measure"])
+    copy_list(raw, mut out, "integrations", ["kind", "url"], ["label"])
+    if js.get(raw, "linear") is .Some(linear) {
+        if linear.is_object() {
+            let l = js.Object.new()
+            copy_text(linear, mut l, ["projectId", "url", "name"])
+            out.set("linear", l.finish())
+        }
+    }
+    if js.get(raw, "docs") is .Some(.List { items }) {
+        let docs: Vec<std.json.Value> = []
+        for i in 0..items.len() { if items.get(i).is_str() { docs.push(items.get(i).clone()) } }
+        out.set("docs", js.list(docs))
+    }
+    if js.get(raw, "dispatch") is .Some(dispatch) {
+        if dispatch.is_object() {
+            let d = js.Object.new()
+            if js.get(dispatch, "enabled") is .Some(v) { if v.is_bool() { d.set("enabled", v) } }
+            if js.get(dispatch, "maxAgents") is .Some(v) { if v.is_number() { d.set("maxAgents", v) } }
+            copy_text(dispatch, mut d, ["provider", "host"])
+            out.set("dispatch", d.finish())
+        }
+    }
+    Def { name: source.clone(), aliases: aliases, json: out.finish() }
+}
+
+priv fn read_aliases(raw: std.json.Value, name: str) -> Vec<str> fails { store.Fatal } {
+    let out: Vec<str> = []
+    let .Some(given) = js.get_present(raw, "aliases") else { return out }
+    let ok = given.is_array()
+    if given is .List { items } {
+        for i in 0..items.len() {
+            let a = items.get(i).as_str() ?? ""
+            if !is_safe_name(a) || std.text.ascii_lower_str(a) == std.text.ascii_lower_str(name) { ok = false }
+            else if !out.contains(a) { out.push(a) }
+        }
+    }
+    if !ok {
+        fail bad("Project $name: \"aliases\" must be a list of former project names, other than the project's own name (got ${given.encode()})")
+    }
+    out
+}
+
+priv fn copy_text(from: std.json.Value, mut to: js.Object, keys: Vec<str>) {
+    for key in keys {
+        if js.get_text(from, key) is .Some(s) { to.set(key, js.text(s)) }
+    }
+}
+
+priv fn copy_list(from: std.json.Value, mut to: js.Object, key: str, required: Vec<str>, optional: Vec<str>) {
+    let .Some(.List { items }) = js.get(from, key) else { return }
+    let kept: Vec<std.json.Value> = []
+    for i in 0..items.len() {
+        let item = items.get(i).clone()
+        let ok = true
+        for field in required { if js.get_text(item, field) is .None { ok = false } }
+        if key == "repos" {
+            if js.get(item, "path") is .Some(p) { if !p.is_str() { ok = false } }
+        }
+        if ok {
+            let entry = js.Object.new()
+            copy_text(item, mut entry, required)
+            copy_text(item, mut entry, optional)
+            kept.push(entry.finish())
+        }
+    }
+    to.set(key, js.list(kept))
+}
+
+priv fn load() -> Vec<Def> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let dir = std.sys.Env.var("AGENTS_PROJECTS_DIR") ?? store.agents_path("projects")
+    let entries = try { std.sys.Fs.list(dir)? } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { return [] } else { fail bad("cannot read $dir: ${kind.message()}") },
+    }
+    let out: Vec<Def> = []
+    for entry in entries {
+        if !entry.name.ends_with(".yaml") { continue }
+        let name = entry.name[0..entry.name.len() - 5].clone()
+        if !is_safe_name(name) { continue }
+        let .Some(text) = store.read_optional("$dir/${entry.name}")? else { continue }
+        let raw = try { store.parse_yaml(text)? } catch { yaml.Error { msg, .. } => fail bad(msg) }
+        out.push(validate(raw, name)?)
+    }
+    out.sort_by { (a: Def, b: Def) -> std.Ordering => js.compare_names(a.name, b.name) }
+    out
+}
+
+priv fn ignored_aliases(defs: Vec<Def>) -> Vec<str> {
+    let out: Vec<str> = []
+    let claimed: Vec<str> = []
+    let owners: Vec<Vec<str>> = []
+    for def in defs {
+        let seen: Vec<str> = []
+        for given in def.aliases {
+            let alias = std.text.ascii_lower_str(given)
+            if seen.contains(alias) { continue }
+            seen.push(alias.clone())
+            let live = false
+            for other in defs {
+                if std.text.ascii_lower_str(other.name) != alias { continue }
+                live = true
+                let back = other.aliases.any { a => std.text.ascii_lower_str(a) == std.text.ascii_lower_str(def.name) }
+                out.push(if back {
+                    "project aliases \"${def.name}\" -> \"${other.name}\" -> \"${def.name}\" form a cycle; ignoring \"$alias\" on \"${def.name}\""
+                } else {
+                    "project alias \"$alias\" on \"${def.name}\" is the name of the live project \"${other.name}\"; ignoring it"
+                })
+            }
+            if live { continue }
+            let at: u64 = 0
+            while at < claimed.len() && claimed[at] != alias { at += 1 }
+            if at == claimed.len() {
+                claimed.push(alias)
+                owners.push([])
+            }
+            owners[at].push("\"${def.name}\"")
+        }
+    }
+    for i in 0..claimed.len() {
+        if owners[i].len() > 1 {
+            out.push("project alias \"${claimed[i]}\" is claimed by ${std.text.join(owners[i], " and ")}; ignoring it until one definition drops it")
+        }
+    }
+    out
+}
+
+pub fn list(json: bool) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { store.Fatal, std.sys.IoError } {
+    let defs = load()?
+    let warned: Vec<str> = []
+    for line in ignored_aliases(defs) {
+        if warned.contains(line) { continue }
+        std.sys.Stdio.eprintln("agents: warning: $line")
+        warned.push(line.clone())
+    }
+    if json {
+        let all = js.list(defs.map { d => d.json.clone() })
+        std.sys.Stdio.write_out("${js.stringify_pretty(all)}\n")?
+        return
+    }
+    let paint = term.Paint.detect()
+    if defs.len() == 0 {
+        std.sys.Stdio.write_out("${paint.gray("No projects defined. Add one: agents projects add <name>")}\n")?
+        return
+    }
+    let rows: Vec<(str, str, str)> = defs.map { d => row(d) }
+    let name_w: u64 = 0
+    let path_w: u64 = 0
+    let repo_w: u64 = 0
+    for r in rows {
+        name_w = std.num.max(name_w, term.js_len(r.0))
+        path_w = std.num.max(path_w, term.js_len(r.1))
+        repo_w = std.num.max(repo_w, term.js_len(r.2))
+    }
+    repo_w = std.num.min(repo_w, 64)
+    let out = ""
+    for r in rows {
+        out.push("  ${paint.bold(term.pad_end(r.0, name_w))} ${paint.dim(term.pad_end(r.1, path_w))} ${paint.cyan(term.pad_end(r.2, repo_w))}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn row(d: Def) -> (str, str, str) {
+    let path = js.get_text(d.json, "root") ?? js.get_text(d.json, "defaultPath") ?? ""
+    let repo = js.get_text(d.json, "repo") ?? ""
+    if js.get(d.json, "repo") is .None {
+        if js.get(d.json, "repos") is .Some(.List { items }) {
+            if items.len() > 0 { repo = js.get_text(items.get(0), "slug") ?? "" }
+        }
+    }
+    (d.name.clone(), term.js_truncate(path, 48), repo)
+}

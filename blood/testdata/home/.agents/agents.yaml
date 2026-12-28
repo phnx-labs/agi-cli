@@ -1,0 +1,7 @@
+config:
+  interactiveHost: alder
+fleet:
+  defaults:
+    config: { maxAgents: 4 }
+  ignored:
+    - { name: phone, ignoredAt: "2026-01-01T00:00:00.000Z", ignoredOn: alder }

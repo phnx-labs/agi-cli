@@ -1,0 +1,40 @@
+namespace handover
+
+@target(os: "linux", os: "macos")
+pub extern service Exec {
+    fn execv(path: std.ffi.CStr, @ptr argv: [u64]) -> i32 = "execv";
+}
+
+priv fn root() -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let Result.Ok(path) = try std.sys.Process.self_path() else { return .None }
+    let parts = (proc.resolve(path) ?? path).split("/")
+    if parts.len() < 4 { return .None }
+    .Some(std.text.join(parts[0..parts.len() - 3].to_vec(), "/"))
+}
+
+pub fn version() -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let Option.Some(dir) = root() else { return .None }
+    let Option.Some(text) = store.read_optional("$dir/package.json") ?? .None else { return .None }
+    let Option.Some(manifest) = js.parse(text) else { return .None }
+    js.get_text(manifest, "version")
+}
+
+pub fn typescript(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio, Exec } {
+    let entry = "${root() ?? ""}/dist/index.js"
+    if !installs.exists(entry) {
+        std.sys.Stdio.eprintln("agents: the rest of the CLI is missing at $entry. Reinstall: npm install -g @phnx-labs/agents-cli")
+        return 1
+    }
+    let words: Vec<str> = ["env", "node", "--no-warnings=ExperimentalWarning", entry]
+    for a in args { words.push(a.clone()) }
+    provide { Arena } {
+        try {
+            let argv: Vec<u64> = []
+            for word in words { argv.push(std.ffi.CStr.from_str(word)?.as_ptr()) }
+            argv.push(0)
+            let _ = Exec.execv(c"/usr/bin/env", argv)
+        } catch { std.Malformed { .. } => std.sys.Stdio.eprintln("agents: an argument holds a NUL byte") }
+    }
+    std.sys.Stdio.eprintln("agents: could not start node")
+    127
+}

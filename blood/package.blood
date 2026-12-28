@@ -1,0 +1,6 @@
+Package {
+    name: "agents"
+    entry: "agents.main"
+    ffi: Ffi { symbols: ["execv"] }
+    deps: [Dep { name: "yaml", source: .Blood, caps: [] }]
+}

@@ -286,6 +286,14 @@ describe('selectImpact policy', () => {
     expect(plan.budget_sec).toBeGreaterThan(IMPACT_BUDGET_SEC);
   });
 
+  test('a Blood change runs the Blood check and no CLI install', () => {
+    const plan = selectImpact({ files: ['blood/view.blood'], repoRoot: REPO });
+    expect(plan.unmapped).toEqual([]);
+    expect(plan.checks).toEqual(['blood']);
+    expect(commandsForPlan(plan, REPO)).toEqual([{ cwd: REPO, cmd: ['bash', 'blood/scripts/check.sh'] }]);
+    expect(installCommandsForPlan(plan, REPO)).toEqual([]);
+  });
+
   test('a group with no budget keeps the default, so the ceiling only rises where declared', () => {
     const plan = selectImpact({
       files: ['packages/session-tracker/src/index.ts'],
