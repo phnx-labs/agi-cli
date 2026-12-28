@@ -16,15 +16,15 @@ describe('RUSH-2687 — no global positional-options regression on the real comm
   it('a nested command whose own flags require ancestor optsWithGlobals still works — the pattern that broke under the global-flag approach', async () => {
     const program = await buildFullCommandTree();
     program.exitOverride();
-    const tools = find(program, 'daemon', 'index', 'backfill', 'tools');
+    const tools = find(program, 'daemon', 'logs');
     let captured: Record<string, unknown> | undefined;
     tools.action((_opts: unknown, command: Command) => { captured = command.optsWithGlobals(); });
     await program.parseAsync(
-      ['node', 'agents', 'daemon', 'index', 'backfill', 'tools', '--since', '7d', '--json', '--local'],
+      ['node', 'agents', 'daemon', 'logs', '--since', '7d', '--json', '--level', 'warn'],
       { from: 'node' },
     );
     expect(captured?.since).toBe('7d');
     expect(captured?.json).toBe(true);
-    expect(captured?.local).toBe(true);
+    expect(captured?.level).toBe('warn');
   });
 });

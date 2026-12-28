@@ -155,26 +155,14 @@ export function readDaemonServicesConfig(): DaemonServicesConfig {
   return cfg;
 }
 
-export function writeDaemonServicesConfig(cfg: DaemonServicesConfig): void {
-  const dir = getDaemonConfigDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const filePath = getDaemonServicesConfigPath();
-
-  let preserved: Record<string, unknown> = {};
-  try {
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    const parsed = yaml.parse(raw) as Record<string, unknown>;
-    if (parsed && typeof parsed === 'object') preserved = parsed;
-  } catch {
-  }
-
+export function writeDaemonServicesConfig(cfg: DaemonServicesConfig): string | undefined {
+  const { doc, movedTo } = writableServicesDoc();
   const services: Record<string, boolean> = {};
   for (const service of DAEMON_SERVICES) {
     services[service.id] = cfg.services[service.id] ?? true;
   }
-
-  const out = yaml.stringify({ ...preserved, services }, { sortMapEntries: false });
-  atomicWriteFileSync(filePath, out, 'utf-8');
+  atomicWriteFileSync(getDaemonServicesConfigPath(), yaml.stringify({ ...doc, services }, { sortMapEntries: false }), 'utf-8');
+  return movedTo;
 }
 
 function readServicesConfigText(): string | undefined {
@@ -184,6 +172,40 @@ function readServicesConfigText(): string | undefined {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
     throw err;
   }
+}
+
+function readServicesDoc(): { doc: Record<string, unknown> } | { broken: string } {
+  const raw = readServicesConfigText();
+  if (raw === undefined) return { doc: {} };
+  let parsed: unknown;
+  try {
+    parsed = yaml.parse(raw);
+  } catch (err) {
+    return { broken: `is not valid YAML (${(err as Error).message.split('\n')[0]})` };
+  }
+  if (parsed === null) return { doc: {} };
+  if (typeof parsed !== 'object' || Array.isArray(parsed)) return { broken: 'is not a YAML mapping' };
+  return { doc: parsed as Record<string, unknown> };
+}
+
+function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string } {
+  fs.mkdirSync(getDaemonConfigDir(), { recursive: true });
+  const read = readServicesDoc();
+  if ('doc' in read) return { doc: read.doc };
+  const movedTo = `${getDaemonServicesConfigPath()}.broken-${Date.now()}`;
+  fs.renameSync(getDaemonServicesConfigPath(), movedTo);
+  return { doc: {}, movedTo };
+}
+
+export function daemonServicesConfigProblem(): string | undefined {
+  const read = readServicesDoc();
+  return 'broken' in read ? `${getDaemonServicesConfigPath()} ${read.broken}` : undefined;
+}
+
+export function readStoredDaemonLogLevel(): string | undefined {
+  const read = readServicesDoc();
+  if (!('doc' in read) || read.doc.logLevel === undefined) return undefined;
+  return String(read.doc.logLevel).toLowerCase();
 }
 
 export function readDaemonLogLevel(): LogLevel {
@@ -196,29 +218,22 @@ export function readDaemonLogLevel(): LogLevel {
   return level;
 }
 
-export function writeDaemonLogLevel(level: LogLevel): void {
-  const dir = getDaemonConfigDir();
-  fs.mkdirSync(dir, { recursive: true });
-  const filePath = getDaemonServicesConfigPath();
-  const raw = readServicesConfigText();
-  const parsed = raw === undefined ? null : yaml.parse(raw) as unknown;
-  if (parsed !== null && (typeof parsed !== 'object' || Array.isArray(parsed))) {
-    throw new Error(`${filePath} is not a YAML mapping; fix it before setting the log level`);
-  }
-  const doc: Record<string, unknown> = { ...(parsed as Record<string, unknown> | null) };
-  doc.logLevel = level.toLowerCase();
-  atomicWriteFileSync(filePath, yaml.stringify(doc, { sortMapEntries: false }), 'utf-8');
+export function writeDaemonLogLevel(level: LogLevel | undefined): string | undefined {
+  const { doc, movedTo } = writableServicesDoc();
+  if (level === undefined) delete doc.logLevel;
+  else doc.logLevel = level.toLowerCase();
+  atomicWriteFileSync(getDaemonServicesConfigPath(), yaml.stringify(doc, { sortMapEntries: false }), 'utf-8');
+  return movedTo;
 }
 
 export function isDaemonServiceEnabled(id: DaemonServiceId): boolean {
   return readDaemonServicesConfig().services[id] !== false;
 }
 
-export function setDaemonServiceEnabled(id: DaemonServiceId, enabled: boolean): DaemonServicesConfig {
+export function setDaemonServiceEnabled(id: DaemonServiceId, enabled: boolean): string | undefined {
   const cfg = readDaemonServicesConfig();
   cfg.services[id] = enabled;
-  writeDaemonServicesConfig(cfg);
-  return cfg;
+  return writeDaemonServicesConfig(cfg);
 }
 
 export function listDaemonServiceStates(): Array<DaemonServiceDef & { enabled: boolean }> {
@@ -241,6 +256,18 @@ export function queueDaemonServiceRestart(id: DaemonServiceId): void {
   if (!ids.includes(id)) ids.push(id);
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   atomicWriteFileSync(filePath, JSON.stringify({ restart: ids }), 'utf-8');
+}
+
+export function cancelDaemonServiceRestart(id: DaemonServiceId): void {
+  const filePath = getDaemonServiceActionsPath();
+  let ids: string[];
+  try {
+    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as { restart?: string[] };
+    ids = Array.isArray(parsed.restart) ? parsed.restart : [];
+  } catch {
+    return;
+  }
+  atomicWriteFileSync(filePath, JSON.stringify({ restart: ids.filter((queued) => queued !== id) }), 'utf-8');
 }
 
 export function drainDaemonServiceRestartQueue(): DaemonServiceId[] {

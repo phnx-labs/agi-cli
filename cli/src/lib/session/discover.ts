@@ -861,20 +861,6 @@ function sessionRootSubdir(agent: SessionAgentId): string | null {
   return SESSION_ROOT_SPECS.find((spec) => spec.agent === agent)?.subdir ?? null;
 }
 
-interface SessionRoots {
-  agent: SessionAgentId;
-  dirs: string[];
-}
-
-export function getSessionRoots(): SessionRoots[] {
-  const out: SessionRoots[] = [];
-  for (const { agent, subdir } of SESSION_ROOT_SPECS) {
-    const dirs = getAgentSessionDirs(agent, subdir);
-    if (dirs.length > 0) out.push({ agent, dirs });
-  }
-  return out;
-}
-
 let cachedClaudeAccountIndex: ClaudeAccountIndex | undefined;
 
 function claudeAccountIndex(refresh = false): ClaudeAccountIndex {

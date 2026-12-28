@@ -7,10 +7,10 @@ const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-tool-index-'
 process.env.HOME = TEST_HOME;
 process.env.TEST_API_TOKEN = 'literal-secret-value-789';
 
-const { closeDB, getDB, upsertSession } = await import('./db.js');
+const { closeDB, getDB, upsertSession, querySessionsMissingToolIndex } = await import('./db.js');
+const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
   ensureToolIndex,
-  readToolIndexCoverage,
   BACKFILL_MAX_STREAM_SOURCE_BYTES,
 } = await import('./tool-index.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
@@ -83,7 +83,6 @@ describe('tool-call index', () => {
     await ensureToolIndex([session]);
     fs.renameSync(filePath, `${filePath}.offline`);
 
-    expect(readToolIndexCoverage([session])).toMatchObject({ indexedFiles: 1, indexedCalls: 1, complete: true });
     expect(getDB().prepare(`
       SELECT o.program, o.role FROM tool_program_occurrences o
       JOIN tool_calls c ON c.call_key = o.call_key
@@ -217,5 +216,99 @@ describe('tool-call index', () => {
         tool: 'index_limit',
         input: 'Transcript exceeds the 16 MiB safe in-memory tool-backfill parser limit.',
       });
+  });
+});
+
+describe('the session-index daemon tick', () => {
+  it('tool-indexes a historical session the incremental scan never re-read, then leaves it alone', async () => {
+    const { runDeferredToolIndex } = await import('../daemon-ticks.js');
+    const session = writeClaudeSession('historical');
+    const calls = () => (getDB().prepare(`SELECT count(*) AS n FROM tool_calls WHERE session_id = ?`).get(session.id) as { n: number }).n;
+    expect(calls()).toBe(0);
+
+    expect((await runDeferredToolIndex()).indexed).toBeGreaterThanOrEqual(1);
+    expect(calls()).toBe(2);
+    expect((await runDeferredToolIndex()).indexed).toBe(0);
+  });
+});
+
+describe('historical tool backfill makes progress past transcripts it cannot read', () => {
+  it('reaches a readable session behind more dead rows than one query returns', async () => {
+    const at = (minute: number) => `2099-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
+    const row = (name: string, filePath: string, minute: number) => {
+      const meta = {
+        id: `${name}-session`, shortId: name.slice(0, 8), agent: 'claude',
+        timestamp: at(minute), lastActivity: at(minute), filePath, machine: 'test-box',
+      } as SessionMeta;
+      upsertSession(meta, name);
+      return meta;
+    };
+    const archived = row('archived', path.join(TEST_HOME, 'archived.jsonl'), 9);
+    getDB().prepare('UPDATE sessions SET archived_at = 1 WHERE id = ?').run(archived.id);
+    const missing = [8, 7, 6].map((m) => row(`gone-${m}`, path.join(TEST_HOME, `never-written-${m}.jsonl`), m));
+    const unreadableDir = path.join(TEST_HOME, 'a-directory.jsonl');
+    fs.mkdirSync(unreadableDir);
+    const unreadable = row('unreadable', unreadableDir, 5);
+    const readable = { ...writeClaudeSession('older-readable'), timestamp: at(1), lastActivity: at(1) } as SessionMeta;
+    upsertSession(readable, 'older-readable');
+    const LIMIT = 3;
+    const queued = () => querySessionsMissingToolIndex(LIMIT, TOOL_INDEX_VERSION).map((s) => s.id);
+
+    expect(queued()).toEqual(missing.map((m) => m.id));
+    for (let tick = 0; tick < 2; tick++) {
+      await ensureToolIndex(querySessionsMissingToolIndex(LIMIT, TOOL_INDEX_VERSION), { maxFiles: 1 });
+    }
+    expect(queued()[0]).toBe(readable.id);
+    expect((await ensureToolIndex(querySessionsMissingToolIndex(LIMIT, TOOL_INDEX_VERSION), { maxFiles: 1 })).indexedFiles).toBe(1);
+    expect(queued()).not.toContain(readable.id);
+
+    const reasons = getDB().prepare(`
+      SELECT session_id, input FROM tool_calls WHERE tool = 'index_limit' AND session_id IN (?, ?, ?)
+    `).all(missing[0].id, unreadable.id, archived.id) as Array<{ session_id: string; input: string }>;
+    expect(reasons).toEqual(expect.arrayContaining([
+      { session_id: missing[0].id, input: 'Transcript is not on this machine.' },
+      { session_id: unreadable.id, input: expect.stringContaining('Transcript could not be read for tool backfill: EISDIR') },
+    ]));
+    expect(reasons.some((r) => r.session_id === archived.id)).toBe(false);
+  });
+});
+
+describe('the daemon reads a large resumable transcript in bounded slices', () => {
+  function writeManyCalls(name: string, count: number, minute: number): SessionMeta {
+    const filePath = path.join(TEST_HOME, `${name}.jsonl`);
+    const lines: string[] = [];
+    for (let i = 0; i < count; i++) {
+      lines.push(JSON.stringify({ type: 'assistant', timestamp: '2026-08-03T00:00:00Z', message: { content: [
+        { type: 'tool_use', id: `${name}-${i}`, name: 'Bash', input: { command: `echo ${i} ${'p'.repeat(200)}` } },
+      ] } }));
+      lines.push(JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:01Z', message: { content: [
+        { type: 'tool_result', tool_use_id: `${name}-${i}`, content: 'done' },
+      ] } }));
+    }
+    fs.writeFileSync(filePath, lines.join('\n') + '\n');
+    const stat = fs.statSync(filePath);
+    const at = `2098-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
+    const meta = { id: `${name}-session`, shortId: name.slice(0, 8), agent: 'claude', timestamp: at, lastActivity: at, filePath, machine: 'test-box' } as SessionMeta;
+    upsertSession(meta, name, { fileMtimeMs: stat.mtimeMs, fileSize: stat.size } as never);
+    return meta;
+  }
+  const ids = (sessionId: string) => (getDB().prepare(
+    `SELECT source_call_id FROM tool_calls WHERE session_id = ? AND tool <> 'index_limit' ORDER BY ordinal`,
+  ).all(sessionId) as Array<{ source_call_id: string }>).map((r) => r.source_call_id.replace(/^[^-]+-/, ''));
+
+  it('indexes the same calls across several passes as one full read', async () => {
+    const whole = writeManyCalls('whole', 40, 2);
+    await ensureToolIndex([whole]);
+    const sliced = writeManyCalls('sliced', 40, 1);
+    const size = fs.statSync(sliced.filePath).size;
+    const slice = 2048;
+    let passes = 0;
+    while (querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).some((s) => s.id === sliced.id) && passes < 20) {
+      await ensureToolIndex(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).filter((s) => s.id === sliced.id), { maxSliceBytes: slice });
+      passes++;
+    }
+    expect(passes).toBeGreaterThanOrEqual(Math.floor(size / slice));
+    expect(ids(sliced.id)).toEqual(ids(whole.id));
+    expect(ids(sliced.id)).toHaveLength(40);
   });
 });

@@ -27,7 +27,7 @@
  *              fleet-resource-gap · hook-runtime-visibility-unavailable · orphan · duplicate-hook ·
  *              duplicate-hook-drift · host-cli-missing · host-cli-invalid ·
  *              rc-secret-export · env-secret-export · auth-bundle-wrong-backend · exec-policy · stale-cli ·
- *              binary-shadow · leaked-daemon · menubar · url-scheme.
+ *              binary-shadow · leaked-daemon · daemon · menubar · url-scheme.
  *   (RUSH-2162 moved never-synced and duplicate-hook-drift to WARNING: both are
  *   stale-sync states one `agents sync` resolves, not "needs you now".)
  *
@@ -48,6 +48,7 @@ import type { AgentId } from '../types.js';
 import type { DuplicateVersionHook } from '../hooks/install.js';
 import type { AgentsBinaryShadow } from '../binary-shadow.js';
 import type { LeakedDaemon } from '../daemon/leaked-daemons.js';
+import type { DaemonProblem } from '../daemon/inspect.js';
 import type { MenubarDoctorReport, MenubarStatus } from '../menubar/install-menubar.js';
 import type { RcSecretFinding } from '../secrets-types.js';
 import { windowsSshEnrollmentProblem, type WindowsSshEnrollmentAudit } from './windows-ssh-enrollment.js';
@@ -126,6 +127,7 @@ export const ALL_FINDING_KINDS = [
   'binary-shadow',
   'owner-not-signed-in',
   'leaked-daemon',
+  'daemon',
   'menubar',
   'url-scheme',
 ] as const;
@@ -162,6 +164,7 @@ export const FINDING_SEVERITY: Record<FindingKind, FindingSeverity> = {
   'stale-cli': 'warning',
   'binary-shadow': 'warning',
   'leaked-daemon': 'warning',
+  'daemon': 'warning',
   'menubar': 'warning',
   'url-scheme': 'warning',
 };
@@ -265,6 +268,8 @@ export function remediationFor(finding: DoctorFinding): string {
       return 'remove or repoint the shadowing agents install(s)';
     case 'leaked-daemon':
       return 'kill <pid>';
+    case 'daemon':
+      return 'agents daemon';
     case 'menubar':
       return 'agents menubar restart';
     case 'url-scheme':
@@ -325,6 +330,7 @@ export interface LocalFindingInputs {
   ownerSignedIn?: boolean;
   binaryShadows?: AgentsBinaryShadow[];
   leakedDaemons?: LeakedDaemon[];
+  daemonProblems?: DaemonProblem[];
   urlSchemeMissing?: boolean;
   menubar?: {
     status: Pick<MenubarStatus, 'disabledByUser' | 'stale' | 'installedVersion' | 'currentVersion' | 'instances' | 'foreignInstances'>;
@@ -535,6 +541,10 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
       message: `stray agents daemon (pid ${d.pid}) no unit or pid file owns — HOME=${home}${started}${entry}`,
       remediation: `kill ${d.pid}`,
     });
+  }
+
+  for (const p of input.daemonProblems ?? []) {
+    out.push({ severity: FINDING_SEVERITY.daemon, kind: 'daemon', device, message: p.message, remediation: p.remediation });
   }
 
   if (input.menubar) out.push(...menubarFindings(device, input.menubar));

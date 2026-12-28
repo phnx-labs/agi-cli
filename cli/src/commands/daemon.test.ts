@@ -3,43 +3,39 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
+import { DAEMON_SERVICE_IDS } from '../lib/daemon-services.js';
+import { buildFullCommandTree } from '../cli/command-registry.js';
 import {
   DAEMON_TESTS_SUPPORTED,
   makeHome,
   run,
   spawnFakeRegisteredDaemon,
+  runAgents,
+  daemonProblems,
   registerInstance,
   killFakeDaemon,
 } from './daemon-test-harness.js';
 
 const describeDaemon = DAEMON_TESTS_SUPPORTED ? describe : describe.skip;
 
-describeDaemon('agents daemon — command surface, status, enable/disable', () => {
-  it('resolves as a real command — the group daemon-removal.test.ts used to pin absent', () => {
-    const res = run(makeHome(), ['--help']);
-    expect(res.status).toBe(0);
-    expect(res.stdout).not.toContain("unknown command 'daemon'");
-    expect(res.stdout).toContain('status');
-    expect(res.stdout).toContain('services');
-    expect(res.stdout).not.toMatch(/^\s*(funnel|webhooks)\b/m);
-    expect(res.stdout).toContain('logs');
-    expect(res.stdout).toContain('doctor');
-    expect(res.stdout).not.toMatch(/^\s*jobs\b/m);
+describeDaemon('agents daemon — command surface, status, daemon.enabled', () => {
+  it('keeps only start, stop, restart and logs under the bare status view', async () => {
+    const program = await buildFullCommandTree();
+    const daemon = program.commands.find((c) => c.name() === 'daemon')!;
+    expect(daemon.commands.map((c) => c.name())).toEqual(['start', 'stop', 'restart', 'logs']);
   });
-  it('bare `agents daemon` (no subcommand) is the same as `status`', () => {
-    const home = makeHome();
-    const bare = run(home, ['--json']);
-    const status = run(home, ['status', '--json']);
-    expect(JSON.parse(bare.stdout).state).toBe(JSON.parse(status.stdout).state);
+  it('bare `agents daemon --json` carries the status fields and one row per service', () => {
+    const payload = JSON.parse(String(run(makeHome(), ['--json']).stdout));
+    expect(payload.state).toBe('stopped');
+    expect(payload.serviceRows.map((r: { id: string }) => r.id)).toEqual(DAEMON_SERVICE_IDS);
   });
-  it('disable persists daemon.enabled: false and status reflects it as "disabled"', () => {
+  it('config set daemon.enabled off persists the kill switch and the status reads "disabled"', () => {
     const home = makeHome();
-    const disable = run(home, ['disable']);
+    const disable = runAgents(home, ['config', 'set', 'daemon.enabled', 'off']);
     expect(disable.status).toBe(0);
-    expect(disable.stdout).toContain('daemon.enabled: false');
+    expect(disable.stdout).toContain('daemon.enabled');
 
-    const status = run(home, ['status', '--json']);
-    const payload = JSON.parse(status.stdout);
+    const payload = JSON.parse(String(run(home, ['--json']).stdout));
     expect(payload.state).toBe('disabled');
     expect(payload.daemonEnabled).toBe(false);
 
@@ -49,16 +45,15 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
     expect(localDoc).toContain('daemonEnabled: false');
     const central = fs.readFileSync(path.join(home, '.agents', 'agents.yaml'), 'utf-8');
     expect(central).not.toContain('daemonEnabled');
+    expect(JSON.parse(String(runAgents(home, ['config', 'get', 'daemon.enabled', '--json']).stdout)).value).toBe(false);
   });
-  it('enable clears the kill switch again', () => {
+  it('config set daemon.enabled on clears the kill switch again', () => {
     const home = makeHome();
-    run(home, ['disable']);
-    const enable = run(home, ['enable']);
-    expect(enable.status).toBe(0);
-    expect(enable.stdout).toContain('daemon.enabled: true');
-    const status = run(home, ['status', '--json']);
-    expect(JSON.parse(status.stdout).daemonEnabled).toBe(true);
-    expect(JSON.parse(status.stdout).state).toBe('stopped');
+    runAgents(home, ['config', 'set', 'daemon.enabled', 'off']);
+    expect(runAgents(home, ['config', 'set', 'daemon.enabled', 'on']).status).toBe(0);
+    const payload = JSON.parse(String(run(home, ['--json']).stdout));
+    expect(payload.daemonEnabled).toBe(true);
+    expect(payload.state).toBe('stopped');
   });
   it('a stale health.json is not trusted as live when the daemon is not running (RUSH-2368)', () => {
     const home = makeHome();
@@ -70,10 +65,10 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
         lastOkAt: new Date().toISOString(), lastError: null, lastErrorAt: null, consecutiveFailures: 0,
       },
     }), 'utf-8');
-    const res = run(home, ['services', '--json']);
+    const res = run(home, ['--json']);
     expect(res.status).toBe(0);
-    const payload = JSON.parse(res.stdout) as { services: Array<{ id: string; state: string }> };
-    const si = payload.services.find((s) => s.id === 'session-index')!;
+    const payload = JSON.parse(String(res.stdout)) as { serviceRows: Array<{ id: string; state: string }> };
+    const si = payload.serviceRows.find((s) => s.id === 'session-index')!;
     expect(si.state).toBe('stopped');
   });
   it(
@@ -88,7 +83,7 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
         ownDuplicate = await spawnFakeRegisteredDaemon(home);
         foreignFixture = await spawnFakeRegisteredDaemon(otherHome);
 
-        const res = run(home, ['status', '--json']);
+        const res = run(home, ['--json']);
         expect(res.status).toBe(0);
         const payload = JSON.parse(res.stdout);
         const duplicatePids = payload.duplicates.map((d: { pid: number }) => d.pid);
@@ -112,22 +107,21 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
     await new Promise((r) => setTimeout(r, 200));
     registerInstance(home, child.pid!);
     try {
-      const before = JSON.parse(run(home, ['status', '--json']).stdout);
+      const before = JSON.parse(run(home, ['--json']).stdout);
       expect(before.staleBinaries.some((s: { pid: number }) => s.pid === child.pid)).toBe(false);
 
       fs.rmSync(scriptDir, { recursive: true, force: true });
 
-      const after = JSON.parse(run(home, ['status', '--json']).stdout);
+      const after = JSON.parse(run(home, ['--json']).stdout);
       const hit = after.staleBinaries.find((s: { pid: number }) => s.pid === child.pid);
       expect(hit, 'deleted entry must be reported').toBeTruthy();
       expect(hit.entry).toBe(script);
 
-      const text = run(home, ['status']);
+      const text = run(home, []);
       expect(text.stdout).toContain('Stale code');
       expect(text.stdout).toContain(String(child.pid));
 
-      const health = JSON.parse(run(home, ['doctor', '--json']).stdout);
-      expect(health.problems.some((p: string) => p.includes('deleted from disk'))).toBe(true);
+      expect(daemonProblems(home).some((p) => p.message.includes('deleted from disk'))).toBe(true);
     } finally {
       try { if (child.pid) process.kill(child.pid, 'SIGKILL'); } catch {  }
       fs.rmSync(scriptDir, { recursive: true, force: true });
@@ -142,7 +136,7 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
     await new Promise((r) => setTimeout(r, 200));
     registerInstance(home, child.pid!);
     try {
-      const payload = JSON.parse(run(home, ['status', '--json']).stdout);
+      const payload = JSON.parse(run(home, ['--json']).stdout);
       expect(payload.staleBinaries.some((s: { pid: number }) => s.pid === child.pid)).toBe(false);
     } finally {
       try { if (child.pid) process.kill(child.pid, 'SIGKILL'); } catch {  }
@@ -160,7 +154,7 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
     await new Promise((r) => setTimeout(r, 200));
     registerInstance(home, child.pid!);
     try {
-      const payload = JSON.parse(run(home, ['status', '--json']).stdout);
+      const payload = JSON.parse(run(home, ['--json']).stdout);
       expect(payload.staleBinaries.some((s: { pid: number }) => s.pid === child.pid)).toBe(false);
     } finally {
       try { if (child.pid) process.kill(child.pid, 'SIGKILL'); } catch {  }
@@ -177,7 +171,7 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
     await new Promise((r) => setTimeout(r, 200));
     fs.rmSync(dir, { recursive: true, force: true });
     try {
-      const payload = JSON.parse(run(home, ['status', '--json']).stdout);
+      const payload = JSON.parse(run(home, ['--json']).stdout);
       expect(
         payload.staleBinaries.some((s: { pid: number }) => s.pid === child.pid),
         'must be VISIBLE',
@@ -186,13 +180,12 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
       const row = payload.staleBinaries.find((s: { pid: number }) => s.pid === child.pid);
       expect(row.actionable, 'json row must be marked non-actionable').toBe(false);
 
-      const health = JSON.parse(run(home, ['doctor', '--json']).stdout);
       expect(
-        health.problems.some((p: string) => p.includes(String(child.pid))),
+        daemonProblems(home).some((p) => p.message.includes(String(child.pid))),
         'must NOT be a doctor problem',
       ).toBe(false);
 
-      const text = run(home, ['status']).stdout;
+      const text = run(home, []).stdout;
       expect(text).toContain('Stale code');
       expect(text).toContain('nothing for you to stop here');
       expect(text).not.toContain('kill <pid>');
@@ -219,7 +212,7 @@ describeDaemon('agents daemon — command surface, status, enable/disable', () =
       const stillThere = (() => { try { fs.chmodSync(inner, 0o700); const ok = fs.existsSync(script); fs.chmodSync(inner, 0o000); return ok; } catch { return false; } })();
       expect(stillThere, 'entry must really still exist').toBe(true);
 
-      const payload = JSON.parse(run(home, ['status', '--json']).stdout);
+      const payload = JSON.parse(run(home, ['--json']).stdout);
       expect(payload.staleBinaries.some((s: { pid: number }) => s.pid === child.pid)).toBe(false);
     } finally {
       try { fs.chmodSync(inner, 0o700); } catch {  }

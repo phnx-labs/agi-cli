@@ -72,7 +72,7 @@ finds one (`findShadowingDefinition`, [`src/lib/startup/shadowing-alias.ts`](src
 The agents-owned verbs moved: live roster and lifecycle to `agents ps`
 (`stop`/`focus`/`detach`/`watch`; `migrate` and `preview` were removed later, PHNX-4818), resume to `agents run auto
 --resume <id>`, inject to `agents send --channel session`, fork to `agents fork`,
-index maintenance to `agents daemon index`, usage stats to `agents insights
+index maintenance into the daemon (no command, PHNX-4818), usage stats to `agents insights
 resources`, and the operator backup provisioning to `bun cli/scripts/provision-session-backup.ts`.
 
 `agents feed watch --json` is the canonical thin-client operator stream: it
@@ -1018,7 +1018,11 @@ is `logout-unprovable`,
 `repo-drift`, `version-skew`, `fleet-resource-gap`, `hook-runtime-visibility-unavailable`, `orphan`, `duplicate-hook`,
 `duplicate-hook-drift`, `host-cli-missing`, `host-cli-invalid`,
 `rc-secret-export`, `env-secret-export`, `auth-bundle-wrong-backend`, `exec-policy`, `stale-cli` and `binary-shadow`,
-plus `leaked-daemon` (a `__daemon-run` no unit main PID or daemon.pid owns, W4/PHNX-3736)
+plus `leaked-daemon` (a `__daemon-run` no unit main PID or daemon.pid owns, W4/PHNX-3736),
+`daemon` (the daemon is down while enabled, its auto-start circuit is open, it failed to
+start, a duplicate or a deleted-code daemon is running, or the secrets broker is
+unreachable; `collectDaemonProblems`, `lib/daemon/inspect.ts`, which replaced
+`agents daemon doctor` in PHNX-4818),
 `menubar` (an AGI Menu duplicate, stale or replaced helper, or ad-hoc signature; macOS only, PHNX-4227)
 and `url-scheme` (no agents:// handler on a personal or desktop device; `agents setup` registers it, PHNX-4818). (RUSH-2162 moved
 `never-synced` and `duplicate-hook-drift` to warning — both are stale-sync states
@@ -1392,7 +1396,15 @@ agents config set summarizer.model qwen2.5:3b
 agents config set lead.model sonnet
 agents config set lead.account work
 agents config set lead.voice.bundle elevenlabs
+agents config set daemon.enabled false
+agents config set daemon.services.device-probe off
+agents config set daemon.logLevel debug
 ```
+
+`daemon.*` keys are machine-local. `daemon.enabled` is the auto-start kill switch
+(`deviceConfig`); `daemon.services.<id>` and `daemon.logLevel` live in
+`~/.agents/daemon/services.yaml` and reach a running daemon at once through its
+SIGHUP reload (`applyDaemonConfigLive`, `commands/config.ts`).
 
 The new command is a **facade over the existing YAML storage**
 (`run.defaults`, `model.tiers`, `config.interactiveHost`,
@@ -1801,7 +1813,7 @@ src/
                        #   directly; `agents browser` was removed (PHNX-4227). The feed reads `browser sessions --json`.
     projects.ts        # named multi-repo definitions and status projection; domain model in docs/concepts.md
     project-pull.ts    # fleet pull with fast-forward, clean-tree, branch, and repository-identity guards
-    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + `agents daemon index backfill resources` (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
+    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + the daemon's bounded historical backfill (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
     terminal/          # Terminal launch engine — tab/split in iTerm/Ghostty/tmux/Terminal.app, local or --device;
                        #   preferred.ts resolves WHICH terminal for a GUI caller (from live sessions' host app)
     cloud/             # Provider registry (Rush / Codex / Factory / Antigravity / Cursor / host)
@@ -1874,7 +1886,7 @@ in `sessions.workstream`; up to 12 sessions share ONE model call per tick and ar
 shown the box's existing workstreams; a workstream a person set with `agents ps topic`
 is marked `workstream_set_by_user` and the job never overwrites it, PHNX-4676) beside the hash of the user text it came from, so a
 titled session never costs another model call and re-titles only when that first
-user message changes (or on `agents daemon index backfill titles --refresh`). It
+user message changes. It
 rides the existing streams — the watch row spread and the PHNX-3792 session
 mirror — so remote rows show the same title with no per-row SSH and no client
 generates one itself.

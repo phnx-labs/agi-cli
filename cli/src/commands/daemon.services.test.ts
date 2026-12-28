@@ -5,101 +5,85 @@ import {
   DAEMON_TESTS_SUPPORTED,
   makeHome,
   run,
+  runAgents,
 } from './daemon-test-harness.js';
 import { DAEMON_SERVICE_IDS } from '../lib/daemon-services.js';
 
 const describeDaemon = DAEMON_TESTS_SUPPORTED ? describe : describe.skip;
 
-describeDaemon('agents daemon — services, broker', () => {
-  it('services --json reports a reachability-only secrets-broker probe', () => {
-    const res = run(makeHome(), ['services', '--json']);
-    expect(res.status).toBe(0);
-    const payload = JSON.parse(res.stdout);
-    expect(payload.secretsBroker.reachable).toBe(false);
-    expect(payload.secretsBroker.socketPath).toBeNull();
-    expect(payload.browserIpc).toBeUndefined();
+describeDaemon('agents daemon — service rows, broker, daemon.services.<id>', () => {
+  it('--json reports a reachability-only secrets-broker probe', () => {
+    const payload = JSON.parse(String(run(makeHome(), ['--json']).stdout));
+    expect(payload.services.secretsBroker.reachable).toBe(false);
+    expect(payload.services.secretsBroker.socketPath).toBeNull();
+    expect(payload.services.browserIpc).toBeUndefined();
   });
-  it('services --json additionally reports every registered service with health, live or inferred', () => {
-    const res = run(makeHome(), ['services', '--json']);
-    expect(res.status).toBe(0);
-    const payload = JSON.parse(res.stdout) as {
-      secretsBroker: unknown;
-      services: Array<{ id: string; enabled: boolean; state: string; supervised: boolean; consecutiveFailures: number }>;
+  it('--json reports every registered service with health, live or inferred', () => {
+    const payload = JSON.parse(String(run(makeHome(), ['--json']).stdout)) as {
+      serviceRows: Array<{ id: string; enabled: boolean; state: string; supervised: boolean; consecutiveFailures: number }>;
     };
-    expect(payload.secretsBroker).toBeDefined();
-    expect(Array.isArray(payload.services)).toBe(true);
-    expect(payload.services.length).toBe(DAEMON_SERVICE_IDS.length);
-    const sessionIndex = payload.services.find((s) => s.id === 'session-index');
-    expect(sessionIndex).toBeDefined();
-    expect(sessionIndex!.enabled).toBe(true);
-    expect(sessionIndex!.state).toBe('stopped');
-    expect(sessionIndex!.supervised).toBe(false);
-    expect(sessionIndex!.consecutiveFailures).toBe(0);
+    expect(payload.serviceRows.length).toBe(DAEMON_SERVICE_IDS.length);
+    const sessionIndex = payload.serviceRows.find((s) => s.id === 'session-index');
+    expect(sessionIndex).toMatchObject({ enabled: true, state: 'stopped', supervised: false, consecutiveFailures: 0 });
   });
-  it('services (no --json) renders a state column for every registered service', () => {
-    const res = run(makeHome(), ['services']);
+  it('the text view renders a state column for every registered service', () => {
+    const res = run(makeHome(), []);
     expect(res.status).toBe(0);
-    expect(res.stdout).toContain('Daemon services');
+    expect(res.stdout).toContain('Services');
     expect(res.stdout).toContain('session-index');
     expect(res.stdout).toContain('device-probe');
-    expect(res.stdout).not.toContain('monitors');
     expect(res.stdout).toContain('Hosted sockets');
   });
-  it('services restart rejects an unknown service id and a not-running daemon', () => {
+  it('config set daemon.services.<id> off writes services.yaml and the status and config list reflect it', () => {
     const home = makeHome();
-    const unknown = run(home, ['services', 'restart', 'not-a-service']);
-    expect(unknown.status).toBe(1);
-    expect(unknown.stderr + unknown.stdout).toContain("Unknown service 'not-a-service'");
-
-    const notRunning = run(home, ['services', 'restart', 'session-index']);
-    expect(notRunning.status).toBe(1);
-    expect(notRunning.stdout).toContain('Daemon is not running');
-  });
-
-  it('services list shows every service enabled by default', () => {
-    const res = run(makeHome(), ['services', 'list']);
-    expect(res.status).toBe(0);
-    expect(res.stdout).toContain('device-probe');
-    expect(res.stdout).not.toContain('monitors');
-    expect(res.stdout).toContain('daemon-heartbeat');
-    expect(res.stdout).toContain('enabled');
-  });
-
-  it('services disable writes the config and services list reflects it', () => {
-    const home = makeHome();
-    const disable = run(home, ['services', 'disable', 'device-probe']);
+    const disable = runAgents(home, ['config', 'set', 'daemon.services.device-probe', 'off']);
     expect(disable.status).toBe(0);
-    expect(disable.stdout).toContain("Disabled 'device-probe'");
-
-    const list = run(home, ['services', 'list', '--json']);
-    expect(list.status).toBe(0);
-    const services = JSON.parse(list.stdout) as Array<{ id: string; enabled: boolean }>;
-    const deviceProbeSvc = services.find((s) => s.id === 'device-probe');
-    expect(deviceProbeSvc).toBeDefined();
-    expect(deviceProbeSvc!.enabled).toBe(false);
-
     const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
     expect(fs.readFileSync(cfgPath, 'utf-8')).toContain('device-probe: false');
-  });
-  it('services enable re-enables a disabled service', () => {
-    const home = makeHome();
-    run(home, ['services', 'disable', 'device-probe']);
-    const enable = run(home, ['services', 'enable', 'device-probe']);
-    expect(enable.status).toBe(0);
-    expect(enable.stdout).toContain("Enabled 'device-probe'");
 
-    const list = run(home, ['services', 'list', '--json']);
-    const services = JSON.parse(list.stdout) as Array<{ id: string; enabled: boolean }>;
-    expect(services.find((s) => s.id === 'device-probe')!.enabled).toBe(true);
+    const rows = JSON.parse(String(run(home, ['--json']).stdout)).serviceRows as Array<{ id: string; enabled: boolean }>;
+    expect(rows.find((s) => s.id === 'device-probe')!.enabled).toBe(false);
+    expect(String(runAgents(home, ['config', 'list']).stdout)).toContain('daemon.services.device-probe');
   });
-  it('services enable|disable reject unknown service ids', () => {
+  it('config set daemon.services.<id> on and unset both turn the service back on', () => {
     const home = makeHome();
-    const enable = run(home, ['services', 'enable', 'not-a-service']);
-    expect(enable.status).toBe(1);
-    expect(enable.stderr + enable.stdout).toContain("Unknown service 'not-a-service'");
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    expect(runAgents(home, ['config', 'set', 'daemon.services.device-probe', 'off']).status).toBe(0);
+    expect(runAgents(home, ['config', 'set', 'daemon.services.device-probe', 'on']).status).toBe(0);
+    expect(fs.readFileSync(cfgPath, 'utf-8')).toContain('device-probe: true');
+    runAgents(home, ['config', 'set', 'daemon.services.device-probe', 'off']);
+    expect(runAgents(home, ['config', 'unset', 'daemon.services.device-probe']).stdout).toContain('Unset daemon.services.device-probe');
+    expect(fs.readFileSync(cfgPath, 'utf-8')).toContain('device-probe: true');
+  });
+  it('a services.yaml that does not parse leaves config list working and config unset daemon.logLevel repairs it', () => {
+    const home = makeHome();
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    const broken = 'services:\n  device-probe: false\n  : [unclosed\n';
+    fs.writeFileSync(cfgPath, broken);
 
-    const disable = run(home, ['services', 'disable', 'not-a-service']);
-    expect(disable.status).toBe(1);
-    expect(disable.stderr + disable.stdout).toContain("Unknown service 'not-a-service'");
+    const list = runAgents(home, ['config', 'list', '--json']);
+    expect(list.status, String(list.stderr)).toBe(0);
+    expect(Array.isArray(JSON.parse(String(list.stdout)))).toBe(true);
+    expect(String(list.stderr)).toContain('is not valid YAML');
+
+    const repair = runAgents(home, ['config', 'unset', 'daemon.logLevel']);
+    expect(repair.status, String(repair.stderr)).toBe(0);
+    const kept = fs.readdirSync(path.dirname(cfgPath)).filter((f) => f.startsWith('services.yaml.broken-'));
+    expect(kept).toHaveLength(1);
+    expect(fs.readFileSync(path.join(path.dirname(cfgPath), kept[0]), 'utf-8')).toBe(broken);
+    expect(String(runAgents(home, ['config', 'list']).stderr)).not.toContain('is not valid YAML');
+  });
+  it('config unset of a daemon key that was never set leaves services.yaml unwritten', () => {
+    const home = makeHome();
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    expect(runAgents(home, ['config', 'unset', 'daemon.services.device-probe']).stdout).toContain('No value set');
+    expect(runAgents(home, ['config', 'unset', 'daemon.logLevel']).stdout).toContain('No value set');
+    expect(fs.existsSync(cfgPath)).toBe(false);
+  });
+  it('config rejects an unknown daemon service id', () => {
+    const res = runAgents(makeHome(), ['config', 'set', 'daemon.services.not-a-service', 'off']);
+    expect(res.status).toBe(1);
+    expect(String(res.stderr)).toContain("Unknown daemon service 'not-a-service'");
   });
 });

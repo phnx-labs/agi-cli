@@ -55,12 +55,14 @@ describe('daemon log levels and structured fields', () => {
     expect(fs.readFileSync(getDaemonServicesConfigPath(), 'utf-8')).toMatch(/device-probe: false[\s\S]*logLevel: debug/);
   });
 
-  it('refuses to set the level over a services.yaml it cannot parse, leaving the file untouched', () => {
+  it('keeps a services.yaml it cannot parse as a .broken copy before writing a fresh one', () => {
     fs.mkdirSync(process.env.AGENTS_DAEMON_CONFIG_DIR!, { recursive: true });
     const broken = 'services:\n  device-probe: false\n  : [unclosed\n';
     fs.writeFileSync(getDaemonServicesConfigPath(), broken);
-    expect(() => writeDaemonLogLevel('DEBUG')).toThrow();
-    expect(fs.readFileSync(getDaemonServicesConfigPath(), 'utf-8')).toBe(broken);
+    const movedTo = writeDaemonLogLevel('DEBUG');
+    expect(movedTo).toMatch(/services\.yaml\.broken-\d+$/);
+    expect(fs.readFileSync(movedTo!, 'utf-8')).toBe(broken);
+    expect(readDaemonLogLevel()).toBe('DEBUG');
   });
 
   it('the daemon applies a stored level on reload and logs the change; a bad file keeps the current level and says why', () => {
