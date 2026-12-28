@@ -65,7 +65,7 @@ import {
 import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import { readRepoBehindMarkers, type FetchStatusMarker } from '../lib/auto-pull.js';
 import { detectAgentsBinaryShadows } from '../lib/binary-shadow.js';
-import { agentsUrlSchemeStatus } from '../lib/deeplink/register.js';
+import { agentsUrlSchemeStatus, foreignUrlSchemeHandler } from '../lib/deeplink/register.js';
 import { isHeadedDeviceRole, selfConfiguredDeviceRole } from '../lib/device-config.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -1026,7 +1026,7 @@ interface DeviceCheckResult {
 }
 
 function urlSchemeGap(): boolean {
-  return isHeadedDeviceRole(selfConfiguredDeviceRole()) && !agentsUrlSchemeStatus().registered;
+  return isHeadedDeviceRole(selfConfiguredDeviceRole()) && !agentsUrlSchemeStatus().registered && !foreignUrlSchemeHandler();
 }
 
 function checkLabel(row: SyncStatusRow): string {
