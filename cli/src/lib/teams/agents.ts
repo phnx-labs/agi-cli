@@ -22,7 +22,8 @@ import { resolveHost } from '../hosts/registry.js';
 import { sshTargetFor } from '../hosts/types.js';
 import { dispatchAgentsCommand, terminateDispatchedTask } from '../hosts/dispatch.js';
 import { ensureHostReady } from '../hosts/ready.js';
-import { remoteShellFor } from '../hosts/remote-cmd.js';
+import { buildRemoteAgentsInvocation, remoteShellFor } from '../hosts/remote-cmd.js';
+import { enqueue, mailboxDir } from '../mailbox.js';
 import { resolveRemoteOsSync } from '../hosts/remote-os.js';
 import { pullRemoteLogDelta, REMOTE_MIRROR_MAX_BYTES } from '../hosts/progress.js';
 import { createRemoteWorktree, ensureRemoteRepo } from './remoteWorktree.js';
@@ -1183,6 +1184,37 @@ export class AgentProcess {
     } catch {
       return { code: 1, sentinelPresent: false };
     }
+  }
+}
+
+const REMOTE_STEER_TIMEOUT_MS = 30_000;
+
+export function steerTeammate(agent: AgentProcess, message: string, from?: string): void {
+  const who = agent.name ?? agent.agentId.slice(0, 8);
+  if (agent.cloudProvider) {
+    throw new Error(
+      `Teammate '${who}' is a ${agent.cloudProvider} cloud task — steer it with ` +
+      `\`agents cloud message ${agent.cloudSessionId ?? agent.agentId} "<message>"\` instead.`,
+    );
+  }
+  if (!agent.hostName) {
+    enqueue(mailboxDir(agent.agentId), { to: agent.agentId, text: message, from });
+    return;
+  }
+  if (!agent.hostTarget || !agent.remoteSessionId) {
+    throw new Error(
+      `Teammate '${who}' on ${agent.hostName} has not reported its session id yet, so the message was not sent. Retry once it has started its first turn.`,
+    );
+  }
+  const args = ['send', '--channel', 'mailbox', '--to', agent.remoteSessionId, `--text=${message}`];
+  if (from) args.push(`--from=${from}`);
+  const res = sshExec(agent.hostTarget, buildRemoteAgentsInvocation(args), {
+    timeoutMs: REMOTE_STEER_TIMEOUT_MS,
+    extraSshArgs: identityFileArgs(agent.hostIdentityFile),
+  });
+  if (res.code !== 0) {
+    const detail = res.timedOut ? 'timed out' : sanitizeForTerminal(res.stderr.trim()) || `exit ${res.code}`;
+    throw new Error(`Message to teammate '${who}' was not delivered on ${agent.hostName}: ${detail}`);
   }
 }
 

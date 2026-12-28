@@ -1,0 +1,1 @@
+- **`agents teams message` reaches a running teammate on another machine (PHNX-4818).** The message was written to a mailbox on the sender's machine that the teammate never reads, and the command still reported it as queued. It now goes to the teammate's own session on its own machine, and the command exits 1 when it cannot be delivered. Source: `cli/src/lib/teams/agents.ts`.

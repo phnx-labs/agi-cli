@@ -9,12 +9,12 @@ import {
   AgentStatus,
   checkCliSignedIn,
   getAgentsDir,
+  steerTeammate,
   VALID_TASK_TYPES,
   withTeammatePrPolicy,
   type AgentType,
   type TaskType,
 } from '../lib/teams/agents.js';
-import { mailboxDir, enqueue } from '../lib/mailbox.js';
 import { resolveProvider } from '../lib/cloud/registry.js';
 import type { CloudProviderId, DispatchOptions } from '../lib/cloud/types.js';
 import { emit } from '../lib/feed/events.js';
@@ -2139,7 +2139,11 @@ export function registerTeamsCommands(program: Command): void {
         dieFriction('teams', 'steer-needs-message', `Teammate '${display}' is running — pass a message to steer it.`);
         return;
       case 'steer': {
-        enqueue(mailboxDir(agentId), { to: agentId, text: message!, from: opts.from });
+        try {
+          steerTeammate(agent!, message!, opts.from);
+        } catch (err) {
+          dieFriction('teams', 'steer-failed', (err as Error).message);
+        }
         if (isJsonMode(opts)) {
           console.log(JSON.stringify({ team, agent_id: agentId, name: agent!.name ?? null, action: 'steer', status }, null, 2));
           return;
