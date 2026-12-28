@@ -1,0 +1,76 @@
+namespace proc
+
+pub fn find(command: str, extra: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let shims = store.agents_path(".cache/shims")
+    let dirs = (std.sys.Env.var("PATH") ?? "").split(":")
+    for d in extra { dirs.push(d.clone()) }
+    for dir in dirs {
+        if dir.len() == 0 || dir == shims { continue }
+        if !executable("$dir/$command") { continue }
+        let Option.Some(real) = resolve("$dir/$command") else { continue }
+        let root = resolve(shims) ?? shims
+        if !real.starts_with("$root/") { return .Some(real) }
+        let record = store.read_optional(store.agents_path(".history/adopted-launchers/$command")) ?? .None
+        let first = (record ?? "").split("\n")[0].trim_end().clone()
+        if first.len() == 0 { continue }
+        let Option.Some(original) = resolve(first) else { continue }
+        if !original.starts_with("$root/") && executable(original) { return .Some(original) }
+    }
+    .None
+}
+
+pub fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
+}
+
+pub fn mtime(s: std.sys.Stat) -> f64 {
+    (s.modified.ns / 1000000000).to_f64() * 1000.0 + (s.modified.ns % 1000000000).to_f64() / 1000000.0
+}
+
+pub fn executable(path: str) -> bool needs { std.sys.Fs } {
+    if proc.stat(path) is .Some(s) { s.kind is .File && (s.mode & 0o111u16) != 0 } else { false }
+}
+
+pub fn resolve(path: str) -> Option<str> needs { std.sys.Fs } {
+    if (try std.sys.Fs.resolve(path)) is .Ok(real) { .Some(real) } else { .None }
+}
+
+pub fn capture(program: str, args: Vec<str>, seconds: u64) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    cmd.args = args.clone()
+    cmd.stderr = .Null
+    cmd.timeout_ns = seconds * 1000000000
+    let out = (try std.sys.Process.run_status(cmd)).ok() ?? return .None
+    if out.timed_out { return .None }
+    if out.status is .Code { code: 0 } { .Some(out.stdout.clone()) } else { .None }
+}
+
+pub fn version(program: str) -> Option<str> needs { std.sys.Process } {
+    let Option.Some(text) = capture(program, ["--version"], 3) else { return .None }
+    first_release(text)
+}
+
+pub fn first_release(text: str) -> Option<str> {
+    let from: u64 = 0
+    while from < text.len() {
+        if !std.text.is_ascii_digit(text.byte(from)) {
+            from += 1
+            continue
+        }
+        let at = from
+        let parts: u64 = 0
+        while parts < 3 {
+            let start = at
+            while at < text.len() && std.text.is_ascii_digit(text.byte(at)) { at += 1 }
+            if at == start { break }
+            parts += 1
+            if parts < 3 {
+                if at >= text.len() || text.byte(at) != '.' { break }
+                at += 1
+            }
+        }
+        if parts == 3 { return .Some(text[from..at].clone()) }
+        while from < text.len() && std.text.is_ascii_digit(text.byte(from)) { from += 1 }
+    }
+    .None
+}

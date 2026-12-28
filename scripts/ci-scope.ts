@@ -767,6 +767,9 @@ export function commandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[
           cmd: ['bun', 'run', 'test', '--', 'tests/state-file.test.ts'],
         });
         break;
+      case 'blood':
+        out.push({ cwd: repoRoot, cmd: ['bash', 'blood/scripts/check.sh'] });
+        break;
       case 'impact-tests':
         out.push({ cwd: repoRoot, cmd: ['bun', 'test', 'scripts/ci-scope.test.ts'] });
         break;

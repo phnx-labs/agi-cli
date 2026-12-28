@@ -1,0 +1,71 @@
+[
+  {
+    "name": "alder",
+    "platform": "macos",
+    "shell": "posix",
+    "address": {
+      "via": "manual",
+      "ip": "192.0.2.10"
+    },
+    "auth": {
+      "method": "key"
+    },
+    "reachability": {
+      "reachable": false
+    },
+    "interactive": true,
+    "role": "personal",
+    "description": "desk machine",
+    "autoPool": false,
+    "autoSkip": "personal",
+    "config": {
+      "description": "desk machine",
+      "role": "personal",
+      "menubarEnabled": true
+    }
+  },
+  {
+    "name": "birch",
+    "platform": "linux",
+    "shell": "posix",
+    "user": "builder",
+    "address": {
+      "via": "tailscale",
+      "dnsName": "birch.example.test"
+    },
+    "auth": {
+      "method": "key"
+    },
+    "tailscale": {
+      "online": true,
+      "direct": false
+    },
+    "interactive": false,
+    "role": "worker",
+    "autoPool": true,
+    "autoSkip": null,
+    "config": {
+      "sshUser": "builder",
+      "role": "worker"
+    }
+  },
+  {
+    "name": "cedar",
+    "platform": "windows",
+    "shell": "powershell",
+    "address": {
+      "via": "manual",
+      "dnsName": "cedar.example.test"
+    },
+    "auth": {
+      "method": "key"
+    },
+    "interactive": false,
+    "description": "測試機 with a description long enough to be cut at eighty columns",
+    "autoPool": false,
+    "autoSkip": "not-a-worker",
+    "config": {
+      "description": "測試機 with a description long enough to be cut at eighty columns"
+    }
+  }
+]

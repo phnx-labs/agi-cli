@@ -13,6 +13,8 @@ areas:
     related: true
   - prefix: packages/session-tracker/
     checks: [session-tracker]
+  - prefix: blood/
+    checks: [blood]
   - prefix: scripts/
     companion: true
   - prefix: .github/

@@ -78,6 +78,7 @@ change with its own PR, never a side effect of a cleanup.
 |---|---|---|
 | `trace` stops being a top-level noun | still registered (`traces` was removed, PHNX-4227) | `cli/docs/surface-census.md` (2026-09-06) |
 | 23 visible command groups: `run`, `ps`, `fork`, `send`, `feed`, `teams`, `projects`, `devices`, `ssh`, `accounts`, `add`, `remove`, `use`, `view`, `upgrade`, `sync`, `inspect`, `doctor`, `config`, `repos`, `plugins`, `mcp`, `setup`. `lead`, `daemon`, `events`, `harness`, `auth`, `models`, `uninstall`, `insights`, `trace` and the commands AGI Menu calls (`menubar`, `cloud message`, `setup browser\|computer\|secrets`) stay but are hidden | `help.test.ts` pins the 23; the other `cloud` commands, the 11 `insights` commands and `trace` stay until their replacements exist | owner decision 2026-12-28, PHNX-4818 |
+| `agents` moves from TypeScript to Blood one command at a time, read-only commands first. The Blood binary runs what has moved and becomes `dist/index.js` for the rest, so both print the same | `blood/` runs `--version`, `projects list`, `devices list` and `view --json`; the npm package does not include it yet | owner decision 2026-12-28, PHNX-4818 |
 | Every removed command exits 1 and names its replacement on stderr, from one table | the table exists (`REMOVED_COMMANDS`, `cli/src/lib/startup/removed-commands.ts`); each removal adds its rows | owner decision 2026-12-28, PHNX-4818 |
 
 ## What an automated simplification pass may change

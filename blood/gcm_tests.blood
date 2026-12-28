@@ -1,0 +1,23 @@
+namespace gcm
+
+priv const MESSAGE: str = "the login file droid writes, longer than two blocks"
+priv const LONG_NONCE: str = "bc00bed694d1da8a40968eba208ddf1dab75ff1a696094ffd0268d1b0d5e43e6fee0bd881646a5c706ff45292da5f4c7fc4a39311797eb241f2501a45ce135604e2d72"
+priv const SHORT_NONCE: str = "7b02c37c0360b09da8bd75e9ec34d4ffd333e417a880f3708ade2dd624b25d754021835ef52895fc228ad692e275b549d823c0413c2a98d3d7638b9ad518bde1ebf28e"
+
+priv fn opened(nonce: u64, sealed: Vec<u8>) -> Option<str> {
+    let key: Vec<u8> = []
+    for i in 0..32 { key.push(i.to_u8()) }
+    let got = open(key, Vec.filled(nonce, 7u8), sealed) ?? return .None
+    .Some(std.text.from_utf8_lossy(got))
+}
+
+test "opens what Node's crypto seals, with a 16-byte and a 12-byte nonce" {
+    assert opened(16, std.enc.hex_decode_vec(LONG_NONCE)?) == .Some(MESSAGE)
+    assert opened(12, std.enc.hex_decode_vec(SHORT_NONCE)?) == .Some(MESSAGE)
+}
+
+test "refuses a changed ciphertext" {
+    let sealed = std.enc.hex_decode_vec(LONG_NONCE)?
+    sealed[3] = sealed[3] ^ 1u8
+    assert opened(16, sealed) is .None
+}
