@@ -589,7 +589,9 @@ async function showInstalledVersions(
         const usageKey = getUsageLookupKey(vInfo);
         const usageInfo = usageKey ? usageByKey.get(usageKey) : undefined;
 
+        const installation = readInstallation(agentId, version);
         const parts = [`    ${label}`];
+        if (installation) parts.push(chalk.gray(installation.id));
         if (maxModelWidth > 0) {
           const model = modelByKey.get(`${agentId}:${version}`) ?? '';
           parts.push(chalk.yellow(padToWidth(model, maxModelWidth)));
@@ -740,7 +742,7 @@ async function showInstalledVersions(
       if (agent.npmPackage && cliState?.version) {
         console.log(chalk.gray(`    Manage: agents add ${agentId}@${cliState.version} -y`));
       } else if (!agent.npmPackage && cliState?.installed) {
-        console.log(chalk.gray(`    Adopt:  agents import ${agentId}`));
+        console.log(chalk.gray(`    Adopt:  agents add --import ${agentId}`));
       }
       console.log();
     }
@@ -1250,9 +1252,9 @@ export async function pruneDuplicates(
       if (!isInteractiveTerminal()) {
         console.log(chalk.red('Refusing to prune in a non-interactive shell without --yes.'));
         if (filterAgentId) {
-          console.log(chalk.gray(`Re-run with: agents prune cleanup ${filterAgentId} --dry-run`));
+          console.log(chalk.gray(`Re-run with: agents doctor --fix ${filterAgentId} --dry-run`));
         } else {
-          console.log(chalk.gray('Re-run with: agents prune cleanup --dry-run'));
+          console.log(chalk.gray('Re-run with: agents doctor --fix --dry-run'));
         }
         process.exit(1);
       }
@@ -1409,7 +1411,7 @@ export async function viewAction(
   } else if (filterIsSet) {
     await showAgentResources(agentId, 'default', filter);
   } else {
-    await showInstalledVersions(agentId, { forceRefresh, versions: options?.versions });
+    await showInstalledVersions(agentId, { forceRefresh, versions: true });
   }
 }
 

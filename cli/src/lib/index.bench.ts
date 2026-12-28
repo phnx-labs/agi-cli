@@ -30,7 +30,7 @@ import { stampProvenance } from './event-provenance.js';
 import { installMenubarLaunchAgentOnUpgrade } from './menubar/install-menubar.js';
 // resolves and type-checks normally -- no @ts-expect-error needed here.
 import { spawnDetachedSync } from '../../dist/lib/auto-pull.js';
-import { loadDoctor, loadVersions, loadPrune, loadSessions } from '../cli/command-registry.js';
+import { loadDoctor, loadVersions, loadSessions } from '../cli/command-registry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UPDATE_CHECK_FILE = getUpdateCheckPath();
@@ -104,8 +104,8 @@ describe('registerEagerForRequest / COMMAND_LOADERS — real cold `node dist/ind
     runCli(['doctor', '--help']);
   }, { time: 4000, iterations: 15 });
 
-  bench('`agents prune --help` — 2 loaders in sequence (loadVersions, loadPrune — command-registry.ts:177, ordering comment at 148-149)', () => {
-    runCli(['prune', '--help']);
+  bench('`agents remove --help` — installation removal help', () => {
+    runCli(['remove', '--help']);
   }, { time: 4000, iterations: 15 });
 
   bench('`agents ps --help` — one command loader, the live-session roster module', () => {
@@ -122,11 +122,7 @@ describe('command-registry.ts loaders — warm in-process registration only (mod
     (await loadDoctor())(new Command());
   });
 
-  bench('loadVersions()(new Command()) then loadPrune()(...) — the real `prune` two-loader sequence, in order', async () => {
-    const program = new Command();
-    (await loadVersions())(program);
-    (await loadPrune())(program);
-  });
+
 
   bench('loadSessions()(new Command()) — registerSessionsCommands body only, no import cost after first sample', async () => {
     (await loadSessions())(new Command());

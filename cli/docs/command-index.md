@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 259 commands._
+_37 command groups · 233 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -22,7 +22,6 @@ agents accounts default <harness> [name]  Set the fleet-wide default account for
 agents accounts list [harness]            List accounts as name + usage, with the state and repair command only when one is needed
 agents accounts login <account>           Re-authenticate an account into its slot on this device (<harness>#<name>); re-mints and re-syncs the worker credential
 agents accounts logout <target>           Sign out a harness-native OAuth login by <harness>, <harness>@<label>, <harness>#<account>, or account name. API-key / setup-token / bearer accounts use `accounts remove` instead.
-agents accounts migrate                   Fold leftover per-account installations into 1 harness install + N credential slots
 agents accounts pause <account>           Take an account out of automatic rotation without removing it (<harness>#<name>)
 agents accounts remove <name>             Remove an account and its device-local credential. Target may be <harness>#<name> when the name exists for several harnesses
 agents accounts rename <old> <new>        Rename an account without changing its stable id. Target may be <harness>#<name> when the name exists for several harnesses
@@ -33,10 +32,10 @@ agents accounts usage [harness]           Weekly usage per account across the fl
 agents accounts view <name>               Show safe account metadata, custody, and attachments. Target may be <harness>#<name> when the name exists for several harnesses
 ```
 
-## add: Download and install agent CLI versions. Enables subsidized API usage through managed binaries.
+## add: Install, import, or update agent CLI installations.
 
 ```
-agents add <specs...>  Download and install agent CLI versions. Enables subsidized API usage through managed binaries.
+agents add [specs...]  Install, import, or update agent CLI installations.
 ```
 
 ## auth: Sign in to Phoenix ID — the account layer behind team spaces
@@ -79,13 +78,11 @@ agents commands view [name]    Read the full content of a command file with mark
 ## config: Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
 
 ```
-agents config                            Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
-agents config budget                     Show spend caps and current spend-to-cap (issue #346)
-agents config budget set <cap> <amount>  Set a user-global cap. <cap> = per_run | per_day | per_project | per_agent.<agent> | on_exceed | require_confirm_over
-agents config get <key>                  Get the current value of a config key
-agents config list                       List configured config keys and their values
-agents config set <key> <value>          Set a config key
-agents config unset <key>                Unset a config key (restore default behavior)
+agents config                    Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
+agents config get <key>          Get the current value of a config key
+agents config list               List configured config keys and their values
+agents config set <key> <value>  Set a config key
+agents config unset <key>        Unset a config key (restore default behavior)
 ```
 
 ## daemon: The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.
@@ -183,20 +180,6 @@ agents feed watch                   Stream the canonical agent, attention, tool,
 agents fork <session>  Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
 ```
 
-## harness: Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.
-_aliases: harnesses_
-
-```
-agents harness                               Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.
-agents harness add [name]                    Create a custom harness from a host + model (or apply a built-in preset). Omit flags in a terminal for the interactive wizard.
-agents harness edit <name>                   Edit an existing custom harness in place — model, endpoint, auth, version, description, fallback. Omit flags in a terminal for the interactive wizard.
-agents harness fork [source] [name]          Fork a native harness (claude, opencode, ...) or an existing custom one into a new named harness. Omit args in a terminal for the interactive wizard.
-agents harness list                          List custom harnesses, addable presets, and native harnesses.
-agents harness remove <name>                 Delete a custom harness (credentials stay on `agents accounts`; this only drops the named pin).
-agents harness rename <old-name> <new-name>  Rename a custom harness (updates forkedFrom lineage on any harness forked from it). Errors on a name collision.
-agents harness view <name>                   Show one custom harness (host, model, provider, auth, path).
-```
-
 ## hooks: Automate workflows by running shell scripts in response to agent events
 
 ```
@@ -206,12 +189,6 @@ agents hooks list [agent]   Show which hooks are installed and which events they
 agents hooks profile        Per-hook timing + cache stats from recent invocations
 agents hooks remove [name]  Delete a hook from agents (interactive picker if no name given)
 agents hooks view [name]    Read the shell script content for a hook
-```
-
-## import: Import an existing unmanaged agent install into agents-cli
-
-```
-agents import <agent>  Import an existing unmanaged agent install into agents-cli
 ```
 
 ## insights: How work looks — behavioural report (default) or counter mix (`mix`, recipes)
@@ -268,17 +245,6 @@ agents memory remove <name>  Remove a user-layer memory fact
 agents memory view <name>    Print a memory fact (winning layer)
 ```
 
-## models: Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.
-
-```
-agents models [agentSpec]                         Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.
-agents models set [selector]                      Set the default model/mode an agent version uses for `agents run`
-agents models tier                                Override which model a cost tier resolves to (per harness, or per agent@version).
-agents models tier clear <selector> [tier]        Clear one tier (or all tiers) back to the auto guess.
-agents models tier list                           List all configured tier overrides.
-agents models tier set <selector> <tier> <model>  Pin a tier to a model. selector: <agent> or <agent>@<version> (e.g. kimi, kimi@0.19.2).
-```
-
 ## permissions: Control what agents can access with allow/deny rules for bash, tools, and filesystem
 
 ```
@@ -326,17 +292,6 @@ agents projects todo list             Your open quick to-dos and anything assign
 agents projects todo undo <id>        Undo the last to-do action: reopen a Done issue, or cancel a quick to-do created moments ago.
 ```
 
-## prune: Uninstall agent CLI versions. Moves version data to trash for recovery.
-
-```
-agents prune <specs...>              Uninstall agent CLI versions. Moves version data to trash for recovery.
-agents prune cleanup [target]        Remove orphan resources or old versions
-agents prune trash                   Inspect, restore, and empty soft-deleted agent versions and resources
-agents prune trash empty             Permanently delete trashed items, optionally only those trashed before a cutoff
-agents prune trash list [agent]      List soft-deleted version directories (optionally filtered to one agent)
-agents prune trash restore <target>  Restore the newest soft-deleted copy of an agent version (e.g. "codex@0.141.0")
-```
-
 ## ps: List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
 
 ```
@@ -349,6 +304,12 @@ agents ps preview <id...>       Show rich session cards without rendering the fu
 agents ps stop <id>             Stop a live agent outright — end its process and tear down its tmux/mux session
 agents ps topic <id> <topic>    File a live session under a topic you choose; the daemon never changes it back
 agents ps watch                 Stream canonical live and recoverable session row changes as NDJSON
+```
+
+## remove: Remove agent versions, or list and restore soft-deleted versions.
+
+```
+agents remove [specs...]  Remove agent versions, or list and restore soft-deleted versions.
 ```
 
 ## repos: Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
@@ -450,19 +411,6 @@ agents teams stop [team] [teammate]               Stop a running teammate. Resum
 
 ```
 agents trace <selectors...>  Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.
-```
-
-## uninstall: Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.
-
-```
-agents uninstall  Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.
-```
-
-## update: Move a frozen agent installation to a new release, keeping its name and every reference to it
-
-```
-agents update [target]      Move a frozen agent installation to a new release, keeping its name and every reference to it
-agents update list <agent>  Show every frozen installation of an agent and the release each carries
 ```
 
 ## upgrade: Upgrade agents-cli to the latest version (or a specific [version])

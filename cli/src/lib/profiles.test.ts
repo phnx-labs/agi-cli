@@ -12,7 +12,6 @@ import {
   profileAuthLabel,
   profileLabel,
   editProfile,
-  renameProfile,
   modelEnvKeyForHost,
   resolveProfileEnv,
   readProfile,
@@ -212,7 +211,7 @@ describe.skipIf(!fileBacked)('resolveProfileEnv names the harness on a dangling 
       provider: 'openrouter',
     };
     expect(() => resolveProfileEnv(p)).toThrow(/Harness 'deepseek' references account '3afa8fbd/);
-    expect(() => resolveProfileEnv(p)).toThrow(/agents harness edit deepseek --account/);
+    expect(() => resolveProfileEnv(p)).toThrow(/agents harness add deepseek --account/);
   });
 });
 
@@ -582,66 +581,6 @@ describe('editProfile — in-place edit preserving lineage', () => {
     const noLineage: Profile = { ...source, forkedFrom: undefined };
     const edited = editProfile(noLineage, { model: 'deepseek/deepseek-chat-v3' });
     expect(edited.forkedFrom).toBeUndefined();
-  });
-});
-
-describe('renameProfile — rename + forkedFrom cascade', () => {
-  function writeTestProfile(name: string, forkedFrom?: string): void {
-    writeProfile({
-      name,
-      host: { agent: 'claude' },
-      env: { ANTHROPIC_MODEL: 'some-model' },
-      ...(forkedFrom ? { forkedFrom } : {}),
-    });
-  }
-
-  it('renames the profile on disk', () => {
-    writeTestProfile('old-name');
-    renameProfile('old-name', 'new-name');
-    expect(readProfile('new-name').name).toBe('new-name');
-    const profiles = listProfiles().map((p) => p.name);
-    expect(profiles).toContain('new-name');
-    expect(profiles).not.toContain('old-name');
-  });
-
-  it('throws when the source does not exist', () => {
-    expect(() => renameProfile('no-such-profile', 'target')).toThrow(/not found/i);
-  });
-
-  it('throws when the target name already exists — no overwrite path', () => {
-    writeTestProfile('source');
-    writeTestProfile('target');
-    expect(() => renameProfile('source', 'target')).toThrow(/already exists/i);
-  });
-
-  it('cascades forkedFrom across all children referencing the old name', () => {
-    writeTestProfile('parent');
-    writeTestProfile('child-a', 'parent');
-    writeTestProfile('child-b', 'parent');
-    writeTestProfile('unrelated', 'other-source');
-
-    renameProfile('parent', 'parent-v2');
-
-    expect(readProfile('child-a').forkedFrom).toBe('parent-v2');
-    expect(readProfile('child-b').forkedFrom).toBe('parent-v2');
-    expect(readProfile('unrelated').forkedFrom).toBe('other-source');
-  });
-
-  it('does not modify the renamed profile\'s own forkedFrom', () => {
-    writeTestProfile('grandparent');
-    writeTestProfile('parent', 'grandparent');
-    writeTestProfile('child', 'parent');
-
-    renameProfile('parent', 'parent-v2');
-
-    expect(readProfile('parent-v2').forkedFrom).toBe('grandparent');
-    expect(readProfile('child').forkedFrom).toBe('parent-v2');
-  });
-
-  it('rejects an invalid new name before doing anything', () => {
-    writeTestProfile('existing');
-    expect(() => renameProfile('existing', 'bad name!')).toThrow(/invalid profile name/i);
-    expect(readProfile('existing').name).toBe('existing');
   });
 });
 
