@@ -46,6 +46,7 @@ function printPlan(plan: UninstallPlan, purge: boolean): void {
     console.log(chalk.green('Remove the shim directory from PATH in:'));
     for (const rc of plan.rcFiles) console.log(chalk.gray(`  ${rc}`));
   }
+  if (plan.urlScheme) console.log(chalk.green('Unregister the agents:// URL scheme handler.'));
 
   console.log(chalk.bold('\nData:'));
   if (purge) {
@@ -65,6 +66,7 @@ function printResult(result: UninstallResult, cleanedPath: boolean): void {
   for (const f of result.restoredHomeFiles) console.log(chalk.green(`Restored ${f}`));
   if (result.releasedLaunchers.length > 0) console.log(chalk.green(`Released launchers: ${result.releasedLaunchers.join(', ')}`));
   for (const rc of result.cleanedRcFiles) console.log(chalk.green(`Cleaned shim PATH entry from ${rc}`));
+  if (result.urlSchemeRemoved) console.log(chalk.green('Unregistered the agents:// URL scheme handler.'));
 
   if (result.agentsDir.disposition === 'moved') {
     console.log(chalk.gray(`Moved ${result.agentsDir.path} to ${result.agentsDir.movedTo}`));
@@ -113,7 +115,7 @@ export function registerUninstallCommands(program: Command): void {
     `,
     notes: `
       - Restores every ~/.<agent> that agents-cli adopted; a real config it never adopted is left untouched.
-      - Releases adopted launchers and strips the shim directory from your shell PATH.
+      - Releases adopted launchers, strips the shim directory from your shell PATH, and unregisters the agents:// URL scheme.
       - Without --purge, ~/.agents is moved to ~/.agents.removed-<timestamp> so nothing is lost.
       - The CLI cannot delete its own running binary; it prints the final 'npm uninstall -g' step for you.
     `,

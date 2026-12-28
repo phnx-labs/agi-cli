@@ -1,21 +1,17 @@
 import type { AgentId, Meta } from './types.js';
-import { resolveAgentName } from './agents.js';
 import {
   AUTH_BUNDLE,
   claudeAccountTokenKey,
   isValidClaudeSetupToken,
-  readClaudeAccountEmail,
   readReservedCredential,
   invalidateClaudeSetupTokenCache,
 } from './claude-account-token.js';
-import { addAccount, findAccount, listNativeAccounts, readAccountRegistry, setAccountSecret, type CredentialAccount } from './account-registry.js';
+import { listNativeAccounts, readAccountRegistry } from './account-registry.js';
 import {
   bundleBackendSync,
   isSecretsClientError,
-  bundleExists,
   bundleExistsSync,
   keychainRef,
-  pushBundleToHost,
   readBundleSync,
   rotateBundleSecretSync,
   secretsKeychainItem,
@@ -27,7 +23,6 @@ import {
   reservedStoreName,
   type StorableCredentialKind,
 } from './secrets-policy.js';
-import { getBinaryPath, getGlobalDefault, getVersionHomePath, listInstalledVersions } from './installations/versions.js';
 import { shellQuote } from './ssh-exec.js';
 import {
   defaultTermDriver,
@@ -35,15 +30,8 @@ import {
   type TermDriver,
 } from './term-driver.js';
 import { showUrl } from './open-url.js';
-import { loadDevices } from './devices/registry.js';
-import { isSelfHost } from './devices/self-host.js';
-import { assertCredentialTransportHostPinned, resolveHostSshTarget } from './hosts/credential-transport.js';
-import { resolveRemoteOsSync } from './hosts/remote-os.js';
 
 export const CLAUDE_SETUP_TOKEN_CAPTURE_RE = /sk-ant-oat01-[A-Za-z0-9_-]+/;
-
-const ACCOUNT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface MintFlow {
   harness: AgentId;
@@ -70,37 +58,6 @@ export const MINT_FLOWS: Record<string, MintFlow> = {
   cursor: { harness: 'cursor', provider: 'cursor', auth: 'api-key', mintArgs: null, apiKeyEnv: 'CURSOR_API_KEY' },
   droid: { harness: 'droid', provider: 'factory', auth: 'api-key', mintArgs: null, apiKeyEnv: 'FACTORY_API_KEY' },
 };
-
-export function listMintableHarnesses(): AgentId[] {
-  return (Object.values(MINT_FLOWS) as MintFlow[]).filter((f) => f.auth === 'setup-token').map((f) => f.harness);
-}
-
-export function getMintFlow(harnessRaw: string): MintFlow {
-  const harness = resolveAgentName(harnessRaw);
-  if (!harness) {
-    throw new Error(
-      `Unknown harness '${harnessRaw}'. Interactive setup-token mint is implemented for: ${listMintableHarnesses().join(', ')}.`,
-    );
-  }
-  const flow = MINT_FLOWS[harness];
-  if (flow?.auth === 'setup-token') return flow;
-  if (flow) {
-    throw new Error(
-      `'${harness}' has no derivable token — its durable credential is an API key (${flow.apiKeyEnv}). `
-      + `Collect it with: agents accounts add ${harness} <name> --api-key <key>.`,
-    );
-  }
-  throw new Error(unmintableMessage(harness));
-}
-
-export function unmintableMessage(harness: string): string {
-  return [
-    `Cannot mint a setup-token for '${harness}'.`,
-    `Interactive setup-token mint is implemented for: ${listMintableHarnesses().join(', ')}.`,
-    `A token-less harness like '${harness}' logs in per box — run it on that device and complete its native login.`,
-    `API-key / pasted-token accounts use \`agents accounts add <name> --provider <provider> --auth api-key\`.`,
-  ].join(' ');
-}
 
 export function stripAnsi(text: string): string {
   return text.replace(/\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g, '');
@@ -129,22 +86,6 @@ export function extractMintUrl(screen: string, flow: MintFlow): string | undefin
   return raw.replace(/[.,;:]+$/, '') || undefined;
 }
 
-export function isEmail(value: string): boolean {
-  return EMAIL_RE.test(value.trim());
-}
-
-export function accountNameFromEmail(email: string): string {
-  const slug = email
-    .trim()
-    .toLowerCase()
-    .replace(/@/g, '-at-')
-    .replace(/[^a-z0-9._-]/g, '-');
-  if (!ACCOUNT_NAME_RE.test(slug)) {
-    throw new Error(`Cannot derive an account name from email '${email}'. Pass --account <name>.`);
-  }
-  return slug;
-}
-
 export function assertValidSetupToken(token: string): string {
   const cleaned = token.trim();
   if (!isValidClaudeSetupToken(cleaned)) {
@@ -153,56 +94,6 @@ export function assertValidSetupToken(token: string): string {
     );
   }
   return cleaned;
-}
-
-export interface ResolveMintIdentityInput {
-  account?: string;
-  email?: string;
-  home?: string;
-}
-
-export interface ResolvedMintIdentity {
-  accountName: string;
-  email: string;
-}
-
-export function resolveMintIdentity(input: ResolveMintIdentityInput): ResolvedMintIdentity {
-  // Worker credentials are per-account, so minting requires a concrete email identity.
-  const accountRaw = input.account?.trim();
-  const emailRaw = input.email?.trim();
-  const fromHome = readClaudeAccountEmail(input.home);
-
-  let email: string | undefined;
-  let accountName: string | undefined;
-
-  if (emailRaw) {
-    if (!isEmail(emailRaw)) throw new Error(`--email '${emailRaw}' is not an email address.`);
-    email = emailRaw;
-  }
-  if (accountRaw) {
-    if (isEmail(accountRaw)) {
-      if (email && email.toLowerCase() !== accountRaw.toLowerCase()) {
-        throw new Error(`--account '${accountRaw}' and --email '${email}' name different emails.`);
-      }
-      email = accountRaw;
-      accountName = accountNameFromEmail(accountRaw);
-    } else {
-      if (!ACCOUNT_NAME_RE.test(accountRaw)) {
-        throw new Error(
-          `Account name '${accountRaw}' must start with a letter or number and contain only letters, numbers, dot, underscore, or dash.`,
-        );
-      }
-      accountName = accountRaw;
-    }
-  }
-  if (!email) email = fromHome ?? undefined;
-  if (!email) {
-    throw new Error(
-      "Cannot key a per-account setup-token without an email. Pass --account <email>, or --email, or sign in locally first so this version home's .claude.json has oauthAccount.emailAddress.",
-    );
-  }
-  if (!accountName) accountName = accountNameFromEmail(email);
-  return { accountName, email };
 }
 
 export function seedReservedAuthToken(email: string, token: string): { key: string } {
@@ -363,20 +254,6 @@ export function adoptLegacyReservedStoreItems(
   return result;
 }
 
-export function seedNamedAccount(name: string, token: string, flow: MintFlow): CredentialAccount {
-  // Never replace an existing account whose provider or auth kind differs.
-  const cleaned = assertValidSetupToken(token);
-  const existing = findAccount(name);
-  if (!existing) return addAccount(name, flow.provider, flow.auth, cleaned);
-  if (existing.provider !== flow.provider || existing.auth !== flow.auth) {
-    throw new Error(
-      `Account '${name}' already exists as ${existing.provider} ${existing.auth}; not overwriting it with a ${flow.provider} ${flow.auth}. Choose a different --account name.`,
-    );
-  }
-  setAccountSecret(name, cleaned);
-  return existing;
-}
-
 export interface MintDriveHooks {
   driver?: TermDriver;
   openUrl?: (url: string) => Promise<void>;
@@ -484,166 +361,6 @@ export function buildMintCommand(flow: MintFlow, bin: string, home: string, env:
     ...Object.entries(env).map(([k, v]) => `${k}=${shellQuote(v)}`),
   ].join(' ');
   return `${envPrefix} ${shellQuote(bin)} ${args}`;
-}
-
-export function resolveMintInstallation(harness: AgentId): { version: string; bin: string; home: string } {
-  const installed = listInstalledVersions(harness);
-  const version = getGlobalDefault(harness) ?? installed[installed.length - 1];
-  if (!version) {
-    throw new Error(`No installed version of ${harness}. Install one with: agents add ${harness}`);
-  }
-  return {
-    version,
-    bin: getBinaryPath(harness, version),
-    home: getVersionHomePath(harness, version),
-  };
-}
-
-export interface MintAndSeedInput {
-  harness: string;
-  account?: string;
-  email?: string;
-  token?: string;
-  code?: string;
-  open?: boolean;
-  fleet?: boolean;
-  devices?: string[];
-  json?: boolean;
-  hooks?: MintDriveHooks;
-}
-
-export interface FleetSyncRow {
-  device: string;
-  ok: boolean;
-  message: string;
-}
-
-export interface MintAndSeedResult {
-  harness: AgentId;
-  account: string;
-  email: string;
-  authBundleKey: string;
-  rotated: boolean;
-  fleet: FleetSyncRow[];
-}
-
-export async function mintAndSeed(input: MintAndSeedInput): Promise<MintAndSeedResult> {
-  // Claude alone mints a durable setup token interactively; API-key flows collect keys and tokenless harnesses log in per box.
-  const flow = getMintFlow(input.harness);
-  const json = input.json === true;
-  const install = input.token
-    ? null
-    : input.hooks?.driver
-      ? { bin: flow.harness, home: process.env.HOME ?? '/tmp' }
-      : resolveMintInstallation(flow.harness);
-  const identity = resolveMintIdentity({
-    account: input.account,
-    email: input.email,
-    home: install?.home,
-  });
-
-  let token: string;
-  if (input.token !== undefined) {
-    token = assertValidSetupToken(input.token);
-  } else {
-    const command = buildMintCommand(flow, install!.bin, install!.home);
-    const openUrl = input.open === false
-      ? async (url: string) => {
-        emitMintProgress(`Authorize: ${url}`, json);
-      }
-      : input.hooks?.openUrl;
-    const driven = await driveSetupTokenMint(command, flow, {
-      driver: input.hooks?.driver,
-      openUrl,
-      readCode: input.hooks?.readCode,
-      drive: input.hooks?.drive,
-      code: input.code,
-      json,
-    });
-    token = driven.token;
-  }
-
-  const existing = findAccount(identity.accountName);
-  const account = seedNamedAccount(identity.accountName, token, flow);
-  const { key } = seedReservedAuthToken(identity.email, token);
-
-  const targets = await resolveSyncTargets(input.fleet === true, input.devices ?? []);
-  const fleet: FleetSyncRow[] = [];
-  for (const device of targets) {
-    fleet.push(await syncMintedBundles(account.name, device));
-  }
-  const failed = fleet.filter((row) => !row.ok);
-  if (failed.length) {
-    throw new Error(
-      `Minted locally but fleet sync failed for: ${failed.map((row) => `${row.device} (${row.message})`).join('; ')}. Retry: agents accounts sync ${account.name} <device>`,
-    );
-  }
-
-  return {
-    harness: flow.harness,
-    account: account.name,
-    email: identity.email,
-    authBundleKey: key,
-    rotated: Boolean(existing),
-    fleet,
-  };
-}
-
-export async function resolveSyncTargets(fleet: boolean, devices: string[]): Promise<string[]> {
-  const named = [...new Set(devices.map((d) => d.trim()).filter(Boolean))];
-  if (!fleet && named.length === 0) return [];
-  const registry = await loadDevices();
-  const known = Object.keys(registry);
-  if (named.length) {
-    const unknown = named.filter((d) => !known.includes(d) && !isSelfHost(d));
-    if (unknown.length) {
-      throw new Error(
-        `Unknown device${unknown.length === 1 ? '' : 's'} '${unknown.join("', '")}'. Register with \`agents devices\` or omit --device.`,
-      );
-    }
-  }
-  const fromFleet = fleet
-    ? known.filter((name) => !isSelfHost(name))
-    : [];
-  const union = [...new Set([...fromFleet, ...named.filter((d) => !isSelfHost(d))])];
-  return union;
-}
-
-async function syncMintedBundles(accountName: string, device: string): Promise<FleetSyncRow> {
-  try {
-    const sshTarget = await resolveHostSshTarget(device);
-    assertCredentialTransportHostPinned(sshTarget);
-    const remoteBackend = resolveRemoteOsSync(device) === 'win32' ? 'keychain' : 'file';
-    const account = findAccount(accountName);
-    if (!account) throw new Error(`Unknown provider account '${accountName}'.`);
-    const accountPush = await pushBundleToHost(accountName, device, {
-      remoteBackend,
-      force: true,
-      operation: 'accounts login --fleet',
-      policyNever: true,
-      agentOnly: false,
-      literalValues: {
-        ACCOUNT_ID: account.id,
-        PROVIDER: account.provider,
-        AUTH_TYPE: account.auth,
-        ...(account.baseUrl ? { BASE_URL: account.baseUrl } : {}),
-      },
-    });
-    if (!accountPush.ok) throw new Error(accountPush.message);
-    if (await bundleExists(AUTH_BUNDLE)) {
-      const authPush = await pushBundleToHost(AUTH_BUNDLE, device, {
-        remoteBackend: 'file',
-        force: true,
-        operation: 'accounts login --fleet',
-        policyNever: true,
-        agentOnly: true,
-      });
-      if (!authPush.ok) throw new Error(authPush.message);
-    }
-    return { device, ok: true, message: `${accountPush.keyCount} keys` };
-  } catch (err) {
-    return { device, ok: false, message: err instanceof Error ? err.message : String(err) };
-  }
 }
 
 /**

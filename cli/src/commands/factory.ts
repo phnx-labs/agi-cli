@@ -4,7 +4,6 @@ import { die } from '../lib/format.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { homedir } from 'os';
-import { betaEnableHint, isBetaEnabled } from '../lib/beta.js';
 import { insertTask } from '../lib/cloud/store.js';
 import { emit } from '../lib/feed/events.js';
 import { buildFactorySnapshot, type FactorySnapshot } from '../lib/factory/snapshot.js';
@@ -57,9 +56,8 @@ async function postFactorySubmit(ref: string): Promise<SubmitResponse> {
 }
 
 export function registerFactoryCommands(program: Command): void {
-  const enabled = isBetaEnabled('factory');
   const factory = program
-    .command('factory', { hidden: !enabled })
+    .command('factory', { hidden: true })
     .description('Software Factory -- submit Linear tickets to the cloud orchestrator.')
     .addHelpText('after', `
 Examples:
@@ -67,13 +65,6 @@ Examples:
   agents factory submit https://linear.app/example/issue/PROJ-123
   agents factory snapshot --json
 `);
-
-  factory.hook('preAction', (_thisCommand, actionCommand) => {
-    if (enabled || actionCommand.name() === 'snapshot') return;
-    console.error(chalk.red('agents factory is in beta.'));
-    console.error(chalk.gray(betaEnableHint('factory')));
-    process.exit(1);
-  });
 
   factory
     .command('snapshot')

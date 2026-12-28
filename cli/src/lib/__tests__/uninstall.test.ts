@@ -219,6 +219,24 @@ describe('uninstall restores adopted configs and never touches un-adopted ones',
     expect(result.errors).toEqual([]);
   });
 
+  it.skipIf(process.platform !== 'linux')('unregisters the agents:// URL scheme handler setup registered', () => {
+    const result = runInHome(String.raw`
+      const { linuxDesktopPath } = await import('./src/lib/deeplink/register.ts');
+      const handler = linuxDesktopPath(home);
+      fs.mkdirSync(path.dirname(handler), { recursive: true });
+      fs.writeFileSync(handler, '[Desktop Entry]\n');
+      const plan = planUninstall();
+      const res = executeUninstall(plan, { purge: false, timestamp: 9 });
+      console.log(JSON.stringify({
+        planned: plan.urlScheme,
+        removed: res.urlSchemeRemoved,
+        handlerGone: !fs.existsSync(handler),
+        errors: res.errors,
+      }));
+    `);
+    expect(result).toEqual({ planned: true, removed: true, handlerGone: true, errors: [] });
+  });
+
   it('is idempotent — a second uninstall run is a safe no-op', () => {
     const result = runInHome(String.raw`
       adopt('claude', '.claude', '1.0.0', 'MANAGED');

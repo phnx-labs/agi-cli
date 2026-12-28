@@ -19,6 +19,7 @@ import {
   getShimsDir,
   getLegacySystemAgentsDir,
 } from './state.js';
+import { agentsUrlSchemeStatus, unregisterAgentsUrlScheme } from './deeplink/register.js';
 
 export type ConfigAction =
   | { agent: AgentId; realPath: string; kind: 'restore-backup'; source: string }
@@ -41,6 +42,7 @@ export interface UninstallPlan {
   homeFiles: HomeFileAction[];
   launchers: string[];
   rcFiles: string[];
+  urlScheme: boolean;
 }
 
 export interface UninstallResult {
@@ -49,6 +51,7 @@ export interface UninstallResult {
   restoredHomeFiles: string[];
   releasedLaunchers: string[];
   cleanedRcFiles: string[];
+  urlSchemeRemoved: boolean;
   agentsDir: { path: string; disposition: 'moved' | 'purged' | 'absent'; movedTo?: string };
   legacySymlinkRemoved: boolean;
   purgeDowngraded: boolean;
@@ -176,6 +179,7 @@ export function planUninstall(): UninstallPlan {
     homeFiles: planHomeFiles(),
     launchers: planLaunchers(),
     rcFiles: planRcFiles(),
+    urlScheme: agentsUrlSchemeStatus(os.platform(), realHome()).registered,
   };
 }
 
@@ -186,6 +190,7 @@ export function executeUninstall(plan: UninstallPlan, opts: { purge?: boolean; t
     restoredHomeFiles: [],
     releasedLaunchers: [],
     cleanedRcFiles: [],
+    urlSchemeRemoved: false,
     agentsDir: { path: plan.agentsDir, disposition: 'absent' },
     legacySymlinkRemoved: false,
     purgeDowngraded: false,
@@ -248,6 +253,12 @@ export function executeUninstall(plan: UninstallPlan, opts: { purge?: boolean; t
     } catch (err) {
       result.errors.push(`rc file ${rc}: ${(err as Error).message}`);
     }
+  }
+
+  if (plan.urlScheme) {
+    const scheme = unregisterAgentsUrlScheme({ home: realHome() });
+    if (scheme.registered) result.errors.push(`agents:// URL scheme: ${scheme.detail}`);
+    else result.urlSchemeRemoved = true;
   }
 
   if (plan.legacySymlink) {
