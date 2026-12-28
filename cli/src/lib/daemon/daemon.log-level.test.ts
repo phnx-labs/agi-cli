@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { applyConfiguredLogLevel, getDaemonLogLevel, getDaemonLogPath, log, setDaemonLogLevel } from './daemon.js';
-import { readDaemonLogLevel, writeDaemonLogLevel, getDaemonServicesConfigPath } from '../daemon-services.js';
+import { readDaemonLogLevel, writeDaemonLogLevel, getDaemonServicesConfigPath, daemonServicesConfigProblem } from '../daemon-services.js';
 
 let root = '';
 const saved = { dir: process.env.AGENTS_DAEMON_DIR, config: process.env.AGENTS_DAEMON_CONFIG_DIR };
@@ -77,6 +77,15 @@ describe('daemon log levels and structured fields', () => {
     expect(getDaemonLogLevel()).toBe('DEBUG');
     expect(lines().at(-1)).toMatchObject({ level: 'WARN' });
     expect(lines().at(-1)?.message).toContain('daemon log level unchanged (debug)');
+  });
+
+  it('a broken services.yaml runs at info, so the warning about it is logged, and names the unset repair', () => {
+    fs.mkdirSync(process.env.AGENTS_DAEMON_CONFIG_DIR!, { recursive: true });
+    fs.writeFileSync(getDaemonServicesConfigPath(), 'logLevel: error\nservices: [session-index]\n');
+    expect(readDaemonLogLevel()).toBe('INFO');
+    applyConfiguredLogLevel();
+    expect(getDaemonLogLevel()).toBe('INFO');
+    expect(daemonServicesConfigProblem()).toContain('agents config unset daemon.logLevel');
   });
 
   it('an unknown stored level fails loud instead of silently logging at some other level', () => {

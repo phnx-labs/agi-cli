@@ -1,0 +1,9 @@
+namespace ps
+
+test "a narrow colored window matches the TypeScript roster" {
+    provide { std.sys.Host } {
+        let fixture = std.json.Value.parse(std.sys.Fs.read_text("testdata/ps-list.json")?)?
+        let text = render(js.member(fixture, "data"), false, false, 60, term.Paint { on: true })
+        assert text == field(fixture, "stdout")
+    }
+}

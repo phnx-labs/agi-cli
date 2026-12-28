@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { WarmReads, WARM_READ_DEMAND_MS, warmReadMethods } from './warm-reads.js';
 import { FeedHubServer, callDaemon, feedHubEndpoint, feedHubSocketPath } from '../feed/hub-server.js';
+import { readPsRoster } from '../session/roster.js';
+import { sharedFleetFeedHub } from '../feed/watch.js';
+import { writeActiveSessionsCache } from '../session/session-cache.js';
 import { FeedHub } from '../feed/hub.js';
 import { upsertDevice } from '../devices/registry.js';
 import { gatherRemoteActive } from '../session/remote-active.js';
@@ -109,12 +112,16 @@ describe('WarmReads', () => {
   });
 });
 
+function registerUnreachablePeer() {
+  return upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.1' } });
+}
+
 describe('the fleet fan-out through the real daemon socket', () => {
   let server: FeedHubServer | undefined;
   afterEach(async () => { await server?.stop(); server = undefined; });
 
   it('reports a peer that does not answer the same way in-process and through the daemon, and serves the second read from the hold', async () => {
-    await upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.1' } });
+    await registerUnreachablePeer();
     const inProcess = await gatherRemoteActive(undefined, { quiet: true });
 
     const reads = new WarmReads();
@@ -135,7 +142,7 @@ describe('the fleet fan-out through the real daemon socket', () => {
   });
 
   it('reads in-process for a forced read and for named hosts, and holds a changed address apart', async () => {
-    await upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.1' } });
+    await registerUnreachablePeer();
     const reads = new WarmReads();
     server = new FeedHubServer(new FeedHub({ watch: async () => {} }), feedHubSocketPath(), undefined, {}, warmReadMethods(reads));
     await server.start();
@@ -152,6 +159,48 @@ describe('the fleet fan-out through the real daemon socket', () => {
     await upsertDevice('warm-dead-peer', { platform: 'linux', user: 'no-such-user-4818', address: { via: 'manual', ip: '127.0.0.2' } });
     await gatherRemoteActive(undefined, { quiet: true });
     expect(reads.size).toBe(2);
+  });
+
+  it('projects the same roster for compatible callers and refuses unknown versions', async () => {
+    writeActiveSessionsCache('fleet', [{
+      machine: 'unit-a', kind: 'codex', status: 'idle', context: 'headless', pid: process.pid, pidAlive: true,
+    }]);
+    const list = warmReadMethods(new WarmReads())['ps.list'];
+    const environment = ['HOME', 'LANG', 'LC_ALL', 'LC_COLLATE', 'LC_MESSAGES', 'LC_CTYPE', 'TZ'].map(k => process.env[k] ?? null);
+    const params = { projection: 'list-v1', environment };
+    expect(await list(params)).toMatchObject({ machines: [{ machine: 'unit-a', total: 1 }] });
+    expect(await list({ ...params, json: true })).toMatchObject({ sessions: [{ viewingIn: null, project: 'other' }] });
+    expect(await list({ ...params, environment: [] })).toEqual({ needsCaller: true });
+    await expect(list({ projection: 'future' })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+
+  it('shares only simultaneous roster gathers with the same options', async () => {
+    writeActiveSessionsCache('fleet', [], { remoteDeviceCount: 2 });
+    const list = warmReadMethods(new WarmReads())['ps.list'];
+    const [first, second, filtered] = await Promise.all([list({}), list({}), list({ statuses: ['idle'] })]);
+    expect(first).toBe(second);
+    expect(first).not.toBe(filtered);
+    writeActiveSessionsCache('fleet', [], { remoteDeviceCount: 3 });
+    expect(await list({})).toMatchObject({ remoteDeviceCount: 3 });
+  });
+
+  it('reports the same peer warning from ps.list and from fallback to an older fan-out daemon', async () => {
+    await registerUnreachablePeer();
+    for (const legacy of [true, false]) {
+      writeActiveSessionsCache('fleet', [], { capturedAt: 0 });
+      const reads = new WarmReads();
+      const methods = warmReadMethods(reads);
+      if (legacy) delete methods['ps.list'];
+      server = new FeedHubServer(sharedFleetFeedHub(), undefined, undefined, {}, methods);
+      await server.start();
+      if (legacy) await expect(callDaemon('ps.list')).rejects.toMatchObject({ code: 'METHOD_NOT_FOUND' });
+      const roster = await readPsRoster({ json: true });
+      expect(reads.size).toBe(1);
+      expect(roster.remoteSkipped).toContain('warm-dead-peer');
+      expect(roster.warnings).toContain('  warm-dead-peer: unreachable or no agents CLI — skipped\n');
+      await server.stop();
+      server = undefined;
+    }
   });
 
   it('refuses a fan-out the daemon does not hold, and devices it is not given', async () => {

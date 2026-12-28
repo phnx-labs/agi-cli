@@ -692,7 +692,7 @@ export function registerConfigCommand(program: Command): void {
 
         entries.sort((a, b) => a.key.localeCompare(b.key));
         const servicesProblem = opts.device ? undefined : daemonServicesConfigProblem();
-        if (servicesProblem) console.error(chalk.yellow(`${servicesProblem}, so the daemon keys show their defaults. Repair: agents config unset daemon.logLevel`));
+        if (servicesProblem) console.error(chalk.yellow(`The daemon keys show their defaults: ${servicesProblem}`));
 
         if (opts.json) {
           process.stdout.write(JSON.stringify(entries, null, 2) + '\n');

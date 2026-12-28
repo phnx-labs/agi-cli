@@ -183,8 +183,9 @@ pub fn list(options: Options)
         for i in 0..keys.len() { all.push(read_device(keys.get(i), values.get(i), fleet)?) }
     }
     all.sort_by { (a: Device, b: Device) -> std.Ordering => std.text.cmp(a.name, b.name) }
-    let age: Option<f64> = .None
-    if options.stats { age = read_health(mut all)? }
+    let result = if options.stats { read_health(all)? } else { std.json.Value.Null }
+    let stats = js.member(result, "stats")
+    for d in mut all { d.health = js.get(stats, d.name) }
     let pools = pool_skips(all, (js.get_text(user_config, "autoPool") ?? "") != "all")
     if options.json {
         let rows: Vec<std.json.Value> = []
@@ -194,9 +195,9 @@ pub fn list(options: Options)
     }
     let out = "${paint.bold("Devices (${all.len()})")}\n"
     let ignored = ignored_count(meta)?
-    if options.stats { out.push(table(all, me, interactive, options.full, terminal_width(), ignored, paint)) }
+    if options.stats { out.push(table(all, stats, me, interactive, options.full, term.terminal_width(), ignored, paint)) }
     else { for d in all { out.push("${summary(d, me, interactive, paint)}\n") } }
-    if age is .Some(at) {
+    if js.is_bool(result, "servedFromCache", true) && js.get_number(result, "oldestFetchedAt") is .Some(at) {
         let now = (std.sys.Clock.wall().ns / 1000000).to_f64()
         out.push("${paint.gray("  updated ${checked_age(now - at)} — pass --refresh (--live) for a live probe")}\n")
     }
@@ -226,7 +227,7 @@ priv fn read_device(name: str, stored: std.json.Value, fleet: std.json.Value) ->
     }
 }
 
-priv fn read_health(mut all: Vec<Device>) -> Option<f64>
+priv fn read_health(all: Vec<Device>) -> std.json.Value
     needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { daemon.Error }
 {
@@ -234,10 +235,7 @@ priv fn read_health(mut all: Vec<Device>) -> Option<f64>
     for d in all { if is_probeable(d) { names.push(js.text(d.name)) } }
     let params = js.Object.new()
     params.set("devices", js.list(names))
-    let result = daemon.call("fleet.list", params.finish())?
-    let stats = js.get(result, "stats") ?? std.json.Value.Null
-    for d in mut all { d.health = js.get(stats, d.name) }
-    if js.is_bool(result, "servedFromCache", true) { js.get_number(result, "oldestFetchedAt") } else { .None }
+    daemon.call("fleet.list", params.finish())?
 }
 
 priv fn summary(d: Device, me: str, interactive: Option<str>, paint: term.Paint) -> str {
@@ -277,18 +275,6 @@ priv fn ignored_count(meta: std.json.Value) -> u64
         }
     }
     names.len()
-}
-
-priv fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
-    let raw: u64 = 100
-    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if set > 0 { raw = set }
-    else {
-        let out = std.os.from_raw(1)
-        if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
-        let _ = std.os.into_raw(move out)
-    }
-    std.num.max(60, std.num.min(200, raw))
 }
 
 priv fn half_up(v: f64) -> f64 { std.f64.floor(v + 0.5) }
@@ -358,7 +344,29 @@ priv fn fit_row(fixed: str, role: str, description: str, width: u64, paint: term
     "$fixed$kept$tail"
 }
 
-priv fn table(all: Vec<Device>, me: str, interactive: Option<str>, full: bool, width: u64, ignored: u64, paint: term.Paint) -> str {
+priv fn capacity(stats: std.json.Value, paint: term.Paint) -> str {
+    let reachable: u64 = 0
+    let cores = 0.0
+    let mem_total = 0.0
+    let mem_free = 0.0
+    let disk_free = 0.0
+    for entry in js.entries(stats) {
+        let health = entry.1
+        if !js.is_bool(health, "reachable", true) { continue }
+        reachable += 1
+        cores += js.get_number(health, "ncpu") ?? 0.0
+        mem_total += js.get_number(health, "memTotalBytes") ?? 0.0
+        mem_free += js.get_number(health, "memFreeBytes") ?? 0.0
+        disk_free += js.get_number(health, "diskFreeBytes") ?? 0.0
+    }
+    if reachable == 0 { return "" }
+    let share = if mem_total > 0.0 { round(mem_free / mem_total * 100.0) } else { "0" }
+    let plural = if reachable == 1 { "" } else { "s" }
+    let line = "  Fleet capacity: ${js.number_text(cores)} cores · ${bytes_text(.Some(mem_free))} free / ${bytes_text(.Some(mem_total))} RAM ($share% free) · ${bytes_text(.Some(disk_free))} disk free across $reachable reachable device$plural"
+    "${paint.gray(line)}\n"
+}
+
+priv fn table(all: Vec<Device>, stats: std.json.Value, me: str, interactive: Option<str>, full: bool, width: u64, ignored: u64, paint: term.Paint) -> str {
     let none = std.json.Value.Null
     let spec_width: u64 = 12
     for d in all { spec_width = std.num.max(spec_width, term.width(spec_text(d.health ?? none))) }
@@ -366,30 +374,11 @@ priv fn table(all: Vec<Device>, me: str, interactive: Option<str>, full: bool, w
     out.push("${paint.gray(term.pad_end("spec", spec_width))}${paint.gray(" load")}${paint.gray("   mem")}${paint.gray(" disk")}")
     if full { out.push("  ${paint.gray(term.pad_end("free/total", 12))}") }
     out.push("  ${paint.gray("headroom")}  ${paint.gray("role")}  ${paint.gray("description")}\n")
-    let reachable: u64 = 0
-    let cores = 0.0
-    let mem_total = 0.0
-    let mem_free = 0.0
-    let disk_free = 0.0
     for d in all {
-        let health = d.health ?? none
-        let is_up = js.is_bool(health, "reachable", true)
-        if is_up {
-            reachable += 1
-            cores += js.get_number(health, "ncpu") ?? 0.0
-            mem_total += js.get_number(health, "memTotalBytes") ?? 0.0
-            mem_free += js.get_number(health, "memFreeBytes") ?? 0.0
-            disk_free += js.get_number(health, "diskFreeBytes") ?? 0.0
-        }
         out.push(table_row(d, me, interactive, full, spec_width, width, paint))
         out.push("\n")
     }
-    if reachable > 0 {
-        let share = if mem_total > 0.0 { round(mem_free / mem_total * 100.0) } else { "0" }
-        let plural = if reachable == 1 { "" } else { "s" }
-        out.push(paint.gray("  Fleet capacity: ${js.number_text(cores)} cores · ${bytes_text(.Some(mem_free))} free / ${bytes_text(.Some(mem_total))} RAM ($share% free) · ${bytes_text(.Some(disk_free))} disk free across $reachable reachable device$plural"))
-        out.push("\n")
-    }
+    out.push(capacity(stats, paint))
     if ignored > 0 {
         let plural = if ignored == 1 { "" } else { "s" }
         out.push(paint.gray("  $ignored ignored node$plural not listed — 'agents devices list --ignored'"))

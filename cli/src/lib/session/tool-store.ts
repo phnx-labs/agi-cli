@@ -5,6 +5,7 @@ import {
   TOOL_INDEX_VERSION,
   TOOL_INDEX_LIMIT_ORDINAL,
   TOOL_SESSION_EVIDENCE_MAX_BYTES,
+  TOOL_CHANGED_MAX_CALLS,
   toolCallEvidenceBytes,
   toolCallKey,
   type IndexedToolCall,
@@ -95,6 +96,71 @@ export interface ToolScanResumePoint {
   parsedOffset: number;
 }
 
+export function collectionLimitCall(timestamp: string): IndexedToolCall {
+  return {
+    ordinal: TOOL_INDEX_LIMIT_ORDINAL,
+    timestamp,
+    tool: 'index_limit',
+    programs: [],
+    programOccurrences: [],
+    input: 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.',
+    outcome: 'unknown',
+    parseError: 'Additional tool calls were not retained during this scan.',
+  };
+}
+
+const COLLECTION_LIMIT_INPUT = collectionLimitCall('1970-01-01T00:00:00.000Z').input;
+export const COLLECTION_BYTE_BUDGET = TOOL_SESSION_EVIDENCE_MAX_BYTES - toolCallEvidenceBytes(collectionLimitCall('1970-01-01T00:00:00.000Z'));
+
+function capAppendedCalls(
+  db: Database.Database,
+  session: SessionMeta,
+  calls: IndexedToolCall[],
+  resume: ToolScanResumePoint | null,
+  prior: { call_count: number; evidence_bytes: number },
+): { calls: IndexedToolCall[]; resume: ToolScanResumePoint | null; removeOrdinals: number[] } {
+  const stored = db.prepare(`SELECT evidence_bytes, input FROM tool_calls WHERE session_id = ? AND ordinal = ?`);
+  const storedMarker = stored.get(session.id, TOOL_INDEX_LIMIT_ORDINAL) as { evidence_bytes: number; input: string } | undefined;
+  let total = prior.evidence_bytes - (storedMarker?.evidence_bytes ?? 0);
+  let count = prior.call_count - (storedMarker ? 1 : 0);
+  let capped = storedMarker?.input === COLLECTION_LIMIT_INPUT;
+  const kept: IndexedToolCall[] = [];
+  const removeOrdinals: number[] = [];
+  const rejectedNew = new Set<number>();
+  let marker: IndexedToolCall | undefined;
+  for (const call of [...calls].sort((a, b) => a.ordinal - b.ordinal)) {
+    if (call.ordinal === TOOL_INDEX_LIMIT_ORDINAL) {
+      if (call.input === COLLECTION_LIMIT_INPUT) capped = true;
+      else marker = call;
+      continue;
+    }
+    const previous = (stored.get(session.id, call.ordinal) as { evidence_bytes: number } | undefined)?.evidence_bytes;
+    const isNew = previous === undefined;
+    const bytes = toolCallEvidenceBytes(call);
+    if (total - (previous ?? 0) + bytes > COLLECTION_BYTE_BUDGET || (isNew && count >= TOOL_CHANGED_MAX_CALLS)) {
+      capped = true;
+      if (isNew) {
+        rejectedNew.add(call.ordinal);
+      } else {
+        removeOrdinals.push(call.ordinal);
+        total -= previous;
+        count--;
+      }
+      continue;
+    }
+    total = total - (previous ?? 0) + bytes;
+    if (isNew) count++;
+    kept.push(call);
+  }
+  if (capped) marker = collectionLimitCall(new Date().toISOString());
+  if (marker) kept.push(marker);
+  if (!resume || rejectedNew.size === 0) return { calls: kept, resume, removeOrdinals };
+  const state = JSON.parse(resume.parserState) as { pending?: Array<{ ordinal: number }> };
+  if (!Array.isArray(state.pending)) return { calls: kept, resume, removeOrdinals };
+  const pending = state.pending.filter((call) => !rejectedNew.has(call.ordinal));
+  return { calls: kept, resume: { ...resume, parserState: JSON.stringify({ ...state, pending }) }, removeOrdinals };
+}
+
 interface PersistToolCallsOptions {
   mode?: 'replace' | 'append';
   resume?: ToolScanResumePoint | null;
@@ -107,10 +173,11 @@ export function persistToolCalls(
   calls: IndexedToolCall[],
   sourceStamp: { fileMtimeMs: number; fileSize: number },
   options: PersistToolCallsOptions = {},
-): void {
+): number {
   const mode = options.mode ?? 'replace';
+  let written = 0;
   const maxSessionBytes = options.maxSessionBytes ?? TOOL_SESSION_EVIDENCE_MAX_BYTES;
-  const resume = options.resume ?? null;
+  let resume = options.resume ?? null;
   const sourcePath = toolEvidenceSourcePath(session.filePath, session.agent);
   const insertCall = db.prepare(`
     INSERT INTO tool_calls (
@@ -173,10 +240,25 @@ export function persistToolCalls(
     if (mode === 'append' && !priorLedger) {
       throw new Error('Append tool evidence requires an existing tool ledger row.');
     }
+    let removeOrdinals: number[] = [];
+    if (mode === 'append' && calls.length > 0) ({ calls, resume, removeOrdinals } = capAppendedCalls(db, session, calls, resume, priorLedger!));
+    let removedBytes = 0;
+    let removedCount = 0;
+    for (const ordinal of removeOrdinals) {
+      const key = toolCallKey(session.id, ordinal);
+      const row = db.prepare(`SELECT rowid, evidence_bytes FROM tool_calls WHERE call_key = ?`).get(key) as { rowid: number; evidence_bytes: number } | undefined;
+      if (!row) continue;
+      deletePrograms.run(key);
+      deleteOccurrences.run(key);
+      deleteText.run(row.rowid);
+      deleteCall.run(key);
+      removedBytes += row.evidence_bytes;
+      removedCount++;
+    }
     if (mode === 'append' && calls.length === 0) {
       writeLedger.run(
         session.id, ledgerPath, sourceStamp.fileMtimeMs, sourceStamp.fileSize, TOOL_INDEX_VERSION, Date.now(),
-        priorLedger!.call_count, priorLedger!.evidence_bytes,
+        priorLedger!.call_count - removedCount, priorLedger!.evidence_bytes - removedBytes,
         resume?.parserState ?? null, resume?.parsedOffset ?? null,
       );
       return;
@@ -202,8 +284,8 @@ export function persistToolCalls(
         }))
       : [];
     const existingByOrdinal = new Map(existingRows.map((row) => [row.ordinal, row.bytes]));
-    let storedBytes = priorLedger?.evidence_bytes ?? 0;
-    let count = priorLedger?.call_count ?? 0;
+    let storedBytes = (priorLedger?.evidence_bytes ?? 0) - removedBytes;
+    let count = (priorLedger?.call_count ?? 0) - removedCount;
     if (priorLimit) {
       storedBytes -= priorLimit.evidence_bytes;
       count--;
@@ -225,7 +307,7 @@ export function persistToolCalls(
     for (const call of [...calls].sort((a, b) => a.ordinal - b.ordinal)) {
       const replacingBytes = existingByOrdinal.get(call.ordinal) ?? 0;
       const nextBytes = storedBytes - replacingBytes + toolCallEvidenceBytes(call);
-      if (nextBytes > ordinaryLimit) {
+      if (nextBytes > (call.ordinal === TOOL_INDEX_LIMIT_ORDINAL ? maxSessionBytes : ordinaryLimit)) {
         truncated = true;
         break;
       }
@@ -242,6 +324,7 @@ export function persistToolCalls(
       }
     }
 
+    written = accepted.filter((call) => call.ordinal !== TOOL_INDEX_LIMIT_ORDINAL).length;
     for (const call of accepted) {
       const key = toolCallKey(session.id, call.ordinal);
       insertCall.run(
@@ -267,6 +350,7 @@ export function persistToolCalls(
     );
   });
   txn();
+  return written;
 }
 
 export function planEventToolResume(

@@ -1,0 +1,39 @@
+namespace config
+
+priv fn field(key: str) -> Option<str> {
+    for pair in [
+        ("interactive.host", "interactiveHost"), ("auto.pool", "autoPool"),
+        ("browser.device", "defaultBrowserDevice"), ("updates.auto", "updatesAuto"),
+        ("summarizer.enabled", "summarizerEnabled"), ("summarizer.baseUrl", "summarizerBaseUrl"),
+        ("summarizer.model", "summarizerModel"), ("lead.model", "leadModel"),
+        ("lead.account", "leadAccount"), ("lead.voice.bundle", "leadVoiceBundle"),
+    ] {
+        if pair.0 == key { return .Some(pair.1.clone()) }
+    }
+    .None
+}
+
+pub fn get(key: str, json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let Option.Some(name) = field(key) else { return false }
+    if installs.exists(store.agents_path(".system/meta.yaml")) { return false }
+    let meta = store.read_machine_meta()?
+    let value = js.get(js.member(meta, "config"), name)
+    let p = term.Paint.detect()
+    let formatted = p.gray("(unset)")
+    if value is .Some(v) {
+        if v is .Bool { value: b } { formatted = if b { p.green("true") } else { p.red("false") } }
+        else if v is .Str { .. } || v.is_null() { formatted = p.cyan(v.encode()) }
+        else { return false }
+    }
+    if json {
+        let row = js.Object.new()
+        row.set("key", js.text(key))
+        row.set("value", value ?? .Null)
+        std.sys.Stdio.write_out("${js.stringify_pretty(row.finish())}\n")?
+    } else {
+        std.sys.Stdio.write_out("${p.cyan(key)} = $formatted\n")?
+    }
+    true
+}

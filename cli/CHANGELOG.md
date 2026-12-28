@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.1
+
+- **The daemon's history backfill keeps its limits and finishes every session (PHNX-4818).** In 1.24.0 a large Claude or Codex transcript read in slices could keep more than the 5 MiB / 10,000-call tool evidence cap, a tick could read past its 20 MiB budget, a later append could drop the limit marker, and sessions sharing one transcript stayed queued forever. Now every append keeps the cap and its marker, a tick never reads past its budget, each session records its own scan (schema v57), archived and path-less sessions are skipped, and the backfill keeps the tool calls of a transcript that disappears. A broken `services.yaml` now runs the daemon at the info log level, and the warning names the fix: correct the file's permissions when it cannot be read, edit it to keep its settings, or start a new file with `agents config unset daemon.logLevel`, which keeps the old one as `services.yaml.broken-<time>`. Source: `cli/src/lib/session/tool-store.ts`, `cli/src/lib/session/tool-index.ts`, `cli/src/lib/session/db.ts`, `cli/src/lib/daemon-services.ts`.
+
 ## 1.24.0
 
 - **`agents devices list` reads `agents.yaml` once instead of once per setting per device (PHNX-4818).** Config reads that must not migrate skipped the in-process cache, so the file was parsed again for every setting. They now share it. Source: `cli/src/lib/state.ts`.

@@ -290,7 +290,7 @@ function renderHuman(args: {
     const heading = opts.bottom ? 'Least invoked' : 'Most invoked';
     out.push(chalk.bold(heading));
     if (ranked.length === 0) {
-      out.push(chalk.gray('  (no explicit invocations recorded — run the backfill, or nothing has been invoked yet)'));
+      out.push(chalk.gray('  (no explicit invocations recorded yet; the agents daemon folds history in a batch per tick)'));
     } else {
       out.push(...renderRankedTable(ranked));
     }

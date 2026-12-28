@@ -5,7 +5,7 @@ areas:
   - prefix: cli/src/
     companion: true
     related: true
-    checks: [typecheck]
+    checks: [typecheck, blood-parity]
   - prefix: cli/scripts/
     companion: true
   - prefix: cli/
@@ -21,6 +21,12 @@ areas:
     checks: [workflow-policy]
 
 groups:
+  - id: lib-layering
+    when:
+      - cli/src/lib/**
+    tests:
+      - cli/src/lib/session/import-closure.test.ts
+
   - id: shared-config-state
     when:
       - cli/src/lib/state.ts

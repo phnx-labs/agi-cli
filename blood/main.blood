@@ -6,11 +6,21 @@ priv fn dispatch(args: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, daemon.Error, std.sys.IoError }
 {
+    if term.needs_node() { return UNPORTED }
+    if args.len() > 0 && args[0] == "ps" { return ps.list(args)? }
     let line = std.text.join(args, " ")
     if line == "--version" || line == "-V" {
         let Option.Some(version) = handover.version() else { return UNPORTED }
         std.sys.Stdio.write_out("$version\n")?
         return 0
+    }
+    if args.len() >= 3 && args[0] == "config" && args[1] == "get" {
+        let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
+        return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "repos" && args[1] == "list" {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if repos.list(flags.contains("--json"))? { 0 } else { UNPORTED }
     }
     if args.len() >= 2 && args[0] == "projects" && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json", "--with-agents"]) else { return UNPORTED }
@@ -63,10 +73,11 @@ pub fn main() -> u8 {
         let ready = (args.len() > 0 && args[0].starts_with("-")) || installs.exists(store.agents_path(".system/.git"))
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
+            daemon.Error.TimedOut => return handover.typescript(args, true),
             daemon.Error.Unavailable => UNPORTED,
             daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,
         }
-        if code == UNPORTED { handover.typescript(args) } else { code }
+        if code == UNPORTED { handover.typescript(args, false) } else { code }
     }
 }
