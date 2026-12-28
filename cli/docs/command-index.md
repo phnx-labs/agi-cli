@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 295 commands._
+_42 command groups · 279 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -116,42 +116,25 @@ agents daemon status                      Identity (state/pid/uptime/binary), du
 agents daemon stop                        Stop the daemon.
 ```
 
-## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.
-_aliases: fleet_
+## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.
 
 ```
-agents devices                                 Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.
-agents devices accounts                        Per device, one row per account: which harnesses share it, signed-in, quota, and ready. The identity lens on `agents devices harnesses`.
-agents devices add <name> <target>             Add a device manually (target is user@host or host).
-agents devices apply                           Reconcile the fleet to a declared profile: install agents and sync config.
-agents devices capture                         Snapshot the live environment (roster names, agents, browser, secret-bundle names) into agents.yaml fleet:.
+agents devices                                 Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.
 agents devices config [name] [key] [value...]  Get, set, or unset a device’s settings (agent cap, ssh overrides, auto-launch, notes). Bare opens an interactive settings menu (TTY) or prints the resolved config (piped). Per-device values live in the tracked devices/<name>/agents.yaml config: block; --fleet targets the fleet-wide defaults (central fleet.defaults.config) every device inherits unless it overrides the key.
-agents devices describe <name> [text...]       Show or set the one-line description of what a device is FOR ("gpu box — cuda 12.4"). Rendered as the tail column of `agents devices list` and synced fleet-wide. Same key as `agents devices config <name> description` — one store, two names.
 agents devices disable <name>                  Drop a device from every automatic-placement path (sets auto-launch.enabled off)
 agents devices enable <name>                   Put a device back in the automatic-placement pool (clears auto-launch.enabled)
-agents devices harnesses                       Per device, one row per installed agent@version: account, signed-in, quota, and a single ready verdict. SSH-probes each online box.
 agents devices ignore <name>                   Dismiss a node and record the decision in this box's device doc (fleet.ignored), unioned fleet-wide (also removes it locally).
-agents devices ignored                         List dismissed tailscale nodes — what was dismissed, when, and on which machine.
 agents devices lease                           Manage the disposable cloud boxes used by `agents run --lease`.
 agents devices lease list                      List warm crabbox boxes you can reuse with `agents run --box <slug>`.
 agents devices lease prune                     Stop expired, idle lease boxes that are holding your provider quota. Safe: never stops a box in active use.
 agents devices lease setup                     One-time credential setup so `agents run --lease` works with no env var or flag.
 agents devices lease stop <slug>               Stop (release) a leased crabbox box now.
-agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description.
+agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description. --health adds the fleet health rollup; --ignored lists dismissed nodes.
 agents devices pick                            Print the device automatic placement would choose for offloaded machine work (the suite, a build) — least-loaded, reachable, POSIX, never the box you are sitting at. Writes just the name to stdout so scripts can consume it.
-agents devices ping                            Live auth health: complete a real request for every agent account across the fleet (unlike the cached "signed in" flag). Writes the shared auth-health cache read by `agents view` and `fleet status`.
-agents devices register <name>                 Register a discovered node and record the approval in this box's device doc (fleet.discovery), unioned fleet-wide.
+agents devices register <name> [target]        Register a device: a discovered tailscale node by name, or any machine by address with [target] (user@host or host). Clears a dismissal made with `ignore`, and records the approval in this box's device doc (fleet.discovery), unioned fleet-wide.
 agents devices remove <name>                   Remove a device from the registry.
-agents devices render                          Render the registry to ssh_config. Prints to stdout, or use --write to update ~/.ssh/config.d/agents.
-agents devices role [name] [role]              Show or set what a device is for: worker (agents run here), personal (you sit here), or desktop (a headed always-on box — the release/credential home). Personal and desktop are never picked automatically. Marking any device worker makes `--device auto` an allowlist over the marked workers.
-agents devices run <cmd...>                    Run a command on every online registered device. Offline devices are skipped. Alias surface: agents fleet run …
 agents devices show <name>                     Show the full profile for one device.
-agents devices snapshot                        One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync status` for drift.
-agents devices status                          Fleet health at a glance: online/offline rollup, a NEEDS ATTENTION list (each with its fix command), and quiet per-device rows grouped by OS. Use --verbose for the full auth/CLI/sync grid.
-agents devices sync                            Ingest `tailscale status --json` into device profiles. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
-agents devices unignore <name>                 Undo `ignore`: allow a node to be discovered and registered again.
-agents devices update [version]                Roll out agents-cli to every online registered device (`agents upgrade --yes` on each), then verify each box actually runs the new version. Offline devices are skipped.
-agents devices worktrees                       Surface the held set of agent worktrees the sweep only counts, broken into buckets: unmerged-commits (real stranded work), uncommitted-changes, undeterminable. Read-only; --push publishes stranded branches.
+agents devices sync                            Ingest `tailscale status --json` into device profiles and write the ~/.ssh/config.d/agents include. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
 ```
 
 ## doctor: Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).
@@ -440,10 +423,10 @@ agents skills remove [name]  Delete a skill from central storage (interactive pi
 agents skills view [name]    Read skill metadata (name, description, rules count)
 ```
 
-## ssh: Connect to a registered device. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
+## ssh: Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
 
 ```
-agents ssh <name> [cmd...]  Connect to a registered device. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
+agents ssh [name] [cmd...]  Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
 ```
 
 ## subagents: Install specialized agent definitions that parent agents can spawn for focused tasks
@@ -502,10 +485,10 @@ agents update [target]      Move a frozen agent installation to a new release, k
 agents update list <agent>  Show every frozen installation of an agent and the release each carries
 ```
 
-## upgrade: Upgrade agents-cli to the latest version (or a specific [version])
+## upgrade: Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one
 
 ```
-agents upgrade [version]  Upgrade agents-cli to the latest version (or a specific [version])
+agents upgrade [version]  Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one
 ```
 
 ## use: Switch the active version for an agent. This is the only command that sets the default.
