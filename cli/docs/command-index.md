@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 264 commands._
+_42 command groups · 243 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -373,33 +373,12 @@ agents send [text]  Deliver a message through a channel provider (imessage, slac
 ## setup: Set up agents-cli, or re-open the capability onboarding hub.
 
 ```
-agents setup                                  Set up agents-cli, or re-open the capability onboarding hub.
-agents setup accounts                         Mint a Claude setup-token into a named account (unattended usage/probe).
-agents setup alias                            Create shorthand binaries that expand to `agents <subcommand>`
-agents setup alias add <name> [expansion...]  Create an alias shim. If expansion is omitted, defaults to <name>.
-agents setup alias list                       Show installed aliases
-agents setup alias remove <name>              Delete an alias shim
-agents setup beta                             Enable or disable preview features like factory.
-agents setup beta disable <features...>       Disable one or more beta features.
-agents setup beta enable <features...>        Enable one or more beta features.
-agents setup beta list                        Show available beta features and whether they are enabled.
-agents setup browser                          Set up the standalone `browser` CLI — install it, seed profiles, and pick this machine's default.
-agents setup computer                         Set up `computer` (macOS) — install the signed helper and grant control permissions.
-agents setup fleet                            Set up `agents fleet` — discover Tailscale devices, choose auth, render SSH config, and test connectivity.
-agents setup mine                             White-label the CLI — mint your own personally-named binary (e.g. `jack`).
-agents setup mine init <name>                 Mint your own branded CLI that runs every agents verb under <name>
-agents setup mine list                        Show your brands and what each has turned off
-agents setup mine remove <name>               Remove a brand (its shim + config)
-agents setup mine toggle <name>               Enable/disable features for a brand
-agents setup secrets                          Install the standalone `secrets` CLI if missing, then run its `secrets migrate` onboarding.
-agents setup session-backup                   (operator) Provision the managed session-backup Worker + R2 bucket — NOT a per-user step; signing in with `agents auth login` backs sessions up with zero setup
-agents setup status                           Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.
-agents setup term                             Install the standalone `term` CLI (the PTY engine `agents accounts add`/`login` spawn) if missing.
-agents setup tools                            Install or upgrade the standalone sessions, browser, secrets, computer, and term CLIs to the versions this release pins
-agents setup url-scheme                       Register/unregister/status the agents:// OS URL-scheme handler for artifact session deep links.
-agents setup url-scheme register              Register the agents:// URL scheme with the OS so artifact links resume sessions (idempotent).
-agents setup url-scheme status                Report whether the agents:// URL scheme handler is registered.
-agents setup url-scheme unregister            Remove the agents:// URL scheme handler.
+agents setup           Set up agents-cli, or re-open the capability onboarding hub.
+agents setup browser   Set up the standalone `browser` CLI — install it, seed profiles, and pick this machine's default.
+agents setup computer  Set up `computer` (macOS) — install the signed helper and grant control permissions.
+agents setup secrets   Install the standalone `secrets` CLI if missing, then run its `secrets migrate` onboarding.
+agents setup status    Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.
+agents setup tools     Install or upgrade the standalone sessions, browser, secrets, computer, and term CLIs to the versions this release pins
 ```
 
 ## skills: Add domain-specific capabilities to agents via packaged SKILL.md files

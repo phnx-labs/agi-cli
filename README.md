@@ -56,7 +56,7 @@ agents setup tools                     # install/upgrade the standalone sessions
 agents run claude "explain this repo"  # run any agent on your existing subscription
 ```
 
-Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` unlocks the hosted surfaces — [team spaces](#sign-in) and owner notifications. `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, fleet, and device preferences; each choice delegates to the same wizard available under `agents setup <capability>`. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
+Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` unlocks the hosted surfaces — [team spaces](#sign-in) and owner notifications. `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, accounts, fleet, and device preferences; each choice runs the command that owns it (`agents setup browser`, `agents setup tools --tool term`, `agents accounts add claude`, `agents devices sync`, and so on), and setup also registers the `agents://` URL scheme that artifact links resume sessions through. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
 
 The command surface teaches setup through `agents setup` and group-level `--help`.
 The durable system model starts at [`cli/docs/README.md`](cli/docs/README.md).
@@ -95,7 +95,6 @@ Also available as `ag` -- all commands work with both `agents` and `ag`.
 - [Teams](#teams)
 - [Cloud](#cloud)
 - [Plugins](#plugins)
-- [Make it yours](#make-it-yours)
 - [Browser](#browser)
 - [Sign in](#sign-in)
 - [Accounts](#accounts)
@@ -864,34 +863,6 @@ npx skills add phnx-labs/agi-cli
 ```
 
 The manifest is `.claude-plugin/marketplace.json` (validate with `claude plugin validate .`); the skill source is [`skills/agents-cli/SKILL.md`](skills/agents-cli/SKILL.md). Its `description` carries the exact intents the runtime matches against — *run multiple coding agents in parallel*, *manage multiple Claude Code accounts*, *I hit my usage limit*, *resume a session on another machine*, *pin the agent CLI version* — each with a verified command recipe.
-
----
-
-## Make it yours
-
-White-label the CLI. `agents setup mine` mints a **personally-named binary** — `jack` instead of `agents` — that _is_ agi-cli: same tool, your name, running the exact feature set you choose. Anyone can mint their own; Jack and Pranjal each get an independent brand.
-
-```bash
-agents setup mine                      # wizard: pick a name, check off what to disable
-agents setup mine init jack --disable teams cloud   # or non-interactively
-
-jack run claude "hello"                # every agents verb, under your name
-jack --help                            # help, version, and errors all read "jack"
-```
-
-Manage brands with `agents setup mine list | toggle | remove`:
-
-```bash
-agents setup mine toggle jack --disable-plugin rush --disable-skill deploy
-agents setup mine toggle jack --enable teams
-agents setup mine remove jack --purge
-```
-
-Under the hood, `init` creates a pass-through shim that selects a brand configuration;
-it does not fork the execution engine. Curated resources still resolve through the
-ordinary [resource architecture](cli/docs/resources.md).
-
-> Branded builds are free for personal and commercial use alike. New versions ship under FSL-1.1-Apache-2.0: every user and company may use, modify, and redistribute; only offering agents-cli itself as a competing commercial product or service is barred, and each version automatically becomes Apache-2.0 two years after release.
 
 ---
 

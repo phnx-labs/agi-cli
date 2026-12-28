@@ -104,7 +104,7 @@ const MOVED_SESSIONS_VERBS: Readonly<Record<string, string>> = {
   optimize: 'agents daemon index optimize',
   stats: 'agents insights resources',
   insights: 'agents insights',
-  'backup-setup': 'agents setup session-backup',
+  'backup-setup': 'bun cli/scripts/provision-session-backup.ts',
 };
 
 export const REMOVED_TOOL_GROUPS: ReadonlySet<string> = new Set(STANDALONE_TOOL_GROUPS);

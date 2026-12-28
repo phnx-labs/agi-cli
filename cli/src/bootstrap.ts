@@ -67,9 +67,7 @@ import { stampProvenance } from './lib/event-provenance.js';
 import { die } from './lib/format.js';
 import { commandTokenIndex, hasHostRoutingFlag, setArgvCommandTree } from './lib/hosts/routing-flag.js';
 
-const BRAND = resolveBrandName();
-
-const program = configureRootCommand(new Command(), BRAND, VERSION);
+const program = configureRootCommand(new Command(), 'agents', VERSION);
 registerCommandGroups(program, FRONT_DOOR_COMMAND_GROUPS);
 program.option('--help-all', 'Show help for all commands');
 setArgvCommandTree(program);
@@ -78,7 +76,7 @@ setArgvCommandTree(program);
 function auditCommandPath(cmd: Command): string[] {
   const parts: string[] = [];
   let c: Command | null | undefined = cmd;
-  while (c && c.name() && c.name() !== BRAND) {
+  while (c?.parent && c.name()) {
     parts.unshift(c.name());
     c = c.parent;
   }
@@ -174,7 +172,6 @@ async function showWhatsNew(fromVersion: string, toVersion: string): Promise<voi
 const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 import { getUpdateCheckPath, getMigratedSentinelPath, getUserAgentsDir, getRuntimeStateDir } from './lib/state.js';
 import { LAUNCH_LOG_ENV, launchesAgent, startQuietLaunch } from './lib/launch-log.js';
-import { resolveBrandName, disabledCommandsForActiveBrand } from './lib/brand.js';
 import {
   readUpdateCache,
   saveUpdateCheck,
@@ -736,17 +733,12 @@ const helpOrVersionRequested = passedArgs.some(
 );
 const isDocumentationRequest = helpOrVersionRequested || helpAllRequested;
 
-const brandDisabled = disabledCommandsForActiveBrand();
-const requestedIsDisabled = requestedCommand !== undefined && brandDisabled.has(requestedCommand);
-
 const isLazyRequest = requestedCommand !== undefined && LAZY_COMMAND_NAMES.has(requestedCommand);
 const rootHelpRequested =
   requestedCommand === undefined &&
   (helpAllRequested || passedArgs.includes('--help') || passedArgs.includes('-h') || passedArgs.length === 0);
 let requestedIsUnknown = false;
-if (requestedIsDisabled) {
-  requestedIsUnknown = true;
-} else if (rootHelpRequested) {
+if (rootHelpRequested) {
   await registerAllCommands(program);
 } else if (requestedCommand !== undefined && !isLazyRequest) {
   const known = await registerEagerForRequest(requestedCommand);
@@ -761,7 +753,7 @@ if (!helpAllRequested) {
   setCompactRootHelp(program);
 }
 
-if (isLazyRequest && !requestedIsDisabled) {
+if (isLazyRequest) {
   for (const loader of COMMAND_LOADERS[requestedCommand!]) await reg(loader);
 }
 
@@ -778,13 +770,11 @@ if (
 }
 
 if (requestedIsUnknown && requestedCommand) {
-  const candidates = [...KNOWN_TOP_LEVEL_COMMANDS].filter((name) => !brandDisabled.has(name));
-  const { closest, minDist } = closestTopLevelCommand(requestedCommand, candidates);
+  const { closest, minDist } = closestTopLevelCommand(requestedCommand, KNOWN_TOP_LEVEL_COMMANDS);
 
   if (
     minDist === 1 &&
     closest &&
-    !requestedIsDisabled &&
     !RETIRED_TOP_LEVEL_COMMANDS.has(requestedCommand)
   ) {
     passedArgs[requestedCommandIndex!] = closest;
@@ -808,13 +798,6 @@ if (requestedIsUnknown && requestedCommand) {
       console.error(`(Did you mean ${closest}?)`);
     }
     process.exit(1);
-  }
-}
-
-if (brandDisabled.size > 0) {
-  const kept = program.commands.filter((c) => !brandDisabled.has(c.name()));
-  if (kept.length !== program.commands.length) {
-    (program as unknown as { commands: typeof program.commands }).commands = kept;
   }
 }
 

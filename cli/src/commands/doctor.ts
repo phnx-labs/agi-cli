@@ -65,6 +65,8 @@ import {
 import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import { readRepoBehindMarkers, type FetchStatusMarker } from '../lib/auto-pull.js';
 import { detectAgentsBinaryShadows } from '../lib/binary-shadow.js';
+import { agentsUrlSchemeStatus } from '../lib/deeplink/register.js';
+import { isHeadedDeviceRole, selfConfiguredDeviceRole } from '../lib/device-config.js';
 import * as fs from 'fs';
 import * as path from 'path';
 
@@ -481,6 +483,7 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
         ownerSignedIn: resolveOwnerCredential() !== null,
         binaryShadows: detectAgentsBinaryShadows(),
         leakedDaemons: findLeakedDaemons(),
+        urlSchemeMissing: urlSchemeGap(),
       }));
       accounts[localName] = r.inventory?.signIn ?? {};
       continue;
@@ -1037,6 +1040,10 @@ interface DeviceCheckResult {
   error?: string;
 }
 
+function urlSchemeGap(): boolean {
+  return isHeadedDeviceRole(selfConfiguredDeviceRole()) && !agentsUrlSchemeStatus().registered;
+}
+
 function checkLabel(row: SyncStatusRow): string {
   return `${AGENT_NAMES[row.agent] || row.agent}@${row.version}`;
 }
@@ -1431,6 +1438,7 @@ export function registerDoctorCommand(program: Command): void {
           ownerSignedIn: resolveOwnerCredential() !== null,
           leakedDaemons: findLeakedDaemons(),
           menubar,
+          urlSchemeMissing: urlSchemeGap(),
         });
 
         if (opts.json) {
