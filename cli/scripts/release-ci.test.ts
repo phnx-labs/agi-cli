@@ -9,6 +9,19 @@ const SOURCE_DIR = __dirname;
 const roots: string[] = [];
 const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 
+
+function stageBlood(cli: string): void {
+  fs.mkdirSync(path.join(cli, 'dist/bin'), { recursive: true });
+  for (const target of ['macos-arm64', 'linux-x64', 'linux-arm64']) {
+    fs.writeFileSync(
+      path.join(cli, `dist/bin/agents-${target}`),
+      '#!/bin/sh\nexec node "$(dirname "$0")/../index.js" "$@"\n',
+      { mode: 0o755 },
+    );
+  }
+  fs.copyFileSync(path.join(SOURCE_DIR, 'postinstall.js'), path.join(cli, 'scripts/postinstall.js'));
+}
+
 function git(cwd: string, ...args: string[]): string {
   const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout);
@@ -43,7 +56,7 @@ function fixture(version: string) {
     name: '@phnx-labs/agents-cli',
     version,
     bin: { agents: 'dist/index.js' },
-    files: ['dist'],
+    files: ['dist', 'scripts/postinstall.js'],
   }, null, 2));
   fs.writeFileSync(path.join(cli, 'bun.lock'), 'lock-v1\n');
   fs.writeFileSync(path.join(cli, 'vitest.config.ts'), 'export default {}\n');
@@ -51,9 +64,10 @@ function fixture(version: string) {
   fs.writeFileSync(path.join(root, 'scripts/ci-scope.ts'), '// release policy fixture\n');
   fs.writeFileSync(
     path.join(cli, 'dist/index.js'),
-    `#!/usr/bin/env node\nconsole.log(${JSON.stringify(version)});\n`,
+    `#!/usr/bin/env node\nconsole.log(process.argv[2] === '--help' ? 'Usage: agents' : ${JSON.stringify(version)});\n`,
     { mode: 0o755 },
   );
+  stageBlood(cli);
 
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.name', 'Release Test');
@@ -136,13 +150,14 @@ function ciModeFixture(version: string, changeMainAfterProof?: (root: string) =>
     name: '@phnx-labs/agents-cli',
     version: '9.9.8',
     bin: { agents: 'dist/index.js' },
-    files: ['dist'],
+    files: ['dist', 'scripts/postinstall.js'],
   }, null, 2));
   fs.writeFileSync(path.join(cli, 'bun.lock'), 'lock-v1\n');
   fs.writeFileSync(path.join(cli, 'vitest.config.ts'), 'export default {}\n');
   fs.writeFileSync(path.join(cli, 'ci/test-ownership.yaml'), 'policy_version: test\nareas: []\n');
   fs.writeFileSync(path.join(root, 'scripts/ci-scope.ts'), '// release policy fixture\n');
-  fs.writeFileSync(path.join(cli, 'dist/index.js'), '#!/usr/bin/env node\nconsole.log(require("../package.json").version);\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(cli, 'dist/index.js'), '#!/usr/bin/env node\nconsole.log(process.argv[2] === "--help" ? "Usage: agents" : require("../package.json").version);\n', { mode: 0o755 });
+  stageBlood(cli);
   fs.writeFileSync(path.join(scripts, 'release-ci-produce.sh'), `#!/usr/bin/env bash
 set -euo pipefail
 head="$1"; store="$2"

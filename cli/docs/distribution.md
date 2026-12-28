@@ -13,13 +13,15 @@ An ordinary agents-cli release starts with one branch push. `scripts/release.sh
 its PR. The accepted forms are `release/x.y.z` and `release/x.y.z-pre.n`; the branch
 name is the package version.
 
-`.github/workflows/release.yml` is the only publisher. Its single GitHub-hosted job:
+`.github/workflows/release.yml` is the only publisher. Three `blood` jobs build the Blood binary
+on macOS arm64, Linux x86_64 and Linux arm64 runners and check it on that machine (see [The Blood
+binary](#the-blood-binary)). Its single publishing job then:
 
 1. searches the full `main` ancestry for the newest retained attestation. When CLI
    executable inputs, packaged session-tracker, and impact policy are byte-identical,
    it inherits that suite result; otherwise it runs the current bounded impact plan
    across every change since the newest retained tested ancestor. Before either path,
-   it rejects every diff outside `cli/**`, `apps/cli/**`,
+   it rejects every diff outside `cli/**`, `apps/cli/**`, `blood/**`,
    `packages/session-tracker/**`, `scripts/ci-scope.ts`, and the root `CHANGELOG.md`
    between that attested
    commit and the release head, including any `.github/**` change;
@@ -29,7 +31,8 @@ name is the package version.
    and a GitHub release carrying `release-attestation.json` plus that tarball;
 4. runs `release.sh --ci-publish`, which downloads those assets, verifies the tree
    and tarball digest, installs the tarball into a clean prefix, executes its version
-   command, and publishes the same bytes to npm with provenance.
+   command, checks the Blood binary for this runner (below), and publishes the same bytes to
+   npm with provenance.
 
 npm authentication is trusted publishing: the `npm-publish` environment job alone has
 `id-token: write`, requires
@@ -44,9 +47,52 @@ The job verifies that remote `release/<version>` still names the event commit be
 tag/release creation and immediately before npm publication. A later push of the same
 version branch therefore cannot publish the superseded workflow checkout.
 
-The ordinary path builds only the CLI. Native helpers remain content-addressed,
-independently released assets; no helper build, Apple signing, persistent host, or
-second publisher participates.
+The ordinary path builds only the CLI, which now includes the Blood binary. Native helpers
+remain content-addressed, independently released assets; no helper build, Apple signing,
+persistent host, or second publisher participates.
+
+## The Blood binary
+
+The package carries `dist/bin/agents-macos-arm64`, `dist/bin/agents-linux-x64` and
+`dist/bin/agents-linux-arm64` (1.4 to 1.7 MB each). `bin` still names `dist/index.js`, so a
+machine with no matching binary runs the TypeScript CLI exactly as before: Windows, Intel Macs,
+and every other platform.
+
+On install, `scripts/postinstall.js` picks this machine's binary, runs its `--version`, and
+copies it to `dist/bin/agents` only when it exits 0 and prints the package version. It then
+points the launchers that resolve into this package at `dist/bin/agents`: `agents` and `ag` in
+npm's prefix `bin`, Bun's `~/.bun/bin` and `~/.local/bin`, plus the `teams` alias shim. A binary
+that does not start (glibc older than 2.34, macOS older than 14.4, musl) prints one warning and
+leaves every launcher on `dist/index.js`. The daemon's systemd unit or launchd plist names
+`node dist/index.js __daemon-run`, and harness shims name `dist/index.js`, because those commands
+are TypeScript either way.
+
+| How it was installed | What `agents` runs |
+|---|---|
+| `npm install -g` | the Blood binary, once postinstall has checked it |
+| `npm install -g --ignore-scripts`, `bun add -g` (Bun skips lifecycle scripts) | TypeScript, until the next upgrade |
+| `agents upgrade`, the daemon's self-update | the Blood binary. Both install with `--ignore-scripts`, then run postinstall's launcher step (`refreshAliasShims`) and `ensureGlobalBinLinks`, which links `agents` and `ag` to `dist/bin/agents` when it exists |
+
+The binary finds its package two directories above its own resolved path and becomes
+`node dist/index.js` for every command it does not run itself, so a symlink to it works from
+anywhere.
+
+To go back to TypeScript only, create `~/.agents/.cache/typescript-only` and reinstall
+(`npm install -g @phnx-labs/agents-cli`). Postinstall then removes `dist/bin/agents` and points
+every launcher back at `dist/index.js`, and later upgrades keep it that way. Delete the file and
+reinstall to return.
+
+In the release, each `blood` job runs `blood/scripts/build.sh` and `blood/scripts/verify.sh`.
+The build sets `BLOOD_CPU=generic`, so the binary needs no AVX2 or newer Arm features, and
+`MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood accepts. The check fails unless the binary prints
+the package version and hands an unported command to TypeScript with its arguments and exit
+code. macOS is built on a Mac because Linux has no Apple linker or SDK. Apple's linker signs the
+output ad hoc, which is enough to run a file npm or Bun wrote, since neither sets the quarantine
+attribute that sends a file to Gatekeeper. `scripts/build.sh` copies the three binaries from
+`AGENTS_BLOOD_DIR` and fails if one is missing. `scripts/release-install-smoke.sh` refuses a
+tarball that lacks any of them, then, on the release runner, runs postinstall and requires the
+promoted binary to print the version and to answer `--help` exactly as TypeScript does. A change
+under `blood/` is a release input and cannot inherit a suite result from an older proof.
 
 Retry the canonical `scripts/release.sh <version> --apply` command after a partial
 release. The release branch is immutable from its first push; the operator path

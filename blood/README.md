@@ -6,10 +6,10 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 
 Runs here: `--version`, `projects list`, `devices list`, and `view --json`.
 
-The npm package does not include this binary yet.
-
-Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
-check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+The npm package carries this binary for macOS arm64, Linux x86_64 and Linux arm64, and `agents` runs it on those
+machines (`cli/docs/distribution.md`, "The Blood binary"). It must not be released before something does what every
+TypeScript command does on the side and Blood skips: the update check, the system repo sync, the multiple-installs
+notice, usage events and the performance log.
 
 ## Rules for moving a command
 
@@ -42,6 +42,17 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `identity` reads OpenCode 2 logins with the `sqlite3` program.
 - `proc.find` skips the CLI's own shims, so `view` reports the real program.
 - An installation without a record goes to TypeScript, which writes one.
+
+## How it ships
+
+- The release builds the binary on a runner of each platform with `scripts/build.sh` and checks it there with
+  `scripts/verify.sh <binary> <version>`. Linux has no Apple linker or SDK, so a Mac build cannot be cross-linked, and
+  building each on its own platform also runs it there.
+- `BLOOD_CPU=generic`: Blood's default needs AVX2 on x86-64 and a Graviton2-class Arm CPU.
+- `MACOSX_DEPLOYMENT_TARGET=14.4`: the default floor is macOS 15; 14.4 is the lowest Blood accepts.
+- Linux builds need glibc 2.34 or newer because the runners link against Ubuntu 24.04's glibc.
+- The Mac binary carries only the ad hoc signature Apple's linker adds. That is enough: npm and Bun do not set the
+  quarantine attribute, so Gatekeeper never checks the file.
 
 ## Working here
 

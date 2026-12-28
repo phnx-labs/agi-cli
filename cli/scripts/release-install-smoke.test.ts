@@ -13,34 +13,71 @@ afterEach(() => {
 
 const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 
-describeUnix('release-install-smoke.sh', () => {
-  it('installs a real npm tarball and runs the installed binary --version', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-smoke-pkg-'));
-    temps.push(dir);
-    fs.mkdirSync(path.join(dir, 'dist'), { recursive: true });
-    fs.writeFileSync(
-      path.join(dir, 'dist', 'index.js'),
-      '#!/usr/bin/env node\nconsole.log("9.9.9-smoke");\n',
-      { mode: 0o755 },
-    );
-    fs.writeFileSync(
-      path.join(dir, 'package.json'),
-      JSON.stringify({
-        name: '@phnx-labs/agents-cli',
-        version: '9.9.9-smoke',
-        bin: { agents: 'dist/index.js' },
-        files: ['dist'],
-      }),
-    );
-    const pack = spawnSync('npm', ['pack', '--json'], { cwd: dir, encoding: 'utf-8' });
-    expect(pack.status, pack.stderr).toBe(0);
-    const packed = JSON.parse(pack.stdout) as Array<{ filename: string }>;
-    const tgz = path.join(dir, packed[0].filename);
-    expect(fs.existsSync(tgz)).toBe(true);
+const TARGETS = ['macos-arm64', 'linux-x64', 'linux-arm64'];
+const HANDS_OFF = '#!/bin/sh\nif [ "$1" = --version ]; then echo 9.9.9-smoke; else exec node "$(dirname "$0")/../index.js" "$@"; fi\n';
 
-    const run = spawnSync('bash', [SCRIPT, tgz, '9.9.9-smoke'], { encoding: 'utf-8' });
-    expect(run.status, `${run.stdout}\n${run.stderr}`).toBe(0);
-    expect(`${run.stdout}${run.stderr}`).toContain('9.9.9-smoke');
+function packFixture(blood: Record<string, string>): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-smoke-pkg-'));
+  temps.push(dir);
+  fs.mkdirSync(path.join(dir, 'dist', 'bin'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
+  fs.copyFileSync(path.resolve(__dirname, 'postinstall.js'), path.join(dir, 'scripts', 'postinstall.js'));
+  fs.writeFileSync(
+    path.join(dir, 'dist', 'index.js'),
+    '#!/usr/bin/env node\nconsole.log(process.argv[2] === "--help" ? "Usage: agents" : "9.9.9-smoke");\n',
+    { mode: 0o755 },
+  );
+  for (const [target, body] of Object.entries(blood)) {
+    fs.writeFileSync(path.join(dir, 'dist', 'bin', `agents-${target}`), body, { mode: 0o755 });
+  }
+  fs.writeFileSync(
+    path.join(dir, 'package.json'),
+    JSON.stringify({
+      name: '@phnx-labs/agents-cli',
+      version: '9.9.9-smoke',
+      type: 'module',
+      bin: { agents: 'dist/index.js' },
+      files: ['dist', 'scripts'],
+    }),
+  );
+  const pack = spawnSync('npm', ['pack', '--json'], { cwd: dir, encoding: 'utf-8' });
+  expect(pack.status, pack.stderr).toBe(0);
+  return path.join(dir, (JSON.parse(pack.stdout) as Array<{ filename: string }>)[0].filename);
+}
+
+function smoke(tgz: string) {
+  const run = spawnSync('bash', [SCRIPT, tgz, '9.9.9-smoke'], { encoding: 'utf-8' });
+  return { status: run.status, out: `${run.stdout}${run.stderr}` };
+}
+
+const supportedHost = ['darwin-arm64', 'linux-x64', 'linux-arm64'].includes(`${process.platform}-${process.arch}`);
+
+describeUnix('release-install-smoke.sh', () => {
+  it('installs a real npm tarball, promotes this platform\'s Blood binary, and checks it hands off to TypeScript', () => {
+    const run = smoke(packFixture(Object.fromEntries(TARGETS.map((t) => [t, HANDS_OFF]))));
+    expect(run.status, run.out).toBe(0);
+    expect(run.out).toContain('9.9.9-smoke');
+    if (supportedHost) expect(run.out).toContain('--help handed to TypeScript');
+  });
+
+  it('refuses a tarball that is missing a Blood binary', () => {
+    const run = smoke(packFixture({ 'macos-arm64': HANDS_OFF, 'linux-x64': HANDS_OFF }));
+    expect(run.status).not.toBe(0);
+    expect(run.out).toContain('carries no Blood binary for linux-arm64');
+  });
+
+  it.runIf(supportedHost)('refuses a Blood binary that does not hand an unported command to TypeScript', () => {
+    const keeps = '#!/bin/sh\necho 9.9.9-smoke\n';
+    const run = smoke(packFixture(Object.fromEntries(TARGETS.map((t) => [t, keeps]))));
+    expect(run.status).not.toBe(0);
+    expect(run.out).toContain("--help differs from TypeScript's");
+  });
+
+  it.runIf(supportedHost)('refuses a Blood binary that reports another version', () => {
+    const wrong = '#!/bin/sh\necho 1.0.0\n';
+    const run = smoke(packFixture(Object.fromEntries(TARGETS.map((t) => [t, wrong]))));
+    expect(run.status).not.toBe(0);
+    expect(run.out).toContain('did not put the');
   });
 
   it('fails closed when the tarball is missing', () => {

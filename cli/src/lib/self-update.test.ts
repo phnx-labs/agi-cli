@@ -1081,6 +1081,27 @@ describe('ensureGlobalBinLinks (PHNX-2768)', () => {
     expect(linkResolvesTo(binDir, 'browser', packageRoot)).toBe(true);
   });
 
+  it('links agents and ag to the Blood binary postinstall promoted, and back to TypeScript once it is gone', async () => {
+    const { prefix, packageRoot, binDir } = makeInstall('blood');
+    const native = path.join(packageRoot, 'dist', 'bin', 'agents');
+    fs.mkdirSync(path.dirname(native), { recursive: true });
+    fs.writeFileSync(native, '#!/bin/sh\n', { mode: 0o755 });
+    for (const [name, rel] of Object.entries(BIN)) {
+      fs.symlinkSync(path.relative(binDir, path.join(packageRoot, rel)), path.join(binDir, name));
+    }
+
+    const repairs = await ensureGlobalBinLinks(packageRoot, prefix);
+
+    expect(repairs.filter((r) => r.action === 'repaired').map((r) => r.name).sort()).toEqual(['ag', 'agents']);
+    expect(fs.realpathSync(path.join(binDir, 'agents'))).toBe(native);
+    expect(fs.realpathSync(path.join(binDir, 'ag'))).toBe(native);
+    expect(linkResolvesTo(binDir, 'browser', packageRoot)).toBe(true);
+
+    fs.rmSync(native);
+    await ensureGlobalBinLinks(packageRoot, prefix);
+    expect(linkResolvesTo(binDir, 'agents', packageRoot)).toBe(true);
+  });
+
   it('fails loud when package.json cannot be read', async () => {
     const prefix = fs.realpathSync(makeTempDir('nopkg'));
     const packageRoot = path.join(prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli');

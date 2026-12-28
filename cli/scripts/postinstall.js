@@ -13,26 +13,36 @@ const USER_DIR = path.join(HOME, '.agents');
 const SHIMS_DIR = path.join(USER_DIR, '.cache', 'shims');
 const SYSTEM_DIR = path.join(USER_DIR, '.system');
 const AGENTS_JS_ENTRYPOINT = fileURLToPath(new URL('../dist/index.js', import.meta.url));
-const AGENTS_NATIVE_MACOS_BIN = fileURLToPath(new URL('../dist/bin/agents', import.meta.url));
+const AGENTS_NATIVE_BIN = fileURLToPath(new URL('../dist/bin/agents', import.meta.url));
+const TYPESCRIPT_ONLY = path.join(USER_DIR, '.cache', 'typescript-only');
+const BLOOD_TARGETS = { 'darwin-arm64': 'macos-arm64', 'linux-x64': 'linux-x64', 'linux-arm64': 'linux-arm64' };
 const AGENTS_BIN = resolveAgentsBin();
 
 function resolveAgentsBin() {
-  if (process.platform !== 'darwin') return AGENTS_JS_ENTRYPOINT;
-  try {
-    fs.accessSync(AGENTS_NATIVE_MACOS_BIN, fs.constants.X_OK);
-  } catch {
-    return AGENTS_JS_ENTRYPOINT;
-  }
-  const probe = spawnSync(AGENTS_NATIVE_MACOS_BIN, ['--version'], {
+  fs.rmSync(AGENTS_NATIVE_BIN, { force: true });
+  const target = BLOOD_TARGETS[`${process.platform}-${process.arch}`];
+  if (!target || fs.existsSync(TYPESCRIPT_ONLY)) return AGENTS_JS_ENTRYPOINT;
+  const built = fileURLToPath(new URL(`../dist/bin/agents-${target}`, import.meta.url));
+  if (!fs.existsSync(built)) return AGENTS_JS_ENTRYPOINT;
+  const probe = spawnSync(built, ['--version'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 15000,
     encoding: 'utf-8',
   });
-  if (probe.status === 0) return AGENTS_NATIVE_MACOS_BIN;
-  const why = probe.error ? probe.error.message : `exit status ${probe.status}`;
-  console.warn(`  warning: the signed agents binary at ${AGENTS_NATIVE_MACOS_BIN} failed to run (${why}).`);
-  console.warn(`  Falling back to the JS entrypoint; 'agents' still works but is not code-signed.`);
-  return AGENTS_JS_ENTRYPOINT;
+  const version = getVersion();
+  if (probe.status !== 0 || probe.stdout.trim() !== version) {
+    const why = probe.error ? probe.error.message
+      : probe.status !== 0 ? `exit status ${probe.status}${probe.stderr ? `: ${probe.stderr.trim()}` : ''}`
+      : `it printed '${probe.stdout.trim()}', not ${version}`;
+    console.warn(`  warning: the agents binary at ${built} failed to run (${why}).`);
+    console.warn(`  'agents' runs the TypeScript CLI instead.`);
+    return AGENTS_JS_ENTRYPOINT;
+  }
+  const staged = `${AGENTS_NATIVE_BIN}.${process.pid}`;
+  fs.copyFileSync(built, staged);
+  fs.chmodSync(staged, 0o755);
+  fs.renameSync(staged, AGENTS_NATIVE_BIN);
+  return AGENTS_NATIVE_BIN;
 }
 
 function shellQuote(value) {
@@ -77,6 +87,7 @@ function writeAliasShims() {
 if (process.env.AGENTS_POSTINSTALL_SHIMS_ONLY === '1') {
   fs.mkdirSync(SHIMS_DIR, { recursive: true });
   writeAliasShims();
+  if (process.platform !== 'win32' && !process.env.CI && process.env.AGENTS_NO_HEAL !== '1') pointLaunchersAtAgentsBin();
   process.exit(0);
 }
 
@@ -245,7 +256,7 @@ To enable version-aware shims, add this to your shell config:
 
 async function ensureAgentsResolvablePosix() {
   if (process.env.CI || process.env.AGENTS_NO_HEAL === '1') return;
-  retargetManagedLinksToNativeBin();
+  pointLaunchersAtAgentsBin();
   try {
     const { localBinDir, ensureLocalBinSymlink, loginShellResolves, dirOnLoginPath } =
       await import('../dist/lib/platform/posixpath.js');
@@ -278,22 +289,31 @@ async function ensureAgentsResolvablePosix() {
   }
 }
 
-function retargetManagedLinksToNativeBin() {
-  if (AGENTS_BIN === AGENTS_JS_ENTRYPOINT) return;
-  const binDir = path.join(HOME, '.local', 'bin');
-  let want = AGENTS_JS_ENTRYPOINT;
-  try { want = fs.realpathSync(AGENTS_JS_ENTRYPOINT); } catch {  }
-  for (const name of ['agents', 'ag']) {
-    const linkPath = path.join(binDir, name);
-    try {
-      const current = fs.readlinkSync(linkPath);
-      let resolved = path.isAbsolute(current) ? current : path.resolve(binDir, current);
-      try { resolved = fs.realpathSync(resolved); } catch {  }
-      if (resolved !== want) continue;
-      fs.unlinkSync(linkPath);
-      fs.symlinkSync(AGENTS_BIN, linkPath);
-      console.log(`  Repointed ${linkPath} at the signed agents binary.`);
-    } catch {
+function realpathOr(p) {
+  try { return fs.realpathSync(p); } catch { return p; }
+}
+
+function pointLaunchersAtAgentsBin() {
+  const ours = new Set([AGENTS_JS_ENTRYPOINT, AGENTS_NATIVE_BIN, realpathOr(AGENTS_JS_ENTRYPOINT), realpathOr(AGENTS_NATIVE_BIN)]);
+  const packageRoot = path.dirname(path.dirname(AGENTS_JS_ENTRYPOINT));
+  const binDirs = [
+    path.join(HOME, '.local', 'bin'),
+    path.resolve(packageRoot, '..', '..', '..', '..', 'bin'),
+    path.resolve(packageRoot, '..', '..', '..', '..', '..', 'bin'),
+  ];
+  for (const binDir of new Set(binDirs)) {
+    for (const name of ['agents', 'ag']) {
+      const linkPath = path.join(binDir, name);
+      let current;
+      try { current = fs.readlinkSync(linkPath); } catch { continue; }
+      const resolved = realpathOr(path.resolve(binDir, current));
+      if (!ours.has(resolved) || resolved === realpathOr(AGENTS_BIN)) continue;
+      try {
+        fs.unlinkSync(linkPath);
+        fs.symlinkSync(AGENTS_BIN, linkPath);
+        if (process.env.AGENTS_POSTINSTALL_SHIMS_ONLY !== '1') console.log(`  Pointed ${linkPath} at ${AGENTS_BIN}.`);
+      } catch {
+      }
     }
   }
 }
@@ -310,13 +330,13 @@ async function healLongRunningProcesses() {
     if (wasRunning) {
       d.stopDaemon?.();
       if (enabled) {
-        d.startDaemon?.(AGENTS_BIN);
+        d.startDaemon?.(AGENTS_JS_ENTRYPOINT);
         console.log('  Restarted the agents daemon onto this version.');
       } else {
         console.log('  Stopped the agents daemon (daemon.enabled=false — not restarted).');
       }
     } else if (enabled) {
-      d.startDaemon?.(AGENTS_BIN);
+      d.startDaemon?.(AGENTS_JS_ENTRYPOINT);
       console.log('  Started the always-on agents daemon.');
     }
   } catch {  }
