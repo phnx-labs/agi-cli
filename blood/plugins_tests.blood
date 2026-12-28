@@ -1,0 +1,9 @@
+namespace agents
+
+test "plugins list reads marketplace and version from a real plugin" {
+    provide { std.sys.Host } {
+        let out = run("plugins list --json")?.0
+        assert out.contains("\"extra\": \"v1.2\",\n    \"extra2\": \"agents-cli\"")
+        assert run("plugins list --marketplaces")?.2 == UNPORTED
+    }
+}
