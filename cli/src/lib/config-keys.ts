@@ -1,3 +1,4 @@
+import { validateBudgetCap } from './budget/config.js';
 
 import { AGENTS } from './agents.js';
 import type { AgentId } from './types.js';
@@ -5,7 +6,7 @@ import { MODEL_TIERS, type ModelTier } from './model-tiers.js';
 import { VERSION_RE } from './run-defaults.js';
 import { DAEMON_SERVICE_IDS, getDaemonServicesConfigPath, type DaemonServiceId } from './daemon-services.js';
 
-export type ConfigScope = 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead' | 'daemon';
+export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead' | 'rules' | 'daemon';
 
 export const MENUBAR_MENU_PROPERTIES = [
   'defaultProject',
@@ -105,6 +106,13 @@ export interface ParsedLeadConfigKey {
   property: 'model' | 'account' | 'voice.bundle';
 }
 
+export interface ParsedRulesConfigKey {
+  scope: 'rules';
+  agent: AgentId;
+  version: string;
+  property: 'preset';
+}
+
 export interface ParsedUpdatesConfigKey {
   scope: 'updates';
   property: 'auto';
@@ -123,6 +131,7 @@ export type ParsedDaemonConfigKey =
   | { scope: 'daemon'; property: 'service'; service: DaemonServiceId };
 
 export type ParsedConfigKey =
+  | { scope: 'budget'; property: string }
   | ParsedRunConfigKey
   | ParsedInteractiveConfigKey
   | ParsedAutoConfigKey
@@ -133,6 +142,7 @@ export type ParsedConfigKey =
   | ParsedUpdatesConfigKey
   | ParsedMenubarConfigKey
   | ParsedLeadConfigKey
+  | ParsedRulesConfigKey
   | ParsedDaemonConfigKey;
 
 export type DeviceConfigProperty =
@@ -276,6 +286,12 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     };
   }
 
+  if (raw.startsWith('budget.')) {
+    const property = raw.slice(7);
+    validateBudgetCap(property);
+    return { scope: 'budget', property };
+  }
+
   if (raw.startsWith('run.')) {
     throw new Error(
       `Invalid run config key '${key}'. Expected run.<agent@version>.<model|mode|effort> or run.<agent@version>.tier.<cheap|default|best|ultra>.`,
@@ -316,13 +332,24 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     );
   }
 
+  const rulesMatch = raw.match(/^rules\.(.+)\.preset$/);
+  if (rulesMatch) {
+    const { agent, version } = parseAgentVersion(rulesMatch[1]);
+    return { scope: 'rules', agent, version, property: 'preset' };
+  }
+  if (raw.startsWith('rules.')) {
+    throw new Error(`Invalid rules config key '${key}'. Use rules.<agent@version>.preset.`);
+  }
+
   throw new Error(
-    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead, daemon.`,
+    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead, rules, daemon.`,
   );
 }
 
 export function formatConfigKey(parsed: ParsedConfigKey): string {
   switch (parsed.scope) {
+    case 'budget':
+      return `budget.${parsed.property}`;
     case 'run':
       if (parsed.property === 'tier') {
         return `run.${formatAgentVersion(parsed.agent, parsed.version)}.tier.${parsed.tier}`;
@@ -348,17 +375,20 @@ export function formatConfigKey(parsed: ParsedConfigKey): string {
       return parsed.section ? `menubar.${parsed.section}.${parsed.property}` : `menubar.${parsed.property}`;
     case 'lead':
       return `lead.${parsed.property}`;
+    case 'rules':
+      return `rules.${formatAgentVersion(parsed.agent, parsed.version)}.preset`;
     case 'daemon':
       return parsed.property === 'service' ? `daemon.services.${parsed.service}` : `daemon.${parsed.property}`;
   }
 }
 
 export function listKnownConfigKeys(): string[] {
-  const keys: string[] = [];
+  const keys: string[] = ['budget.per_run', 'budget.per_day', 'budget.per_project', 'budget.per_agent.<agent>', 'budget.on_exceed', 'budget.require_confirm_over'];
   keys.push(
     'run.<agent@version>.model',
     'run.<agent@version>.mode',
     'run.<agent@version>.effort',
+    'rules.<agent@version>.preset',
   );
   for (const tier of MODEL_TIERS) {
     keys.push(`run.<agent@version>.tier.${tier}`);
@@ -416,6 +446,8 @@ export function devicePropertyToConfigName(property: DeviceConfigProperty): stri
 
 export function configKeyStorageHint(parsed: ParsedConfigKey): string {
   switch (parsed.scope) {
+    case 'budget':
+      return `budget.${parsed.property}`;
     case 'run':
       if (parsed.property === 'tier') {
         return `model.tiers.${parsed.agent}:${parsed.version}.${parsed.tier}`;
@@ -458,5 +490,7 @@ export function configKeyStorageHint(parsed: ParsedConfigKey): string {
     case 'menubar':
       if (parsed.property === 'enabled') return 'devices/<self>/agents.yaml config.menubarEnabled';
       return `config.menubar${parsed.section === 'menu' ? 'Menu' : parsed.section === 'statusbar' ? 'Statusbar' : ''}${parsed.property.charAt(0).toUpperCase()}${parsed.property.slice(1)} (central agents.yaml; syncs fleet-wide)`;
+    case 'rules':
+      return `versions.${parsed.agent}.${parsed.version}.rulesPreset`;
   }
 }

@@ -78,7 +78,7 @@ describe('agents projects list --json', () => {
   });
 });
 
-describe('agents projects save --json', () => {
+describe('agents projects edit <name> --json', () => {
   it('creates a project from a complete ProjectDef JSON object and returns the saved def', () => {
     const input = JSON.stringify({
       name: 'agents-cli',
@@ -87,7 +87,7 @@ describe('agents projects save --json', () => {
       dispatch: { enabled: true, maxAgents: 2 },
       linear: { projectId: 'lin_1', name: 'Agents CLI' },
     });
-    const { stdout, status } = runCli(['projects', 'save', '--json'], { stdin: input });
+    const { stdout, status } = runCli(['projects', 'edit', 'agents-cli', '--json'], { stdin: input });
     expect(status).toBe(0);
     const saved = JSON.parse(stdout) as Record<string, unknown>;
     expect(saved.name).toBe('agents-cli');
@@ -104,28 +104,28 @@ describe('agents projects save --json', () => {
 
   it('updates an existing def and rejects invalid JSON / schema loudly', () => {
     fs.writeFileSync(path.join(projectsDir, 'rush.yaml'), 'name: rush\nroot: ~/old\n', 'utf8');
-    const ok = runCli(['projects', 'save', '--json'], {
+    const ok = runCli(['projects', 'edit', 'rush', '--json'], {
       stdin: JSON.stringify({ name: 'rush', root: '~/src/rush', description: 'updated' }),
     });
     expect(ok.status).toBe(0);
     expect(JSON.parse(ok.stdout).description).toBe('updated');
     expect(fs.readFileSync(path.join(projectsDir, 'rush.yaml'), 'utf8')).toContain('description: updated');
 
-    const badJson = runCli(['projects', 'save', '--json'], { stdin: '{not-json' });
+    const badJson = runCli(['projects', 'edit', 'rush', '--json'], { stdin: '{not-json' });
     expect(badJson.status).toBe(1);
     expect(`${badJson.stdout}${badJson.stderr}`).toMatch(/invalid JSON/i);
 
-    const badSchema = runCli(['projects', 'save', '--json'], {
+    const badSchema = runCli(['projects', 'edit', 'rush', '--json'], {
       stdin: JSON.stringify({ name: '../evil', root: '~/x' }),
     });
     expect(badSchema.status).toBe(1);
     expect(`${badSchema.stdout}${badSchema.stderr}`).toMatch(/valid slug|valid "name"/i);
   });
 
-  it('requires --json', () => {
-    const { status, stdout, stderr } = runCli(['projects', 'save']);
-    expect(status).toBe(1);
-    expect(`${stdout}${stderr}`).toContain('--json');
+  it('refuses a mismatched definition before writing', () => {
+    const result = runCli(['projects', 'edit', 'one', '--json'], { stdin: JSON.stringify({ name: 'two', root: '~/src' }) });
+    expect(result.status).toBe(1);
+    expect(fs.readdirSync(projectsDir)).toEqual([]);
   });
 });
 

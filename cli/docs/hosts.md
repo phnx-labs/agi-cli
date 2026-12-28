@@ -70,10 +70,10 @@ Automatic placement draws from a **pool**, not from every online box. Mark what 
 device is for, once, from any machine:
 
 ```
-agents devices role yosemite-s0 worker    # agents run here
-agents devices role yosemite-s1 worker    # …and here
-agents devices role zion personal         # your laptop — keep agents off it
-agents devices role                       # who is marked what, and what auto would pick
+agents devices config worker-1 role worker      # agents run here (prints the pool auto now picks from)
+agents devices config worker-2 role worker      # …and here
+agents devices config laptop role personal      # your laptop: keep agents off it
+agents devices list                             # who is marked what
 ```
 
 | Fleet state | `--device auto` picks from |
@@ -184,7 +184,7 @@ before refusing. `ensureHostReady` uses the same fresh entry after that one
 `ssh … true`, instead of its own 20 s `agents view` probe.
 
 Roles live in that device's tracked `devices/<name>/agents.yaml` `config.role`
-and travel with `agents repo push` / `pull`. Per-device files are
+and travel with `agents repos push` / `pull`. Per-device files are
 conflict-free because each machine writes only its own folder; a role set
 from any box writes that device's folder, not a shared central map.
 `agents devices list` tags marked rows (and shows each box's `spec` —
@@ -420,7 +420,7 @@ SSH:
 
 | What a relay-broker provides | What we use instead |
 |---|---|
-| connection registry (name → address) | the `agents devices` registry (`devices sync` / `devices add`), plus an optional `hosts:` overlay in `agents.yaml` (`name → {address, user, caps}`) |
+| connection registry (name → address) | the `agents devices` registry (`devices sync` / `devices register`), plus an optional `hosts:` overlay in `agents.yaml` (`name → {address, user, caps}`) |
 | heartbeat / "is it online?" | checked **lazily, on dispatch** — one SSH probe to the *one* host you're targeting, never a fleet-wide poll |
 | NAT traversal | whatever already makes the address reachable — LAN, or a tailnet/VPN you happen to run. Out of scope for agents-cli. |
 | SSH key distribution / rotation | the existing `ssh-keys` bundle / your own `~/.ssh` |
@@ -441,7 +441,7 @@ VPN that not every host needs. The registry is the source of truth; Tailscale is
 optional way an `address` becomes reachable. `agents devices sync` reads
 `tailscale status --json` on request to *prefill* the registry (in a terminal you
 pick which nodes to keep; `agents devices ignore` dismisses one), and
-`agents devices add <name> <user@host>` registers a box Tailscale has never seen.
+`agents devices register <name> <user@host>` registers a box Tailscale has never seen.
 
 ## What the field actually does (and where we can be better)
 
@@ -656,7 +656,7 @@ agents run <agent> ["<task>"] --device <device>
 The fleet is the `agents devices` registry — the machines *you* own, with the
 metadata a driver agent needs to choose one. Discovery is explicit: `agents devices
 sync` reads `tailscale status` when you run it and you choose which nodes to keep;
-`agents devices add <name> <target>` registers anything else. Dispatch contacts only
+`agents devices register <name> <target>` registers anything else. Dispatch contacts only
 the device you name (or the one `auto` picks). This matches how the work actually
 flows — you (or your driver agent) name a machine; we resolve its metadata and SSH
 to it.
@@ -680,12 +680,12 @@ The overlay is read through `readMeta` (`Meta.hosts`, plus each device's own
 `devices/<name>/agents.yaml` `hosts:` block). The registry itself is managed with
 `agents devices`:
 
-- `agents devices add <name> <target> [--platform …]` / `agents devices remove <name>`
+- `agents devices register <name> <target> [--platform …]` / `agents devices remove <name>`
   — write or drop an entry; `agents devices sync` prefills from Tailscale.
 - `agents devices list [--json]` — print the registry (platform, spec, live
   headroom, role, description). `agents devices show <name>` prints one profile.
-- `agents devices status` / `agents devices ping` — fleet reachability and auth
-  health. Before each dispatch, `ensureHostReady` runs its own lazy, single-host
+- `agents devices list --health` / `agents doctor --devices --refresh` — fleet
+  reachability and live sign-in. Before each dispatch, `ensureHostReady` runs its own lazy, single-host
   probe: reachable? remote `agents --version` + `agents view --json` (which agents
   are installed) — never a fleet poll.
 
@@ -879,10 +879,10 @@ mechanism that **already exists** — there is no new "sync engine":
 
 | Layer | How it gets there | Mechanism (today) |
 |---|---|---|
-| **`~/.agents` config** (commands, skills, hooks, memory) | The DotAgents user repo is git-backed — the box runs `agents repo pull user` (or `git pull`). One-time/idempotent bootstrap, **not** a per-dispatch push. | `agents repo pull user` on the box (not run by `ensureHostReady`) |
+| **`~/.agents` config** (commands, skills, hooks, memory) | The DotAgents user repo is git-backed — the box runs `agents repos pull user` (or `git pull`). One-time/idempotent bootstrap, **not** a per-dispatch push. | `agents repos pull user` on the box (not run by `ensureHostReady`) |
 | **Working codebase** | Phase 1: committed branch → `git fetch` + checkout on the box (per-repo, caller's `--remote-cwd`/`--branch`). Phase 2: uncommitted working tree → `rsync` over SSH (the differentiator). | per-repo git; rsync (Phase 2) |
 | **Secrets** | Persistent boxes self-auth once via the standalone `secrets` CLI (keychain). Other boxes get the bundle pushed on demand into their own store. | `secrets export <bundle> --host <target>` (`--remote-backend file` for a headless box) |
-| **Sessions / `.history`** | **Not bulk-copied.** Recall is exposed as a *remote command*, not a file sync (below). | the standalone `sessions --host <box>`; `agents ps migrate` for the rare "make this transcript present" case |
+| **Sessions / `.history`** | **Not bulk-copied.** Recall is exposed as a *remote command*, not a file sync (below). | the standalone `sessions --host <box>`; `sessions import <id> --from-host <box>` for the rare "make this transcript present" case |
 
 ### `ensureHostReady(name)` — the Phase 1 readiness precondition
 
@@ -895,7 +895,7 @@ answers all of it.
 1. **Reachable** — an unreachable box, or one whose probe exceeds 20 seconds,
    fails loud.
 2. **agents-cli present** — the probe runs `agents --version`; if absent, dispatch
-   fails loud naming `agents devices update` (no automatic bootstrap).
+   fails loud naming `agents upgrade --all` (no automatic bootstrap).
 3. **Agent installed** — remote `agents view --json` (fallback: `agents list`)
    confirms the requested harness exists. A **concrete version pin**
    (`agents run codex@0.145.0 --device <box>`) is checked against that listing and
@@ -920,7 +920,7 @@ answers all of it.
    never mistaken for an install.
 
 It does **not** pull `~/.agents` config, check out a branch, copy `.history`, or
-push secrets — the box keeps its own config (`agents repo pull user`) and
+push secrets — the box keeps its own config (`agents repos pull user`) and
 checkouts, and persistent hosts are authed once, out of band.
 
 ### Session recall is recall-as-RPC, not recall-as-copy
@@ -935,9 +935,8 @@ sessions --host <box> "<topic>"   # the standalone searches the session index ON
 The agent on box A searches box B's history without ever copying it — the same
 "run the command where the data lives" shape this design uses for dispatch. For the
 narrow case where a transcript must actually be *present* on the target (resume /
-handoff), `agents ps migrate` (shipped since this doc was written) ships
-**that one session** selectively over the direct SSH transport
-(`src/commands/sessions-migrate.ts`, `ssh-exec`) — never the whole tree, and no R2/CRDT
+handoff), the standalone `sessions import <id> --from-host <box>` pulls
+**that one session** selectively over SSH — never the whole tree, and no R2/CRDT
 substrate (that background-sync mechanism this doc originally cited has since
 been removed; see [sessions.md](sessions.md#cross-device-history)).
 
@@ -948,8 +947,8 @@ uncommitted work*, to another box and continue:
 
 1. **Code**: push/sync the git branch; **`rsync` the working tree** (uncommitted
    included) over SSH — the thing the cloud tools can't do.
-2. **Conversation**: ship the transcript. `agents ps migrate` already does
-   this over a direct SSH hop (`ssh-exec`) — the R2/CRDT
+2. **Conversation**: ship the transcript. `sessions import <id> --from-host <box>`
+   already does this over a direct SSH hop — the R2/CRDT
    background-sync substrate this section originally proposed reusing has since
    been removed; the direct-transport path is the one that shipped.
 3. **Resume**: `agents run <agent> --resume <session-id>` on the target.
@@ -974,7 +973,7 @@ implementation.
   register; dispatch contacts only the targeted host.
 - **No Tailscale dependency.** A tailnet is a fine transport if you use one, and
   `agents devices sync` uses its peer list to prefill the registry, but dispatch
-  does not require it — `agents devices add` registers any SSH address, and SSH to
+  does not require it — `agents devices register` registers any SSH address, and SSH to
   an address is the whole contract.
 - **No provisioning engine.** crabbox already leases across Hetzner/AWS/Azure/GCP/
   e2b/modal/…. Rent a box with it, register the box with `agents devices add`, then use
@@ -1095,11 +1094,11 @@ Resolved decisions.
 | Transcript parse → events | `sessions-cli/src/lib/session/parse.ts` (`parseClaude`/`parseCodex`/…) |
 | Incremental offset read | `src/lib/hosts/progress.ts` (`followHostTask`) |
 | Per-agent transcript dirs | `src/lib/session/discover.ts:getAgentSessionDirs` |
-| Cross-machine transcript transport | `src/commands/sessions-migrate.ts` (direct SSH, shipped) — the CRDT G-Set / R2 background-sync substrate this row originally named has been removed |
+| Cross-machine transcript transport | the standalone `sessions export` / `sessions import --from-host` (direct SSH) — the CRDT G-Set / R2 background-sync substrate this row originally named has been removed |
 | Scheduling | the OS scheduler (cron, systemd timers, launchd) invoking `agents run` |
 | Task tracking store | `src/lib/hosts/tasks.ts` (local dispatch records behind `agents events logs` and `agents ps stop`) |
 | Config schema | `src/lib/types.ts` (`Meta`) + `src/lib/state.ts` (`readMeta`) |
-| Config bootstrap on host | `agents repo pull user` (git-backed) |
+| Config bootstrap on host | `agents repos pull user` (git-backed) |
 | Secret push (on demand) | the standalone `secrets` CLI: `secrets export <bundle> --host <target>`; target validation is `SSH_TARGET_RE`/`assertValidSshTarget` (`src/lib/ssh-exec.ts`) |
 
 ## Prior art studied

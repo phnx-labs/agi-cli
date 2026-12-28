@@ -341,7 +341,7 @@ describe('pickBestDevice — health/harness/load ranking (RUSH-2002)', () => {
       'claude@2.1.112',
     );
     expect(msg).toContain('No device in the team pool can run claude@2.1.112.');
-    expect(msg).toContain('agents devices ping');
+    expect(msg).toContain('agents view --device all');
   });
 });
 

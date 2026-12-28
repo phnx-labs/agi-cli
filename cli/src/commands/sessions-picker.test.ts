@@ -602,6 +602,16 @@ describe('remote preview — fetched peer digest fills the pane', () => {
     expect(after).toContain('review');
   });
 
+  it('says why the card is missing when the real peer reader gets no answer', async () => {
+    setPeerDigestFetcherForTest(undefined);
+    const session = remote({ id: 'fail-1', topic: 'Fix the fan-out preview' });
+    buildPreview(session);
+    await vi.waitFor(() => expect(stripVTControlCharacters(buildPreview(session))).not.toContain('fetching preview'), { timeout: 10_000 });
+    const after = stripVTControlCharacters(buildPreview(session));
+    expect(after).toContain('no preview: peerbox did not answer through its standalone sessions CLI');
+    expect(after).toContain('agents setup tools --tool sessions');
+  });
+
   it('repaints the open picker when the digest lands', async () => {
     setPeerDigestFetcherForTest(async () => digest());
     const repaint = vi.fn();
@@ -646,11 +656,12 @@ describe('remote preview — fetched peer digest fills the pane', () => {
 });
 
 describe('sanitizeRemoteDigest — version-skew and shape defense', () => {
-  it('rejects a non-object and a digest with the wrong schemaVersion', () => {
+  it('rejects a non-object or a wrong schemaVersion, and strips NUL so a fork launch argument cannot carry one', () => {
     expect(sanitizeRemoteDigest(undefined)).toBeUndefined();
     expect(sanitizeRemoteDigest('nope')).toBeUndefined();
     expect(sanitizeRemoteDigest([])).toBeUndefined();
     expect(sanitizeRemoteDigest({ schemaVersion: 2 })).toBeUndefined();
+    expect(sanitizeRemoteDigest({ schemaVersion: 1, lastAssistant: 'hello\u0000world' })?.lastAssistant).toBe('helloworld');
   });
 
   it('coerces malformed fields instead of throwing', () => {

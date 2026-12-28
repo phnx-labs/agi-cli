@@ -402,10 +402,10 @@ export async function refresh(options: RefreshOptions = {}): Promise<RefreshResu
               }
             }
           } else {
-            log(chalk.gray(`Skipped. Run 'agents cli install' later.`));
+            log(chalk.gray(`Skipped. Run 'agents setup tools' later.`));
           }
         } else {
-          log(chalk.gray(`Run 'agents cli install' to install them.`));
+          log(chalk.gray(`Run 'agents setup tools' to install them.`));
         }
       }
     } catch (err) {

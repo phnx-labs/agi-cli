@@ -1,6 +1,6 @@
 
 import chalk from 'chalk';
-import { assertValidSshTarget, sshStream } from '../ssh-exec.js';
+import { assertValidSshTarget, sshExec, sshStream } from '../ssh-exec.js';
 import { resolveHost, resolveHostByCap } from './registry.js';
 import { sshTargetFor, hostIdentityArgs, type Host } from './types.js';
 import { dispatchAgentsCommand, withActorEnv } from './dispatch.js';
@@ -31,6 +31,7 @@ import {
 } from '../devices/fleet.js';
 import { platformGroupLabel } from '../devices/health-report.js';
 import { isKnownTopLevelCommand } from '../startup/command-registry.js';
+import { removedCommandMessage } from '../startup/removed-commands.js';
 
 export { flagValue, hasHostRoutingFlag } from './routing-flag.js';
 
@@ -50,7 +51,7 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
       !f.includes('-y'),
   },
   inspect: { render: true },
-  doctor: { render: true },
+  doctor: { render: true, interactiveWhen: (args) => args.includes('--fix') && !args.includes('--yes') && !args.includes('-y') && !args.includes('--dry-run') },
   check: {},
   list: {},
   usage: {},
@@ -59,24 +60,15 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
   sync: { nonInteractive: ['--yes'] },
   pull: {},
   push: {},
-  repo: {},
   repos: {},
   plugins: {},
-  skills: {},
-  hooks: {},
-  commands: {},
-  rules: {},
-  memory: {},
-  permissions: {},
-  perms: {},
   mcp: {},
-  subagents: {},
   models: {},
   defaults: {},
-  update: {},
+  add: {},
   teams: {},
   send: {},
-  prune: {},
+  remove: {},
   restore: {},
   worktree: {},
   events: {},
@@ -89,22 +81,23 @@ export const OWN_HOST_COMMANDS = new Set([
   'run',
   'exec',
   'harness',
-  'harnesses',
   'ps',
   'feed',
   'accounts',
   'hosts',
   'ssh',
   'devices',
-  'fleet',
-  'apply',
 ]);
 
 const STRIP_SPECS: StripSpec[] = ROUTING_OPTION_SPECS;
 
-function firstSubcommand(allArgs: string[], group: string): string | undefined {
-  const idx = allArgs.indexOf(group);
-  return idx >= 0 ? allArgs.slice(idx + 1).find((a) => !a.startsWith('-')) : undefined;
+export function olderPeerHint(stderr: string): string | undefined {
+  const refused = stderr.split('\n').find((line) => /^error: (unknown option|unknown command|too many arguments)/.test(line.trim()));
+  return refused ? `${refused.trim()} (if this device runs an older agents-cli, run 'agents upgrade' there)` : undefined;
+}
+
+export function retiredForwardMessage(allArgs: string[]): string | undefined {
+  return removedCommandMessage(stripRoutingFlags(allArgs, STRIP_SPECS));
 }
 
 export function buildPassthroughForwardedArgs(
@@ -114,7 +107,8 @@ export function buildPassthroughForwardedArgs(
 ): string[] {
   const spec = REMOTE_PASSTHROUGH[command];
   let forwarded = stripRoutingFlags(allArgs, STRIP_SPECS);
-  const skipInheritedYes = command === 'sync' && firstSubcommand(forwarded, 'sync') === 'status';
+  const skipInheritedYes = command === 'sync'
+    && (forwarded.includes('--status') || forwarded.slice(1).find((a) => !a.startsWith('-')) === 'status');
   if (!interactive && spec?.nonInteractive && !skipInheritedYes) {
     forwarded = [...forwarded, ...spec.nonInteractive];
   }
@@ -186,8 +180,31 @@ function isFleetAllSentinel(
   );
 }
 
+function installModeRequirement(args: string[]): { probe: string[]; token: string; label: string } | undefined {
+  const group = args[0];
+  const flag = group === 'add' ? ['--update', '--import'].find((flag) => args.includes(flag))
+    : group === 'remove' && args.includes('--restore') ? '--restore'
+    : group === 'doctor' && args.includes('--fix') ? '--fix' : undefined;
+  if (flag) return { probe: [group, '--help'], token: flag, label: `${group} ${flag}` };
+  if (group === 'config' && args.some((arg) => arg.startsWith('budget.'))) {
+    return { probe: ['config', '--help'], token: 'budget.', label: 'config budget keys' };
+  }
+  return undefined;
+}
+
+function upgradeHint(label: string): string {
+  return `Run agents upgrade on this device before using ${label}.`;
+}
+
+function installationTextOutput(args: string[]): boolean {
+  return (args[0] === 'doctor' && args.includes('--fix')) ||
+    (args[0] === 'add' && args.includes('--import')) ||
+    (args[0] === 'remove' && (!args.includes('--restore') || args.slice(1).some((arg) => !arg.startsWith('-'))));
+}
+
 function buildFleetForwardedArgs(allArgs: string[]): string[] {
   const stripped = stripRoutingFlags(allArgs, STRIP_SPECS);
+  if (installationTextOutput(stripped)) return stripped.filter((arg) => arg !== '--json');
   if (!stripped.includes('--json')) stripped.push('--json');
   return stripped;
 }
@@ -200,16 +217,41 @@ function safeJsonParse(stdout: string): unknown {
   }
 }
 
+interface ViewRunReadyRow {
+  agent?: string;
+  versions?: unknown[];
+  runReady?: { ready?: boolean; reason?: string; accounts?: Array<{ name?: string; ready?: boolean; reason?: string }> };
+}
+
+export function summarizeViewInventory(rows: ViewRunReadyRow[]): string {
+  const installed = rows.filter((r) => typeof r.agent === 'string' && (r.versions?.length ?? 0) > 0);
+  const count = installed.reduce((n, r) => n + (r.versions?.length ?? 0), 0);
+  if (count === 0) return 'no agents installed';
+  const ready = installed.filter((r) => r.runReady?.ready === true).length;
+  const known = installed.filter((r) => typeof r.runReady?.ready === 'boolean').length;
+  const head = `${count} version${count === 1 ? '' : 's'}` + (known > 0 ? chalk.gray(` · ${ready}/${installed.length} harnesses ready`) : '');
+  const agentW = Math.max(...installed.map((r) => r.agent!.length));
+  const lines = installed.map((r) => {
+    const n = r.versions?.length ?? 0;
+    const versions = `${n} version${n === 1 ? '' : 's'}`.padEnd(12);
+    const accounts = r.runReady?.accounts ?? [];
+    const readyNames = accounts.filter((a) => a.ready).map((a) => a.name).filter(Boolean);
+    const state = r.runReady === undefined
+      ? chalk.gray('readiness unknown (older agents-cli)')
+      : r.runReady.ready
+        ? chalk.green('ready') + (readyNames.length ? chalk.gray(` ${readyNames.join(', ')}`) : '')
+        : chalk.yellow(`not ready: ${r.runReady.reason ?? 'unknown'}`);
+    return `        ${r.agent!.padEnd(agentW)}  ${chalk.gray(versions)} ${state}`;
+  });
+  return [head, ...lines].join('\n');
+}
+
 function summarizeViewResult(forwarded: string[], json: unknown): string {
   const agentArg = forwarded.find((a, i) => i > 0 && !a.startsWith('-'));
   const agent = agentArg
     ? (Array.isArray(json) ? (json[0] as any) : (json as any))
     : undefined;
-  if (!agentArg) {
-    const rows = Array.isArray(json) ? json : [];
-    const count = rows.reduce((n, r: any) => n + (r.versions?.length ?? 0), 0);
-    return count === 0 ? 'no agents installed' : `${count} version${count === 1 ? '' : 's'}`;
-  }
+  if (!agentArg) return summarizeViewInventory(Array.isArray(json) ? json : []);
   if (!agent || !Array.isArray(agent.versions) || agent.versions.length === 0) {
     return 'not installed';
   }
@@ -315,13 +357,14 @@ function renderFleetRoster(
         text = chalk.gray(String(r.reason ?? 'skipped'));
       } else if (r.status === 'failed') {
         glyph = chalk.red('✕');
-        text = chalk.red(String(r.error ?? 'unreachable').split('\n')[0].slice(0, 80));
+        text = chalk.red(String(r.error ?? 'unreachable').split('\n')[0].slice(0, 120));
       } else {
         glyph = chalk.green('●');
         text = summarizeResult(command, forwarded, r.value);
       }
       const selfNote = isSelf ? chalk.cyan('   ← this machine') : '';
-      console.log(` ${prefix} ${r.name.padEnd(nameW)}  ${glyph}  ${text}${selfNote}`);
+      const [first, ...rest] = text.split('\n');
+      console.log([` ${prefix} ${r.name.padEnd(nameW)}  ${glyph}  ${first}${selfNote}`, ...rest].join('\n'));
     }
     console.log('');
   }
@@ -355,12 +398,17 @@ export async function runFleetPassthrough(
     async (target) => {
       const cmd = ['agents', ...forwarded];
       const isSelf = target.device.name.toLowerCase() === self.toLowerCase() || isSelfHost(target.device.name);
-      const res = isSelf ? localRunner(cmd) : runner(target.device, cmd);
+      const requirement = installModeRequirement(forwarded);
+      if (!isSelf && requirement) {
+        const probe = runner(target.device, ['agents', ...requirement.probe], { timeoutMs: 10_000 });
+        if (probe.code !== 0 || !probe.stdout.includes(requirement.token)) throw new Error(upgradeHint(requirement.label));
+      }
+      const res = isSelf ? localRunner(cmd, { timeoutMs: 120_000 }) : runner(target.device, cmd, { timeoutMs: 120_000 });
       if (res.code !== 0) {
         const detail = (res.stderr || res.stdout || 'unreachable').trim().slice(0, 200);
-        throw new Error(detail || 'unreachable');
+        throw new Error(olderPeerHint(detail) ?? (detail || 'unreachable'));
       }
-      return safeJsonParse(res.stdout);
+      return installationTextOutput(forwarded) ? { output: res.stdout.trim() } : safeJsonParse(res.stdout);
     },
     { perDeviceTimeoutMs: 120_000 },
   );
@@ -414,6 +462,13 @@ export async function maybeRunOnHost(
   if (allArgs.includes('--devices') && devicesFlag?.toLowerCase() !== 'all') return false;
 
   if (!isKnownTopLevelCommand(command)) return false;
+
+  const retired = retiredForwardMessage(allArgs);
+  if (retired) {
+    console.error(chalk.red(retired));
+    process.exitCode = 1;
+    return true;
+  }
 
   const spec = REMOTE_PASSTHROUGH[command];
   if (!spec) {
@@ -501,7 +556,7 @@ export async function maybeRunOnHost(
   }
 
   const isDoctorCommand =
-    command === 'doctor' || (command === 'teams' && forwarded[1] === 'doctor');
+    command === 'doctor';
   const remoteOs = resolveRemoteOsSync(host.name);
   const doctorPath = isDoctorCommand && !/^win/i.test((remoteOs ?? '').trim())
     ? { PATH: '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH' }
@@ -532,12 +587,21 @@ export function streamAgentsOnHost(
   const target = opts.target ?? sshTargetFor(host);
   const remoteOs = opts.remoteOs ?? resolveRemoteOsSync(host.name);
   const env = withActorEnv({ ...opts.extraEnv, AGENTS_FLEET_REMOTE: '1' });
+  const requirement = installModeRequirement(forwardedArgs);
+  if (requirement) {
+    const probeCommand = buildRemoteAgentsInvocation(requirement.probe, opts.remoteCwd, remoteOs, env);
+    const probe = sshExec(target, probeCommand, { ...passthroughSshOptions(host, false), timeoutMs: 10_000 });
+    if (probe.code !== 0 || !probe.stdout.includes(requirement.token)) {
+      console.error(`${host.name}: ${upgradeHint(requirement.label)}`);
+      return 1;
+    }
+  }
   const remoteCmd = buildRemoteAgentsInvocation(forwardedArgs, opts.remoteCwd, remoteOs, env);
   const code = sshStream(target, remoteCmd, passthroughSshOptions(host, !!opts.interactive));
   if (code === 255) {
     console.error(
       chalk.red(`${host.name}: unreachable over SSH (asleep, offline, or host key changed?).`) +
-        chalk.gray(' Check: agents devices status'),
+        chalk.gray(' Check: agents devices list --health'),
     );
   }
   return code;

@@ -5,7 +5,7 @@ import { loadDevicesSync } from './devices/registry.js';
 import { blocksPlacement } from './devices/health.js';
 import { autoLaunchPreferredSet, describeAutoPool, filterAutoPool, isAutoPoolMember } from './devices/pool.js';
 import { normalizeHost } from './machine-id.js';
-import { confirmPlacementTarget, probePoolSignals } from './teams/placement-probe.js';
+import { confirmPlacementTarget, probeAnyAgentReady, probePoolSignals } from './teams/placement-probe.js';
 import { writePlacementSnapshot } from './devices/stats-cache.js';
 import { pickBestDevice, type DevicePlacementSignal } from './teams/scheduler.js';
 import type { AgentType } from './teams/agents.js';
@@ -88,7 +88,7 @@ export function formatEmptyAutoPoolError(): string {
   const marked = describeAutoPool();
   return (
     `agents: no device is eligible for automatic placement${marked ? ` (${marked})` : ''} — ` +
-    'mark one with `agents devices role <name> worker`, or widen the pool with `agents config set auto.pool all`.'
+    'mark one with `agents devices config <name> role worker`, or widen the pool with `agents config set auto.pool all`.'
   );
 }
 
@@ -156,17 +156,9 @@ export async function resolveDeviceAuto(
   const collectSignals = async (force: boolean): Promise<Map<string, DevicePlacementSignal>> => {
     const signals = await (opts.probe ?? probePoolSignals)(pool, agent as AgentType | undefined, { force });
     if (!agent && !opts.probe) {
-      const { collectFleetHarnesses } = await import('./devices/harness-inventory.js');
-      const { isInteractiveTerminal } = await import('./format.js');
-      const { default: ora } = await import('ora');
-      const inventory = await collectFleetHarnesses({
-        devices: pool,
-        spinner: isInteractiveTerminal() ? (text) => ora(text).start() : undefined,
-      });
-      const byHost = new Map(inventory.map((result) => [normalizeHost(result.host), result]));
+      const ready = await probeAnyAgentReady(pool);
       for (const key of pool) {
-        const result = byHost.get(key);
-        const accountEligible = !!result && !result.error && !result.skipped && result.rows.some((row) => row.ready);
+        const accountEligible = ready.get(key) === true;
         const current = signals.get(key);
         if (current) signals.set(key, { ...current, installed: accountEligible, signedIn: accountEligible });
       }

@@ -4,7 +4,6 @@ import { spawnSync } from 'child_process';
 import chalk from 'chalk';
 import ora from 'ora';
 import { confirm } from '@inquirer/prompts';
-import type { Command } from 'commander';
 import type { AgentId } from '../lib/types.js';
 import { AGENTS, agentLabel, resolveAgentName } from '../lib/agents.js';
 import {
@@ -30,26 +29,6 @@ export function resolveListFilterOrExit(agent: AgentId, qualifier: string | unde
 
 import { isPromptCancelled, isInteractiveTerminal, parseCommaSeparatedList } from '../lib/format.js';
 export { isPromptCancelled, isInteractiveTerminal, parseCommaSeparatedList };
-
-export interface Surface {
-  json: boolean;
-  assumeYes: boolean;
-  quiet: boolean;
-  interactive: boolean;
-}
-
-export function resolveSurface(cmd: Command): Surface {
-
-  const opts = cmd.optsWithGlobals() as { json?: boolean; yes?: boolean; quiet?: boolean };
-  const tty = isInteractiveTerminal();
-  const json = opts.json === true;
-  return {
-    json,
-    assumeYes: opts.yes === true || !tty,
-    quiet: opts.quiet === true,
-    interactive: tty && !json,
-  };
-}
 
 export function requireInteractiveSelection(action: string, alternatives: string[]): never {
   console.error(chalk.red(`${action} requires an interactive terminal.`));

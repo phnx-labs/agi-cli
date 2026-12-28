@@ -52,7 +52,7 @@ export function deviceDoc(name: string): string {
 }
 
 export function addDevice(name: string, target = 'muqsit@192.0.2.1'): void {
-  const r = run(['devices', 'add', name, target]);
+  const r = run(['devices', 'register', name, target]);
   expect(r.status, r.stderr).toBe(0);
 }
 

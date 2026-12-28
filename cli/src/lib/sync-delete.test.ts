@@ -133,6 +133,34 @@ describe('agents sync --delete', () => {
   });
 });
 
+describe('agents sync --delete for hooks and subagents', () => {
+  const hook = (name: string) => path.join(versionHome, '.claude', 'hooks', name);
+  const subagent = (name: string) => path.join(versionHome, '.claude', 'agents', `${name}.md`);
+  const settings = () => fs.readFileSync(path.join(versionHome, '.claude', 'settings.json'), 'utf-8');
+
+  it('trashes what the repo dropped, unregisters the hook, and keeps the rest', () => {
+    expect(fs.existsSync(hook('gonehook.sh'))).toBe(true);
+    expect(settings()).toContain('gonehook');
+    expect(fs.existsSync(subagent('gonehelper'))).toBe(true);
+
+    fs.rmSync(path.join(agentsDir(), 'hooks', 'gonehook.sh'));
+    fs.rmSync(path.join(agentsDir(), 'subagents', 'gonehelper'), { recursive: true });
+
+    const del = run(['sync', 'claude@1.0.0', 'user', '--delete', '--yes']);
+    expect(del.status, del.out).toBe(0);
+    expect(del.out).toContain('hook gonehook.sh');
+    expect(del.out).toContain('subagent gonehelper');
+    expect(fs.existsSync(hook('gonehook.sh'))).toBe(false);
+    expect(fs.readdirSync(trash('hooks', 'claude', '1.0.0', 'gonehook.sh'))).toHaveLength(1);
+    expect(fs.existsSync(subagent('gonehelper'))).toBe(false);
+    expect(settings()).not.toContain('gonehook');
+
+    expect(settings()).toContain('keephook');
+    expect(fs.existsSync(hook('keephook.sh'))).toBe(true);
+    expect(fs.existsSync(subagent('helper'))).toBe(true);
+  });
+});
+
 describe('a full sync and Claude subagents', () => {
   it('trashes a subagent it installed once the source drops it, and keeps one written by hand', () => {
     const subagent = (name: string) => path.join(versionHome, '.claude', 'agents', `${name}.md`);

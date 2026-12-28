@@ -8,6 +8,6 @@ describe('registerUpgradeCommand', () => {
     const upgrade = registerUpgradeCommand(root);
     expect(upgrade.description()).toContain('Upgrade agents-cli');
     expect(upgrade.registeredArguments.map((argument) => argument.name())).toEqual(['version']);
-    expect(upgrade.options.map((option) => option.flags)).toEqual(['-y, --yes']);
+    expect(upgrade.options.map((option) => option.flags)).toEqual(['-y, --yes', '--all']);
   });
 });

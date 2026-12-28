@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { flagValue, maybeRunOnHost, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs, renderForwardDecision, OWN_HOST_COMMANDS } from './passthrough.js';
+import { flagValue, maybeRunOnHost, summarizeViewInventory, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs,
+  olderPeerHint, renderForwardDecision, retiredForwardMessage, OWN_HOST_COMMANDS } from './passthrough.js';
 import { machineId } from '../session/sync/config.js';
 import type { DeviceProfile, DeviceRegistry } from '../devices/registry.js';
 
@@ -29,25 +30,37 @@ it('pins the configured identity for --device passthrough streams', () => {
   });
 });
 
-describe('buildPassthroughForwardedArgs — sync status does not inherit --yes', () => {
+describe('buildPassthroughForwardedArgs — sync --status does not inherit --yes', () => {
   it('appends --yes to umbrella sync when non-interactive', () => {
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer'], false)).toEqual(['sync', '--yes']);
   });
 
-  it('does not append --yes to sync status when non-interactive (RUSH-2864)', () => {
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--device', 'peer'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--no-tty', '--device', 'peer'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer', 'status'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', '-D', 'peer', 'status'], false)).toEqual(['sync', 'status']);
+  it('does not append --yes to sync --status when non-interactive (RUSH-2864)', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--device', 'peer'], false)).toEqual(['sync', '--status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--no-tty', '--device', 'peer'], false)).toEqual(['sync', '--status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '-D', 'peer', '--status'], false)).toEqual(['sync', '--status']);
   });
 
-  it('keeps an explicit --yes on sync status', () => {
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--yes', '--device', 'peer'], false)).toEqual(['sync', 'status', '--yes']);
+  it('never hands an older peer a flag-first `sync status` with an inherited --yes', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--json', '--device', 'peer', 'status'], false)).toEqual(['sync', '--json', 'status']);
+  });
+
+  it('keeps an explicit --yes on sync --status', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--yes', '--device', 'peer'], false)).toEqual(['sync', '--status', '--yes']);
   });
 
   it('does not append --yes when interactive', () => {
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer'], true)).toEqual(['sync']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--device', 'peer'], true)).toEqual(['sync', 'status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--device', 'peer'], true)).toEqual(['sync', '--status']);
+  });
+});
+
+describe('olderPeerHint', () => {
+  it('turns a peer refusing a newer spelling into a row that names agents upgrade', () => {
+    expect(olderPeerHint("error: unknown option '--status'\n")).toBe(
+      "error: unknown option '--status' (if this device runs an older agents-cli, run 'agents upgrade' there)",
+    );
+    expect(olderPeerHint('ssh: connect to host peer port 22: Connection refused')).toBeUndefined();
   });
 });
 
@@ -131,6 +144,18 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
     expect(await maybeRunOnHost('ps', ['ps', '--device', 'mac'])).toBe(false);
   });
 
+  it('refuses a removed spelling before it reaches a peer, and never reads an option value as one', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await maybeRunOnHost('sync', ['sync', '--device', 'peer', 'status', '--no-tty'])).toBe(true);
+      expect(process.exitCode).toBe(1);
+      expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+    } finally {
+      err.mockRestore();
+    }
+    expect(retiredForwardMessage(['sync', '--device', 'peer', '--repo', 'status', 'claude'])).toBeUndefined();
+  });
+
   it('leaves feed host lists to the command-level fleet aggregator', async () => {
     expect(await maybeRunOnHost('feed', ['feed', '--device', 'mac', '--json'])).toBe(false);
   });
@@ -189,14 +214,13 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
     expect(process.argv).toEqual(['node', 'agents', 'view']);
   });
 
-  it('routes repos/repo --device to a non-self target (the RUSH-1691 repro path)', async () => {
+  it('routes repos --device to a non-self target (the RUSH-1691 repro path)', async () => {
     process.env.AGENTS_SYNC_MACHINE_ID = 'mybox';
-    for (const cmd of ['repos', 'repo'] as const) {
-      const result = await maybeRunOnHost(cmd, [cmd, 'list', '--device', '--evil']);
-      expect(result).toBe(true);
-      expect(process.exitCode).toBeGreaterThan(0);
-      process.exitCode = 0;
-    }
+    const cmd = 'repos';
+    const result = await maybeRunOnHost(cmd, [cmd, 'list', '--device', '--evil']);
+    expect(result).toBe(true);
+    expect(process.exitCode).toBeGreaterThan(0);
+    process.exitCode = 0;
   });
 
   it('falls through for OWN_HOST multi-host aggregators (feed handles --device itself)', async () => {
@@ -503,5 +527,27 @@ describe('sync fan-out roster surfaces a refused write', () => {
 describe('OWN_HOST_COMMANDS', () => {
   it('does NOT list view — `agents view --device <name>` still SSHes the whole command, not a --host rewrite', () => {
     expect(OWN_HOST_COMMANDS.has('view')).toBe(false);
+  });
+});
+
+describe('summarizeViewInventory — `agents view --device all` per-harness readiness', () => {
+  const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
+
+  it('names each installed harness with its version count and whether a run can start, from the peer view --json', () => {
+    const text = strip(summarizeViewInventory([
+      { agent: 'claude', versions: [{}, {}], runReady: { ready: true, reason: 'ready (work)', accounts: [{ name: 'work', ready: true }, { name: 'dev', ready: false, reason: 'rate_limited' }] } },
+      { agent: 'kimi', versions: [{}], runReady: { ready: false, reason: 'all signed_out', accounts: [{ name: '0.29.0', ready: false }] } },
+      { agent: 'amp', versions: [] },
+    ]));
+    const [head, ...rows] = text.split('\n');
+    expect(head).toBe('3 versions · 1/2 harnesses ready');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/claude\s+2 versions\s+ready work$/);
+    expect(rows[1]).toMatch(/kimi\s+1 version\s+not ready: all signed_out$/);
+  });
+
+  it('says so when a peer predates runReady, and when nothing is installed', () => {
+    expect(strip(summarizeViewInventory([{ agent: 'codex', versions: [{}] }]))).toContain('readiness unknown (older agents-cli)');
+    expect(summarizeViewInventory([])).toBe('no agents installed');
   });
 });

@@ -130,87 +130,6 @@ export async function refreshSessionProfile(known?: WhoAmI): Promise<void> {
 }
 
 
-export interface SpaceSummary {
-  id: string;
-  slug: string;
-  name: string;
-  organization_id: string | null;
-  owner_user_id: string;
-  invite_code?: string;
-  user_role: 'owner' | 'admin' | 'member';
-  created_at: string;
-}
-
-export interface SpaceMember {
-  user_id: string;
-  email: string;
-  name?: string;
-  avatar_url?: string;
-  role: 'owner' | 'admin' | 'member';
-  joined_at: string;
-}
-
-export interface SpaceInvite {
-  id: string;
-  space_id: string;
-  email: string;
-  role: 'admin' | 'member';
-  invite_code: string;
-  created_at: string;
-}
-
-export type CreateInviteResult =
-  | { invited: true; email: string; role: string; member_added: true }
-  | { invited: true; email: string; role: string; invite_code: string; member_added: false };
-
-export const listSpaces = (): Promise<SpaceSummary[]> =>
-  phoenixRequest<SpaceSummary[]>('GET', '/api/v1/spaces');
-
-export const createSpace = (input: { name: string; slug: string }): Promise<SpaceSummary> =>
-  phoenixRequest<SpaceSummary>('POST', '/api/v1/spaces', { body: input });
-
-export const getSpace = (id: string): Promise<SpaceSummary> =>
-  phoenixRequest<SpaceSummary>('GET', `/api/v1/spaces/${encodeURIComponent(id)}`);
-
-export const listSpaceMembers = (id: string): Promise<SpaceMember[]> =>
-  phoenixRequest<SpaceMember[]>('GET', `/api/v1/spaces/${encodeURIComponent(id)}/members`);
-
-export const createSpaceInvite = (
-  id: string,
-  input: { email: string; role: 'admin' | 'member' },
-): Promise<CreateInviteResult> =>
-  phoenixRequest<CreateInviteResult>('POST', `/api/v1/spaces/${encodeURIComponent(id)}/invites`, {
-    body: input,
-  });
-
-export const listSpaceInvites = (id: string): Promise<SpaceInvite[]> =>
-  phoenixRequest<SpaceInvite[]>('GET', `/api/v1/spaces/${encodeURIComponent(id)}/invites`);
-
-export const revokeSpaceInvite = (id: string, inviteId: string): Promise<{ revoked: true }> =>
-  phoenixRequest<{ revoked: true }>(
-    'DELETE',
-    `/api/v1/spaces/${encodeURIComponent(id)}/invites/${encodeURIComponent(inviteId)}`,
-  );
-
-export const updateSpaceMemberRole = (
-  id: string,
-  userId: string,
-  role: 'admin' | 'member',
-): Promise<{ user_id: string; role: string; updated: true }> =>
-  phoenixRequest('PATCH', `/api/v1/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`, {
-    body: { role },
-  });
-
-export const removeSpaceMember = (id: string, userId: string): Promise<void> =>
-  phoenixRequest<void>(
-    'DELETE',
-    `/api/v1/spaces/${encodeURIComponent(id)}/members/${encodeURIComponent(userId)}`,
-  );
-
-export const deleteSpace = (id: string): Promise<void> =>
-  phoenixRequest<void>('DELETE', `/api/v1/spaces/${encodeURIComponent(id)}`);
-
-
 export interface Subscription {
   tierName?: string;
   [key: string]: unknown;
@@ -222,34 +141,5 @@ export const fetchSubscription = (agent = 'agents-cli'): Promise<Subscription> =
     `/api/v1/billing/subscription?agent=${encodeURIComponent(agent)}`,
   );
 
-
-export function slugify(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 63);
-}
-
-export function resolveSpaceFromList(spaces: SpaceSummary[], ref?: string): SpaceSummary | null {
-  if (!ref) return spaces.length === 1 ? spaces[0] : null;
-  const needle = ref.trim().toLowerCase();
-  return (
-    spaces.find((s) => s.id === ref) ??
-    spaces.find((s) => s.slug.toLowerCase() === needle) ??
-    spaces.find((s) => s.name.toLowerCase() === needle) ??
-    null
-  );
-}
-
-export function resolveMemberFromList(members: SpaceMember[], ref: string): SpaceMember | null {
-  const needle = ref.trim().toLowerCase();
-  return (
-    members.find((m) => m.user_id === ref) ??
-    members.find((m) => m.email.toLowerCase() === needle) ??
-    null
-  );
-}
 
 export type { PhoenixSession as Session };

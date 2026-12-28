@@ -9,8 +9,8 @@ import chalk from 'chalk';
 import { truncate, termLink, formatBytes } from '../lib/format.js';
 import * as yaml from 'yaml';
 import type { AgentId, CapabilityName, DiscoveredPlugin, ManifestHook, HookMatches, HookCache } from '../lib/types.js';
-import { AGENTS, getCliState, resolveAgentName } from '../lib/agents.js';
-import { supports } from '../lib/capabilities.js';
+import { AGENTS, getCliState, listInstalledMcpsWithScope, resolveAgentName } from '../lib/agents.js';
+import { capableAgents, supports } from '../lib/capabilities.js';
 import { resolveConfiguredModel } from '../lib/models.js';
 import { getAgentModesCatalog } from '../lib/agent-modes.js';
 import { resolveSingleAgentTarget, AgentSpecError } from '../lib/agent-spec/index.js';
@@ -21,7 +21,7 @@ import {
   getProjectAgentsDir,
   getEnabledExtraRepos,
 } from '../lib/state.js';
-import { getVersionHomePath,
+import { getEffectiveHome, getVersionHomePath,
   isVersionIsolated,
   getIsolatedDefault,
 } from '../lib/installations/versions.js';
@@ -36,9 +36,12 @@ import {
 import { listHookEntriesFromDir } from '../lib/hooks/install.js';
 import { getResourceInventory, type ResourceInventory } from '../lib/resource-inventory.js';
 import { listMcpServerConfigs, discoverMcpConfigsFromRepo, type McpYamlConfig } from '../lib/mcp.js';
-import { discoverPlugins, discoverPluginsInDir, pluginResourceGroups, inspectPluginCapabilities, pluginCapabilityLabels, type PluginResourceGroup } from '../lib/plugins/plugins.js';
+import { discoverPlugins, discoverPluginsInDir, pluginSupportsAgent, pluginResourceGroups, inspectPluginCapabilities, pluginCapabilityLabels, type PluginResourceGroup } from '../lib/plugins/plugins.js';
+import { listMemoryFacts } from '../lib/memory.js';
+import { parsePermissionSet, readAgentPermissions } from '../lib/permissions.js';
+import { describeCheck, isCliInstalled, listCliManifests, listCliStatus, parseCliManifest } from '../lib/cli-resources.js';
 import { showResourceList } from './resource-view.js';
-import { PLUGIN_GROUP_COLORS } from './plugins.js';
+import { buildPluginRows, PLUGIN_GROUP_COLORS } from './plugins.js';
 import { isInteractiveTerminal } from './utils.js';
 import { countSessionsInScope } from '../lib/session/discover.js';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
@@ -52,10 +55,13 @@ const DRILLABLE_KINDS = [
   'rules',
   'plugins',
   'subagents',
+  'memory',
+  'permissions',
+  'clis',
 ] as const;
 type DrillableKind = typeof DRILLABLE_KINDS[number];
 
-const SIMPLE_KINDS = ['commands', 'skills', 'rules', 'subagents'] as const;
+const SIMPLE_KINDS = ['commands', 'skills', 'rules', 'subagents', 'memory', 'permissions', 'clis'] as const;
 const RICH_KINDS = ['hooks', 'plugins', 'mcp'] as const;
 
 type _KindsPartitioned =
@@ -72,7 +78,11 @@ const SINGULAR_DRILL_ALIASES: Record<string, DrillableKind> = {
   rule: 'rules',
   plugin: 'plugins',
   subagent: 'subagents',
+  permission: 'permissions',
+  cli: 'clis',
 };
+
+const MEMORY_INDEX_NAMES = new Set(['memory', 'agents', 'claude', 'gemini', 'readme']);
 
 const CAPABILITY_NAMES: readonly CapabilityName[] = [
   'hooks', 'mcp', 'skills', 'commands', 'subagents', 'plugins', 'rules', 'allowlist',
@@ -136,12 +146,17 @@ export interface InspectOptions {
   rules?: boolean | string;
   plugins?: boolean | string;
   subagents?: boolean | string;
+  memory?: boolean | string;
+  permissions?: boolean | string;
+  clis?: boolean | string;
   command?: string;
   skill?: string;
   hook?: string;
   rule?: string;
   plugin?: string;
   subagent?: string;
+  permission?: string;
+  cli?: string;
 }
 
 
@@ -295,7 +310,8 @@ export async function inspectRepo(repo: RepoTarget, options: InspectOptions): Pr
   const jsonHead = { repo: repo.label, root: repo.root };
 
   if (drill) {
-    const items = collectRepoKind(repo, drill.kind);
+    const items = drill.kind === 'clis' ? repoCliItems(repo, true) : collectRepoKind(repo, drill.kind);
+    if (drill.kind === 'clis' && (drill.query === true || drill.query === undefined)) noteCliExit(items);
     if (drill.query === true || drill.query === undefined) {
       await renderItemList(repo.label, jsonHead, drill.kind, items, options,
         drill.kind === 'hooks'
@@ -324,6 +340,15 @@ export function collectRepoKind(repo: RepoTarget, kind: DrillableKind): Resource
     if (fs.existsSync(subrulesDir)) return readResourceDir(subrulesDir, kind, repo.label);
   }
 
+  if (kind === 'memory') {
+    return readResourceDir(path.join(repo.root, 'memory'), kind, repo.label)
+      .filter((item) => item.path.endsWith('.md') && !MEMORY_INDEX_NAMES.has(item.name.toLowerCase()));
+  }
+
+  if (kind === 'permissions') {
+    return permissionItemsFromDir(path.join(repo.root, 'permissions', 'groups'), repo.label);
+  }
+
   return readResourceDir(path.join(repo.root, kind), kind, repo.label);
 }
 
@@ -338,7 +363,7 @@ function readResourceDir(dir: string, kind: Exclude<DrillableKind, 'plugins'>, s
     if (entry.name.startsWith('.')) continue;
     if (entry.name === '__pycache__' || entry.name === 'node_modules') continue;
     const name = entry.name.replace(/\.(md|yaml|yml|toml|json)$/, '');
-    if (!entry.isDirectory() && isDirectoryDoc(kind, name)) continue;
+    if (!entry.isDirectory() && kind !== 'memory' && isDirectoryDoc(kind, name)) continue;
     const p = path.join(dir, entry.name);
     items.push({
       name,
@@ -685,14 +710,19 @@ async function renderSummary(agent: AgentId, version: string, versionHome: strin
 
 
 async function renderList(agent: AgentId, version: string, versionHome: string, kind: DrillableKind, options: InspectOptions): Promise<void> {
-  const items = collectKind(agent, versionHome, kind);
-  await renderItemList(`${agent}@${version}`, { agent, version }, kind, items, options);
+  const items = kind === 'clis' ? checkedAgentClis() : collectKind(agent, versionHome, kind);
+  if (kind === 'clis') noteCliExit(items);
+  const extra = kind === 'permissions'
+    ? { active: activePermissionSnapshot(agent, versionHome) }
+    : undefined;
+  await renderItemList(`${agent}@${version}`, { agent, version }, kind, items, options, undefined, extra);
 }
 
-async function renderItemList(header: string, jsonHead: Record<string, unknown>, kind: DrillableKind, items: ResourceItem[], options: InspectOptions, hookManifest?: Map<string, ManifestHook>): Promise<void> {
+async function renderItemList(header: string, jsonHead: Record<string, unknown>, kind: DrillableKind, items: ResourceItem[], options: InspectOptions, hookManifest?: Map<string, ManifestHook>, extra?: Record<string, unknown>): Promise<void> {
   if (options.json) {
     console.log(JSON.stringify({
       ...jsonHead,
+      ...(extra ?? {}),
       kind,
       count: items.length,
       items: items.map(i => ({
@@ -796,6 +826,19 @@ function renderItemDetail(header: string, jsonHead: Record<string, unknown>, kin
 
   const best = matches[0];
   const others = matches.slice(1, 4);
+  if (jsonHead.agent && kind === 'plugins') {
+    const plugin = discoverPlugins().find(p => p.name === best.item.name);
+    if (plugin) {
+      const targets = buildPluginRows([plugin])[0].targets;
+      best.item.extra?.push(['agents', capableAgents('plugins').filter(agent => pluginSupportsAgent(plugin, agent)).join(', ')]);
+      best.item.extra?.push(['installation', targets.map(t => t.agent + '@' + t.version + ' ' + t.status).join(', ') || 'none']);
+    }
+  }
+  if (jsonHead.agent && kind === 'mcp') {
+    const registered = capableAgents('mcp').filter(agent => agent === jsonHead.agent ||
+      listInstalledMcpsWithScope(agent, process.cwd(), { home: getEffectiveHome(agent) }).some(m => m.name === best.item.name));
+    best.item.extra?.push(['agents', registered.join(', ') || 'none']);
+  }
 
   if (options.json) {
     const detail = buildDetail(best.item, kind);
@@ -923,9 +966,184 @@ function collectKind(agent: AgentId, versionHome: string, kind: DrillableKind): 
         linkTarget: linkTarget(r.path),
         description: readDescription(r.path),
       }));
+    case 'memory':
+      return memoryItems();
+    case 'permissions':
+      return agentPermissionItems();
+    case 'clis':
+      return declaredCliNames();
     case 'plugins':
       return pluginItems();
   }
+}
+
+function memoryItems(): ResourceItem[] {
+  return listMemoryFacts().map((fact) => ({
+    name: fact.name,
+    source: fact.layer,
+    path: fact.path,
+    linkTarget: linkTarget(fact.path),
+    description: fact.summary,
+  }));
+}
+
+function permissionItemsFromDir(dir: string, source: string, seen?: Set<string>): ResourceItem[] {
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const items: ResourceItem[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (!entry.name.endsWith('.yml') && !entry.name.endsWith('.yaml')) continue;
+    const filePath = path.join(dir, entry.name);
+    const set = parsePermissionSet(filePath);
+    const name = set?.name || entry.name.replace(/\.(ya?ml)$/, '');
+    if (seen?.has(name)) continue;
+    seen?.add(name);
+    const allow = set?.allow ?? [];
+    const deny = set?.deny ?? [];
+    items.push({
+      name,
+      source,
+      path: filePath,
+      linkTarget: linkTarget(filePath),
+      description: set?.description || readDescription(filePath),
+      extra: [
+        ['allow', allow.join(', ') || '(none)'],
+        ['deny', deny.join(', ') || '(none)'],
+        ...(set?.ask?.length ? [['ask', set.ask.join(', ')] as [string, string]] : []),
+      ],
+      json: { allow, deny, ...(set?.ask?.length ? { ask: set.ask } : {}) },
+    });
+  }
+  return items;
+}
+
+function agentPermissionItems(): ResourceItem[] {
+  const seen = new Set<string>();
+  const layers: Array<[string, string]> = [];
+  const project = getProjectAgentsDir();
+  if (project) layers.push(['project', path.join(project, 'permissions', 'groups')]);
+  layers.push(['user', path.join(getUserAgentsDir(), 'permissions', 'groups')]);
+  layers.push(['system', path.join(getSystemAgentsDir(), 'permissions', 'groups')]);
+  const items: ResourceItem[] = [];
+  for (const [source, dir] of layers) items.push(...permissionItemsFromDir(dir, source, seen));
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function activePermissionSnapshot(agent: AgentId, versionHome: string): Record<string, unknown> | null {
+  const raw = readAgentPermissions(agent, 'user', process.cwd(), { home: versionHome });
+  if (!raw || typeof raw !== 'object') return null;
+  if ('permissions' in raw && raw.permissions && typeof raw.permissions === 'object') {
+    const rules = raw.permissions as { allow?: string[]; deny?: string[]; ask?: string[] };
+    return { allow: rules.allow ?? [], deny: rules.deny ?? [], ...(rules.ask ? { ask: rules.ask } : {}) };
+  }
+  if ('allow' in raw) {
+    const rules = raw as { allow?: string[]; deny?: string[]; ask?: string[] };
+    return { allow: rules.allow ?? [], deny: rules.deny ?? [], ...(rules.ask ? { ask: rules.ask } : {}) };
+  }
+  return null;
+}
+
+function declaredCliNames(): ResourceItem[] {
+  const { manifests, errors } = listCliManifests(process.cwd());
+  const items = manifests.map((manifest) => ({
+    name: manifest.name,
+    source: manifest.source,
+    path: manifest.path,
+    linkTarget: linkTarget(manifest.path),
+    description: manifest.description ?? '',
+  }));
+  for (const err of errors) {
+    items.push({
+      name: path.basename(err.file).replace(/\.ya?ml$/, ''),
+      source: 'error',
+      path: err.file,
+      linkTarget: linkTarget(err.file),
+      description: err.reason,
+    });
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function checkedAgentClis(): ResourceItem[] {
+  const { statuses, errors } = listCliStatus(process.cwd());
+  const items: ResourceItem[] = statuses.map((status) => ({
+    name: status.manifest.name,
+    source: status.manifest.source,
+    path: status.manifest.path,
+    linkTarget: linkTarget(status.manifest.path),
+    description: status.manifest.description ?? '',
+    extra: [['installed', status.installed ? 'yes' : 'no']],
+    json: { installed: status.installed, check: describeCheck(status.manifest.check) },
+  }));
+  for (const err of errors) {
+    items.push({
+      name: path.basename(err.file).replace(/\.ya?ml$/, ''),
+      source: 'error',
+      path: err.file,
+      linkTarget: linkTarget(err.file),
+      description: err.reason,
+      extra: [['error', err.reason]],
+      json: { installed: false, parseError: err.reason },
+    });
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function repoCliItems(repo: RepoTarget, checkInstalled: boolean): ResourceItem[] {
+  const dir = path.join(repo.root, 'clis');
+  let entries: fs.Dirent[];
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const items: ResourceItem[] = [];
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    if (!entry.name.endsWith('.yaml') && !entry.name.endsWith('.yml')) continue;
+    const filePath = path.join(dir, entry.name);
+    const stem = entry.name.replace(/\.ya?ml$/, '');
+    try {
+      const manifest = parseCliManifest(fs.readFileSync(filePath, 'utf-8'), {
+        name: stem,
+        source: repo.label,
+        path: filePath,
+      });
+      const installed = checkInstalled ? isCliInstalled(manifest) : undefined;
+      items.push({
+        name: manifest.name,
+        source: repo.label,
+        path: filePath,
+        linkTarget: linkTarget(filePath),
+        description: manifest.description ?? '',
+        extra: installed === undefined ? undefined : [['installed', installed ? 'yes' : 'no']],
+        json: { installed: installed ?? false, check: describeCheck(manifest.check) },
+      });
+    } catch (err) {
+      items.push({
+        name: stem,
+        source: repo.label,
+        path: filePath,
+        linkTarget: linkTarget(filePath),
+        description: (err as Error).message,
+        extra: [['error', (err as Error).message]],
+        json: { installed: false, parseError: (err as Error).message },
+      });
+    }
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function noteCliExit(items: ResourceItem[]): void {
+  const missing = items.filter((item) => item.json?.installed === false).map((item) => item.name);
+  if (missing.length === 0) return;
+  console.error(chalk.yellow(`Not installed: ${missing.join(', ')}. Install with: agents setup tools`));
+  process.exitCode = 1;
 }
 
 function pluginItems(): ResourceItem[] {
@@ -994,8 +1212,8 @@ function skillsFromAgentResources(agent: AgentId, versionHome: string): Resource
 }
 
 function mcpItems(agent: AgentId, versionHome: string): ResourceItem[] {
-  const res = getAgentResources(agent, { home: versionHome });
-  return res.mcp.map(m => ({
+  return listInstalledMcpsWithScope(agent, process.cwd(), { home: versionHome }).map(m => ({
+    extra: m.command ? [['command', m.command]] : [],
     name: m.name,
     source: m.scope,
     path: '',

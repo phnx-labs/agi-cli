@@ -114,7 +114,7 @@ export function nodeToDeviceInput(node: TailscaleNode): DeviceInput {
 export function tailscaleStatusJson(): string {
   const res = spawnSync('tailscale', ['status', '--json'], { encoding: 'utf-8', windowsHide: true });
   if (res.error && (res.error as NodeJS.ErrnoException).code === 'ENOENT') {
-    throw new Error('tailscale not found on PATH. Install Tailscale, or add devices manually with `agents devices add`.');
+    throw new Error('tailscale not found on PATH. Install Tailscale, or add devices manually with `agents devices register <name> <user@host>`.');
   }
   if (res.status !== 0) {
     throw new Error(`tailscale status failed: ${(res.stderr || res.stdout || '').trim() || `exit ${res.status}`}`);

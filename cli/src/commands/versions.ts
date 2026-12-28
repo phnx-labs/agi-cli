@@ -1,3 +1,6 @@
+import { runUpdate } from './add-update.js';
+import { importInstall } from './add-import.js';
+import { showTrash, restoreVersion } from './remove-trash.js';
 import type { Command } from 'commander';
 import { addHostOption } from '../lib/hosts/option.js';
 import chalk from 'chalk';
@@ -190,7 +193,7 @@ function finalizeIsolatedInstall(agent: AgentId, version: string): void {
   console.log(chalk.gray(`  Remove it:  agents remove ${agent}@${version} --isolated`));
 }
 
-type VersionPruneVerb = 'prune' | 'remove';
+type VersionPruneVerb = 'remove';
 
 async function versionPruneAction(
   specs: string[],
@@ -328,11 +331,10 @@ async function versionPruneAction(
 }
 
 function configureVersionPruneCommand(cmd: Command, commandName: VersionPruneVerb): void {
-  const isAlias = commandName === 'remove';
   cmd
-    .description(isAlias
-      ? 'Alias for agents prune. Uninstalls agent CLI versions.'
-      : 'Uninstall agent CLI versions. Moves version data to trash for recovery.')
+    .description('Remove agent versions, or list and restore soft-deleted versions.')
+    .option('--restore', 'List trash without targets, or restore the newest copy of each target')
+    .option('--json', 'With --restore and no target, output the trash as JSON')
     .option('-p, --project', 'Also clear the pinned version from .agents/agents.yaml in the current project')
     .option('--isolated', 'Only act on isolated installs (created with `agents add --isolated`). Refuses to remove a normal/default install and never touches your real ~/.<agent>.');
 
@@ -359,23 +361,46 @@ function configureVersionPruneCommand(cmd: Command, commandName: VersionPruneVer
     `,
   });
 
-  cmd.action((specs: string[], options) => versionPruneAction(specs, options, commandName));
+  cmd.action((specs: string[], options) => {
+    if (options.restore) {
+      if (options.project || options.isolated) throw new Error('--restore cannot be combined with --project or --isolated.');
+      if (!specs.length) return showTrash(!!options.json);
+      for (const target of specs) restoreVersion(target);
+      return;
+    }
+    if (!specs.length || options.json) throw new Error('Pass a removal target, or use --restore [--json] to list trash.');
+    return versionPruneAction(specs, options, commandName);
+  });
 }
 
 export function registerVersionsCommands(program: Command): void {
   const addCmd = program
-    .command('add <specs...>')
-    .description('Download and install agent CLI versions. Enables subsidized API usage through managed binaries.')
+    .command('add [specs...]')
+    .description('Install, import, or update agent CLI installations.')
+    .option('--import', 'Adopt an existing local install (one agent required)')
+    .option('--update', 'Update a target, or all eligible installations without a target')
+    .option('--to <release>', 'With --update, select a release; latest unpins the install')
+    .option('--check', 'With --update, report the update plan without changing anything')
+    .option('--auto', 'With --update, run the daemon automatic-update pass')
+    .option('--json', 'With --update, output the result as JSON')
+    .option('--as <version>', 'With --import, select the installation label')
+    .option('--from-path <path>', 'With --import, import this binary or npm package directory')
+    .option('--with-auth', 'With --import --isolated, also copy credentials')
+    .option('--all', 'With --import --isolated, also copy session history, logs and caches')
     .option('-p, --project', 'Lock this version to the current project directory only, stored in project-root agents.yaml')
     .option('--isolated', 'Install a fully self-contained copy that never touches your existing ~/.<agent> or default. Launch it explicitly with `agents run <agent>@<version>`. Cannot be combined with --project.')
     .option('-y, --yes', 'Auto-accept defaults without prompting (useful for scripts and CI)');
 
   setHelpSections(addCmd, {
     examples: `
+      agents add --update --check --json
+      agents add --update
+      agents add --import codex --isolated
+
       # Install the one managed installation of an agent
       agents add claude
 
-      # Pin that same installation to a specific release (same as 'agents update claude --to 2.1.112')
+      # Pin that same installation to a specific release (same as 'agents add --update claude --to 2.1.112')
       agents add claude@2.1.112
 
       # Move it back to tracking the latest release
@@ -392,7 +417,7 @@ export function registerVersionsCommands(program: Command): void {
     `,
     notes: `
       - One managed installation per harness: bare 'agents add <harness>' installs it (as <harness>@main) or reuses the one already there.
-      - '<harness>@<release>' pins that SAME installation — it is 'agents update <harness> --to <release>', not a second home. A second, separate copy requires --isolated.
+      - '<harness>@<release>' pins that SAME installation — it is 'agents add --update <harness> --to <release>', not a second home. A second, separate copy requires --isolated.
       - Add another account with 'agents accounts add <harness> [name]'.
       - The first version you install becomes the default automatically.
       - 'add' does NOT change the default if a default already exists. Use 'agents use' to switch.
@@ -401,6 +426,20 @@ export function registerVersionsCommands(program: Command): void {
   });
 
   addCmd.action(async (specs: string[], options) => {
+      if (options.import && options.update) throw new Error('--import and --update cannot be combined.');
+      if (options.update) {
+        if (options.project || options.isolated || options.as || options.fromPath || options.withAuth || options.all) throw new Error('--update cannot be combined with install/import options.');
+        if (specs.length > 1) throw new Error('--update accepts one target, or no target for every eligible install.');
+        return runUpdate(specs[0], options);
+      }
+      if (options.import) {
+        if (options.project || options.to || options.check || options.auto || options.json) throw new Error('--import cannot be combined with project/update options.');
+        if (specs.length !== 1) throw new Error('--import requires exactly one agent.');
+        return importInstall(specs[0], options);
+      }
+      if (!specs.length) throw new Error('Pass an agent to install, or --update to update every eligible install.');
+      if (options.check || options.to || options.auto || options.json) throw new Error('--check, --to, --auto and --json require --update.');
+      if (options.as || options.fromPath || options.withAuth || options.all) throw new Error('--as, --from-path, --with-auth and --all require --import.');
       const isProject = options.project;
       const isIsolated = options.isolated;
       const skipPrompts = options.yes || !isInteractiveTerminal();
@@ -465,7 +504,7 @@ export function registerVersionsCommands(program: Command): void {
             process.exitCode = 1;
             continue;
           }
-          console.log(chalk.gray(`${agentLabel(agentConfig.id)} has one managed installation (${agent}@${managed.label}, release ${managed.releaseVersion}); pinning it to ${version} — the same as 'agents update ${agent} --to ${version}'.`));
+          console.log(chalk.gray(`${agentLabel(agentConfig.id)} has one managed installation (${agent}@${managed.label}, release ${managed.releaseVersion}); pinning it to ${version} — the same as 'agents add --update ${agent} --to ${version}'.`));
           console.log(chalk.gray(`  A second, separate copy is the expert path: agents add ${agent}@${version} --isolated`));
           try {
             const outcome = await updateInstallation(managed, {
@@ -488,7 +527,7 @@ export function registerVersionsCommands(program: Command): void {
           installedAsVersion = managed.label;
         } else if (addPlan === 'reuse' && managed) {
           console.log(chalk.gray(`${agentLabel(agentConfig.id)} is already installed. Your account home is unchanged.`));
-          console.log(chalk.gray(`  Accounts: agents view ${agent}. Update now: agents update ${agent}.`));
+          console.log(chalk.gray(`  Accounts: agents view ${agent}. Update now: agents add --update ${agent}.`));
           installedAsVersion = managed.label;
 
           createShim(agent);
@@ -712,11 +751,7 @@ export function registerVersionsCommands(program: Command): void {
       }
     });
 
-  configureVersionPruneCommand(program.command('prune <specs...>'), 'prune');
-  configureVersionPruneCommand(
-    program.command('remove <specs...>', { hidden: true }).aliases(['rm', 'purge']),
-    'remove',
-  );
+  configureVersionPruneCommand(program.command('remove [specs...]'), 'remove');
 
   const useCmd = program
     .command('use <agent> [version]')

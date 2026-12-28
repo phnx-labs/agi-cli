@@ -8,9 +8,9 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 
 - Full option lists live in [`command-index.json`](command-index.json); the searchable page is [`command-reference.html`](command-reference.html).
 - `agents <command> --help` shows the help for one command.
-- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
+- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 277 commands._
+_29 command groups · 145 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -22,7 +22,6 @@ agents accounts default <harness> [name]  Set the fleet-wide default account for
 agents accounts list [harness]            List accounts as name + usage, with the state and repair command only when one is needed
 agents accounts login <account>           Re-authenticate an account into its slot on this device (<harness>#<name>); re-mints and re-syncs the worker credential
 agents accounts logout <target>           Sign out a harness-native OAuth login by <harness>, <harness>@<label>, <harness>#<account>, or account name. API-key / setup-token / bearer accounts use `accounts remove` instead.
-agents accounts migrate                   Fold leftover per-account installations into 1 harness install + N credential slots
 agents accounts pause <account>           Take an account out of automatic rotation without removing it (<harness>#<name>)
 agents accounts remove <name>             Remove an account and its device-local credential. Target may be <harness>#<name> when the name exists for several harnesses
 agents accounts rename <old> <new>        Rename an account without changing its stable id. Target may be <harness>#<name> when the name exists for several harnesses
@@ -33,59 +32,29 @@ agents accounts usage [harness]           Weekly usage per account across the fl
 agents accounts view <name>               Show safe account metadata, custody, and attachments. Target may be <harness>#<name> when the name exists for several harnesses
 ```
 
-## add: Download and install agent CLI versions. Enables subsidized API usage through managed binaries.
+## add: Install, import, or update agent CLI installations.
 
 ```
-agents add <specs...>  Download and install agent CLI versions. Enables subsidized API usage through managed binaries.
+agents add [specs...]  Install, import, or update agent CLI installations.
 ```
 
-## auth: Sign in to Phoenix ID — the account layer behind team spaces
+## auth: Sign in to Phoenix ID, the account owner notifications go through
 
 ```
-agents auth                            Sign in to Phoenix ID — the account layer behind team spaces
-agents auth login                      Sign in with the device-code flow
-agents auth logout                     Clear this machine's session and revoke the worker owner-notify tokens it minted
-agents auth space                      Spaces — share work with teammates
-agents auth space create <name>        Create a space
-agents auth space invite <email>       Invite someone to a space
-agents auth space list                 Spaces you belong to
-agents auth space members [space]      Who is in a space
-agents auth space remove <email>       Remove a member (or yourself) from a space
-agents auth space role <email> <role>  Change a member's role (owner only for admin)
-agents auth whoami                     Show the signed-in account
+agents auth         Sign in to Phoenix ID, the account owner notifications go through
+agents auth login   Sign in with the device-code flow
+agents auth logout  Clear this machine's session and revoke the worker owner-notify tokens it minted
+agents auth whoami  Show the signed-in account
 ```
 
-## clis: Declare and install host CLI binaries (gh, higgsfield, glab, ...)
+## config: Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
 
 ```
-agents clis                 Declare and install host CLI binaries (gh, higgsfield, glab, ...)
-agents clis add <name>      Scaffold a new manifest at ~/.agents/clis/<name>.yaml
-agents clis check           Exit 0 if every declared CLI is installed, 1 otherwise
-agents clis install [name]  Install one (by name) or all missing declared CLIs
-agents clis list            Show all declared CLIs and whether each is installed on this host
-agents clis view <name>     Show the parsed manifest detail
-```
-
-## commands: Extend agents with custom slash commands that ship behavior in markdown files
-
-```
-agents commands                Extend agents with custom slash commands that ship behavior in markdown files
-agents commands add [source]   Install commands from a source (GitHub, local) or pick from central storage
-agents commands list [agent]   Show which slash commands are installed and which agent versions they are synced to
-agents commands remove [name]  Delete a command from agents (interactive picker if no name given)
-agents commands view [name]    Read the full content of a command file with markdown rendering
-```
-
-## config: Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
-
-```
-agents config                            Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
-agents config budget                     Show spend caps and current spend-to-cap (issue #346)
-agents config budget set <cap> <amount>  Set a user-global cap. <cap> = per_run | per_day | per_project | per_agent.<agent> | on_exceed | require_confirm_over
-agents config get <key>                  Get the current value of a config key
-agents config list                       List configured config keys and their values
-agents config set <key> <value>          Set a config key
-agents config unset <key>                Unset a config key (restore default behavior)
+agents config                    Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
+agents config get <key>          Get the current value of a config key
+agents config list               List configured config keys and their values
+agents config set <key> <value>  Set a config key
+agents config unset <key>        Unset a config key (restore default behavior)
 ```
 
 ## daemon: The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows its identity and every service.
@@ -98,42 +67,25 @@ agents daemon start              Start the daemon. Bypasses daemon.enabled — t
 agents daemon stop               Stop the daemon.
 ```
 
-## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.
-_aliases: fleet_
+## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.
 
 ```
-agents devices                                 Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.
-agents devices accounts                        Per device, one row per account: which harnesses share it, signed-in, quota, and ready. The identity lens on `agents devices harnesses`.
-agents devices add <name> <target>             Add a device manually (target is user@host or host).
-agents devices apply                           Reconcile the fleet to a declared profile: install agents and sync config.
-agents devices capture                         Snapshot the live environment (roster names, agents, browser, secret-bundle names) into agents.yaml fleet:.
+agents devices                                 Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.
 agents devices config [name] [key] [value...]  Get, set, or unset a device’s settings (agent cap, ssh overrides, auto-launch, notes). Bare opens an interactive settings menu (TTY) or prints the resolved config (piped). Per-device values live in the tracked devices/<name>/agents.yaml config: block; --fleet targets the fleet-wide defaults (central fleet.defaults.config) every device inherits unless it overrides the key.
-agents devices describe <name> [text...]       Show or set the one-line description of what a device is FOR ("gpu box — cuda 12.4"). Rendered as the tail column of `agents devices list` and synced fleet-wide. Same key as `agents devices config <name> description` — one store, two names.
 agents devices disable <name>                  Drop a device from every automatic-placement path (sets auto-launch.enabled off)
 agents devices enable <name>                   Put a device back in the automatic-placement pool (clears auto-launch.enabled)
-agents devices harnesses                       Per device, one row per installed agent@version: account, signed-in, quota, and a single ready verdict. SSH-probes each online box.
 agents devices ignore <name>                   Dismiss a node and record the decision in this box's device doc (fleet.ignored), unioned fleet-wide (also removes it locally).
-agents devices ignored                         List dismissed tailscale nodes — what was dismissed, when, and on which machine.
 agents devices lease                           Manage the disposable cloud boxes used by `agents run --lease`.
 agents devices lease list                      List warm crabbox boxes you can reuse with `agents run --box <slug>`.
 agents devices lease prune                     Stop expired, idle lease boxes that are holding your provider quota. Safe: never stops a box in active use.
 agents devices lease setup                     One-time credential setup so `agents run --lease` works with no env var or flag.
 agents devices lease stop <slug>               Stop (release) a leased crabbox box now.
-agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description.
+agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description. --health adds the fleet health rollup; --ignored lists dismissed nodes.
 agents devices pick                            Print the device automatic placement would choose for offloaded machine work (the suite, a build) — least-loaded, reachable, POSIX, never the box you are sitting at. Writes just the name to stdout so scripts can consume it.
-agents devices ping                            Live auth health: complete a real request for every agent account across the fleet (unlike the cached "signed in" flag). Writes the shared auth-health cache read by `agents view` and `fleet status`.
-agents devices register <name>                 Register a discovered node and record the approval in this box's device doc (fleet.discovery), unioned fleet-wide.
+agents devices register <name> [target]        Register a device: a discovered tailscale node by name, or any machine by address with [target] (user@host or host). Clears a dismissal made with `ignore`, and records the approval in this box's device doc (fleet.discovery), unioned fleet-wide.
 agents devices remove <name>                   Remove a device from the registry.
-agents devices render                          Render the registry to ssh_config. Prints to stdout, or use --write to update ~/.ssh/config.d/agents.
-agents devices role [name] [role]              Show or set what a device is for: worker (agents run here), personal (you sit here), or desktop (a headed always-on box — the release/credential home). Personal and desktop are never picked automatically. Marking any device worker makes `--device auto` an allowlist over the marked workers.
-agents devices run <cmd...>                    Run a command on every online registered device. Offline devices are skipped. Alias surface: agents fleet run …
 agents devices show <name>                     Show the full profile for one device.
-agents devices snapshot                        One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync status` for drift.
-agents devices status                          Fleet health at a glance: online/offline rollup, a NEEDS ATTENTION list (each with its fix command), and quiet per-device rows grouped by OS. Use --verbose for the full auth/CLI/sync grid.
-agents devices sync                            Ingest `tailscale status --json` into device profiles. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
-agents devices unignore <name>                 Undo `ignore`: allow a node to be discovered and registered again.
-agents devices update [version]                Roll out agents-cli to every online registered device (`agents upgrade --yes` on each), then verify each box actually runs the new version. Offline devices are skipped.
-agents devices worktrees                       Surface the held set of agent worktrees the sweep only counts, broken into buckets: unmerged-commits (real stranded work), uncommitted-changes, undeterminable. Read-only; --push publishes stranded branches.
+agents devices sync                            Ingest `tailscale status --json` into device profiles and write the ~/.ssh/config.d/agents include. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
 ```
 
 ## doctor: Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).
@@ -163,37 +115,6 @@ agents feed watch                   Stream the canonical agent, attention, tool,
 
 ```
 agents fork <session>  Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
-```
-
-## harness: Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.
-_aliases: harnesses_
-
-```
-agents harness                               Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.
-agents harness add [name]                    Create a custom harness from a host + model (or apply a built-in preset). Omit flags in a terminal for the interactive wizard.
-agents harness edit <name>                   Edit an existing custom harness in place — model, endpoint, auth, version, description, fallback. Omit flags in a terminal for the interactive wizard.
-agents harness fork [source] [name]          Fork a native harness (claude, opencode, ...) or an existing custom one into a new named harness. Omit args in a terminal for the interactive wizard.
-agents harness list                          List custom harnesses, addable presets, and native harnesses.
-agents harness remove <name>                 Delete a custom harness (credentials stay on `agents accounts`; this only drops the named pin).
-agents harness rename <old-name> <new-name>  Rename a custom harness (updates forkedFrom lineage on any harness forked from it). Errors on a name collision.
-agents harness view <name>                   Show one custom harness (host, model, provider, auth, path).
-```
-
-## hooks: Automate workflows by running shell scripts in response to agent events
-
-```
-agents hooks                Automate workflows by running shell scripts in response to agent events
-agents hooks add [source]   Install hooks from a source (GitHub, local) or pick from central storage
-agents hooks list [agent]   Show which hooks are installed and which events they respond to
-agents hooks profile        Per-hook timing + cache stats from recent invocations
-agents hooks remove [name]  Delete a hook from agents (interactive picker if no name given)
-agents hooks view [name]    Read the shell script content for a hook
-```
-
-## import: Import an existing unmanaged agent install into agents-cli
-
-```
-agents import <agent>  Import an existing unmanaged agent install into agents-cli
 ```
 
 ## insights: How work looks — behavioural report (default) or counter mix (`mix`, recipes)
@@ -238,38 +159,6 @@ agents mcp list [agent]                    Show which MCP servers are registered
 agents mcp remove [name]                   Unregister an MCP server from agents (interactive picker if no name given)
 agents mcp trust                           Trust this project so its .agents/mcp/ servers may be registered and spawned
 agents mcp untrust                         Revoke MCP trust for this project (its .agents/mcp/ servers stop auto-applying)
-agents mcp view [name]                     Show MCP server configuration (command, scope, registered agents)
-```
-
-## memory: Manage portable agent memory (facts, preferences, project knowledge)
-
-```
-agents memory                Manage portable agent memory (facts, preferences, project knowledge)
-agents memory add <name>     Add or overwrite a user-layer memory fact
-agents memory list           List memory facts from project, user, and system layers
-agents memory remove <name>  Remove a user-layer memory fact
-agents memory view <name>    Print a memory fact (winning layer)
-```
-
-## models: Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.
-
-```
-agents models [agentSpec]                         Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.
-agents models set [selector]                      Set the default model/mode an agent version uses for `agents run`
-agents models tier                                Override which model a cost tier resolves to (per harness, or per agent@version).
-agents models tier clear <selector> [tier]        Clear one tier (or all tiers) back to the auto guess.
-agents models tier list                           List all configured tier overrides.
-agents models tier set <selector> <tier> <model>  Pin a tier to a model. selector: <agent> or <agent>@<version> (e.g. kimi, kimi@0.19.2).
-```
-
-## permissions: Control what agents can access with allow/deny rules for bash, tools, and filesystem
-
-```
-agents permissions                Control what agents can access with allow/deny rules for bash, tools, and filesystem
-agents permissions add [source]   Import permissions from an agent config, YAML, or GitHub, then apply to versions
-agents permissions list [agent]   Show permission sets in storage or active permissions for an agent version
-agents permissions remove [name]  Delete a permission set from ~/.agents/permissions/ (interactive picker if no name given)
-agents permissions view [name]    Read the allow and deny rules for a stored permission set
 ```
 
 ## plugins: Bundle skills, hooks, and permissions into distributable packages
@@ -278,19 +167,16 @@ agents permissions view [name]    Read the allow and deny rules for a stored per
 agents plugins                Bundle skills, hooks, and permissions into distributable packages
 agents plugins add <spec>     Install a plugin from a git URL or local path (format: name@source or source)
 agents plugins list           Show plugins in a table with sync status across agent versions
-agents plugins marketplaces   List plugin marketplaces — one per DotAgents repo with a plugins/ directory
 agents plugins remove [name]  Unsync a plugin from all agent versions and optionally delete its source directory
 agents plugins update [name]  Re-pull a plugin from its original source and re-sync to all versions
-agents plugins view [name]    Show plugin metadata, resources, and installation status across agent versions
 ```
 
 ## projects: Named multi-repo projects with a progress rollup.
 
 ```
 agents projects                       Named multi-repo projects with a progress rollup.
-agents projects add <name>            Define a project. Infers root and repo from the current git repo when not given.
-agents projects edit <name>           Open the project YAML in $EDITOR (it is hand-editable regardless).
-agents projects import                Import project definitions from Linear (via the `linear` CLI).
+agents projects add [name]            Define a project. Infers root and repo from the current git repo when not given.
+agents projects edit <name>           Edit the YAML in $EDITOR, change fields, or replace the definition from stdin
 agents projects link <name>           Attach an external tracker to a project definition (writes linear.projectId + name into the YAML; re-run to pick up a Linear rename).
 agents projects list                  List defined projects (definitions only by default; no session scan).
 agents projects prs                   Open pull requests: every one across your GitHub account and orgs, or one project's (list, the default); act on one (ready, review, comment, merge, close), or read and re-run failed CI (failure, rerun).
@@ -303,10 +189,7 @@ agents projects prs merge [name]      Merge one open PR, pinned to the head SHA 
 agents projects prs ready [name]      Mark one draft PR ready for review.
 agents projects prs rerun [name]      Re-run the failed jobs of one GitHub Actions workflow run.
 agents projects prs review [name]     Approve one open PR, pinned to the head SHA you reviewed.
-agents projects pull <name>           Fast-forward every fleet checkout of a named project to its remote default branch.
 agents projects remove <name>         Remove a project definition. Never touches the repo.
-agents projects save                  Create or update one project from a complete ProjectDef JSON object on stdin.
-agents projects set <name>            Change one field on a project definition, preserving everything else.
 agents projects status [nameOrPath]   Progress card for every project across the whole fleet, or one named project (alias: view). Named form also prints every milestone and the stored definition. A path argument (., .., a ~-prefixed value, a /-containing value, or --path) auto-detects the project that CONTAINS that directory.
 agents projects todo                  Quick to-dos in Linear: add one from a line of text, list yours, mark one done, undo.
 agents projects todo add <text...>    Create a to-do in Linear from one line: #project, today/tomorrow/mon..sun, ! (high) or !! (urgent).
@@ -315,57 +198,34 @@ agents projects todo list             Your open quick to-dos and anything assign
 agents projects todo undo <id>        Undo the last to-do action: reopen a Done issue, or cancel a quick to-do created moments ago.
 ```
 
-## prune: Uninstall agent CLI versions. Moves version data to trash for recovery.
+## ps: List running agents on this machine and across the fleet; stop, focus, or detach one
 
 ```
-agents prune <specs...>              Uninstall agent CLI versions. Moves version data to trash for recovery.
-agents prune cleanup [target]        Remove orphan resources or old versions
-agents prune trash                   Inspect, restore, and empty soft-deleted agent versions and resources
-agents prune trash empty             Permanently delete trashed items, optionally only those trashed before a cutoff
-agents prune trash list [agent]      List soft-deleted version directories (optionally filtered to one agent)
-agents prune trash restore <target>  Restore the newest soft-deleted copy of an agent version (e.g. "codex@0.141.0")
+agents ps                     List running agents on this machine and across the fleet; stop, focus, or detach one
+agents ps detach <id>         Send a live agent to the background — stop its terminal, keep it working headless
+agents ps focus [selector]    Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
+agents ps stop <id>           Stop a live agent outright — end its process and tear down its tmux/mux session
+agents ps topic <id> <topic>  File a live session under a topic you choose; the daemon never changes it back
+agents ps watch               Stream canonical live and recoverable session row changes as NDJSON
 ```
 
-## ps: List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
+## remove: Remove agent versions, or list and restore soft-deleted versions.
 
 ```
-agents ps                       List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
-agents ps detach <id>           Send a live agent to the background — stop its terminal, keep it working headless
-agents ps focus [selector]      Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
-agents ps migrate [session-id]  Relocate a running session onto another machine (fleet worker, device, or ephemeral box), then stop the source here.
-agents ps migrations            Show the migration ledger — sessions handed off to/from other machines.
-agents ps preview <id...>       Show rich session cards without rendering the full transcripts
-agents ps stop <id>             Stop a live agent outright — end its process and tear down its tmux/mux session
-agents ps topic <id> <topic>    File a live session under a topic you choose; the daemon never changes it back
-agents ps watch                 Stream canonical live and recoverable session row changes as NDJSON
+agents remove [specs...]  Remove agent versions, or list and restore soft-deleted versions.
 ```
 
 ## repos: Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
-_aliases: repo_
 
 ```
 agents repos                     Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
-agents repos add <source>        Register an existing local repo or clone a remote repo into ~/.agents-<alias>/
+agents repos add [source]        Register a local repo, clone a remote, or initialize a new repo
 agents repos disable <alias>     Stop merging this repo during sync without deleting the clone
 agents repos enable <alias>      Re-enable a previously disabled extra repo
-agents repos init [target]       Create a user-owned repo from a template and register it as an extra
 agents repos list [alias]        Show all repos with resource-level sync (skills/commands/plugins to pull or push) and local changes.
-agents repos pull [alias] [url]  Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repo pull user <url>".
+agents repos pull [alias] [url]  Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repos pull user <url>".
 agents repos push [alias]        Commit and push the user repo or a user-owned extra. Refuses to push the system repo.
 agents repos remove <alias>      Unregister an extra repo. Managed clones are deleted; external paths are kept.
-agents repos sync <alias>        Git-sync a repo: pull (and push for user/extras). Aliases: "system", "user", or a registered extra.
-agents repos view [name]         Show one repo's contents: git state and per-kind resource counts. Omit the name for an interactive picker.
-```
-
-## rules: Control agent behavior by installing persistent instructions and rules
-
-```
-agents rules                  Control agent behavior by installing persistent instructions and rules
-agents rules add [source]     Install rule files from a source (GitHub, local path) or pick from central storage
-agents rules list [agent]     Show which rule files are installed. Pass agent@version to see a specific version.
-agents rules remove [agent]   Delete user-level rule files for an agent or version
-agents rules switch <target>  Choose the active rule preset for an agent version (persists in agents.yaml)
-agents rules view [agent]     Read the full content of a rule file with markdown rendering
 ```
 
 ## run: Execute an agent. Pass a prompt for headless runs; omit it to launch the agent interactively. With --broadcast, run the same prompt/task across an agent × model matrix.
@@ -383,86 +243,39 @@ agents send [text]  Deliver a message through a channel provider (imessage, slac
 ## setup: Set up agents-cli, or re-open the capability onboarding hub.
 
 ```
-agents setup                                  Set up agents-cli, or re-open the capability onboarding hub.
-agents setup accounts                         Mint a Claude setup-token into a named account (unattended usage/probe).
-agents setup alias                            Create shorthand binaries that expand to `agents <subcommand>`
-agents setup alias add <name> [expansion...]  Create an alias shim. If expansion is omitted, defaults to <name>.
-agents setup alias list                       Show installed aliases
-agents setup alias remove <name>              Delete an alias shim
-agents setup beta                             Enable or disable preview features like factory.
-agents setup beta disable <features...>       Disable one or more beta features.
-agents setup beta enable <features...>        Enable one or more beta features.
-agents setup beta list                        Show available beta features and whether they are enabled.
-agents setup browser                          Set up the standalone `browser` CLI — install it, seed profiles, and pick this machine's default.
-agents setup computer                         Set up `computer` (macOS) — install the signed helper and grant control permissions.
-agents setup fleet                            Set up `agents fleet` — discover Tailscale devices, choose auth, render SSH config, and test connectivity.
-agents setup mine                             White-label the CLI — mint your own personally-named binary (e.g. `jack`).
-agents setup mine init <name>                 Mint your own branded CLI that runs every agents verb under <name>
-agents setup mine list                        Show your brands and what each has turned off
-agents setup mine remove <name>               Remove a brand (its shim + config)
-agents setup mine toggle <name>               Enable/disable features for a brand
-agents setup secrets                          Install the standalone `secrets` CLI if missing, then run its `secrets migrate` onboarding.
-agents setup session-backup                   (operator) Provision the managed session-backup Worker + R2 bucket — NOT a per-user step; signing in with `agents auth login` backs sessions up with zero setup
-agents setup status                           Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.
-agents setup term                             Install the standalone `term` CLI (the PTY engine `agents accounts add`/`login` spawn) if missing.
-agents setup tools                            Install or upgrade the standalone sessions, browser, secrets, computer, and term CLIs to the versions this release pins
-agents setup url-scheme                       Register/unregister/status the agents:// OS URL-scheme handler for artifact session deep links.
-agents setup url-scheme register              Register the agents:// URL scheme with the OS so artifact links resume sessions (idempotent).
-agents setup url-scheme status                Report whether the agents:// URL scheme handler is registered.
-agents setup url-scheme unregister            Remove the agents:// URL scheme handler.
+agents setup           Set up agents-cli, or re-open the capability onboarding hub.
+agents setup browser   Set up the standalone `browser` CLI — install it, seed profiles, and pick this machine's default.
+agents setup computer  Set up `computer` (macOS) — install the signed helper and grant control permissions.
+agents setup secrets   Install the standalone `secrets` CLI if missing, then run its `secrets migrate` onboarding.
+agents setup status    Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.
+agents setup tools     Install pinned standalone CLIs and CLIs declared in ~/.agents/clis
 ```
 
-## skills: Add domain-specific capabilities to agents via packaged SKILL.md files
+## ssh: Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
 
 ```
-agents skills                Add domain-specific capabilities to agents via packaged SKILL.md files
-agents skills add [source]   Install skills from a source (GitHub, local) or pick from central storage
-agents skills list [agent]   Show which skills are installed and which agent versions they are synced to
-agents skills remove [name]  Delete a skill from central storage (interactive picker if no name given)
-agents skills view [name]    Read skill metadata (name, description, rules count)
-```
-
-## ssh: Connect to a registered device. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
-
-```
-agents ssh <name> [cmd...]  Connect to a registered device. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
-```
-
-## subagents: Install specialized agent definitions that parent agents can spawn for focused tasks
-
-```
-agents subagents                Install specialized agent definitions that parent agents can spawn for focused tasks
-agents subagents add <source>   Install subagents from a source (GitHub, local path) and sync to agent versions
-agents subagents list           Show subagents in a table with sync status across agent versions
-agents subagents remove [name]  Delete a subagent from central storage and unsync from all agent versions
-agents subagents view [name]    Show details for a specific subagent (use "list" to see all)
+agents ssh [name] [cmd...]  Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
 ```
 
 ## sync: Make this machine current, or sync resources into one agent
 
 ```
 agents sync [agentSpec] [repo]  Make this machine current, or sync resources into one agent
-agents sync status              Unified sync status across the fleet — what is drifted, missing, or behind, with an option to sync it.
 ```
 
 ## teams: Organize AI coding agents into teams that work in parallel on a shared task.
 
 ```
 agents teams                                      Organize AI coding agents into teams that work in parallel on a shared task.
-agents teams active                               List every teammate running right now, across all teams (PID-alive check).
 agents teams add <team> <teammate> <task>         Add a teammate to work on a task. Runs in background; returns immediately. Use 'status' to check in.
 agents teams create <team>                        Start a new team. No teammates yet; add them with `teams add`.
-agents teams disband [team]                       Disband the team. Stops all teammates cleanly and removes the team registry entry.
-agents teams doctor                               Check which agents are installed and available to join a team. Verifies CLI paths and shows an advisory sign-in hint.
+agents teams disband [team] [teammate]            Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).
 agents teams list [query]                         List your teams, most recent activity first
 agents teams logs [teammate]                      Show a teammate's concise session summary. --full (or -n <lines>) for the raw stdout. Accepts positional name, --teammate <name>, UUID, or UUID prefix.
-agents teams message <team> <teammate> <message>  Send a follow-up message to a teammate. A running teammate is steered via its mailbox; a stopped one is resumed — re-entering its own session with the message.
-agents teams pr-watch [team]                      Watch the PRs a team opened and react autonomously: RED CI -> spawn a fix teammate with the failure logs; new review comment -> route a bugfix teammate. Both slot into the team DAG (visible in `teams status`).
-agents teams remove [team] [teammate]             Remove a stopped teammate's logs and metadata. Use 'stop' first to end a running teammate.
-agents teams resume <team> <teammate> [message]   Resume a stopped teammate (completed/failed/stopped) by re-entering its own session with a message as the next user turn. If the teammate is still running, the message is steered via its mailbox instead.
+agents teams message <team> <teammate> [message]  Steer a running teammate with a message, or resume a stopped one. Omit the message to continue its assignment.
 agents teams start [team]                         Launch ready teammates independently. Failed launch/placement and blocked --after dependencies persist in status; --watch keeps draining viable DAG branches.
 agents teams status [team]                        Check in on a team: status, files touched, recent commands, last messages. Pass --verbose for the full per-teammate dump; --since for delta polling.
-agents teams stop [team] [teammate]               Stop a running teammate. Resume it later with `agents teams resume`. Cleans up worktree if no uncommitted changes.
+agents teams stop [team] [teammate]               Stop a running teammate. Resume it later with `agents teams message`. Cleans up worktree if no uncommitted changes.
 ```
 
 ## trace: Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.
@@ -471,23 +284,10 @@ agents teams stop [team] [teammate]               Stop a running teammate. Resum
 agents trace <selectors...>  Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.
 ```
 
-## uninstall: Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.
+## upgrade: Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one
 
 ```
-agents uninstall  Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.
-```
-
-## update: Move a frozen agent installation to a new release, keeping its name and every reference to it
-
-```
-agents update [target]      Move a frozen agent installation to a new release, keeping its name and every reference to it
-agents update list <agent>  Show every frozen installation of an agent and the release each carries
-```
-
-## upgrade: Upgrade agents-cli to the latest version (or a specific [version])
-
-```
-agents upgrade [version]  Upgrade agents-cli to the latest version (or a specific [version])
+agents upgrade [version]  Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one
 ```
 
 ## use: Switch the active version for an agent. This is the only command that sets the default.

@@ -16,7 +16,6 @@ import {
   profileLabel,
   forkProfile,
   editProfile,
-  renameProfile,
   profileFromHostModel,
   authEnvKeyForHost,
   modelEnvKeyForHost,
@@ -199,12 +198,6 @@ export function buildEdit(name: string, opts: EditOptions): Profile {
   return edited;
 }
 
-export function forkNeedsWizard(source: string | undefined, name: string | undefined, opts: ForkOptions): boolean {
-  if (!source || !name) return true;
-  if (!profileExists(source) && resolveAgentName(source) && !opts.model) return true;
-  return false;
-}
-
 export function addNeedsWizard(name: string | undefined, opts: AddProfileOptions): boolean {
   if (!name) return true;
   if (opts.preset) return false;
@@ -242,7 +235,7 @@ async function preSaveConnectionTest(name: string, testFlag: boolean | undefined
   }
   console.log(chalk.yellow(`✗ ${result.message}`));
   if (!interactive) {
-    console.log(chalk.gray(`Kept anyway. Fix and retest with: agents harness edit ${name}`));
+    console.log(chalk.gray(`Kept anyway. Fix and retest with: agents harness add ${name}`));
     return;
   }
   const { select } = await import('@inquirer/prompts');
@@ -345,51 +338,36 @@ async function runEditWizard(name: string, cliOpts: EditOptions): Promise<void> 
 
 export function registerHarnessCommands(program: Command): void {
   const cmd = program
-    .command('harness')
-    .alias('harnesses')
+    .command('harness', { hidden: true })
     .description('Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.')
     .addHelpText(
       'after',
       `
 A custom harness pins a host CLI (opencode, claude, codex, grok, antigravity, ...) to a
 model and gives it a name. 'agents run <name>' then behaves like a native agent
-type, and 'agents repo push user' syncs it to every device.
+type, and 'agents repos push user' syncs it to every device.
 
 A custom harness is its own agent type in 'agents view' — its own block beside Claude
 and Codex, not a row indented under the host CLI that executes it.
 
 Examples:
-  # Meta Muse Spark 1.1 through OpenCode, called 'spark'
-  agents harness add spark --host opencode --model meta/muse-spark-1.1
-  agents run spark "refactor api/handlers/checkout.py"
-
-  # Fork a native harness, or copy one of your own and swap the model
-  agents harness fork opencode deepseek --model deepseek/deepseek-v4-flash-0731 --account openrouter-work
-  agents harness fork deepseek deepseek-chat --model deepseek/deepseek-chat-v3
-
-  # Per-run model override still wins
-  agents run spark --model opencode/big-pickle "quick pass"
-
-  # Edit a harness in place, or give it a new name
-  agents harness edit deepseek --fallback-model deepseek/deepseek-chat-v3
-  agents harness rename deepseek deepseek-classic
-
-  # No args, in an interactive terminal: a wizard walks you through host, model, and account
+  agents harness add spark --to-host opencode --model meta/muse-spark-1.1
+  agents harness add corp --to-host claude --model gpt-x --base-url https://gateway.example/v1 --account corp
+  agents harness add spark --fallback-model deepseek/deepseek-chat-v3
   agents harness add
-
-  # See custom harnesses, addable presets, and native harnesses
   agents harness list
+  agents harness list spark --json
+  agents run spark "refactor the checkout handler"
 
-  # Private OpenAI/Anthropic-compatible endpoint using an existing account
-  agents harness add corp --host claude --model gpt-x --base-url https://gw.corp/v1 --account corp
-
-  # Custom harnesses are named host+model pins — manage them with agents harness
 `,
     );
 
   cmd
     .command('add [name]')
-    .description('Create a custom harness from a host + model (or apply a built-in preset). Omit flags in a terminal for the interactive wizard.')
+    .description('Create or edit a custom harness from a host and model, or apply a preset. Omit flags in a terminal for the wizard.')
+    .option('--to-host <agent>', 'Native host for a new custom harness (same as --host)')
+    .option('--description <text>', 'One-line description')
+    .option('--fallback-model <id>', 'Same-host fallback model; empty string clears it')
     .option('--host <agent>', 'Host CLI to run under (opencode, claude, codex, grok, antigravity, ...) — pair with --model')
     .option('--model <id>', 'Model id to pin on the host (e.g., meta/muse-spark-1.1) — pair with --host')
     .option('--base-url <url>', 'Custom endpoint base URL (claude/codex hosts)')
@@ -402,9 +380,20 @@ Examples:
     .option('--force', 'Overwrite an existing harness with the same name')
     .option('--test', 'Run a connection test before saving (default: ask on a terminal)')
     .option('--no-test', 'Skip the pre-save connection test')
-    .action(async (name: string | undefined, opts: AddProfileOptions & ForkOptions) => {
+    .action(async (name: string | undefined, opts: AddProfileOptions & ForkOptions & EditOptions) => {
       try {
         if (opts.authProvider || opts.fromSecrets) throw new Error("Harnesses no longer own credentials. Add one with 'agents accounts add <name> --provider <provider> --auth <type>', then pass --account <name>.");
+        if (opts.toHost && opts.host && opts.toHost !== opts.host) throw new Error('--host and --to-host must name the same host.');
+        opts.host ??= opts.toHost;
+        if (name && profileExists(name) && !opts.force) {
+          if (opts.host || opts.preset) throw new Error('Use --force with --host or --preset to replace an existing harness.');
+          if (!hasEditFlags(opts) && isInteractiveTerminal()) { await runEditWizard(name, opts); return; }
+          const edited = buildEdit(name, opts);
+          writeProfile(edited);
+          console.log(chalk.green(`Harness '${name}' updated.`));
+          await preSaveConnectionTest(name, opts.test);
+          return;
+        }
         if (addNeedsWizard(name, opts)) {
           if (!isInteractiveTerminal()) {
             throw new Error(
@@ -415,7 +404,14 @@ Examples:
           await runForkFlow(wiz.source, wiz.name, { ...wiz.opts, force: opts.force, keyStdin: opts.keyStdin, test: opts.test });
           return;
         }
-        await addProfile(name!, opts, 'Harness');
+        if (opts.host && opts.model && !opts.preset) {
+          const profile = buildFork(opts.host, name!, opts);
+          if (opts.fallbackModel) profile.fallback_model = opts.fallbackModel;
+          writeProfile(profile);
+          console.log(chalk.green(`Harness '${name}' created.`));
+        } else {
+          await addProfile(name!, opts, 'Harness');
+        }
         await preSaveConnectionTest(name!, opts.test);
       } catch (err) {
         console.error(chalk.red((err as Error).message));
@@ -424,147 +420,16 @@ Examples:
     });
 
   cmd
-    .command('fork [source] [name]')
-    .description('Fork a native harness (claude, opencode, ...) or an existing custom one into a new named harness. Omit args in a terminal for the interactive wizard.')
-    .option('--model <id>', 'Model to pin on the fork (required when forking a native harness)')
-    .option('--to-host <agent>', 'Translate the fork onto another native harness host (for example claude to codex)')
-    .option('--base-url <url>', 'Custom endpoint base URL (claude/codex hosts)')
-    .option('--account <name>', 'Default durable credential account')
-    .option('--auth-provider <provider>', 'Removed: use agents accounts add, then --account')
-    .option('--version <version>', 'Pin the host CLI version (e.g., 1.16.0)')
-    .option('--description <text>', 'One-line description')
-    .option('--from-secrets <bundle>[:<key>]', 'Removed: import the value with agents accounts add, then use --account')
-    .option('--key-stdin', 'Read the API key from stdin instead of prompting (for scripts/CI)')
-    .option('--force', 'Overwrite an existing harness with the same name')
-    .option('--test', 'Run a connection test before saving (default: ask on a terminal)')
-    .option('--no-test', 'Skip the pre-save connection test')
-    .addHelpText(
-      'after',
-      `
-Examples:
-  # Fork OpenCode into a harness pinned to a DeepSeek model on OpenRouter
-  agents harness fork opencode deepseek --model deepseek/deepseek-v4-flash-0731 --account openrouter-work
-
-  # Fork Claude Code onto a private gateway
-  agents harness fork claude corp --model gpt-x --base-url https://gw.corp/v1 --account corp
-
-  # Copy an existing harness and swap only the model
-  agents harness fork deepseek deepseek-chat --model deepseek/deepseek-chat-v3
-
-  # Attach an account whose credential came from a secrets bundle
-  agents harness fork claude corp --model gpt-x --account corp
-
-  # No args, in an interactive terminal: walks through source, preset/model, name, key
-  agents harness fork
-`,
-    )
-    .action(async (source: string | undefined, name: string | undefined, opts: ForkOptions) => {
-      try {
-        if (forkNeedsWizard(source, name, opts)) {
-          if (!isInteractiveTerminal()) {
-            throw new Error("'agents harness fork' needs <source> and <name> (or an interactive terminal for the wizard).");
-          }
-          const wiz = await runCreateWizard();
-          await runForkFlow(wiz.source, wiz.name, { ...wiz.opts, force: opts.force, keyStdin: opts.keyStdin, test: opts.test });
-          return;
-        }
-        await runForkFlow(source!, name!, opts);
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  cmd
-    .command('edit <name>')
-    .description('Edit an existing custom harness in place — model, endpoint, auth, version, description, fallback. Omit flags in a terminal for the interactive wizard.')
-    .option('--model <id>', 'Swap the pinned model')
-    .option('--base-url <url>', 'Swap the custom endpoint base URL')
-    .option('--account <name>', 'Change the default durable credential account')
-    .option('--auth-provider <provider>', 'Removed: use agents accounts add, then --account')
-    .option('--version <version>', 'Re-pin the host CLI version (pass an empty string to unpin)')
-    .option('--description <text>', 'Update the one-line description')
-    .option('--fallback-model <id>', 'Secondary model retried on the same host on a rate limit (pass an empty string to clear it)')
-    .option('--from-secrets <bundle>[:<key>]', 'Removed: import the value with agents accounts add, then use --account')
-    .option('--key-stdin', 'Read the API key from stdin instead of prompting (for scripts/CI)')
-    .option('--test', 'Run a connection test after saving (default: ask on a terminal)')
-    .option('--no-test', 'Skip the connection test')
-    .addHelpText(
-      'after',
-      `
-Examples:
-  # Swap the pinned model
-  agents harness edit deepseek --model deepseek/deepseek-v3.2
-
-  # Repoint auth at a different durable account
-  agents harness edit corp --account corp2
-
-  # Unpin the host CLI version
-  agents harness edit spark --version ""
-
-  # Add a same-host fallback model for rate-limit retries
-  agents harness edit deepseek --fallback-model deepseek/deepseek-chat-v3
-
-  # Rotate the attached credential without editing the harness
-  agents accounts set-key corp2 --from-secrets prod:OPENROUTER_KEY
-
-  # No flags, in an interactive terminal: a wizard walks each field pre-filled
-  agents harness edit deepseek
-`,
-    )
-    .action(async (name: string, opts: EditOptions) => {
-      try {
-        if (!hasEditFlags(opts) && isInteractiveTerminal()) {
-          await runEditWizard(name, opts);
-          return;
-        }
-        const edited = buildEdit(name, opts);
-        if (opts.fromSecrets) {
-          await applyFromSecrets(edited, opts.fromSecrets, opts.authProvider);
-        } else if (opts.authProvider) {
-          await ensureProviderToken(opts.authProvider, undefined, opts.keyStdin);
-        }
-        writeProfile(edited);
-        console.log(chalk.green(`Harness '${name}' updated.`));
-        console.log(chalk.gray(`Model:  ${profileModelLabel(edited)}`));
-        await preSaveConnectionTest(name, opts.test);
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  cmd
-    .command('rename <old-name> <new-name>')
-    .description('Rename a custom harness (updates forkedFrom lineage on any harness forked from it). Errors on a name collision.')
-    .addHelpText(
-      'after',
-      `
-Examples:
-  # Rename 'spark' to 'muse'
-  agents harness rename spark muse
-
-  # Rename then run under the new name
-  agents harness rename deepseek ds && agents run ds "hello"
-`,
-    )
-    .action((oldName: string, newName: string) => {
-      try {
-        renameProfile(oldName, newName);
-        console.log(chalk.green(`Harness '${oldName}' renamed to '${newName}'.`));
-        console.log(chalk.gray(`Try: agents run ${newName} "hello"`));
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  cmd
-    .command('list')
+    .command('list [name]')
     .alias('ls')
     .description('List custom harnesses, addable presets, and native harnesses.')
     .option('--json', 'Emit JSON instead of a table')
-    .action((opts: { json?: boolean }) => {
+    .action((name: string | undefined, opts: { json?: boolean }) => {
+      if (name) {
+        if (opts.json) console.log(JSON.stringify(readProfile(name), null, 2));
+        else renderHarnessDetail(name);
+        return;
+      }
       const custom = listProfiles();
       const presets = listPresets();
       const native = ALL_AGENT_IDS.map((id) => ({ id, name: AGENTS[id].name, modes: nativeModes(id) }));
@@ -610,19 +475,6 @@ Examples:
       console.log(chalk.bold('Native harnesses') + chalk.gray('  (built-in — agents run <id>)'));
       for (const n of native) {
         console.log(`  ${chalk.cyan(n.id.padEnd(16))} ${n.name.padEnd(14)} ${chalk.gray('modes: ' + n.modes)}`);
-      }
-    });
-
-  cmd
-    .command('view <name>')
-    .alias('show')
-    .description('Show one custom harness (host, model, provider, auth, path).')
-    .action((name: string) => {
-      try {
-        renderHarnessDetail(name);
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
       }
     });
 

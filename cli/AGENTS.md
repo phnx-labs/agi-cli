@@ -15,9 +15,14 @@ module map, build, and release mechanics the README does not.
 > Phoenix Labs · FSL-1.1-Apache-2.0. Repo-wide policy (conventions, code review, security)
 > lives in the root [AGENTS.md](../AGENTS.md).
 
-`agents setup` is the re-runnable onboarding hub. It reports live readiness for
-core, browser, computer, secrets, term, accounts, fleet, and preferences, then
-delegates each selected phase to its existing `agents setup <capability>` wizard.
+`agents setup` is the re-runnable onboarding hub. It registers the `agents://` URL
+scheme when it is missing, reports live readiness for core, browser, computer,
+secrets, term, accounts, fleet, and preferences, then runs the command that owns each
+selected phase: `agents setup browser|computer|secrets`, `agents setup tools --tool
+term`, `agents accounts add claude`, `agents devices sync`, and the in-hub preferences
+step (`PHASE_COMMANDS`, [`src/commands/setup.ts`](src/commands/setup.ts)). The other
+setup subcommands were cut with the move to 23 command groups (PHNX-4818) and each
+exits 1 naming its replacement (`REMOVED_COMMANDS`).
 `agents setup status --json` is the non-interactive view of the same probes.
 `agents setup tools` installs or upgrades the standalone `sessions`, `browser`,
 `secrets`, `computer` and `term` CLIs to the releases pinned in
@@ -47,7 +52,7 @@ shared with the usage ingest) from the `.claude.json` Claude is actually running
 `$CLAUDE_CONFIG_DIR`'s home under the shim, else `$HOME` — so the 5h/7d figures next
 to it are attributed at a glance. A malformed file is swallowed
 by the statusline (a broken prompt is worse than a missing line). The file syncs
-across the fleet via `agents repo push/pull`.
+across the fleet via `agents repos push/pull`.
 
 Artifact sharing is no longer part of agents-cli. The `agents artifacts`
 command group, the managed share Worker, and the `lib/share/` engine were removed
@@ -65,10 +70,10 @@ A shell alias such as `alias browser="agents browser"` routes the bare name back
 so the message also names the rc file and line that defines it when a read-only scan
 finds one (`findShadowingDefinition`, [`src/lib/startup/shadowing-alias.ts`](src/lib/startup/shadowing-alias.ts), PHNX-4641).
 The agents-owned verbs moved: live roster and lifecycle to `agents ps`
-(`stop`/`focus`/`detach`/`migrate`/`preview`/`watch`), resume to `agents run auto
+(`stop`/`focus`/`detach`/`watch`; `migrate` and `preview` were removed later, PHNX-4818), resume to `agents run auto
 --resume <id>`, inject to `agents send --channel session`, fork to `agents fork`,
 index maintenance into the daemon (no command, PHNX-4818), usage stats to `agents insights
-resources`, and the operator backup provisioning to `agents setup session-backup`.
+resources`, and the operator backup provisioning to `bun cli/scripts/provision-session-backup.ts`.
 
 `agents feed watch --json` is the canonical thin-client operator stream: it
 composes the existing session watcher with feed attention, activity, and **tool
@@ -752,7 +757,7 @@ signs out nothing else).
   account service for local/private backends.
 - The CLI never reads another product's credentials (e.g. `~/.rush/user.yaml`); each surface
   holds its own copy of the same Phoenix bearer. The surfaces that use it are the managed
-  session-backup Worker (`sessions export --to-r2`, provisioned by `agents setup session-backup`), which verifies the bearer at
+  session-backup Worker (`sessions export --to-r2`, provisioned by `bun cli/scripts/provision-session-backup.ts`), which verifies the bearer at
   `${PHOENIX_ID_BASE}/api/v1/auth/me`, and owner notifications, which send it to rush/api
   (`RUSH_PROXY_BASE`, default `https://api.phoenix.so`, `src/lib/rush-api.ts`). A worker never
   receives this bearer; it gets a `notify`-scoped device token instead (see owner
@@ -806,10 +811,10 @@ is in progress, and undoes only a rebase its own pull started. A refused sync (u
 tracked edits, a conflict, an operation in progress) stays as local commits and shows as
 ahead/behind in `agents doctor`. `AGENTS_NO_AUTOPULL=1` turns it off.
 
-Extra repos register via `agents repo add <source>` → clone into `~/.agents-<alias>/`
+Extra repos register via `agents repos add <source>` → clone into `~/.agents-<alias>/`
 and participate after the user repo. The companion extras repo
 `phnx-labs/.agents-extras` keeps its name but is now **private and opt-in**: it is
-not cloned by default and is added explicitly with `agents repo add`.
+not cloned by default and is added explicitly with `agents repos add`.
 
 ### 2. `AGENTS.md` is the canonical memory file
 
@@ -818,7 +823,7 @@ editing a symlink target directly gets stomped on the next sync. The sync writes
 the right file name per supported agent (`OPENCODE.md`, `.cursorrules`, etc.).
 
 **"Memory" names three distinct, unrelated mechanisms — don't conflate them.**
-Besides the rules file above, `agents memory` ([`src/lib/memory.ts`](src/lib/memory.ts))
+Besides the rules file above, the memory resource ([`src/lib/memory.ts`](src/lib/memory.ts))
 is a layered resource — `~/.agents/memory/*.md` facts fanned out into each
 capable version home (`.claude/memory/`, `.codex/memories/`, …) by
 `syncMemoryToVersionHome`. Separately, Claude Code's own **native** per-project
@@ -926,9 +931,7 @@ enforcement mechanism those harnesses don't expose. **Enable server-side GitHub 
 protection requiring a review** to close it uniformly regardless of harness or
 dispatch surface — that is the only guard that does not depend on the client.
 
-agents-cli itself never merges a teammate's PR (`pr-watch` only opens follow-up
-fixers or escalates to a human — there is no merge action); the teammate's own
-`gh pr merge` is the only merge path, which is why both layers target that call.
+Both layers target the teammate's own `gh pr merge` call.
 
 ### 7. Every agent conversation is a session; execution ledgers link to it
 
@@ -993,7 +996,7 @@ question, and a new health check goes in the one whose scope it matches.
 
 | Command | Scope | Answers |
 |---|---|---|
-| `agents fleet status` | Coarse **device** health across the fleet | Are devices online, do they have the agent CLIs installed, are they signed in, what is the agents-cli **version skew**, how many agents are running on each box. NOT fine-grained resource divergence. Publish-own/read-union: each daemon publishes only its own row (no N² ssh probe, RUSH-2061); the reader unions peers on demand (`--local --json` is the per-host publish endpoint). |
+| `agents devices list --health` | Coarse **device** health across the fleet | Are devices online, do they have the agent CLIs installed, are they signed in, what is the agents-cli **version skew**, how many agents are running on each box. NOT fine-grained resource divergence. Publish-own/read-union: each daemon publishes only its own row (no N² ssh probe, RUSH-2061); the reader unions peers on demand (`--local --json` is the per-host publish endpoint). |
 | `agents inspect <agent>[@version]` | Deep **single-harness** diagnosis | Per-resource diff between one version home and its resolved sources; manifest staleness; orphans. One harness, one machine. |
 | `agents doctor` | **Umbrella** — overall fleet + harness health | Local diagnostics (CLI presence, per-version sign-in, per-version sync, orphans) **and** cross-device divergence, rendered as the prioritized critical-at-top + per-computer hybrid below. The single command a user runs to discover problems before runtime. |
 
@@ -1019,8 +1022,9 @@ plus `leaked-daemon` (a `__daemon-run` no unit main PID or daemon.pid owns, W4/P
 `daemon` (the daemon is down while enabled, its auto-start circuit is open, it failed to
 start, a duplicate or a deleted-code daemon is running, or the secrets broker is
 unreachable; `collectDaemonProblems`, `lib/daemon/inspect.ts`, which replaced
-`agents daemon doctor` in PHNX-4818)
-and `menubar` (an AGI Menu duplicate, stale or replaced helper, or ad-hoc signature; macOS only, PHNX-4227). (RUSH-2162 moved
+`agents daemon doctor` in PHNX-4818),
+`menubar` (an AGI Menu duplicate, stale or replaced helper, or ad-hoc signature; macOS only, PHNX-4227)
+and `url-scheme` (no agents:// handler on a personal or desktop device; `agents setup` registers it, PHNX-4818). (RUSH-2162 moved
 `never-synced` and `duplicate-hook-drift` to warning — both are stale-sync states
 one `agents sync` resolves.)
 
@@ -1051,7 +1055,7 @@ takes ~57 rows down to ~16, and the rules are unit-pinned in
   there is no `@all` for it, and dropping the version falls back to the bare
   native hint, which the shim points at the *default* version.
 - **Orphans are one line per machine.** They are cleanup-only and
-  `agents prune cleanup --all` fixes every version at once — **`--all` is load
+  `agents doctor --fix --all` fixes every version at once — **`--all` is load
   bearing**: without it cleanup sweeps only each agent's default version
   (`commands/prune.ts:298`).
 - **Duplicate version-home hooks are one line per (agent, severity).**
@@ -1084,8 +1088,8 @@ testable without a shell, PowerShell, or an installed CLI):
 **A remediation must fix EVERY version in its row, and must be a command that
 exists.** Three separate rounds of review here found remediations naming a command
 form that does not do what the row claims — `agents sync <agent>` (default version
-only), `agents repo pull` (skips the system repo), `agents prune cleanup` (default
-versions only), `agents clis install <a> <b>` (takes one name), and
+only), `agents repos pull` (skips the system repo), `agents doctor --fix` (default
+versions only), `agents setup tools --tool <a> <b>` (takes one name), and
 `agents run <agent>@<v>, then <cli> login` (the second command resolves through the
 shim to the *default* version, not the one that is logged out). **A named account
 logs back in with `agents accounts login <harness>#<name>` on a headed device**
@@ -1097,7 +1101,7 @@ writing a remediation string.** `agents sync <agent>` targets
 only the default/sole installed version (`commands/sync.ts:836`), so a row collapsed
 across versions uses the `@all` selector — `agents sync <agent>@all --yes`. A fleet
 resource gap is absent from that box's *central repos*, so the central-to-home
-`agents sync` cannot close it — and neither `agents repo pull` nor the sync
+`agents sync` cannot close it — and neither `agents repos pull` nor the sync
 umbrella touches the **system** repo (`commands/repo.ts:1002`,
 `lib/sync-umbrella.ts:64`), which moves with the npm package instead, so that row
 names both paths rather than one command that quietly covers half the cases. A
@@ -1153,20 +1157,23 @@ resource / agent-version / config-repo present on one box but missing on another
   and each box's per-version sign-in into the hybrid via `fleetDivergenceToFindings`
   / `signInToFindings` / `renderFindings`
   ([`src/lib/devices/doctor-findings.ts`](src/lib/devices/doctor-findings.ts)).
-- `agents fleet status` reuses the same comparator inside `buildFleetHealthReport`
+- `agents devices list --health` reuses the same comparator inside `buildFleetHealthReport`
   ([`src/lib/devices/health-report.ts`](src/lib/devices/health-report.ts)) to add a
   per-device `divergence` warning to its rollup.
 
 Read-only by default — divergence detection never installs or syncs. `--json`
 carries a stable `fleet` divergence block for the VS Code extension / Agency.
 
-**Per-device harness/account readiness lives in `agents devices harnesses` /
-`agents devices accounts` (RUSH-2003).** A fourth fleet lens, distinct from the
-three diagnostics above: not "is the fleet healthy?" (`fleet status`) or "is a
-token live?" (`fleet ping`), but "what can each box actually *run* right now?" —
-per installed `agent@version`, its account, signed-in, quota, and a single `ready`
-verdict (signed in AND not rate-limited). `harnesses` is the per-install view;
-`accounts` collapses installs that share one account. The collector
+**Per-device harness/account readiness lives in `agents view --device all` /
+`agents accounts list --fleet` (RUSH-2003; the `devices harnesses` and `devices
+accounts` verbs were folded into them, PHNX-4818).** A fourth fleet lens, distinct
+from the three diagnostics above: not "is the fleet healthy?" (`devices list
+--health`) or "is a token live?" (`doctor --devices --refresh`), but "what can each
+box actually *run* right now?" — per installed harness, its version count and the
+`runReady` verdict (signed in AND not rate-limited) with the ready accounts, read
+from each box's own `agents view --json` (`summarizeViewInventory`,
+[`src/lib/hosts/passthrough.ts`](src/lib/hosts/passthrough.ts)). This machine's own
+rows come from the collector
 ([`collectLocalHarnessInventory`](src/lib/devices/harness-inventory.ts)) reuses
 `getAccountInfo` (identity), the daemon-warmed usage cache via
 `getUsageInfoByIdentity({ readOnly })` (quota — never blocks on a per-account
@@ -1192,8 +1199,10 @@ account picker and an unattended one fails loud with `NO_VERIFIED_USAGE`
 (`formatNoVerifiedUsageError`); the stale candidates survive only in
 `rotation.healthy` for bounded post-rejection failover. The distinction is
 `hasStaleUsage` (a present-but-old number) vs blind (no number to be misled by).
-The fan-out mirrors `fleet ping` (probe self in process, SSH each peer's
-`devices harnesses --local --json` worker, same per-device + overall deadlines).
+No-agent `--device auto` placement asks the same question with
+`probeAnyAgentReady` ([`src/lib/teams/placement-probe.ts`](src/lib/teams/placement-probe.ts)):
+this box from the collector in process, each peer from the `agents view --json`
+readiness probe placement already runs, so every peer, old or new, answers it.
 Everything but the collector is pure and unit-tested
 ([`harness-inventory.test.ts`](src/lib/devices/harness-inventory.test.ts)). Agent
 coverage is `ALL_AGENT_IDS`-driven, so a new harness is included automatically.
@@ -1224,7 +1233,7 @@ the previous transport committed every tick's envelope, which grew the shared
 store to 1.1 GiB / 18,358 commits (100% of the last 2,000 `chore(devices):
 publish <device> daemon state`) and left one worker's clone 10k commits behind
 with `git fetch timed out` every tick — a box holding a valid setup-token was
-unschedulable because a repo was bloated. `agents repo sync user` is a plain
+unschedulable because a repo was bloated. `agents sync user` is a plain
 fetch-and-fast-forward of human-authored resources again. The reserved-auth
 readiness verdict (`ready`/`missing`/`invalid` metadata only; credentials never
 enter the envelope) rides this **same** envelope, published by the **same** tick
@@ -1526,7 +1535,8 @@ is `resolveTmuxWrap` ([`src/lib/exec.ts`](src/lib/exec.ts)) — three outcomes
 
 `devices.<name>.role` (stored as `role`) says what a device is for fleet-wide —
 `worker` (agents run here) or `personal` (a machine you sit at).
-`agents devices role <name> <role>` is the task-shaped spelling. Marking any
+`agents devices config <name> role <role>` sets it (`--unset` clears it) and
+prints the pool `--device auto` now draws from. Marking any
 device `worker` turns automatic placement into an allowlist: `--device auto` then
 picks only from the marked workers, in every caller (`run`, `teams`, `ssh auto`,
 the generic `--device auto` passthrough, and the AGI EXT launch commands, which
@@ -1538,7 +1548,7 @@ the allowlist off. When roles leave the pool empty, **both** resolvers throw
 (`formatEmptyAutoPoolError`): a `null` host means "run locally", which on a
 `personal`/`desktop` box is the outcome the mark exists to prevent. Unlike the machine-local
 keys, `role` is **shared**: it lives in that device's tracked
-`devices/<name>/agents.yaml` `config.role` and syncs with `agents repo
+`devices/<name>/agents.yaml` `config.role` and syncs with `agents repos
 push/pull`, because every box has to agree on where agents may land. The
 vocabulary is `worker | personal | desktop`. `desktop` is a headed always-on box
 — the release/credential home, e.g. a Mac mini: it is NOT headless fan-out
@@ -1601,7 +1611,7 @@ AGI EXT's Settings > Devices section renders;
 `agents devices config <name> auto-launch.preferred --unset` removes it. Both flags are **shared** device-scope
 keys living in `devices/<name>/agents.yaml` `config.autoLaunch{Enabled,Preferred}`
 (a fleet-wide default rides `fleet.defaults.config`, set with `--fleet`), so they
-sync with `agents repo push/pull`. `agents devices enable|disable <name>` are
+sync with `agents repos push/pull`. `agents devices enable|disable <name>` are
 the task-shaped spellings for `auto-launch.enabled`; `auto-launch.preferred` has
 no verb and is set through `agents devices config <name>` — the one canonical
 per-device settings surface. The **menu bar**
@@ -1614,28 +1624,27 @@ the current machine, above the rest, in the DEVICES section (PHNX-2376).
 of `role`: one line saying what the box is FOR — "gpu box — cuda 12.4", "release
 runner" — where `role` is the two-value placement switch. Like `role` it is
 **shared**: it lives in the device's tracked `devices/<name>/agents.yaml`
-`config.description` and syncs with `agents repo push/pull`, and any box may set
-it for any device. `agents devices describe <name> <text>` is the task-shaped
-spelling (thin sugar over `agents devices config <name> description` — one
-store, two names), and the default `agents devices list` renders it as the tail
+`config.description` and syncs with `agents repos push/pull`, and any box may set
+it for any device. `agents devices config <name> description <text>` sets it,
+and the default `agents devices list` renders it as the tail
 column next to a `spec` cell (cores / total RAM / total disk) and `load`, `mem`,
 `disk` used columns (RUSH-3062). It is validated as a single
 line capped at 80 characters — a newline or an over-long value is rejected
 loudly, never truncated. It is NOT `notes`: `notes` stays an appended list of
 long-form operator scratch that is never shown in device listings.
 
-`agents devices ignored` lists the tailnet nodes dismissed from auto-discovery —
+`agents devices list --ignored` lists the tailnet nodes dismissed from auto-discovery —
 each with when it was dismissed and which machine dismissed it, read from the
 tracked `fleet.ignored` block that `agents devices ignore` writes and
-`agents repo push/pull` syncs. The `agents devices list` footer names how many
-are hidden so a dismissed box is never silently absent; `agents devices unignore
+`agents repos push/pull` syncs. The `agents devices list` footer names how many
+are hidden so a dismissed box is never silently absent; `agents devices register
 <name>` puts one back (RUSH-3062).
 
 Native-account names (set at `agents accounts add <harness> <name>`) are the same kind of fleet-wide
 fact: they bind to a stable `(agent, identityKey)` (email / org key), not a
 device or a version. They live on the central `accounts.native` rows in
 `~/.agents/agents.yaml` — already classified `central` and synced by
-`agents repo push/pull` — so `codex#personal` selects the same login on every
+`agents repos push/pull` — so `codex#personal` selects the same login on every
 box. A git merge of two independently labeled boxes can union two UUID rows for
 one identity; `accounts remove` / `rename` operate on every matching
 row so a sibling cannot silently survive.
@@ -1664,14 +1673,13 @@ every box's account labels) has no path to recur.
 
 `interactive.host` is a **user-level** preference: it lives in central
 `~/.agents/agents.yaml` under `config.interactiveHost`, syncs fleet-wide via
-`agents repo push/pull`, and answers "which device shows me artifacts?" It is
+`agents repos push/pull`, and answers "which device shows me artifacts?" It is
 intentionally not a per-device key. Read it with
 `agents config get interactive.host`.
 
-One older spelling still works but is deprecated and prints a warning pointing
-at the replacement:
+Model and mode defaults and tier overrides are configured only through `agents config set|unset|list`. `agents models [agent]` is read-only and includes the tier map. Budget keys use `budget.<cap>` in the same config commands; `config list` includes caps and current spend.
 
-- `agents models tier` → `agents config set run.<agent@version>.tier.<tier>`
+Installation commands use `add --import <agent>`, `add --update [target]`, and visible `remove`. Bare `add --update` runs the daemon's eligible-update pass; `--check` is read-only even during startup. `remove --restore` lists trash (`--json` supported) or restores its target. `doctor --fix [target]` previews orphan/duplicate cleanup, requires confirmation or `--yes`, and supports `--dry-run` and `--all`. Startup only reports legacy account conversion. `doctor --fix accounts` previews it and requires confirmation or `--yes`; conversion holds an exclusive lock, rechecks active homes before each rename and resumes an interrupted move journal.
 
 `agents devices set-interactive` and `agents devices configure` are gone:
 `agents config set interactive.host <name>` and `agents config set
@@ -1714,7 +1722,7 @@ snapshot in sync. **Antigravity reads its resources only from the machine-wide `
 `claude`/`cursor`/`opencode`/`antigravity`/`grok`/`kimi`/`droid`/`openclaw`/`copilot` (Copilot writes per-location approvals to `~/.copilot/permissions-config.json`; **Goose is deliberately NOT allowlist-capable** — its `permission.yaml` gates whole tools (`developer__shell`, `developer__text_editor`), so a canonical rule set could not be expressed or read back faithfully; OpenClaw is tool-level only —
 blanket rules map to `~/.openclaw/openclaw.json` `tools.alsoAllow`/`tools.deny`, sub-command patterns skipped). Ask rules (`ask:` in a permission group) are written where the native config has a per-rule prompt list: Claude `permissions.ask`, OpenCode `permission.bash` value `ask`, Codex `prefix_rule` decision `prompt` in `agents-ask.rules`, Grok `action = "ask"`, Kimi `decision = "ask"`, Droid `permissionRules` decision `ask`, and Antigravity `permissions.ask`. Cursor, Copilot, OpenClaw, and Hermes have no per-rule ask list; allow and deny still sync, and the ask rules are skipped with the reason on `PERMISSION_TARGETS`. A preset include that names a missing group throws, naming the preset and the group. `00-local` is the one optional per-machine group and is skipped when its file is absent; `subagents` is `claude`/`codex`/`kimi` (≥0.29.0, Claude-shaped `<name>.md` in `~/.kimi-code/agents/`; older kimi-code compiles its agent profiles into the bundle with no filesystem loader)/`grok`/`openclaw`/`droid`/`copilot`/`antigravity`/`cursor` (≥2026.1.22). **Warp Agent CLI (`oz`)** is the coding-agent CLI on Warp's Oz platform (the shared Warp binary invoked via the `oz` symlink). Install is self-updating via `brew install --cask oz` (macOS) / the `oz-stable` apt|yum|pacman package (Linux); config lives under `~/.warp/`, the rules/context file is `AGENTS.md`, and auth is `oz login` (browser OAuth) or a `WARP_API_KEY` token for headless/CI (`oz api-key create`). Headless run is `oz agent run --prompt "<task>" [--model <id>]`; autonomy is governed by the selected agent profile (`--profile`), not a per-run permission flag, so the single `edit` mode maps to no flags (mirrors Hermes). `mcp` covers stdio + http + headers via the Claude `.mcp.json` schema at `~/.warp/.mcp.json` (project `<root>/.warp/.mcp.json`); `skills` come from `--skill` + `oz agent skills`. `hooks`/`allowlist`/`commands`/`plugins`/`subagents`/`memory` are OFF: Oz has no event→shell hook registration, its permissions are profile-based (not a Claude tool allow/deny list), slash-commands are native/server-managed, and cloud agents/profiles are server-side (no installable subagent dir). Warp is intentionally **absent from `SESSION_AGENTS`** — Oz stores conversations server-side (retrieved with auth via `oz run conversation get <id>`), so there is no local transcript for `sessions` to index — and it exposes no usage/limits endpoint, so `agents view` shows no usage bar for it.
 **Gemini is hard-deprecated.** Keep the legacy `gemini` id only for parsing old
-sessions/config; `agents add gemini`, `agents import gemini`, and
+sessions/config; `agents add gemini`, `agents add --import gemini`, and
 `agents sync gemini` fail and point users to Antigravity.
 
 **Account capabilities are a separate axis (PHNX-3940).** The table above gates
@@ -1789,7 +1797,7 @@ src/
   index.ts             # CLI entry (commander.js)
   commands/            # User-facing subcommands (one file — or a `<cmd>-*.ts` family, e.g. the `sessions*.ts` family — per `agents <cmd>`)
                        #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/active.ts gatherActiveSessions)
-                       #   and the stop/focus/detach/migrate/preview/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
+                       #   and the stop/focus/detach/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
   lib/
     state.ts           # Path constants; agents.yaml read/write (serializeCentral preserves comments)
     manifest.ts        # Project/user agents.yaml Manifest read/write (comment-preserving Document round-trip; used by mcp add, etc.)
@@ -1805,7 +1813,7 @@ src/
                        #   directly; `agents browser` was removed (PHNX-4227). The feed reads `browser sessions --json`.
     projects.ts        # named multi-repo definitions and status projection; domain model in docs/concepts.md
     project-pull.ts    # fleet pull with fast-forward, clean-tree, branch, and repository-identity guards
-    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); also `migrate-targets.ts` (the `agents ps migrate` target scorer); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + the daemon's bounded historical backfill (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
+    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + the daemon's bounded historical backfill (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
     terminal/          # Terminal launch engine — tab/split in iTerm/Ghostty/tmux/Terminal.app, local or --device;
                        #   preferred.ts resolves WHICH terminal for a GUI caller (from live sessions' host app)
     cloud/             # Provider registry (Rush / Codex / Factory / Antigravity / Cursor / host)
@@ -1831,8 +1839,8 @@ tool-call index; searching it is the standalone `sessions --include tools`, PHNX
 `tool-store.ts`, `timeline-pass.ts`, `title.ts`), lifecycle/live-identity (`active.ts`,
 `discover.ts`, `pid-registry.ts`, `recovery.ts`, `mirror.ts`, `presence.ts`, `watch.ts`,
 `remote*`, `projection.ts`, `session-cache.ts`), CLI/fleet selector resolution
-(`selection.ts`), and `migrate-targets.ts`. `sync/` keeps only the provisioning of
-the managed session-backup Worker (`agents setup session-backup`); the Worker script
+(`selection.ts`). `sync/` keeps only the provisioning of
+the managed session-backup Worker (`bun cli/scripts/provision-session-backup.ts`); the Worker script
 and its `DEFAULT_SESSIONS_*` names come from `@phnx-labs/sessions-cli/backup`, and
 the backup client itself is the standalone `sessions export --to-r2` / `import --from-r2`.
 Transcript reads are the standalone `sessions` CLI; agents-cli runs its bin
@@ -1883,13 +1891,16 @@ rides the existing streams — the watch row spread and the PHNX-3792 session
 mirror — so remote rows show the same title with no per-row SSH and no client
 generates one itself.
 
-`agents ps preview <uuid-or-prefix>` uses the same card without the picker; the
-renderer and its registration live in `commands/ps.ts` and the detail block in
-`lib/session/presentation.ts`. A peer is asked with `agents ps preview <id> --local
---json`; a peer older than the PHNX-4227 release answers with an unknown-command
-error, which reads as unreachable.
-ID-shaped selectors go through the indexed fleet resolver, remote cards render on
-their owning peer, and the normalized digest is cached in SQLite against the
+The standalone `sessions preview <id>` prints the same card without the picker
+(`agents ps preview` was removed, PHNX-4818). A peer's card, for a never-synced remote
+picker row or an `agents fork` source, is read through that peer's standalone CLI,
+`sessions preview <id> --local --json` (and `sessions <id> --json --local` for the
+fork's cwd and ticket; `fetchPeerPreviewDigest` / `fetchPeerSessionRow` in
+`lib/session/remote/remote-list.ts`). That read does not depend on the peer's
+agents-cli version; for `agents fork`, a peer without the standalone CLI is reported
+as "did not answer" with `agents setup tools --tool sessions` as the fix. `agents fork` resolves its source in
+process (`resolveForkSource`, `commands/fork.ts`) through the indexed fleet resolver.
+The normalized digest is cached in SQLite against the
 transcript's actual mtime + size. The digest builder and its cache read live in
 `lib/session/preview-digest.ts`, not in the picker, because the watch stream
 reuses them: a previous-session row takes its card text (`lastAgentLine`, `todos`,
@@ -1900,12 +1911,12 @@ digest and expires after 15 seconds through `session-cache.ts`. A remote-host ro
 whose lightweight digest was fleet-synced (a `mirrorSyncedAt` row — see §10 the
 session mirror, PHNX-3792) renders its topic + first-user preview INLINE from that
 local mirror with no per-row SSH; only a never-synced remote row still triggers the
-live `agents ps preview <id> --local --json` fetch over SSH.
+live `sessions preview <id> --local --json` fetch over SSH.
 
 Indexing is lazy — only `discoverSessions` writes the index — so a session THIS
 box just started is "running" in `agents ps` before it is indexed. The id resolver
 (`computeLocalMetadataMatches` in `lib/session/selection.ts`) therefore unions the indexed
-rows with the LIVE registry on a cold id miss, so `preview`/`resume`/`focus`
+rows with the LIVE registry on a cold id miss, so `fork`/`resume`/`focus`
 resolve a running session with no transcript row yet (the fan-out peer answers
 from the same union through the hidden `agents ps resolve <selector> --json --local`
 peer protocol, so it works cross-device too — SES-9b). The daemon keeps the
@@ -2510,7 +2521,7 @@ Bumping it would un-deprecate a retired package.
 ## Conventions
 
 - Real services only — no mocking. Tests exercise the actual critical path.
-- `agents repo push` / `pull` operates on `~/.agents/` only. System updates ride
+- `agents repos push` / `pull` operates on `~/.agents/` only. System updates ride
   `npm update -g @phnx-labs/agents-cli`.
 - No sensitive data in any DotAgents repo — use the standalone `secrets` CLI (Keychain-backed).
 

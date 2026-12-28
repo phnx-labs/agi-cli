@@ -99,19 +99,19 @@ export function agentsUrlSchemeStatus(platform: NodeJS.Platform = os.platform(),
     const p = linuxDesktopPath(home);
     return fs.existsSync(p)
       ? { registered: true, platform, detail: `handler: ${p}` }
-      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup url-scheme register` };
+      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup` };
   }
   if (platform === 'darwin') {
     const p = macAppPath(home);
     return fs.existsSync(p)
       ? { registered: true, platform, detail: `handler: ${p}` }
-      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup url-scheme register` };
+      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup` };
   }
   if (platform === 'win32') {
     const ok = windowsSchemeRegistered();
     return ok
       ? { registered: true, platform, detail: 'handler: HKCU\\Software\\Classes\\agents' }
-      : { registered: false, platform, detail: 'no handler — run: agents setup url-scheme register' };
+      : { registered: false, platform, detail: 'no handler — run: agents setup' };
   }
   return { registered: false, platform, detail: `unsupported platform: ${platform}` };
 }
@@ -125,6 +125,31 @@ function windowsSchemeRegistered(): boolean {
   }
 }
 
+export function foreignUrlSchemeHandler(platform: NodeJS.Platform = os.platform()): string | null {
+  if (platform === 'linux') {
+    const handler = query('xdg-mime', ['query', 'default', `x-scheme-handler/${AGENTS_URL_SCHEME}`]);
+    return handler && handler !== LINUX_DESKTOP_FILE ? handler : null;
+  }
+  if (platform === 'darwin') {
+    const app = query('osascript', ['-l', 'JavaScript', '-e', MAC_HANDLER_QUERY]);
+    return app && path.basename(app) !== MAC_APP_NAME ? app : null;
+  }
+  return null;
+}
+
+const MAC_HANDLER_QUERY = [
+  'ObjC.import("AppKit")',
+  `var app = $.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL($.NSURL.URLWithString("${AGENTS_URL_SCHEME}://x"))`,
+  'app.isNil() ? "" : ObjC.unwrap(app.path)',
+].join(';');
+
+function query(cmd: string, args: string[]): string {
+  try {
+    return execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return '';
+  }
+}
 
 interface RegisterOptions {
   platform?: NodeJS.Platform;
@@ -135,8 +160,11 @@ interface RegisterOptions {
 export function registerAgentsUrlScheme(opts: RegisterOptions = {}): SchemeStatus {
   const platform = opts.platform ?? os.platform();
   const home = opts.home ?? os.homedir();
-  if (opts.ifMissing && agentsUrlSchemeStatus(platform, home).registered) {
-    return agentsUrlSchemeStatus(platform, home);
+  if (opts.ifMissing) {
+    const status = agentsUrlSchemeStatus(platform, home);
+    if (status.registered) return status;
+    const other = foreignUrlSchemeHandler(platform);
+    if (other) return { registered: false, platform, detail: `left alone, ${other} already handles agents:// links` };
   }
   try {
     if (platform === 'linux') return registerLinux(home);

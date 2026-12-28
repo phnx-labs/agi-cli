@@ -65,11 +65,11 @@ describe('the identity seam', () => {
   });
 
   it('refuses to call an authenticated route when signed out, instead of sending nothing', async () => {
-    const { clearSession, listSpaces, PhoenixApiError } = await identity();
+    const { clearSession, listApiTokens, PhoenixApiError } = await identity();
     clearSession();
 
-    await expect(listSpaces()).rejects.toThrowError(PhoenixApiError);
-    await expect(listSpaces()).rejects.toThrow(/Not signed in/);
+    await expect(listApiTokens()).rejects.toThrowError(PhoenixApiError);
+    await expect(listApiTokens()).rejects.toThrow(/Not signed in/);
     expect(received).toHaveLength(0);
   });
 
@@ -110,13 +110,13 @@ describe('the identity seam', () => {
   });
 
   it('surfaces a server error message rather than a bare status', async () => {
-    const { writeSession, createSpace, PhoenixApiError } = await identity();
+    const { writeSession, mintDeviceToken, PhoenixApiError } = await identity();
     writeSession({ access_token: 'pid_test_token' });
-    queue.push({ status: 403, body: { error: 'free tier allows 1 owned space' } });
+    queue.push({ status: 403, body: { error: 'device tokens need a session token' } });
 
-    await expect(createSpace({ name: 'Second', slug: 'second' })).rejects.toThrow(/free tier allows 1 owned space/);
-    queue.push({ status: 403, body: { error: 'free tier allows 1 owned space' } });
-    await expect(createSpace({ name: 'Second', slug: 'second' })).rejects.toMatchObject({ status: 403 });
+    await expect(mintDeviceToken('worker-1', ['notify'])).rejects.toThrow(/device tokens need a session token/);
+    queue.push({ status: 403, body: { error: 'device tokens need a session token' } });
+    await expect(mintDeviceToken('worker-1', ['notify'])).rejects.toMatchObject({ status: 403 });
     expect(PhoenixApiError).toBeDefined();
   });
 

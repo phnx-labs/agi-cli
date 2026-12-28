@@ -27,7 +27,7 @@
  *              fleet-resource-gap · hook-runtime-visibility-unavailable · orphan · duplicate-hook ·
  *              duplicate-hook-drift · host-cli-missing · host-cli-invalid ·
  *              rc-secret-export · env-secret-export · auth-bundle-wrong-backend · exec-policy · stale-cli ·
- *              binary-shadow · leaked-daemon · daemon · menubar.
+ *              binary-shadow · leaked-daemon · daemon · menubar · url-scheme.
  *   (RUSH-2162 moved never-synced and duplicate-hook-drift to WARNING: both are
  *   stale-sync states one `agents sync` resolves, not "needs you now".)
  *
@@ -129,6 +129,7 @@ export const ALL_FINDING_KINDS = [
   'leaked-daemon',
   'daemon',
   'menubar',
+  'url-scheme',
 ] as const;
 
 export const FINDING_SEVERITY: Record<FindingKind, FindingSeverity> = {
@@ -165,6 +166,7 @@ export const FINDING_SEVERITY: Record<FindingKind, FindingSeverity> = {
   'leaked-daemon': 'warning',
   'daemon': 'warning',
   'menubar': 'warning',
+  'url-scheme': 'warning',
 };
 
 export type FindingKind = typeof ALL_FINDING_KINDS[number];
@@ -232,20 +234,20 @@ export function remediationFor(finding: DoctorFinding): string {
     case 'cli-missing':
       return agent ? `agents add ${agent}` : 'agents add <agent>';
     case 'orphan':
-      return 'agents prune cleanup --all';
+      return 'agents doctor --fix --all';
     case 'repo-behind':
-      return `agents repo pull ${finding.version ?? 'user'}`;
+      return `agents repos pull ${finding.version ?? 'user'}`;
     case 'repo-drift':
-      return `agents repo pull ${version ?? 'user'}`;
+      return `agents repos pull ${version ?? 'user'}`;
     case 'fleet-resource-gap':
-      return 'agents repo pull user (or upgrade agents-cli if it ships in .system)';
+      return 'agents repos pull user (or upgrade agents-cli if it ships in .system)';
     case 'version-skew':
       return idLabel ? `agents add ${idLabel}` : 'agents add <agent>@<version>';
     case 'duplicate-hook':
     case 'duplicate-hook-drift':
       return agent ? `agents sync ${agent}@all --yes` : 'agents sync';
     case 'host-cli-missing':
-      return 'agents cli install';
+      return 'agents setup tools';
     case 'host-cli-invalid':
       return 'fix the manifest';
     case 'rc-secret-export':
@@ -270,6 +272,8 @@ export function remediationFor(finding: DoctorFinding): string {
       return 'agents daemon';
     case 'menubar':
       return 'agents menubar restart';
+    case 'url-scheme':
+      return 'agents setup';
     case 'owner-not-signed-in':
       return 'agents auth login';
   }
@@ -327,6 +331,7 @@ export interface LocalFindingInputs {
   binaryShadows?: AgentsBinaryShadow[];
   leakedDaemons?: LeakedDaemon[];
   daemonProblems?: DaemonProblem[];
+  urlSchemeMissing?: boolean;
   menubar?: {
     status: Pick<MenubarStatus, 'disabledByUser' | 'stale' | 'installedVersion' | 'currentVersion' | 'instances' | 'foreignInstances'>;
     report: Pick<MenubarDoctorReport, 'signingIdentity' | 'staleRunningProcess' | 'accessibilityHintNeeded'>;
@@ -472,8 +477,8 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
         ? `host CLI '${missingClis[0]}' declared but not installed`
         : `${missingClis.length} declared host CLIs not installed (${missingClis.slice(0, 2).join(', ')}${missingClis.length > 2 ? ', …' : ''})`,
       remediation: missingClis.length === 1
-        ? `agents cli install ${missingClis[0]}`
-        : 'agents cli install',
+        ? `agents setup tools --tool ${missingClis[0]}`
+        : 'agents setup tools',
     });
   }
   for (const e of input.hostClis?.errors ?? []) {
@@ -543,6 +548,13 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
   }
 
   if (input.menubar) out.push(...menubarFindings(device, input.menubar));
+
+  if (input.urlSchemeMissing) {
+    out.push(finding({
+      severity: FINDING_SEVERITY['url-scheme'], kind: 'url-scheme', device,
+      message: 'no agents:// handler is registered, so artifact links cannot resume sessions here',
+    }));
+  }
 
   return collapseAcrossVersions(out, new Set(input.isolatedVersions ?? []));
 }
@@ -977,6 +989,7 @@ function warningSubject(f: DoctorFinding): string {
   if (f.kind === 'repo-drift') return 'config repo';
   if (f.kind === 'stale-cli') return 'agents-cli';
   if (f.kind === 'binary-shadow') return 'agents-cli';
+  if (f.kind === 'url-scheme') return 'agents:// links';
   if (f.kind === 'orphan') return 'orphans';
   if (f.kind === 'rc-secret-export') return 'shell rc';
   if (f.kind === 'env-secret-export') return 'environment';

@@ -86,7 +86,7 @@ state, or sit next to credentials, and have no normative contract today:
    cross-teammate seam is unguarded by any requirement.
 3. **`cloud`** (`commands/cloud.ts`) — dispatches to external infrastructure whose state
    lives off this machine entirely.
-4. **`sync` / `sync status` / `devices apply`** — the fleet-reconciliation trio that
+4. **`sync` / `sync --status` / `sync --device all`** — the fleet-reconciliation trio that
    mutates every installed version's config on every machine.
 
 Adding a normative section to this document MUST move its surface into the
@@ -112,8 +112,8 @@ scenarios are Given/When/Then so they map 1:1 to tests.
 
 **Ownership after PHNX-4227.** `agents sessions` was removed with no alias. agents-cli
 still owns discovery and the index writer, live identity and the roster (`agents ps`,
-`agents ps watch --json`, `agents ps preview`), lifecycle verbs (`agents ps
-stop|focus|detach|migrate`), resume (`agents run auto --resume <id>`), fork
+`agents ps watch --json`), lifecycle verbs (`agents ps
+stop|focus|detach|topic`), resume (`agents run auto --resume <id>`), fork
 (`agents fork`), and the fleet peer protocol. The transcript read surface (list, search,
 `<id> --markdown`/`--json`, `--include tools`, `trace` as text, `tail`, bookmarks,
 export/import, render, share) is the standalone `sessions` CLI
@@ -154,8 +154,8 @@ SSH access (§7); rendering sessions that no harness produced.
 - **`ActiveSession`** — the live, in-process view of a currently-running agent
   (`lib/session/active.ts:271-365`).
 - **Preview** — the one-line "what this session is/was doing" string shown in a
-  list row; distinct from the multi-line **picker preview** (`ps preview <id>`, the
-  interactive picker's preview pane).
+  list row; distinct from the multi-line **picker preview** (the
+  interactive picker's preview pane; `sessions preview <id>` prints it without the picker).
 - **Provenance** — where a live agent *process* physically runs (host / SSH /
   tmux pane), for reply-routing (`lib/session/provenance.ts`).
 
@@ -210,7 +210,7 @@ SSH access (§7); rendering sessions that no harness produced.
     (`commands/ps-roster.ts:239-246`).
   - overview / tree rows (the standalone `sessions` listing since PHNX-4227) satisfy this:
     `[restingTodo, topicBase].filter(Boolean).join(' · ') || '-'`.
-  - picker / `agents ps preview <id>` satisfy this: fallback at every branch
+  - the picker satisfies this: fallback at every branch
     (`commands/sessions-picker.ts:354-424,517-557`).
 
   Status: `[Intended]` — two renderers do not yet meet it (`--flat` and the
@@ -222,7 +222,7 @@ SSH access (§7); rendering sessions that no harness produced.
   (`sessions-cli/src/lib/session/digest.ts:1-9`). No preview path may make a network/LLM call or
   block on async I/O.
 
-- **SES-9a (MUST).** `agents ps preview <id-or-prefix>` MUST resolve ID-shaped
+- **SES-9a (MUST).** The fleet id resolver behind `agents fork <id-or-prefix>` and `agents ps focus <id-or-prefix>` MUST resolve ID-shaped
   selectors through the SQLite ID index across the selected fleet. A full UUID
   MAY return on its first exact **locally-definitive** hit — one this box can
   actually answer for, meaning a transcript on this disk or a genuine non-self
@@ -694,15 +694,12 @@ SSH access (§7); rendering sessions that no harness produced.
   `attached` and its record MUST be cleared
   (`foldPresence`, `lib/session/active.ts`; tests `previous-rows.test.ts`,
   `detached.test.ts`, `detach.test.ts`).
-- **SES-20 (MUST).** `agents ps migrate` MUST NOT kill the source before the transcript is
-  on the target and its session is confirmed live
-  (`commands/sessions-migrate.ts:473-496`; the invariant is also stated in the command help,
-  `commands/sessions-migrate.ts:93`). A non-native-resumable harness MUST
-  transparently fall back to rehydrate, never a silent skip
-  (`effectiveMode` / `ensureTargetReady`, `commands/sessions-migrate.ts:231-270`).
+- **SES-20 (retired).** `agents ps migrate` was removed (owner decision 2026-12-28,
+  PHNX-4818); nothing relocates a running session any more.
 - **SES-21 (MUST).** `fork` MUST resolve the source session **across the fleet**
-  (the same resolver `preview` uses — `lib/session/selection.ts` `resolveSessionMetadataValue`,
-  reached here via `agents ps preview <id> --json`, `commands/fork.ts:23`), then launch a **new same-harness
+  (`lib/session/selection.ts` `resolveSessionMetadataValue`, called in process by
+  `resolveForkSource`, `commands/fork.ts`; a source on a peer is read through that peer's
+  standalone `sessions preview <id> --local --json` and `sessions <id> --json --local`), then launch a **new same-harness
   session seeded with a recap** of the source (`agents run <harness> "<recap>" -i
   --strategy balanced`), leaving the original untouched. The recap is built from the
   source's preview digest (`buildForkRecap`, `lib/session/fork.ts`) and tells the sibling to
@@ -741,10 +738,9 @@ SSH access (§7); rendering sessions that no harness produced.
   state over hardened SSH; transcripts stay on the origin machine and there is no
   identity layer beyond SSH access. agents-cli asks a peer only through the `--local`
   peer argv (`agents ps --local --json`, `agents ps watch --json --local`,
-  `agents ps preview <id> --local --json`, the hidden `agents ps resolve <selector>
-  --json --local`), built by
-  `remoteAgentsJsonCommand` (`lib/remote-agents-json.ts:74`) and `remoteListCommand`
-  (`lib/session/remote/remote-list.ts:27`). A recursion guard
+  the hidden `agents ps resolve <selector> --json --local`, and the peer's standalone
+  `sessions preview <id> --local --json` and `sessions <id> --json --local`), built by
+  `remoteAgentsJsonCommand` (`lib/remote-agents-json.ts:77`). A recursion guard
   (`AGENTS_SESSIONS_LOCAL=1`, `NO_FANOUT_ENV` in `lib/session/remote-active.ts:5`)
   MUST prevent re-fan-out and MUST also suppress the interactive browser, so a peer
   answering a fan-out can never open a TUI (`commands/ps-roster.ts:667,684`). A peer
@@ -799,7 +795,7 @@ SSH access (§7); rendering sessions that no harness produced.
     the live-registry bridge used by full-UUID `preview <id>` without making a
     genuinely local unindexed live row remote. A synced mirror whose `filePath`
     exists MUST still preview locally even when `machine` names the owner.
-    `buildPreview`, direct `agents ps preview <id>` (`commands/ps.ts:311`), and the
+    `buildPreview`, `agents fork`'s source read (`resolveForkSource`, `commands/fork.ts`), and the
     picker's transcript view (`commands/sessions-picker.ts:1090`, which reads a peer's
     transcript with the standalone `sessions <id> --markdown --host ssh://<peer>`) MUST
     all use this predicate, so they fetch/hop to the peer rather than render "full
@@ -875,7 +871,7 @@ Worker that sessions-cli renders (`renderSessionsWorkerScript` from
 `@phnx-labs/sessions-cli/backup`, its `src/lib/session/sync/worker-template.ts`: the
 storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle convention
 (`lib/session/sync/config.ts`), and the operator provisioning
-`agents setup session-backup` (`commands/setup-session-backup.ts`).
+`bun cli/scripts/provision-session-backup.ts` (`cli/scripts/provision-session-backup.ts`).
 
 - **SES-24 (MUST).** `sessions export --encrypt` MUST seal each
   transcript body client-side with AES-256-GCM (fresh IV) before it leaves the
@@ -1212,7 +1208,7 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   or a timer (`lib/session/timeline-pass.ts`, `lib/session/glance-files.ts`;
   `lib/session/glance-files.test.ts`, `lib/session/timeline-pass.test.ts`,
   `lib/session/db.timelines.test.ts`).
-- **SES-58 (MUST, PHNX-4326).** The `ps preview --json` digest MUST carry
+- **SES-58 (MUST, PHNX-4326).** The preview digest (`loadSessionPreviewDigest`, `lib/session/preview-digest.ts`) MUST carry
   `todos` from `extractTodoProgressFromEvents`, the fold the watch rows use, and
   MAY carry `subAgents` and `images`, each absent when empty. For a Claude session
   with `subagents/agent-*.jsonl` children, `subAgents` MUST be those children and
@@ -1236,14 +1232,8 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   transcript's mtime or size changes
   (`lib/session/remote/watch.ts` `previousRowCard`, `fillPreviousCards`;
   `lib/session/remote/watch.test.ts`).
-- **SES-60 (MUST, PHNX-4326).** `ps preview <id...> --json` with one id
-  MUST print the single envelope object unchanged. With several ids it MUST print
-  one JSON array in argument order whose elements are that envelope plus `query`
-  (the id as given). An id that does not resolve MUST be an element with
-  `session: null` and `error` set, never a missing element, including when that
-  id's read throws. With or without `--json`, the command MUST exit 1 only when no
-  id resolved (`commands/ps.ts` `renderSessionPreviews`;
-  `commands/ps.preview-batch.test.ts`).
+- **SES-60 (retired).** `agents ps preview` was removed (owner decision 2026-12-28,
+  PHNX-4818); the standalone `sessions preview <id>` prints one card.
 - **SES-61 (MUST).** A live watch row MUST carry `pending` —
   `{subagents, shells, monitors}`, each `[{id, description, startedAtMs}]` — listing
   only work running at read time, and MUST omit it when all three are empty. A
@@ -1314,7 +1304,7 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   MUST keep such a row, flagged `archived` (persisted `sessions.archived_at`,
   schema v38, stamped once on the first confirmation the scanned file is gone);
   agents-cli's id resolution (`findSessionsById`, `lib/session/db.ts`, behind
-  `agents ps preview`, `agents trace` and resume) and the standalone `sessions <id>` read
+  `agents fork`, `agents trace` and resume) and the standalone `sessions <id>` read
   MUST resolve it, and the render + picker-preview paths MUST serve its user turns from the DB
   (`readSessionContent` / `readArchivedSessionPreview`) rather than falling back to
   a metadata-only note. A file-gone row with **no** cached content is a phantom (a
@@ -1613,10 +1603,10 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
 #### 4.1 Command surface
 
 `agents sessions` was removed in PHNX-4227. The agents-cli session surface is
-`agents ps` (`stop`, `focus`, `detach`, `migrate`, `migrations`, `preview`, `watch`, and
+`agents ps` (`stop`, `focus`, `detach`, `topic`, `watch`, and
 the hidden peer verb `resolve`), `agents run <agent> --resume [id]`, `agents send
---channel session`, `agents fork`, `agents trace`, `agents insights` (`resources`, `cost`),
-and `agents setup session-backup`; index upkeep (historical tool and resource
+--channel session`, `agents fork`, `agents trace`, `agents insights` (`resources`, `cost`), and
+the operator script `bun cli/scripts/provision-session-backup.ts`; index upkeep (historical tool and resource
 backfill, FTS compaction, titles) runs in the daemon with no command (PHNX-4818); [sessions.md](sessions.md) is the reference. The read
 surface (`sessions [query]`, `<id>`, `--json`, `--resolve`, `preview`, `tail`, `trace`,
 `timeline`, `artifacts`, `bookmark`, `render`, `share`, `export`, `import`, tool-call
@@ -1634,10 +1624,9 @@ requirements about the standalone's surface are marked as moved.
   across the fleet.
 - **SES-IF-2 (MUST).** `agents ps --json` (`runLiveRoster`, `commands/ps-roster.ts`)
   MUST emit `ActiveSession[]` with `ticketId`/`project`/`prLink` always present as keys
-  (test `commands/sessions.serialize.test.ts`); `agents ps migrations --json` emits its
-  documented shape.
+  (test `commands/sessions.serialize.test.ts`).
 - **SES-IF-2a (MUST).** The shared fleet selector resolver (`resolveSessionMetadata`,
-  `lib/session/selection.ts`, behind `agents ps preview|focus`, `agents run --resume`,
+  `lib/session/selection.ts`, behind `agents ps focus`, `agents run --resume`,
   `agents trace` and `agents fork`; the standalone's user-facing spelling is
   `sessions --resolve <selector> --json`) MUST resolve a full
   id, unique id prefix, or keyword query from indexed `SessionMeta` rows without
@@ -1805,7 +1794,7 @@ normative — a change that widens/narrows a cell is a spec change.
 | cwd of a live process | `lsof` | `readlink /proc/<pid>/cwd`; unreadable means unknown, never the error text | pid-registry only (no `lsof`) |
 | Codex home relocation (SUN_LEN socket) | yes (`lib/codex-home.ts:40-46,76-83`) | n/a | n/a |
 | Foreign-absolute-cwd drive rebase | n/a | n/a | **prohibited** (SES-6) |
-| Remote shell for a peer question | `bash -lc` | `bash -lc` | PowerShell (`remoteAgentsJsonCommand`, `lib/remote-agents-json.ts:74`; `remoteListCommand`, `lib/session/remote/remote-list.ts:27`) |
+| Remote shell for a peer question | `bash -lc` | `bash -lc` | PowerShell (`remoteAgentsJsonCommand`, `lib/remote-agents-json.ts:74`) |
 
 - **SES-CROSS-1 (MUST).** All three desktop platforms MUST be supported for discovery,
   parsing, the live roster, and its `-D` fan-out. Windows-specific gaps (no provenance, no
@@ -2337,8 +2326,8 @@ Credential account selection adds three requirements to that funnel:
   the reserved FILE-BASED `auth` bundle keyed per-account email
   (`claude-account-token.ts`). `--json` MUST emit
   only the machine-readable result on stdout — no progress / Authorize lines,
-  never the token (`commands/accounts.ts`, `lib/auth-mint.ts` `mintAndSeed` /
-  `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
+  never the token (`commands/accounts.ts`, `lib/accounts/add.ts`,
+  `lib/auth-mint.ts` `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
   MUST fail loud with the path that actually provisions it (a token-less
   harness's per-box native login, or `agents accounts add`).
 - **EXEC-ACCOUNT-3 (MUST).** `agents run --account <name>` and a profile `account:`
@@ -2963,7 +2952,7 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   (`getActiveRulesPreset(agent, version)`, `lib/state.ts:1166-1169`) for the
   resolved (agent, version) into that version's home directory before
   dispatch, on every invocation — not only after an explicit
-  `agents rules switch`/`agents add`/`agents use`
+  `agents config set rules.<agent@version>.preset`/`agents add`/`agents use`
   (`applyActiveRulesPresetAtRun`, `lib/rules/run-sync.ts:37-66`; called from
   `commands/exec.ts:2617-2620`, immediately after `defaultVersion` resolves and
   before the fallback/plain dispatch branches, so both
@@ -3246,7 +3235,7 @@ caller can `if exit==7` for "budget".
 explicit sync needed.**
 Given `claude@2.1.111` already synced with rules preset `default`, and code
 that calls `setActiveRulesPreset('claude', '2.1.111', 'cautious')` directly
-(bypassing `agents rules switch`, which would itself trigger
+(bypassing `agents config set rules.<agent@version>.preset`, which would itself trigger
 `syncResourcesToVersion`); When `agents run claude@2.1.111 "..."` executes
 next; Then `applyActiveRulesPresetAtRun` (EXEC-44) detects the preset-name
 mismatch against its sentinel, recomposes from the `cautious` preset, and

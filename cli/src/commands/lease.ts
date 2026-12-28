@@ -43,12 +43,6 @@ export function boxStatus(box: CrabboxBox): string {
   return box.ready ? 'ready' : box.state || box.status || 'pending';
 }
 
-export function reusableBoxes(boxes: CrabboxBox[], nowSecs: number): CrabboxBox[] {
-  return boxes
-    .filter((b) => b.ready && (b.expiresAt === null || b.expiresAt > nowSecs))
-    .sort((a, b) => (b.lastTouchedAt ?? 0) - (a.lastTouchedAt ?? 0));
-}
-
 export function formatBoxRow(box: CrabboxBox, nowSecs: number): string {
   const slug = box.slug.padEnd(16);
   const cls = (box.class ?? '?').padEnd(10);

@@ -46,7 +46,7 @@ function run(home: string, ...args: string[]) {
 }
 
 describe('RUSH-2989 nested leftover aliases', () => {
-  it('unshare/audit/trends are gone from the root tree and marked retired', async () => {
+  it('unshare/audit/trends/repo are gone from the root tree and marked retired', async () => {
     const program = await buildFullCommandTree();
     const names = program.commands.flatMap((c) => [c.name(), ...c.aliases()]);
     expect(names).not.toContain('unshare');
@@ -62,7 +62,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(insights?.commands.map((c) => c.name())).not.toContain('trends');
     expect(insights?.commands.map((c) => c.name())).toContain('mix');
 
-    for (const name of ['unshare', 'audit', 'trends'] as const) {
+    for (const name of ['unshare', 'audit', 'trends', 'repo'] as const) {
       expect(isKnownTopLevelCommand(name)).toBe(false);
       expect(RETIRED_TOP_LEVEL_COMMANDS.has(name)).toBe(true);
     }
@@ -72,9 +72,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(RETIRED_TOP_LEVEL_COMMANDS.has('auth')).toBe(false);
 
     const authCmd = program.commands.find((c) => c.name() === 'auth');
-    expect(authCmd?.commands.map((c) => c.name())).toEqual(
-      expect.arrayContaining(['login', 'whoami', 'logout', 'space']),
-    );
+    expect(authCmd?.commands.map((c) => c.name())).toEqual(['login', 'whoami', 'logout']);
   });
 
   it('`agents org list` is an unknown command after the Prix-layer removal (RUSH-2581)', () => {
@@ -193,11 +191,12 @@ describe('PHNX-4227 batch A removed dead and duplicate groups', () => {
     }
   });
 
-  it('trash lives under prune, the run-log viewer under events, and daemon drops webhooks/funnel', async () => {
+  it('trash recovery lives under remove, the run-log viewer under events, and daemon drops webhooks/funnel', async () => {
     const program = await buildFullCommandTree();
     const sub = (parent: string) => program.commands.find((c) => c.name() === parent)?.commands ?? [];
-    const trash = sub('prune').find((c) => c.name() === 'trash');
-    expect(trash?.commands.map((c) => c.name()).sort()).toEqual(['empty', 'list', 'restore']);
+    const remove = program.commands.find((c) => c.name() === 'remove');
+    expect(remove?.options.some((option) => option.long === '--restore')).toBe(true);
+    expect(program.commands.some((c) => c.name() === 'prune')).toBe(false);
     expect(sub('events').map((c) => c.name())).toContain('logs');
     const daemon = sub('daemon').map((c) => c.name());
     expect(daemon).not.toContain('webhooks');

@@ -1,16 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { spawnSync } from 'child_process';
-import { Command } from 'commander';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { registerSyncCommand } from './sync.js';
 import { buildFullCommandTree } from '../cli/command-registry.js';
-import {
-  isKnownTopLevelCommand,
-  RETIRED_TOP_LEVEL_COMMANDS,
-} from '../lib/startup/command-registry.js';
+import { isKnownTopLevelCommand } from '../lib/startup/command-registry.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const INDEX = path.join(REPO_ROOT, 'src', 'index.ts');
@@ -52,42 +47,11 @@ function run(args: string[], home: string): { stdout: string; stderr: string; st
   };
 }
 
-describe('the nested `agents sync status` surface', () => {
-  it('registers status under sync, not at the root', async () => {
-    const program = await buildFullCommandTree();
-    const names = program.commands.flatMap((c) => [c.name(), ...c.aliases()]);
-    expect(names).not.toContain('status');
-    expect(names).toContain('sync');
-
-    const sync = program.commands.find((c) => c.name() === 'sync');
-    expect(sync).toBeDefined();
-    expect(sync!.commands.map((c) => c.name())).toContain('status');
-  });
-
-  it('keeps the same flags the former top-level command had', () => {
-    const program = new Command();
-    program.exitOverride();
-    registerSyncCommand(program);
-    const status = program.commands.find((c) => c.name() === 'sync')!
-      .commands.find((c) => c.name() === 'status');
-    expect(status).toBeDefined();
-    const longs = (status!.options ?? []).map((o) => o.long);
-    expect(longs).toContain('--json');
-    expect(longs).toContain('--yes');
-    expect(longs).toContain('--cwd');
-  });
-
-  it('is not a known top-level command, and is RETIRED so it cannot auto-correct', () => {
-    expect(isKnownTopLevelCommand('status')).toBe(false);
-    expect(RETIRED_TOP_LEVEL_COMMANDS.has('status')).toBe(true);
-  });
-
-  it('`agents sync status --json` emits UnifiedSyncStatus, not umbrella sync JSON', () => {
+describe('agents sync --status', () => {
+  it('emits UnifiedSyncStatus with --json, not umbrella sync JSON', () => {
     const home = guardedHome();
-    const { stdout, stderr, status } = run(['sync', 'status', '--json'], home);
-    expect(stderr).not.toMatch(/unknown command/i);
-    expect(stderr).not.toMatch(/unknown agent/i);
-    expect(stdout.trim().length).toBeGreaterThan(0);
+    const { stdout, stderr, status } = run(['sync', '--status', '--json'], home);
+    expect(stderr).not.toMatch(/unknown (option|command)/i);
     const parsed = JSON.parse(stdout.trim()) as {
       system: unknown;
       agents: unknown;
@@ -103,6 +67,34 @@ describe('the nested `agents sync status` surface', () => {
       orphan: expect.any(Number),
     }));
     expect(status === 0 || status === 1).toBe(true);
+  });
+
+  it('refuses an agent, a repo, or a sync option it would ignore, such as --dry-run', () => {
+    const home = guardedHome();
+    const agent = run(['sync', 'claude', '--status'], home);
+    expect(agent.status).toBe(1);
+    expect(agent.stdout).toBe('');
+    expect(agent.stderr).toContain('takes only --json, --yes and --cwd; drop claude.');
+    const dryRun = run(['sync', '--status', '--dry-run', '--yes'], home);
+    expect(dryRun.status).toBe(1);
+    expect(dryRun.stdout).toBe('');
+    expect(dryRun.stderr).toContain('drop --dry-run.');
+  });
+
+  it('names itself when someone types the removed `agents sync status`', () => {
+    const home = guardedHome();
+    const { stdout, stderr, status } = run(['sync', 'status', '--json'], home);
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+  });
+
+  it('names itself whatever the flag order, so `agents sync --json status` never reaches a repo named status', () => {
+    const home = guardedHome();
+    const { stdout, stderr, status } = run(['sync', '--json', 'status'], home);
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain("'agents sync status' was removed; use 'agents sync --status'.");
   });
 });
 

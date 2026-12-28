@@ -284,7 +284,7 @@ export function buildPreview(session: SessionMeta): string {
     }
     const fetching = entry.state === 'pending'
       ? '  ' + chalk.gray(`fetching preview from ${remote} over SSH…`)
-      : '';
+      : '  ' + chalk.yellow(`no preview: ${remote} did not answer through its standalone sessions CLI (install or update it there: agents setup tools --tool sessions)`);
     const metaBody = formatMetaOnlyBody(safe);
     const output = [formatHeader(safe, []), '', note, fetching, metaBody].filter(Boolean).join('\n');
     previewCache.set(cacheKey, output);

@@ -45,22 +45,22 @@ describe('every command that declares --device gets past the fleet router (PHNX-
 
   it('finds the commands this guard exists for', () => {
     const names = paths.map((p) => p.join(' '));
-    expect(names).toEqual(expect.arrayContaining(['fork', 'cloud run', 'projects status', 'projects pull', 'events logs']));
+    expect(names).toEqual(expect.arrayContaining(['fork', 'cloud run', 'projects status', 'repos pull', 'events logs']));
   });
 
-  it.each([['fork', 'abc'], ['cloud', 'run'], ['projects', 'status'], ['projects', 'pull']])('agents %s %s --device is left to the command', async (...path) => {
+  it.each([['fork', 'abc'], ['cloud', 'run'], ['projects', 'status'], ['repos', 'pull', '--project', 'sample']])('agents %s %s --device is left to the command', async (...path) => {
     expect(await maybeRunOnHost(path[0], [...path, '--device', 'yosemite-m5'])).toBe(false);
   });
 
   it.each([
-    [['repos', 'status', '--device', 'mac']],
+    [['repos', 'list', '--device', 'mac']],
     [['view', '--device', 'mac']],
   ])('%j keeps the router --device: a leaf --devices or the addHostOption --device is not ownership', (args) => {
     expect(commandOwnsDeviceFlag(args)).toBe(false);
   });
 
   it.each([
-    [['repos', 'status', '--devices', 'all']],
+    [['repos', 'list', '--devices', 'all']],
   ])('%j is still forwarded to every device', async (args) => {
     const peer: DeviceProfile = {
       name: 'peer-box',

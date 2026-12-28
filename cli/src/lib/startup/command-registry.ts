@@ -3,21 +3,20 @@ import { findExecutable } from '../platform/exec.js';
 import { findShadowingDefinition, shadowFixCommand } from './shadowing-alias.js';
 
 const LOADED_COMMAND_NAMES = [
-  'accounts', 'auth', 'view', 'inspect', 'commands', 'hooks', 'skills', 'rules', 'memory',
-  'permissions', 'mcp', 'clis', 'subagents', 'plugins', 'add', 'use',
-  'remove', 'rm', 'purge', 'update', 'prune', 'import',
+  'accounts', 'auth', 'view', 'inspect', 'mcp', 'plugins', 'add', 'use',
+  'remove',
   'projects', 'run', '_callback', 'open', 'fork', 'config',
   'models', 'doctor',
-  'harness', 'harnesses', 'menubar', 'sync',
+  'harness', 'menubar', 'sync',
   'refresh-rules', 'factory', 'insights', 'trace',
   'events',
-  'ssh', 'devices', 'fleet', 'repos', 'repo', 'setup', 'uninstall', 'upgrade',
+  'ssh', 'devices', 'repos', 'setup', 'uninstall', 'upgrade',
   'teams', 'cloud', 'ps', 'send', 'feed', 'lead',
   'daemon',
 ] as const;
 
 const INLINE_COMMAND_NAMES = [
-  'perms', 'exec', 'check', 'resources', 'hq', '_internal',
+  'exec', 'check', 'resources', 'hq', '_internal',
 ] as const;
 
 export const KNOWN_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set<string>([
@@ -26,7 +25,9 @@ export const KNOWN_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set<string>([
 ]);
 
 export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
+  'prune', 'rm', 'purge', 'update', 'import', 'harnesses',
 
+  'repo',
   'routines',
   'workflows',
   'recordings',
@@ -83,6 +84,16 @@ export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
   'webhooks',
   'logs',
   'trash',
+  'fleet',
+  'commands',
+  'hooks',
+  'skills',
+  'rules',
+  'memory',
+  'permissions',
+  'perms',
+  'subagents',
+  'clis',
 ]);
 
 const STANDALONE_TOOL_GROUPS = ['browser', 'computer', 'secrets', 'sessions'] as const;
@@ -92,9 +103,7 @@ const MOVED_SESSIONS_VERBS: Readonly<Record<string, string>> = {
   focus: 'agents ps focus',
   stop: 'agents ps stop',
   detach: 'agents ps detach',
-  migrate: 'agents ps migrate',
-  migrations: 'agents ps migrations',
-  preview: 'agents ps preview',
+  preview: 'sessions preview <id>',
   watch: 'agents ps watch --json',
   inject: 'agents send --channel session --to <id> --text <text>',
   fork: 'agents fork',
@@ -102,7 +111,7 @@ const MOVED_SESSIONS_VERBS: Readonly<Record<string, string>> = {
   optimize: '',
   stats: 'agents insights resources',
   insights: 'agents insights',
-  'backup-setup': 'agents setup session-backup',
+  'backup-setup': 'bun cli/scripts/provision-session-backup.ts',
 };
 
 export const REMOVED_TOOL_GROUPS: ReadonlySet<string> = new Set(STANDALONE_TOOL_GROUPS);

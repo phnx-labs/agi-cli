@@ -1,0 +1,4 @@
+[
+  { "agent": "kimi", "runReady": { "ready": false, "reason": "all signed_out", "accounts": [] }, "versions": [{ "version": "1.4.0", "signedIn": false }] },
+  { "agent": "claude", "runReady": { "ready": true, "reason": "ready (work)", "accounts": [{ "ready": true }] }, "versions": [{ "version": "2.1.0", "signedIn": true }] }
+]

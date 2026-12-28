@@ -1,6 +1,6 @@
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { indexActiveBySessionId, formatActiveRowDescription } from '../ps-roster.js';
+import { formatActiveRowDescription } from '../ps-roster.js';
 import { liveGlyphAndPreview } from '../../lib/session/presentation.js';
 import type { ActiveSession } from '../../lib/session/active.js';
 
@@ -12,31 +12,6 @@ function mk(overrides: Partial<ActiveSession>): ActiveSession {
     ...overrides,
   };
 }
-
-describe('indexActiveBySessionId', () => {
-  it('keys by the full session UUID', () => {
-    const a = mk({ sessionId: 'abc12345-def6-7890-1234-567890abcdef' });
-    const idx = indexActiveBySessionId([a]);
-    expect(idx.get('abc12345-def6-7890-1234-567890abcdef')).toBe(a);
-    expect(idx.get('abc12345')).toBeUndefined();
-  });
-
-  it('skips sessions without a sessionId (uncorrelatable probes)', () => {
-    const idx = indexActiveBySessionId([
-      mk({ sessionId: undefined, context: 'cloud' }),
-      mk({ sessionId: 'keep-me' }),
-    ]);
-    expect(idx.size).toBe(1);
-    expect(idx.has('keep-me')).toBe(true);
-  });
-
-  it('last write wins when a sessionId repeats', () => {
-    const first = mk({ sessionId: 'dup', preview: 'first' });
-    const second = mk({ sessionId: 'dup', preview: 'second' });
-    const idx = indexActiveBySessionId([first, second]);
-    expect(idx.get('dup')).toBe(second);
-  });
-});
 
 describe('liveGlyphAndPreview', () => {
   it('returns empty strings for no live match (plain historical row)', () => {

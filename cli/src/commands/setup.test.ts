@@ -2,26 +2,23 @@ import { describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 
 
 const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-setup-test-'));
 process.env.HOME = TEST_HOME;
 
 const { Command } = await import('commander');
-const { getSetupStatus, registerSetupCommand, runSetup, runSetupHub } = await import('./setup.js');
+const { PHASE_COMMANDS, getSetupStatus, registerSetupCommand, runSetup, runSetupHub } = await import('./setup.js');
 
 describe('agents setup command group', () => {
-  it('registers the browser/computer/fleet/mine/secrets/session-backup/accounts/alias/beta capability subcommands', () => {
+  it('registers only the capability subcommands that survived the cut to 23 groups', () => {
     const program = new Command();
     registerSetupCommand(program);
     const setup = program.commands.find((c) => c.name() === 'setup');
     expect(setup).toBeDefined();
     const subs = setup!.commands.map((c) => c.name()).sort();
-
-
-
-    expect(subs).toEqual(['accounts', 'alias', 'beta', 'browser', 'computer', 'fleet', 'mine', 'secrets', 'session-backup', 'status', 'term', 'tools', 'url-scheme']);
+    expect(subs).toEqual(['browser', 'computer', 'secrets', 'status', 'tools']);
   });
 
   it('keeps the bare `setup` command with its force / no-system-repo flags', () => {
@@ -54,6 +51,43 @@ describe('agents setup command group', () => {
     let hubRuns = 0;
     await runSetup(new Command(), { runHub: async () => { hubRuns += 1; } });
     expect(hubRuns).toBe(1);
+  });
+
+  it('registers no agents:// handler without an interactive terminal on a personal or desktop device', async () => {
+    const { linuxDesktopPath } = await import('../lib/deeplink/register.js');
+    await runSetup(new Command(), { runHub: async () => {} });
+    expect(fs.existsSync(linuxDesktopPath(TEST_HOME))).toBe(false);
+    expect(fs.existsSync(path.join(TEST_HOME, 'Applications', 'AgentsURLHandler.app'))).toBe(false);
+  });
+
+  it('runs the term, accounts and fleet phases through commands that are still registered', async () => {
+    const { buildFullCommandTree } = await import('../cli/command-registry.js');
+    const program = await buildFullCommandTree();
+    for (const [phase, argv] of Object.entries(PHASE_COMMANDS)) {
+      let command = program;
+      let depth = 0;
+      for (const word of argv) {
+        const next = command.commands.find((c) => c.name() === word);
+        if (!next) break;
+        command = next;
+        depth += 1;
+      }
+      expect(depth, `${phase}: agents ${argv.join(' ')}`).toBe(2);
+      for (const flag of argv.filter((word) => word.startsWith('--'))) {
+        expect(command.options.map((o) => o.long), phase).toContain(flag);
+      }
+    }
+  });
+
+  it('the term phase command installs or reports term through setup tools', () => {
+    const entry = path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'index.ts');
+    const run = spawnSync('bun', [entry, ...PHASE_COMMANDS.term, '--dry-run', '--json'], {
+      encoding: 'utf-8',
+      env: { ...process.env, HOME: TEST_HOME },
+      timeout: 30_000,
+    });
+    const rows = JSON.parse(run.stdout) as Array<{ tool: string }>;
+    expect(rows.map((row) => row.tool)).toEqual(['term']);
   });
 
   it('starts the daemon on first setup / --force when daemon.enabled', async () => {
@@ -208,24 +242,6 @@ describe('agents setup secrets', () => {
       if (originalBin === undefined) delete process.env.SECRETS_BIN;
       else process.env.SECRETS_BIN = originalBin;
       _resetSecretsClientForTest();
-      process.exitCode = undefined;
-    }
-  });
-});
-
-describe('agents setup fleet', () => {
-  it('prints install guidance and exits cleanly when tailscale is unavailable', async () => {
-    const originalPath = process.env.PATH;
-    process.env.PATH = '';
-    try {
-      const program = new Command();
-      program.exitOverride();
-      registerSetupCommand(program);
-
-      await program.parseAsync(['setup', 'fleet', '--yes'], { from: 'user' });
-      expect(process.exitCode).not.toBe(1);
-    } finally {
-      process.env.PATH = originalPath;
       process.exitCode = undefined;
     }
   });

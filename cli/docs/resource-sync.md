@@ -21,7 +21,7 @@ For the conceptual model — what a DotAgents repo is, what resources are, and h
 
 ### Extra repos
 
-Users can register additional DotAgent repos via `agents repo add <source>`. Extras clone into `~/.agents-<alias>/` (or register an existing local path) and ship the same layout (`skills/`, `commands/`, `hooks/`, `rules/`). They participate as an additional layer below the user repo and above the system repo. Registrations live in `meta.extraRepos` in `~/.agents/agents.yaml`.
+Users can register additional DotAgent repos via `agents repos add <source>`. Extras clone into `~/.agents-<alias>/` (or register an existing local path) and ship the same layout (`skills/`, `commands/`, `hooks/`, `rules/`). They participate as an additional layer below the user repo and above the system repo. Registrations live in `meta.extraRepos` in `~/.agents/agents.yaml`.
 
 ## Memory File Mapping
 
@@ -149,7 +149,7 @@ version's last full sync recorded it **and** it is still installed. An
 installed skill or command whose source was edited is drift, which the
 reconcile updates; it no longer reads as new and so no longer stops a
 non-interactive sync from writing anything. One you removed from the version
-(`agents skills remove`) is new again, as before.
+(deleted from the version home) is new again, as before.
 
 `agents add <agent> --yes` and `agents use <agent>@<version> --yes` on a version
 with nothing synced run a full sync, so the version gets a sync manifest at once
@@ -234,22 +234,14 @@ installed version (`claude@all`) rather than exiting with an error.
 
 ### Per-resource sync verbs (retired)
 
-`agents hooks sync`, `agents skills sync`, and `agents commands sync` were
-deprecated stubs. They have been removed; calling them now returns commander's
-unknown-command error. Use `agents sync claude --hook` (or `--skill`,
-`--command`) instead.
+`agents hooks`, `agents skills`, and `agents commands` (including their old
+`sync` verbs) are removed. Each exits 1 and names `agents inspect <target> --<kind>`.
+Install with `agents sync <agent> --hook` (or `--skill`, `--command`).
 
 ### Repo sync split
 
 Passing a DotAgent repo name as the sole argument (`agents sync system`,
-`agents sync user`) git-syncs that repo. This positional form is deprecated in
-favour of the explicit verb:
-
-```bash
-agents repo sync system    # preferred
-agents repo sync user      # preferred
-agents sync system         # deprecated — still works, prints a warning
-```
+`agents sync user`) git-syncs that repo. The system mirror only pulls. The user repo and registered extras also push local commits.
 
 ## Pruning: resources removed from source disappear from version homes
 
@@ -306,12 +298,12 @@ than `$?`.
 <agent>@<version>` (per-agent) the moment the writer returned — without
 re-reading the home. When the drift detector and the writer disagreed about what
 a version should hold, the writer silently wrote nothing while
-`agents sync status` kept reporting drift, so re-running sync forever printed
+`agents sync --status` kept reporting drift, so re-running sync forever printed
 success while the drift stayed put (PHNX-3186).
 
 Every full reconcile now **verifies convergence**: after writing, it re-reads
 each version it touched (`verifyVersionConverged`, the same
-`diffVersionResources` engine behind `agents sync status`, resolved against the
+`diffVersionResources` engine behind `agents sync --status`, resolved against the
 non-project layers) and confirms the home now matches source.
 
 - **Residual drift is named, not hidden.** Any `drifted`/`missing` resource that
@@ -330,7 +322,7 @@ non-project layers) and confirms the home now matches source.
 - **Scope.** Only a full reconcile is verified. An interactive subset-selection
   and a repo-/kind-scoped sync deliberately touch only part of the home, so the
   rest legitimately still differs and is not that run's responsibility.
-- **`orphan` never counts.** Sync does not remove orphans (`agents prune`'s job),
+- **`orphan` never counts.** Sync does not remove orphans (`agents remove`'s job),
   so an installed-with-no-source resource is not "unfinished sync".
 
 Pruning is **manifest-bounded**, so it never over-deletes:
@@ -409,12 +401,12 @@ agents sync --repo user --delete             # umbrella sync (fetch + reconcile)
 - **Trash, not delete.** Plugins go to `~/.agents/.history/trash/plugins/` and are
   unregistered from `settings.json` (and Droid/Copilot's installed lists);
   commands and skills go through `removeCommandFromVersion` /
-  `removeSkillFromVersion`, the same trash path `agents prune cleanup` uses.
+  `removeSkillFromVersion`, the same trash path `agents doctor --fix` uses.
 - **What it covers.** Plugins, commands and skills only, and only on harnesses
   whose capability table supports that kind for the version (`supports()`), with a
   staleness detector for commands and skills. Hooks, MCP servers, subagents and rules
   are never swept by `--delete`; remove those with
-  `agents prune cleanup`. A plugin that cannot be trashed fails the command with
+  `agents doctor --fix`. A plugin that cannot be trashed fails the command with
   its name instead of being skipped.
 - **Order.** When the sync fetches first (`agents sync <repo> --delete`, the
   umbrella `--repo <repo> --delete`), the sweep runs after the fetch, so a
@@ -528,8 +520,8 @@ layer and is skipped when absent. Preset sync passes the recipe's include
 list through unchanged, so a dangling include reaches that check instead of
 being dropped first.
 
-Reading back — `agents permissions list <agent>`, and the config-file import
-behind `agents permissions add <path>` — goes through `PERMISSION_TARGETS` (`lib/permissions-registry.ts`), one entry
+Reading a permission set back — `agents inspect <target> --permissions`, which
+reads the same files sync writes — goes through `PERMISSION_TARGETS` (`lib/permissions-registry.ts`), one entry
 per allowlist-capable harness declaring its config path and how to project that
 file onto the canonical `PermissionSet`. A completeness test pins the key set to
 `capableAgents('allowlist')`, so a harness the write path handles can never be
@@ -614,7 +606,7 @@ write, so the flat copy is the only way its plugin skills exist). A harness
 flagged `nativePluginSkills` in the agent table (Claude Code) loads them
 itself, namespaced `<plugin>:<skill>`, so sync does not flatten there and a
 top-level copy from an earlier sync is swept as an orphan on the next full
-sync (`agents sync claude`) or by `agents prune cleanup skills`.
+sync (`agents sync claude`) or by `agents doctor --fix skills`.
 
 ```
 Source: ~/.agents/plugins/<name>/        Per-version destination:
@@ -693,7 +685,7 @@ Behavior rules, per `syncPluginToVersion` in `src/lib/plugins/plugins.ts` and
    repo) the sweep falls back to the name-only test so an unrelated sync never
    trashes a plugin whose source simply is not reachable in this context. Trashed
    copies soft-delete to `~/.agents/.history/trash/plugins/`; `diffVersionPlugins()`
-   surfaces the same orphans for `agents prune`.
+   surfaces the same orphans for `agents remove`.
 
 ## Key Functions
 

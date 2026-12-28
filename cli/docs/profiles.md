@@ -12,9 +12,9 @@ Named bundles of host CLI, endpoint, model, and a durable account reference — 
 
 ## Overview
 
-A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repo push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness edit <name> --account <name>` repair.
+A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repos push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness add <name> --account <name>` repair.
 
-A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repo push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
+A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repos push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
 
 Built-in presets cover the top open-weight models via OpenRouter (one shared key) and native CLI providers (xAI, Google). Custom profiles work with any OpenAI-compatible endpoint: Ollama, vLLM, LiteLLM Proxy. Profile YAML files live under `~/.agents/profiles/` and are resolved by name at `agents run` time.
 
@@ -38,50 +38,30 @@ agents harness add corp --host claude --model gpt-x --base-url https://gw.corp/v
 
 The model is written to the host's model env var — `OPENCODE_MODEL` for opencode, `ANTHROPIC_MODEL` for claude, `GROK_MODEL` for grok, `GEMINI_MODEL` for gemini. Native OAuth remains harness-managed; omit `--account` to use that login.
 
-`agents harness list` shows three groups: your custom harnesses, the addable built-in presets, and the native harness registry. `agents harness view <name>` and `agents harness remove <name>` round it out.
+`agents harness list` shows three groups: your custom harnesses, the addable built-in presets, and the native harness registry. `agents harness list <name>` and `agents harness remove <name>` round it out.
 
-A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repo push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
+A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repos push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
 
-### Forking a harness (`agents harness fork`)
+### Creating and editing a harness
 
-`fork` is the one verb for both starting points — a native harness, or a custom one you already tuned:
-
-```sh
-# fork the native OpenCode harness onto a DeepSeek model, keyed by OpenRouter
-agents harness fork opencode deepseek --model deepseek/deepseek-v4-flash-0731 --account openrouter-work
-
-# fork Claude Code onto a private gateway
-agents harness fork claude corp --model gpt-x --base-url https://gw.corp/v1 --account corp
-
-# copy an existing harness and swap only the model
-agents harness fork deepseek deepseek-chat --model deepseek/deepseek-chat-v3
-```
-
-Forking a **native** harness requires `--model` — there is no model to inherit. Forking a **custom** harness copies everything (env, endpoint, account binding, `fallback_model`, host version pin) and applies only the flags you pass; the two diverge from that point, so removing the source never affects the fork. `--force` overwrites an existing harness of the same name. The name `agents view` prints is derived from the harness `name` — `deepseek-flash` renders as `DeepSeek Flash` — so there is no flag to set it. The fork records its parent as `forkedFrom:` in the YAML — display-only lineage.
-
-### Editing and renaming a harness (`agents harness edit` / `rename`)
-
-`edit` applies overrides onto an existing harness **in place** — same name, same lineage — instead of copying it under a new one:
+Use `add <name>` with a native host and a model to create a custom harness:
 
 ```sh
-# swap the pinned model
-agents harness edit deepseek --model deepseek/deepseek-v3.2
-
-# attach a different durable account
-agents harness edit corp --account corp2
-
-# unpin the host CLI version
-agents harness edit spark --version ""
-
-# add (or clear, with an empty string) a same-host fallback model for rate-limit retries
-agents harness edit deepseek --fallback-model deepseek/deepseek-chat-v3
+agents harness add deepseek --to-host opencode --model deepseek/deepseek-v4-flash-0731 --account provider-work
+agents harness add corp --to-host claude --model gpt-x --base-url https://gateway.example/v1 --account corp
 ```
 
-`edit` takes the same override flags as `fork` (`--model`, `--base-url`, `--account`, `--version`, `--description`) plus one edit-only flag, `--fallback-model`, for `Profile.fallback_model` (see the fallback cascade in `runWithFallback`). Unlike `fork`, `edit` never rewrites `forkedFrom` to point at itself.
+`--host` and `--to-host` name the native CLI, not a device. `--model` is required for a native host. When the name already exists, `add` edits its model, endpoint, account, version, description or fallback in place. Unspecified fields and lineage are preserved. Use `--force` with host/model or a preset to replace it.
 
-Giving zero flags **in a terminal** now opens the same interactive wizard `add`/`fork` use, pre-filled with the harness's current values (`agents harness edit deepseek` with no flags). It walks each editable field — model, endpoint, auth, version, fallback, description — and writes only what you change; leaving every prompt at its default is a no-op. Fields the host can't carry are shown disabled with a reason: a host with no custom-endpoint slot (anything but claude/codex) skips the base-URL prompt, and a self-updating host (grok/droid/antigravity/cursor/hermes/muse/goose) skips the version pin, rather than silently accepting a value a run would drop. Giving zero flags **without** a terminal stays a no-op error naming the available ones, so scripts are unchanged.
+```sh
+agents harness add deepseek --model deepseek/deepseek-v3.2
+agents harness add corp --account corp2
+agents harness add deepseek --fallback-model deepseek/deepseek-chat-v3
+agents harness add deepseek --version ""
+agents harness list deepseek --json
+```
 
-`agents harness rename <old-name> <new-name>` renames the underlying YAML file and updates the `name:` field inside it; every other harness whose `forkedFrom:` pointed at the old name is rewritten to the new one. Renaming onto an existing name is a hard error — there is no overwrite path (use `remove` first if that's really the intent).
+`fork` and `rename` are removed. The create wizard still supports using an existing harness as its starting point.
 
 ### Importing a key from an existing secrets bundle
 
@@ -93,15 +73,15 @@ agents harness add corp-model --host claude --model gpt-x --base-url https://gw.
 agents accounts set-key corp --from-secrets prod:OPENROUTER_KEY
 ```
 
-### Interactive wizard (`agents harness add` / `fork` / `edit`)
+### Interactive wizard (`agents harness add`)
 
-Run `add` or `fork` in a terminal without enough flags to build a harness (e.g. bare `agents harness add`, or `agents harness fork claude` with no `--model`) and a picker walks you through it instead of throwing: fork from (every native host plus your existing harnesses) → a built-in preset or "build custom" (host + model + provider) → the model → the endpoint (only when the host carries one) → the harness's name (pre-filled with the preset's own name, e.g. `deepseek`, not a model detail) → the account. `edit` opens the same wizard pre-filled with a harness's current values when you run it with no flags (see above). Flags remain fully supported for scripts — the wizard only engages when required info is missing **and** stdin+stdout are a TTY; a non-interactive shell still gets the original error.
+Run `add` without enough information in a terminal for the create wizard. Run `add <existing-name>` without edits for the edit wizard, pre-filled with the saved fields. A non-interactive call with missing information fails with the required flags; it never waits for input.
 
 **Model is a catalog pick, not free text.** When the host exposes a model catalog (`getModelCatalog` — the same list behind `agents models <host>`, covering claude/codex/gemini/opencode/cursor/openclaw/antigravity/kimi/grok), the model step is a `select` over its models with a tier/alias hint, plus a "type a custom model id…" escape hatch that is always present. A host with no probeable catalog falls back to the original free-text prompt, so nothing blocks.
 
 **Endpoint is gated by the host's API format.** The base-URL step is prompted only for a host that actually carries a custom-endpoint slot (claude → `ANTHROPIC_BASE_URL`, codex → `OPENAI_BASE_URL`); every other host shows the field disabled with a one-line reason instead of silently accepting a value a run would drop. The edit wizard applies the same **per-host editability matrix** (`harnessEditable`, sourced entirely from the resolver maps so it can never drift from what a run honors): endpoint disabled off claude/codex, version pin disabled for self-updating hosts (grok/droid/antigravity/cursor/hermes/muse/goose), model/auth/fallback/description editable per the host's own env keys.
 
-**Pre-save connection test.** After configuring — create or edit — the wizard runs a real minimal request through the same path a run takes (`agents run <name> "say alive in one word" --headless --timeout 60s` → `resolveProfileForRun` → `resolveProfileEnv` → `buildExecEnv` → spawn) and reports the outcome, classifying a failure as an **auth** rejection (401 / invalid key), an **endpoint** problem (DNS / connection), or a **model** the endpoint doesn't serve. It is behind a confirm (default yes) and the `--test` / `--no-test` flags force or skip it; a non-interactive caller (`--key-stdin`, no TTY) skips it unless `--test` is given. A failed test never silently blocks the save — on a terminal it offers **keep it / edit it now / delete and cancel**, so a harness pointed at a temporarily-down endpoint can still be saved on purpose. In a **non-interactive** shell a `--test` failure warns and keeps the harness (exit 0, with a "fix and retest with `agents harness edit <name>`" hint) rather than failing the command — the test is a validation aid, not a hard CI gate.
+**Pre-save connection test.** After configuring — create or edit — the wizard runs a real minimal request through the same path a run takes (`agents run <name> "say alive in one word" --headless --timeout 60s` → `resolveProfileForRun` → `resolveProfileEnv` → `buildExecEnv` → spawn) and reports the outcome, classifying a failure as an **auth** rejection (401 / invalid key), an **endpoint** problem (DNS / connection), or a **model** the endpoint doesn't serve. It is behind a confirm (default yes) and the `--test` / `--no-test` flags force or skip it; a non-interactive caller (`--key-stdin`, no TTY) skips it unless `--test` is given. A failed test never silently blocks the save — on a terminal it offers **keep it / edit it now / delete and cancel**, so a harness pointed at a temporarily-down endpoint can still be saved on purpose. In a **non-interactive** shell a `--test` failure warns and keeps the harness (exit 0, with a "fix and retest with `agents harness add <name>`" hint) rather than failing the command — the test is a validation aid, not a hard CI gate.
 
 All flows drive one shared step engine ([`src/commands/harness-wizard.ts`](../src/commands/harness-wizard.ts)): a `create` and an `edit` step list over a single runner, each step skippable by the matching flag and gated by a `WizardIO` seam that makes the engine testable without a TTY. The model catalog, connection test, and per-host edit matrix plug into it via typed extension points (`WizardHooks`, implemented in [`src/commands/harness-hooks.ts`](../src/commands/harness-hooks.ts) and [`src/lib/harness-connection-test.ts`](../src/lib/harness-connection-test.ts)).
 
@@ -149,7 +129,7 @@ Profile YAML `host.agent` selects which binary is spawned. Env vars override def
 | Command | Description | Example |
 |---------|-------------|---------|
 | `harness list` / `ls` | List custom harnesses, the addable built-in presets, and native harnesses | `agents harness list` |
-| `harness view <name>` / `show` | Inspect a profile (env vars, auth status, preset link) | `agents harness view kimi` |
+| `harness list <name>` | Inspect a profile (env vars, auth status, preset link) | `agents harness list kimi` |
 | `harness add <name>` | Add a profile from a preset. Prompts for API key once per provider. | `agents harness add kimi` |
 | `harness add <name> --preset <preset>` | Add a profile using an explicit preset name | `agents harness add k2 --preset kimi` |
 | `harness add <name> --version <v>` | Pin the host CLI version | `agents harness add kimi --version 2.1.113` |
@@ -282,7 +262,7 @@ Then store the key and verify:
 
 ```bash
 agents accounts add ollama --provider ollama --auth api-key    # or: echo "your-key" | agents harness add local-llama --key-stdin
-agents harness view local-llama
+agents harness list local-llama
 agents run local-llama "hello"
 ```
 
@@ -305,7 +285,7 @@ agents accounts set-key openrouter --from-secrets openrouter.ai:OPENROUTER_API_K
 
 ```bash
 agents harness list              # table: NAME HOST PROVIDER MODEL
-agents harness view kimi         # env vars, auth status, signup URL
+agents harness list kimi         # env vars, auth status, signup URL
 agents harness list --json       # custom harnesses plus the preset catalog, machine-readable
 ```
 

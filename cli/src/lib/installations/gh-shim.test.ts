@@ -1,7 +1,6 @@
 
 import { describe, expect, it } from 'vitest';
 import { generateGhOverloadShim, isGhOverloadShim } from './shims.js';
-import { generateBrandShim } from './shims.js';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -51,17 +50,14 @@ describe('no real gh on PATH — fails loud, never loops (review blocker)', () =
 });
 
 describe('isGhOverloadShim', () => {
-  it('recognizes our shim and rejects a brand shim / arbitrary file', () => {
+  it('recognizes our shim and rejects an arbitrary file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gh-shim-'));
     const ours = path.join(dir, 'gh');
     fs.writeFileSync(ours, generateGhOverloadShim());
-    const brand = path.join(dir, 'browser');
-    fs.writeFileSync(brand, generateBrandShim('browser'));
     const plain = path.join(dir, 'realgh');
     fs.writeFileSync(plain, '#!/bin/sh\nexec /usr/bin/gh "$@"\n');
 
     expect(isGhOverloadShim(ours)).toBe(true);
-    expect(isGhOverloadShim(brand)).toBe(false);
     expect(isGhOverloadShim(plain)).toBe(false);
     fs.rmSync(dir, { recursive: true, force: true });
   });

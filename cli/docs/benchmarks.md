@@ -13,7 +13,6 @@ Re-run locally from `cli/`:
 ```bash
 npx vitest bench --run src/lib/index.bench.ts
 npx vitest bench --run src/lib/events.bench.ts
-npx vitest bench --run src/lib/brand.bench.ts
 npx vitest bench --run src/lib/hosts/passthrough.bench.ts
 ```
 
@@ -84,7 +83,6 @@ These files exist so the next run has a place to land a table in *this* document
 | --- | --- |
 | `src/lib/index.bench.ts` | Entry hot path / commander / audit (table above) |
 | `src/lib/events.bench.ts` | `emit()` internals (the ~195 µs tax) |
-| `src/lib/brand.bench.ts` | Brand/module import cost |
 | `src/lib/hosts/passthrough.bench.ts` | `--device` passthrough path |
 
 When you add a row, include machine, node version, vitest version, and a commit SHA.

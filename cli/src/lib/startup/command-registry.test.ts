@@ -16,7 +16,6 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
   it('covers every top-level name and alias the real command modules register', async () => {
     const program = await buildFullCommandTree();
     const registered = program.commands.flatMap((c) => [c.name(), ...c.aliases()]);
-    expect(registered.length).toBeGreaterThan(50);
     const missing = registered.filter((name) => !KNOWN_TOP_LEVEL_COMMANDS.has(name));
     expect(missing).toEqual([]);
   });
@@ -28,7 +27,7 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
   });
 
   it('includes the aliases and tombstones src/index.ts registers inline', () => {
-    for (const name of ['perms', 'exec', 'check', 'resources', 'hq', 'upgrade', '_internal']) {
+    for (const name of ['exec', 'check', 'resources', 'hq', 'upgrade', '_internal']) {
       expect(isKnownTopLevelCommand(name)).toBe(true);
     }
   });
@@ -63,7 +62,7 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
   });
 
   it('does not recognize removed surface-prune top-level names', () => {
-    for (const name of ['login', 'logout', 'budget', 'bench', 'mine', 'cost', 'output', 'profiles', 'snapshot', 'cp', 'resume', 'roster', 'status', 'tickets', 'alias', 'inbox', 'unshare', 'audit', 'trends', 'apply', 'beta', 'usage']) {
+    for (const name of ['login', 'logout', 'budget', 'bench', 'mine', 'cost', 'output', 'profiles', 'snapshot', 'cp', 'resume', 'roster', 'status', 'tickets', 'alias', 'inbox', 'unshare', 'audit', 'trends', 'apply', 'beta', 'usage', 'commands', 'hooks', 'skills', 'rules', 'memory', 'permissions', 'perms', 'subagents', 'clis']) {
       expect(isKnownTopLevelCommand(name)).toBe(false);
     }
   });
@@ -73,7 +72,7 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
     const { closestTopLevelCommand } = await import('./spellcheck.js');
     expect(RETIRED_TOP_LEVEL_COMMANDS.has('cp')).toBe(true);
     expect(closestTopLevelCommand('cp', KNOWN_TOP_LEVEL_COMMANDS)).toEqual({ closest: 'mcp', minDist: 1 });
-    for (const name of ['login', 'logout', 'budget', 'bench', 'mine', 'cost', 'output', 'profiles', 'snapshot', 'cp', 'webhook', 'resume', 'roster', 'status', 'tickets', 'alias', 'inbox', 'unshare', 'audit', 'trends', 'apply', 'beta', 'usage']) {
+    for (const name of ['login', 'logout', 'budget', 'bench', 'mine', 'cost', 'output', 'profiles', 'snapshot', 'cp', 'webhook', 'resume', 'roster', 'status', 'tickets', 'alias', 'inbox', 'unshare', 'audit', 'trends', 'apply', 'beta', 'usage', 'commands', 'hooks', 'skills', 'rules', 'memory', 'permissions', 'perms', 'subagents', 'clis']) {
       expect(RETIRED_TOP_LEVEL_COMMANDS.has(name)).toBe(true);
     }
   });
@@ -82,7 +81,6 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
     const program = configureRootCommand(new Command(), 'agents', '0.0.0');
     await registerAllCommands(program);
     const names = program.commands.map((command) => command.name());
-    expect(names.length).toBeGreaterThan(45);
     expect(names).toContain('ssh');
     expect(names).toContain('repos');
     expect(names).toContain('ps');

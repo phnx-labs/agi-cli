@@ -109,7 +109,7 @@ export function addWorkerRefusal(agent: AgentId, name?: string): string | null {
     + `Add the account on your personal device with \`${addCmd}\`; `
     + `workers are provisioned from the durable credential automatically `
     + `(${agent}: ${workerProvisioningHint(agent)}). `
-    + `To mark this box as your interactive seat: agents devices role ${device} personal.`;
+    + `To mark this box as your interactive seat: agents devices config ${device} role personal.`;
 }
 
 function assertAddAllowedOnThisDevice(agent: AgentId, name?: string): void {

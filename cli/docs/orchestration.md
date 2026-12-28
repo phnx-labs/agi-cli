@@ -56,13 +56,13 @@ stateDiagram-v2
   Running --> Completed: process exits successfully
   Running --> Failed: terminal failure
   Running --> Stopped: agents teams stop
-  Completed --> Running: agents teams resume
-  Failed --> Running: agents teams resume
-  Stopped --> Running: agents teams resume
+  Completed --> Running: agents teams message
+  Failed --> Running: agents teams message
+  Stopped --> Running: agents teams message
 ```
 
 Supervision advances ready nodes, observes execution truth, and surfaces failures.
-`agents teams resume <team> <teammate>` re-enters the teammate's own session with a
+`agents teams message <team> <teammate>` re-enters the teammate's own session with a
 new message, keeping its team/member identity; it clears the previous failure record
 rather than keeping it as attempt history.
 
@@ -94,5 +94,5 @@ parallel execution engine. Budget and repository-freshness gates run before spaw
 - A failed runnable node cannot prevent an independent ready branch from advancing.
 - Failed or missing dependencies terminalize descendants with explicit blocker evidence.
 - Local and remote members cross the same capability and execution boundaries.
-- Stop and resume are explicit state transitions (`agents teams stop` / `agents teams resume`).
+- Stop and resume are explicit state transitions (`agents teams stop` / `agents teams message`).
 - A subagent cannot bypass team supervision or the execution engine.

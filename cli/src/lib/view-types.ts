@@ -7,6 +7,9 @@ import type { AccountListEntryJson } from './account-catalog.js';
 export type SyncState = 'synced' | 'new' | 'modified' | 'deleted';
 
 export interface ViewJsonVersion {
+  id?: string;
+  createdAt?: string;
+  updatedAt?: string;
   version: string;
   releaseVersion?: string;
   isDefault: boolean;

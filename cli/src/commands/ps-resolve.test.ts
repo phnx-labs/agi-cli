@@ -237,9 +237,9 @@ describe('agents ps resolve — the peer resolver protocol', () => {
   });
 });
 
-describe('agents ps preview — fleet resolve outcomes', () => {
+describe('agents fork — fleet resolve outcomes', () => {
   it('names every candidate of an ambiguous prefix and keeps a miss explicit', () => {
-    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ps-preview-ambiguous-'));
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-fork-ambiguous-'));
     try {
       writeUpdateCache(tempHome);
       const repoDir = path.join(tempHome, 'work', 'agents-cli');
@@ -248,13 +248,13 @@ describe('agents ps preview — fleet resolve outcomes', () => {
       writeClaudeSession(tempHome, 'resolve-errors', first, repoDir, 'first ambiguity candidate', '2026-08-03T09:00:00.000Z');
       writeClaudeSession(tempHome, 'resolve-errors', second, repoDir, 'second ambiguity candidate', '2026-08-03T09:01:00.000Z');
 
-      const ambiguous = runAgents(['ps', 'preview', 'cafe8888', '--json', '--local'], repoDir, tempHome);
+      const ambiguous = runAgents(['fork', 'cafe8888'], repoDir, tempHome, { AGENTS_DEVICES_DIR: path.join(tempHome, 'no-devices') });
       expect(ambiguous.status).toBe(1);
       expect(ambiguous.stdout).toBe('');
       expect(ambiguous.stderr).toContain(first);
       expect(ambiguous.stderr).toContain(second);
 
-      const missing = runAgents(['ps', 'preview', 'bade9999', '--json', '--local'], repoDir, tempHome);
+      const missing = runAgents(['fork', 'bade9999'], repoDir, tempHome, { AGENTS_DEVICES_DIR: path.join(tempHome, 'no-devices') });
       expect(missing.status).toBe(1);
       expect(missing.stdout).toBe('');
       expect(missing.stderr).toContain('bade9999');
@@ -264,7 +264,7 @@ describe('agents ps preview — fleet resolve outcomes', () => {
   }, 90_000);
 
   it('exits 1 when the real parent cannot read the device registry', () => {
-    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ps-preview-registry-'));
+    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-fork-registry-'));
     try {
       writeUpdateCache(tempHome);
       const repoDir = path.join(tempHome, 'work');
@@ -272,7 +272,7 @@ describe('agents ps preview — fleet resolve outcomes', () => {
       fs.mkdirSync(repoDir, { recursive: true });
       fs.mkdirSync(devicesDir, { recursive: true });
       fs.writeFileSync(path.join(devicesDir, 'registry.json'), '{broken');
-      const result = runAgents(['ps', 'preview', 'abcd7777', '--json'], repoDir, tempHome, { AGENTS_DEVICES_DIR: devicesDir });
+      const result = runAgents(['fork', 'abcd7777'], repoDir, tempHome, { AGENTS_DEVICES_DIR: devicesDir });
       expect(result.status).toBe(1);
       expect(result.stdout).toBe('');
       expect(result.stderr).toContain('device registry');

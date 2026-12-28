@@ -217,7 +217,7 @@ describe('runAdd / runLogin (injected runners, real meta + filesystem)', () => {
     expect(reason).toContain('agents accounts add codex icloud');
     expect(reason).toContain('provisioned from the durable credential automatically');
     expect(reason).toContain('OPENAI_API_KEY');
-    expect(reason).toContain(`agents devices role ${DEVICE} personal`);
+    expect(reason).toContain(`agents devices config ${DEVICE} role personal`);
   });
 
   it('a headed add creates a SLOT and NO new installation dir, registers the row, and sets the first default', async () => {

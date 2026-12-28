@@ -33,7 +33,7 @@ function find(nodes: CommandNode[], path: string): CommandNode | undefined {
 describe('command index generation', () => {
   it('builds a non-trivial tree from the real command modules', async () => {
     const nodes = await tree();
-    expect(nodes.length).toBeGreaterThan(30);
+    expect(nodes.map((n) => n.name)).toEqual(expect.arrayContaining(['run', 'sync', 'inspect', 'teams']));
     expect(countCommands(nodes)).toBeGreaterThan(nodes.length);
   });
 
@@ -50,16 +50,16 @@ describe('command index generation', () => {
     expect(create!.description.length).toBeGreaterThan(0);
   });
 
-  it('records commander aliases without duplicating the group (devices/fleet)', async () => {
+  it('records commander aliases without duplicating the command (plugins add/install)', async () => {
     const nodes = await tree();
-    expect(nodes.filter((n) => n.name === 'fleet')).toHaveLength(0);
-    expect(find(nodes, 'devices')?.aliases).toContain('fleet');
+    expect(nodes.filter((n) => n.name === 'plugins install')).toHaveLength(0);
+    expect(find(nodes, 'plugins add')?.aliases).toContain('install');
   });
 
   it('excludes the inline aliases/tombstones registered in src/index.ts', async () => {
     const nodes = await tree();
     const names = new Set(nodes.map((n) => n.name));
-    for (const inline of ['perms', 'exec', 'check', 'resources', 'hq', '_internal']) {
+    for (const inline of ['exec', 'check', 'resources', 'hq', '_internal', 'perms', 'commands', 'hooks', 'skills', 'rules', 'memory', 'permissions', 'subagents', 'clis']) {
       expect(names.has(inline)).toBe(false);
     }
   });
@@ -100,8 +100,8 @@ describe('command index generation', () => {
     expect(query).toBeDefined();
     expect(query!.options.some((option) => option.long?.startsWith('--'))).toBe(true);
     expect(query!.options.some((option) => option.defaultValue !== undefined)).toBe(true);
-    const empty = find(nodes, 'prune trash empty');
-    expect(empty?.examples).toContain('agents prune trash empty');
+    const empty = find(nodes, 'accounts default');
+    expect(empty?.examples).toContain('agents accounts default claude');
     expect(empty?.notes?.length).toBeGreaterThan(0);
   });
 

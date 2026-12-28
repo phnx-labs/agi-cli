@@ -52,11 +52,11 @@
 npm install -g @phnx-labs/agents-cli   # or: curl -fsSL agi-cli.sh | sh
 agents setup                           # first-time setup, or re-open the capability hub
 agents setup status                    # readiness for browser, computer, fleet, and more
-agents setup tools                     # install/upgrade the standalone sessions, browser, secrets, computer, term CLIs to their pins
+agents setup tools                     # install the standalone CLIs (sessions, browser, secrets, computer, term) and the ones you declare in ~/.agents/clis/
 agents run claude "explain this repo"  # run any agent on your existing subscription
 ```
 
-Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` unlocks the hosted surfaces — [team spaces](#sign-in) and owner notifications. `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, fleet, and device preferences; each choice delegates to the same wizard available under `agents setup <capability>`. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
+Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` turns on [owner notifications](#sign-in). `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, accounts, fleet, and device preferences; each choice runs the command that owns it (`agents setup browser`, `agents setup tools --tool term`, `agents accounts add claude`, `agents devices sync`, and so on), and setup also registers the `agents://` URL scheme that artifact links resume sessions through. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
 
 The command surface teaches setup through `agents setup` and group-level `--help`.
 The durable system model starts at [`cli/docs/README.md`](cli/docs/README.md).
@@ -77,7 +77,7 @@ stays put).
 
 **Learn (concepts):** [Loop + graph engineering](https://agi-cli.sh/learn/loop-and-graph-engineering) · [Teams as graph engineering](https://agi-cli.sh/learn/teams-graph-engineering) · [Sessions · index + cross-device](https://agi-cli.sh/learn/sessions-index) · [Distributed fleet execution](https://agi-cli.sh/learn/distributed-fleet). Also: [harness engineering](https://agi-cli.sh/learn/harness-engineering) · [visual longform](https://share.agents-cli.sh/muqsitnawaz/agents-loop-and-graph-engineering).
 
-Already installed? `agents upgrade` updates agi-cli itself to the latest version (`agents upgrade 1.2.3` for a specific version or dist-tag, `-y` to skip the confirm prompt). The command is `upgrade` on every platform -- do not reach for `agents update`, which updates an installed **agent harness**, not agi-cli.
+Already installed? `agents upgrade` updates agi-cli itself to the latest version (`agents upgrade 1.2.3` for a specific version or dist-tag, `-y` to skip the confirm prompt). The command is `upgrade` on every platform -- do not reach for `agents add --update`, which updates an installed **agent harness**, not agi-cli.
 
 Source: [github.com/phnx-labs/agi-cli](https://github.com/phnx-labs/agi-cli)
 
@@ -88,14 +88,13 @@ Also available as `ag` -- all commands work with both `agents` and `ag`.
 - [Run any agent](#run-any-agent)
 - [Sessions across agents](#sessions-across-agents)
 - [Control the fleet](#control-the-fleet)
-- [Sync the fleet](#sync-the-fleet)
+- [Keep the fleet current](#keep-the-fleet-current)
 - [Pin versions per project](#pin-versions-per-project)
 - [Run open models through Claude Code](#run-open-models-through-claude-code-experimental)
 - [Run on your own machines](#run-on-your-own-machines)
 - [Teams](#teams)
 - [Cloud](#cloud)
 - [Plugins](#plugins)
-- [Make it yours](#make-it-yours)
 - [Browser](#browser)
 - [Sign in](#sign-in)
 - [Accounts](#accounts)
@@ -128,8 +127,8 @@ agents insights perf commands --days 7   # slowest CLI entrypoints
 agents insights --since 30d        # friction, harness comparison, ranked actions
 
 # Fold the lesson back into the harness -- every agent picks it up next run
-agents rules add ~/lessons/payments-review.md --agents claude
-agents skills add ~/skills/payments-review --agents claude
+# Copy the file into ~/.agents/rules/ or ~/.agents/skills/, then install it
+agents sync claude --yes
 
 # Put it on a schedule so it runs itself (crontab -e)
 # 0 2 * * * agents run claude "Audit payments/* for regressions" --mode auto
@@ -155,10 +154,10 @@ agents mcp list
 Skills, slash commands, rules, hooks, and permissions work the same way -- install once in `~/.agents/`, synced to every agent's native format automatically.
 
 ```bash
-agents skills add gh:yourteam/python-expert     # Knowledge pack -> all agents
-agents commands add gh:yourteam/commands         # Slash commands -> all agents
-agents rules add gh:team/rules                   # AGENTS.md -> per-agent instruction files
-agents permissions add ./perms                   # Permissions -> auto-converted per agent
+agents repos add gh:yourteam/python-expert       # Shared repo -> skills, commands, rules, permissions
+# One file: put it in ~/.agents/<kind>/, then:
+agents sync --yes
+agents inspect claude --skills                   # What landed, and which layer it came from
 ```
 
 Write one `AGENTS.md`. It becomes `CLAUDE.md` for Claude Code, `AGENTS.md` for Antigravity, and `.cursorrules` for Cursor.
@@ -329,9 +328,9 @@ agents ps --json --local            # this machine only, machine-readable
 agents ps --json -D box-a           # one peer, over SSH
 agents ps --status waiting          # only agents waiting on you (exit 1 if any)
 agents ps --bookmarks               # only bookmarked sessions
-agents ps stop|focus|detach|migrate <id>   # act on one running agent
+agents ps stop|focus|detach <id>    # act on one running agent
 agents ps topic <id> "Rush Cloud"   # file a session under a topic you choose
-agents ps migrations                # where migrated sessions went
+sessions preview <id>               # one session's card, no picker (standalone sessions CLI)
 agents ps --status working          # actively producing work (fleet-wide)
 agents ps --status idle             # stopped between turns
 agents ps --status orphaned         # agent outlived its terminal client
@@ -516,36 +515,19 @@ clients render. Reference: [cli/docs/lead.md](cli/docs/lead.md).
 
 ---
 
-## Sync the fleet
+## Keep the fleet current
 
-<p align="center">
-  <img src="assets/fleet-sync.svg" alt="agents fleet apply: reconcile every device to one profile from agents.yaml — install missing agents and sync config. Native logins stay on the machine that minted them." width="100%" />
-</p>
-
-
-One machine is set up the way you like it. Make every other machine match -- same agents installed, same config -- in one command. Native OAuth logins stay on the box that minted them; portable provider accounts move only via `agents accounts sync`.
-
-```yaml
-# agents.yaml -- add a fleet: block
-fleet:
-  devices: all              # every online registered device (minus this one)
-  defaults:
-    agents: [claude@latest, codex@latest, antigravity@latest]
-    sync: [user]            # config scopes to reconcile
-    login: sync             # surface needs-login; never copies native OAuth
-```
+One machine is set up the way you like it. Bring the others along with the commands you already use, fanned out with `--device all` or `--all`:
 
 ```bash
-agents fleet apply --plan                 # device x dimension matrix; changes nothing
-agents fleet apply                        # reconcile the fleet (confirms first; -y to skip)
-agents fleet apply --device yosemite-s0   # scope to one device
-agents fleet apply --only agents,config   # limit dimensions (agents, config, login)
-agents fleet apply --no-login             # skip login propagation
+agents upgrade --all                      # roll the latest agents-cli out to every online device, then verify each box
+agents sync --device all                  # make every device's agent homes match its resources
+agents add claude@latest --device all     # install a harness everywhere
+agents ssh --all uname -a                 # any command on every online device, one result row each
+agents view --device all                  # what each box can run: harnesses, versions, ready accounts
 ```
 
-`agents fleet apply` probes every target over the existing SSH transport, then reconciles it to the profile: installs missing agents, upgrades `agi-cli`, syncs the named config scopes, and **propagates logins** so a host signed in once seeds the fleet -- turning "6 hosts x 8 harnesses = 48 OAuth flows" into one. Portable credential files (claude, codex, grok, kimi, opencode, droid, antigravity) stream to each target over encrypted SSH stdin, never shell-interpolated, and land at `0600`. **Honest boundary:** macOS keychain-bound tokens (claude, antigravity on a Mac target) can't be extracted -- those surface as a one-time manual login, never faked. `--plan` / `--dry-run` shows the full matrix without touching anything.
-
-See [docs/fleet.md](cli/docs/fleet.md) for the manifest schema and reconcile semantics.
+Native OAuth logins stay on the box that minted them; portable provider accounts move only via `agents accounts sync`, and workers get their durable credential from the account bundle.
 
 ---
 
@@ -619,7 +601,7 @@ auth:
   keychainItem: agents-cli.ollama.token
 ```
 
-Profile YAML has no secrets -- safe to `agents repo push` to a shared repo. `agents harness list` lists the full catalog.
+Profile YAML has no secrets -- safe to `agents repos push` to a shared repo. `agents harness list` lists the full catalog.
 
 ---
 
@@ -634,7 +616,7 @@ Dispatch any read-only or config command -- and `agents run` itself -- to anothe
 
 ```bash
 # Enroll a machine by hand (Tailscale nodes register with `agents devices sync`, below)
-agents devices add gpu-box me@gpu-box.example.com
+agents devices register gpu-box me@gpu-box.example.com
 agents devices show gpu-box             # the resolved profile: address, user, auth
 
 # Run there instead of locally
@@ -645,6 +627,7 @@ agents run claude --device auto "…"                      # affinity-pick host 
 agents run claude --device auto "…"                        # same — auto is a host value, not a harness name
 agents view kimi --device all                            # fan out across every registered device (grouped-by-OS roster)
 agents insights output --device all                      # per-device burn vs shipped output across the fleet
+agents view --device all                                 # every box: harnesses, versions, which accounts are ready
 agents view --device all --json                          # machine-readable fleet inventory
 agents events logs                      # list dispatched runs + terminal status, pick one
 agents ps stop <id>                     # terminate a hung/detached run
@@ -653,6 +636,7 @@ agents events logs <id> --full          # the full raw transcript / stdout (toke
 agents events logs <id> -f              # re-attach to a running one and follow
 agents view claude --device gpu-box       # inspect the remote install
 agents sync --device gpu-box              # make the remote machine current
+agents sync --status --device gpu-box     # what is drifted, missing, or behind there
 agents doctor claude                    # diagnose every installed claude version
 agents doctor claude@latest             # diagnose only the newest installed version
 agents doctor claude@oldest             # diagnose only the oldest installed version
@@ -662,29 +646,27 @@ agents doctor claude@latest --device mac-mini  # diagnose newest claude on mac-m
 agents doctor --devices                 # readiness matrix for every registered device
 agents doctor --devices --json          # machine-readable fleet readiness
 agents doctor --device mac-mini         # same matrix, scoped to one device
-agents fleet status                     # online/offline rollup + NEEDS ATTENTION + OS-grouped rows (cache-first)
-agents fleet status --verbose           # full per-device auth/CLI/sync/version grid
-agents fleet status --live              # force a live resource probe (alias of --refresh)
-agents fleet status --json --strict     # scriptable fleet health gate
-agents fleet worktrees                  # held agent worktrees by bucket: stranded (unmerged) · dirty · undeterminable
-agents fleet worktrees --fleet          # aggregate the held set across every online device
-agents fleet worktrees --push           # publish stranded on-no-remote branches (recovers work; never deletes)
-agents devices harnesses                # per device: agent@version · account · signed · quota · ready
-agents devices accounts                 # same, one row per account (which harnesses share it)
-agents devices harnesses --agents claude,codex --json   # scoped, machine-readable
+agents doctor --devices --refresh       # plus a real request for every account on every device
+agents devices list --health            # online/offline rollup + NEEDS ATTENTION + OS-grouped rows (cache-first)
+agents devices list --health --verbose  # full per-device auth/CLI/sync/version grid
+agents devices list --health --live     # force a live resource probe (alias of --refresh)
+agents devices list --health --json --strict   # scriptable fleet health gate
+agents accounts list --fleet            # one row per account, one column per device
 agents doctor --check --devices         # CI drift gate across every registered device
 
 # Your Tailscale fleet, auto-discovered
-agents devices sync                     # ingest `tailscale status`
+agents devices sync                     # ingest `tailscale status`, write ~/.ssh/config.d/agents
 agents devices ignore ipad              # sync the dismissal via agents.yaml fleet.discovery
-agents repo push user                    # carry device decisions to the other machines
-agents repo pull user                    # pull and reconcile them into this machine's registry
+agents repos push user                    # carry device decisions to the other machines
+agents repos pull user                    # pull and reconcile them into this machine's registry
 agents devices list                     # spec (cores/RAM/disk) + load/mem/disk + headroom + role + description
 agents devices list --live              # force a live probe of every device (alias of --refresh)
 agents devices list --full              # add per-device free/total RAM detail
 agents devices list --no-stats          # instant: names/addresses only, skip the probe
-agents devices describe mac-mini "signing + notarize box"   # one-line purpose, synced + shown in the list
-agents devices ignored                  # dismissed nodes — when, and which machine dismissed them
+agents devices config mac-mini description "signing + notarize box"   # one-line purpose, synced + shown in the list
+agents devices config mac-mini role worker   # --device auto places agents only on marked workers
+agents devices list --ignored           # dismissed nodes — when, and which machine dismissed them
+agents devices register ipad            # undo a dismissal
 agents devices config zion interactive.host zion   # the device agents show YOU artifacts on (★ in the list)
 agents devices config mac-mini agents.max-concurrent 4   # per-device settings; bare `devices config <name>` opens a menu (TTY)
 agents devices config --fleet agents.max-concurrent 2    # fleet-wide default every device inherits
@@ -709,13 +691,13 @@ this machine locally plus any device missing from the cache; pass `--refresh` (o
 shorter `--live`) to force a full live probe of every box. Cache-served output notes its
 age (`updated 2m ago — pass --refresh (--live) for a live probe`).
 
-`agents fleet status` answers "is my fleet OK?" at a glance: a one-line rollup
+`agents devices list --health` answers "is my fleet OK?" at a glance: a one-line rollup
 (`● N online · ○ M offline`), a short **NEEDS ATTENTION** list where every item names
 the command that fixes it (offline → `check the box`, config drift or a stark CLI gap →
-`agents fleet apply --device <box>`, version skew → `agents upgrade --fleet`), then quiet per-device
+`agents sync --device <box>`, version skew → `agents upgrade --all`), then quiet per-device
 rows grouped by OS (macOS / Linux / Windows) showing just `name · capacity · load/mem ·
 version`, with this machine flagged `▸ … ← this machine`. A healthy fleet reads in a few
-lines; orphaned versions are demoted to a one-line `agents prune` nudge in the footer.
+lines; orphaned versions are demoted to a one-line `agents remove` nudge in the footer.
 
 Pass `--verbose` for the full per-device grid — the **Auth column** (which agent accounts
 are actually logged in, per device, read from the auth-health cache — no network), plus
@@ -723,19 +705,15 @@ the CLI-readiness and sync-drift columns. The Auth column has four buckets so it
 cries wolf: `●live` (verified), `·present` (signed in but the agent has no live-probe
 endpoint — e.g. codex/grok — benign), `◐degraded` (soft/self-healing: expired-but-refreshing,
 rate-limited), and `○revoked` (server rejected — re-login now). Only `○` means a real
-re-login is needed. Run `agents fleet ping` to force a live re-verification across the fleet.
+re-login is needed. Run `agents doctor --devices --refresh` to force a live re-verification across the fleet.
 
-`agents devices harnesses` answers "what can each box actually run right now?" — one row
-per installed `agent@version` across the fleet with its **account**, **signed-in**,
-**quota** (highest usage-window utilization; `*` = from the cached snapshot), and a single
-**ready** verdict (signed in AND not rate-limited). It SSH-probes each online device
-(bounded, so one unreachable box can't stall the glance) and reuses the daemon-warmed usage
-cache, so it never blocks on a per-account network fetch — pass `--refresh` (`--live`) for a
-live quota read. `agents devices accounts` is the same data through the **identity lens**:
-one row per account, collapsing the installs that share it (e.g. five claude versions on one
-email) and naming which harnesses use it — the fast way to see which accounts are logged in
-and healthy across every machine. Scope either with `--agents <csv>` / `--device <csv>`, and
-add `--json` for the machine-readable per-host rows.
+`agents view --device all` answers "what can each box actually run right now?" — per
+device, one row per installed harness with its version count and whether a run can start
+(signed in AND not rate-limited), naming the ready accounts or the reason none is. It reads
+each box's own `agents view --json` over SSH (bounded, so one unreachable box can't stall
+the glance) and the daemon-warmed usage cache; `--json` gives the full per-device payload.
+`agents accounts list --fleet` is the same question through the **identity lens**: one row
+per account, one column per device.
 
 **Devices** (`agents devices`) are your machines: Tailscale nodes ingested by `agents devices sync` plus any added by hand, in one registry that every `--device` flag resolves against. On `--device` runs every `agents run` option is either forwarded (`--effort --env --timeout …`), rejected loud (`--secrets` never crosses SSH implicitly), or consumed locally — nothing silently drops. See [docs/concepts.md](cli/docs/concepts.md#devices-placement-and-projects).
 
@@ -776,7 +754,7 @@ placement stays pending with retryable evidence and is reconsidered on the next 
 `teams start` reports
 teammates that failed during the wave (`Failed this wave` / JSON `failed[]`) and exits
 non-zero when a wave produced only failures. A failed teammate keeps its record as
-evidence, so re-adding the same name needs `teams remove <team> <name>` first.
+evidence, so re-adding the same name needs `teams disband <team> <name>` first.
 
 ---
 
@@ -885,41 +863,13 @@ The manifest is `.claude-plugin/marketplace.json` (validate with `claude plugin 
 
 ---
 
-## Make it yours
-
-White-label the CLI. `agents setup mine` mints a **personally-named binary** — `jack` instead of `agents` — that _is_ agi-cli: same tool, your name, running the exact feature set you choose. Anyone can mint their own; Jack and Pranjal each get an independent brand.
-
-```bash
-agents setup mine                      # wizard: pick a name, check off what to disable
-agents setup mine init jack --disable teams cloud   # or non-interactively
-
-jack run claude "hello"                # every agents verb, under your name
-jack --help                            # help, version, and errors all read "jack"
-```
-
-Manage brands with `agents setup mine list | toggle | remove`:
-
-```bash
-agents setup mine toggle jack --disable-plugin rush --disable-skill deploy
-agents setup mine toggle jack --enable teams
-agents setup mine remove jack --purge
-```
-
-Under the hood, `init` creates a pass-through shim that selects a brand configuration;
-it does not fork the execution engine. Curated resources still resolve through the
-ordinary [resource architecture](cli/docs/resources.md).
-
-> Branded builds are free for personal and commercial use alike. New versions ship under FSL-1.1-Apache-2.0: every user and company may use, modify, and redistribute; only offering agents-cli itself as a competing commercial product or service is barred, and each version automatically becomes Apache-2.0 two years after release.
-
----
-
 ## Browser
 
 <p align="center">
   <img src="assets/browser.svg" alt="browser drives your real, already-installed Chrome over CDP — the CLI issues start / refs / click / type / screenshot; the browser exposes numbered element refs and returns a token-efficient screenshot. Same fingerprint, same IP, so sites can't detect automation — it works where Playwright gets blocked." width="100%" />
 </p>
 
-Give agents access to a real browser — no relay extension, no cloud service, no Playwright getting blocked. Browser driving is the standalone **`browser` CLI** (`@phnx-labs/browser-cli`; `agents setup browser` or `agents clis install browser` installs it).
+Give agents access to a real browser — no relay extension, no cloud service, no Playwright getting blocked. Browser driving is the standalone **`browser` CLI** (`@phnx-labs/browser-cli`; `agents setup browser` or `agents setup tools --tool browser` installs it).
 
 Each device declares its own browsers in its own `devices/<machine>/agents.yaml`.
 The fleet registry is the union of those files: a name declared by one device is
@@ -1035,22 +985,15 @@ browser profiles create cloud \
 
 ## Sign in
 
-Signing in is **optional**. Every local feature — `agents run`, sessions, teams, fleet dispatch, secrets, browser, computer — works with no account. Signing in unlocks the hosted surfaces: **team spaces** (`agents auth space`) and **owner notifications** (`agents send --to owner`). `agents auth` signs this machine in to **Phoenix ID**, the Phoenix Labs account layer behind these hosted surfaces. Sign-in is Google-only and runs a device-code flow: the CLI shows a code, your browser confirms it, and the CLI picks the session up.
+Signing in is **optional**. Every local feature — `agents run`, sessions, teams, fleet dispatch, secrets, browser, computer — works with no account. Signing in turns on **owner notifications** (`agents send --to owner`, important and blocked feed posts). `agents auth` signs this machine in to **Phoenix ID**, the Phoenix Labs account those notifications go through. Sign-in is Google-only and runs a device-code flow: the CLI shows a code, your browser confirms it, and the CLI picks the session up.
 
 ```bash
 agents auth login                        # shows a code, opens a Phoenix-branded page
 agents auth whoami                       # who this machine is signed in as (--json)
 agents auth logout                       # clears THIS machine; no other device is touched
-
-agents auth space create "Design Team"   # spaces are the team primitive
-agents auth space list                   # spaces you belong to
-agents auth space invite ada@example.com --role member
-agents auth space members                # who is in it
-agents auth space role ada@example.com admin
-agents auth space remove ada@example.com # or remove yourself to leave
 ```
 
-The session lives in this machine's agents state dir, so `logout` here signs out nothing else. `whoami` and every `space` subcommand take `--json`. `PHOENIX_ID_BASE` points the CLI at a different account service (a local one, for instance); it defaults to the deployed Phoenix ID service.
+The session lives in this machine's agents state dir, so `logout` here signs out nothing else. `whoami` takes `--json`. `PHOENIX_ID_BASE` points the CLI at a different account service (a local one, for instance); it defaults to the deployed Phoenix ID service.
 
 Distinct from **Accounts** below: this is *your human identity*; those are the *harness credentials* an agent runs under.
 
@@ -1091,8 +1034,8 @@ known on another device is not necessarily logged in here.
 
 Agents checks for updates to safely managed harness installations automatically.
 Disable this globally or per harness with `agents config set updates.auto false`
-or `agents config set updates.codex.auto false`. Use `agents update codex --check`
-to inspect eligibility without installing, or `agents update codex` to update
+or `agents config set updates.codex.auto false`. Use `agents add --update codex --check`
+to inspect eligibility without installing, or `agents add --update codex` to update
 that harness's installations. Running sessions and deliberately pinned
 installations are protected. See [installation and update policy](cli/docs/version-management.md).
 
@@ -1165,7 +1108,7 @@ Secrets are the standalone **`secrets` CLI** (`@phnx-labs/secrets-cli`). agi-cli
 
 ```bash
 # Install (pick one — no extra env vars)
-agents clis install secrets
+agents setup tools --tool secrets
 # or
 npm i -g @phnx-labs/secrets-cli@0.1.8
 # or, after agents is installed:
@@ -1317,7 +1260,7 @@ agents setup
 # Installs CLIs, registers MCP servers, syncs skills/commands/rules/hooks,
 # sets up shims, configures defaults. Done.
 
-agents repo push     # Snapshot your config to git
+agents repos push     # Snapshot your config to git
 ```
 
 ### How config is layered
@@ -1327,7 +1270,7 @@ Two repos with the same shape, different roles:
 | Repo | Role | Owner |
 |---|---|---|
 | `~/.agents/.system/` | **System repo** — core/built-in skills, commands, hooks, rules, MCP configs, permissions, and profiles that ship with `agi-cli`. The defaults every install gets. | Maintained upstream at [phnx-labs/.agents](https://github.com/phnx-labs/.agents) (formerly `.agents-system`) |
-| `~/.agents/` | **User repo** — your personal additions and overrides. This is what `agents repo push`/`pull` syncs. | You |
+| `~/.agents/` | **User repo** — your personal additions and overrides. This is what `agents repos push`/`pull` syncs. | You |
 
 **Version pinning:** `agents.yaml` at project root pins which agent version to use (like `.nvmrc` for Node).
 
@@ -1335,7 +1278,7 @@ Two repos with the same shape, different roles:
 
 See [docs/concepts.md](cli/docs/concepts.md) for the full mental model: DotAgents repos, resource kinds, and how resolution works end-to-end.
 
-Other useful commands: `agents doctor` checks CLI availability and resource sync drift, `agents view` shows per-account quota/rate-limit data for installed agents, `agents config budget` shows cross-vendor spend caps and current spend-to-cap (and enforces pre-flight estimates + a hard-cap kill-switch on every run — see [docs/observability.md](cli/docs/observability.md#budget-guardrails-agents-budget)), `agents import` adopts an existing unmanaged install, `agents prune trash` lists, restores (`agents prune trash restore <agent>@<version>`) and empties (`agents prune trash empty --older-than 30d`) soft-deleted version directories, and `agents subagents` installs reusable subagent definitions for parent-agent workflows.
+Other useful commands: `agents doctor` checks CLI availability and resource drift; `agents doctor --fix --dry-run` previews orphan and duplicate-version cleanup, and `--yes` confirms it. `agents config list` shows spend caps and current spend; `agents config set budget.per_day 50` sets a cap. `agents add --import <agent>` adopts an unmanaged install. `agents remove --restore` lists trash (`--json` is supported); append `<agent>@<version>` to restore the newest copy. Trashed data is retained until manually deleted.
 
 ---
 
@@ -1382,18 +1325,18 @@ Keep work or personal skills in a separate repo — public ones in `~/.agents/`,
 
 ```bash
 # Add a private repo for work-only skills
-agents repo add gh:yourname/.agents-work
+agents repos add gh:yourname/.agents-work
 
 # Add with a custom alias
-agents repo add git@github.com:acme/team-skills.git --as acme
+agents repos add git@github.com:acme/team-skills.git --as acme
 
-agents repo list          # Primary + every registered extra
-agents repo pull          # Pull updates for all enabled extras
-agents repo disable acme  # Stop merging without deleting
-agents repo remove acme   # Unregister and delete the clone
+agents repos list          # Primary + every registered extra
+agents repos pull          # Pull updates for all enabled extras
+agents repos disable acme  # Stop merging without deleting
+agents repos remove acme   # Unregister and delete the clone
 ```
 
-Extras clone into `~/.agents-<alias>/` and ship the same layout as the primary (`skills/`, `commands/`, `hooks/`, `rules/`). Their contents merge into agent version homes after the primary's — so `~/.agents/` always wins on name collisions. `agents skills list` shows which repo each skill came from.
+Extras clone into `~/.agents-<alias>/` and ship the same layout as the primary (`skills/`, `commands/`, `hooks/`, `rules/`). Their contents merge into agent version homes after the primary's — so `~/.agents/` always wins on name collisions. `agents inspect <agent> --skills` shows which repo each skill came from.
 
 ---
 
@@ -1469,7 +1412,7 @@ round trip through `api.phoenix.so`). See [Secrets](#secrets) for full usage.
 
 Which DotAgents resources each agent CLI can load. Source of truth: [src/lib/agent-spec/agents.ts](cli/src/lib/agent-spec/agents.ts) (`capabilities`); gates use `supports(agent, cap, version)` from [src/lib/capabilities.ts](cli/src/lib/capabilities.ts). Full matrix also in [docs/concepts.md](cli/docs/concepts.md).
 
-> **Gemini CLI is hard-deprecated.** Google retired it for free, Pro, and Ultra tiers on **June 18, 2026** (announced at Google I/O 2026); the `gemini` command no longer serves requests on those tiers. agi-cli keeps the legacy `gemini` id only so old sessions/config can still be read. `agents add gemini`, `agents import gemini`, and `agents sync gemini` fail and point to **Antigravity CLI** (`antigravity`), Google's official successor — see [the transition notice](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
+> **Gemini CLI is hard-deprecated.** Google retired it for free, Pro, and Ultra tiers on **June 18, 2026** (announced at Google I/O 2026); the `gemini` command no longer serves requests on those tiers. agi-cli keeps the legacy `gemini` id only so old sessions/config can still be read. `agents add gemini`, `agents add --import gemini`, and `agents sync gemini` fail and point to **Antigravity CLI** (`antigravity`), Google's official successor — see [the transition notice](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
 
 | Agent | Versions | Hooks | MCP | Permissions | Skills | Commands | Plugins | Subagents | Rules |
 |-------|----------|-------|-----|-------------|--------|----------|---------|-----------|-------|
@@ -1487,7 +1430,7 @@ Which DotAgents resources each agent CLI can load. Source of truth: [src/lib/age
 
 **Legend:** `yes` / `no` = synced or skipped at install time. `skills ($name)` = no file-based slash-command dir; behavior ships as a generated skill invoked with `$command`. `IDE + skills ($name)` = an IDE command file plus a generated skill for the CLI. `gateway` = OpenClaw resolves slash commands at runtime, not from synced files. Version suffixes are enforced at sync time — out-of-range versions are skipped with a clear message.
 
-**Host CLIs** (`agents clis`) are separate: YAML manifests under `~/.agents/clis/` install binaries onto your PATH (`gh`, `higgsfield`, etc.). They are not copied into per-agent version homes.
+**Host CLIs** are separate: YAML manifests under `~/.agents/clis/`. `agents inspect user --clis` shows whether each one is installed, and `agents setup tools` installs the ones that are missing. They are not copied into per-agent version homes.
 
 ### agi-cli features (not agent-native resources)
 
@@ -1524,7 +1467,7 @@ Claude Code, Codex CLI, Antigravity, Grok Build, and others each have their own 
 
 ### Is it free?
 
-Yes — every feature, with no account and no signup. `agents run`, sessions, teams, fleet dispatch, secrets, browser, and computer automation all work the moment you install. The optional `agents auth login` unlocks the hosted surfaces — team spaces (`agents auth space`) and owner notifications (`agents send --to owner`); there are no paid tiers. This developer tool is entirely free because we believe developers should have the best tools — fast and robust — so they can create the best products for their users.
+Yes — every feature, with no account and no signup. `agents run`, sessions, teams, fleet dispatch, secrets, browser, and computer automation all work the moment you install. The optional `agents auth login` turns on owner notifications (`agents send --to owner`); there are no paid tiers. This developer tool is entirely free because we believe developers should have the best tools — fast and robust — so they can create the best products for their users.
 
 ### Is this like `nvm` / `mise` / `asdf` for AI agents?
 

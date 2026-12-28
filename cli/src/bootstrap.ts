@@ -67,9 +67,7 @@ import { stampProvenance } from './lib/event-provenance.js';
 import { die } from './lib/format.js';
 import { commandTokenIndex, hasHostRoutingFlag, setArgvCommandTree } from './lib/hosts/routing-flag.js';
 
-const BRAND = resolveBrandName();
-
-const program = configureRootCommand(new Command(), BRAND, VERSION);
+const program = configureRootCommand(new Command(), 'agents', VERSION);
 registerCommandGroups(program, FRONT_DOOR_COMMAND_GROUPS);
 program.option('--help-all', 'Show help for all commands');
 setArgvCommandTree(program);
@@ -78,7 +76,7 @@ setArgvCommandTree(program);
 function auditCommandPath(cmd: Command): string[] {
   const parts: string[] = [];
   let c: Command | null | undefined = cmd;
-  while (c && c.name() && c.name() !== BRAND) {
+  while (c?.parent && c.name()) {
     parts.unshift(c.name());
     c = c.parent;
   }
@@ -174,7 +172,6 @@ async function showWhatsNew(fromVersion: string, toVersion: string): Promise<voi
 const UPDATE_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 import { getUpdateCheckPath, getMigratedSentinelPath, getUserAgentsDir, getRuntimeStateDir } from './lib/state.js';
 import { LAUNCH_LOG_ENV, launchesAgent, startQuietLaunch } from './lib/launch-log.js';
-import { resolveBrandName, disabledCommandsForActiveBrand } from './lib/brand.js';
 import {
   readUpdateCache,
   saveUpdateCheck,
@@ -471,18 +468,6 @@ async function maybeBootstrapShimIntegration(
 
 
 
-function registerPermsAliasCommand(p: Command): void {
-  p.command('perms', { hidden: true })
-    .allowUnknownOption()
-    .allowExcessArguments()
-    .action(async () => {
-      console.log(chalk.yellow('Deprecated: Use "agents permissions" instead of "agents perms"\n'));
-      const args = process.argv.slice(2);
-      args[0] = 'permissions';
-      await program.parseAsync(['node', 'agents', ...args]);
-    });
-}
-
 function registerExecAliasCommand(p: Command): void {
   p.command('exec', { hidden: true })
     .allowUnknownOption()
@@ -562,6 +547,16 @@ function registerInternalCommand(p: Command): void {
 }
 
 async function runUpgrade(version: string | undefined, options: UpgradeOptions): Promise<void> {
+      if (options.all) {
+        const { upgradeEveryDevice } = await import('./lib/devices/fleet-rollout.js');
+        try {
+          await upgradeEveryDevice(version);
+        } catch (err) {
+          console.error(chalk.red(err instanceof Error ? err.message : String(err)));
+          process.exitCode = 1;
+        }
+        return;
+      }
       const { default: ora } = await import('ora');
       const { confirm } = await import('@inquirer/prompts');
       const { isInteractiveTerminal, isPromptCancelled } = await import('./lib/format.js');
@@ -644,10 +639,6 @@ async function reg(loader: ModuleLoader): Promise<void> {
 
 async function registerEagerForRequest(name: string): Promise<boolean> {
   switch (name) {
-    case 'perms':
-      registerPermsAliasCommand(program);
-      for (const loader of COMMAND_LOADERS['permissions'] ?? []) await reg(loader);
-      return true;
     case 'exec':
       registerExecAliasCommand(program);
       for (const loader of COMMAND_LOADERS['run'] ?? []) await reg(loader);
@@ -726,17 +717,12 @@ const helpOrVersionRequested = passedArgs.some(
 );
 const isDocumentationRequest = helpOrVersionRequested || helpAllRequested;
 
-const brandDisabled = disabledCommandsForActiveBrand();
-const requestedIsDisabled = requestedCommand !== undefined && brandDisabled.has(requestedCommand);
-
 const isLazyRequest = requestedCommand !== undefined && LAZY_COMMAND_NAMES.has(requestedCommand);
 const rootHelpRequested =
   requestedCommand === undefined &&
   (helpAllRequested || passedArgs.includes('--help') || passedArgs.includes('-h') || passedArgs.length === 0);
 let requestedIsUnknown = false;
-if (requestedIsDisabled) {
-  requestedIsUnknown = true;
-} else if (rootHelpRequested) {
+if (rootHelpRequested) {
   await registerAllCommands(program);
 } else if (requestedCommand !== undefined && !isLazyRequest) {
   const known = await registerEagerForRequest(requestedCommand);
@@ -751,7 +737,7 @@ if (!helpAllRequested) {
   setCompactRootHelp(program);
 }
 
-if (isLazyRequest && !requestedIsDisabled) {
+if (isLazyRequest) {
   for (const loader of COMMAND_LOADERS[requestedCommand!]) await reg(loader);
 }
 
@@ -768,13 +754,11 @@ if (
 }
 
 if (requestedIsUnknown && requestedCommand) {
-  const candidates = [...KNOWN_TOP_LEVEL_COMMANDS].filter((name) => !brandDisabled.has(name));
-  const { closest, minDist } = closestTopLevelCommand(requestedCommand, candidates);
+  const { closest, minDist } = closestTopLevelCommand(requestedCommand, KNOWN_TOP_LEVEL_COMMANDS);
 
   if (
     minDist === 1 &&
     closest &&
-    !requestedIsDisabled &&
     !RETIRED_TOP_LEVEL_COMMANDS.has(requestedCommand)
   ) {
     passedArgs[requestedCommandIndex!] = closest;
@@ -801,13 +785,6 @@ if (requestedIsUnknown && requestedCommand) {
   }
 }
 
-if (brandDisabled.size > 0) {
-  const kept = program.commands.filter((c) => !brandDisabled.has(c.name()));
-  if (kept.length !== program.commands.length) {
-    (program as unknown as { commands: typeof program.commands }).commands = kept;
-  }
-}
-
 if (helpAllRequested) {
   program.outputHelp();
   process.exit(0);
@@ -815,7 +792,8 @@ if (helpAllRequested) {
 
 const isReadOnlyUpdatePreview =
   !isDocumentationRequest &&
-  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'update' && passedArgs.includes('--check')) ||
+  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'add' && passedArgs.includes('--update') && passedArgs.includes('--check')) ||
+   (passedArgs.find((arg) => !arg.startsWith('-')) === 'doctor' && passedArgs.includes('--fix')) ||
    passedArgs.find((arg) => !arg.startsWith('-')) === 'menubar' ||
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 
@@ -889,7 +867,12 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
         fs.mkdirSync(path.dirname(sentinel), { recursive: true });
         fs.writeFileSync(sentinel, sentinelValue);
       } catch {  }
-    } else if (
+    } else {
+      const { pendingAccountMigrationMessage } = await import('./lib/accounts/migrate.js');
+      const pending = pendingAccountMigrationMessage();
+      if (pending) process.stderr.write(pending + '\n');
+    }
+    if (!needRun &&
       fs.existsSync(path.join(getUserAgentsDir(), 'humans.yaml')) &&
       (await import('./lib/identity/client.js')).readSession()
     ) {

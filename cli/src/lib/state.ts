@@ -582,12 +582,10 @@ const CENTRAL_META_KEYS = [
   'secrets',
   'budget',
   'feed',
-  'beta',
   'registries',
   'profiles',
   'source',
   'extraRepos',
-  'brands',
   'actors',
   'seededPresets',
   'hooks',
@@ -921,13 +919,8 @@ function migrateSystemMetaToUser(): void {
 export function readMeta(options: { migrate?: boolean } = {}): Meta {
   const migrate = options.migrate !== false;
   if (migrate) ensureAgentsDir();
-  const remember = (meta: Meta): Meta => migrate ? rememberMeta(meta) : meta;
 
-  if (migrate && metaCache) {
-    if (currentMetaStamp() === metaCache.stamp) {
-      return metaCache.meta;
-    }
-  }
+  if (metaCache && currentMetaStamp() === metaCache.stamp) return metaCache.meta;
 
 
   const oldMetaFile = path.join(SYSTEM_AGENTS_DIR, 'meta.yaml');
@@ -954,8 +947,9 @@ export function readMeta(options: { migrate?: boolean } = {}): Meta {
       if (migrate) {
         withMetaLock(() => writeMetaUnlocked(meta));
         try { fs.unlinkSync(oldMetaFile); } catch {  }
+        return rememberMeta(meta);
       }
-      return remember(meta);
+      return meta;
     } catch {
     }
   }
@@ -994,12 +988,12 @@ export function readMeta(options: { migrate?: boolean } = {}): Meta {
     }
 
     overlayMachineLocal(meta);
-    return remember(meta);
+    return rememberMeta(meta);
   }
 
   const meta = createDefaultMeta();
   overlayMachineLocal(meta);
-  return remember(meta);
+  return rememberMeta(meta);
 }
 
 export function writeMeta(meta: Meta): void {
@@ -1144,4 +1138,13 @@ export function setActiveRulesPreset(
   if (!meta.versions[agent]![version]) meta.versions[agent]![version] = {};
   meta.versions[agent]![version].rulesPreset = preset;
   writeMeta(meta);
+}
+
+export function clearActiveRulesPreset(agent: AgentId, version: string): boolean {
+  const meta = readMeta();
+  const slot = meta.versions?.[agent]?.[version];
+  if (!slot?.rulesPreset) return false;
+  delete slot.rulesPreset;
+  writeMeta(meta);
+  return true;
 }

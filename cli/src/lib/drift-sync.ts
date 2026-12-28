@@ -53,7 +53,7 @@ function renderSummary(status: UnifiedSyncStatus, needing: AgentVersionStatus[])
   }
   if (status.totals.orphan > 0) {
     console.log(
-      chalk.gray(`  (${status.totals.orphan} orphan${status.totals.orphan === 1 ? '' : 's'} — run \`agents prune cleanup\`)`),
+      chalk.gray(`  (${status.totals.orphan} orphan${status.totals.orphan === 1 ? '' : 's'} — run \`agents doctor --fix\`)`),
     );
   }
 }
@@ -128,7 +128,7 @@ export async function promptDriftSync(opts: DriftSyncOptions = {}): Promise<Drif
 
   if (opts.yes || !isInteractiveTerminal()) {
     if (!opts.yes) {
-      console.log(chalk.gray('\nRun `agents sync status --yes` to sync, or `agents sync status` in a terminal to choose.'));
+      console.log(chalk.gray('\nRun `agents sync --status --yes` to sync, or `agents sync --status` in a terminal to choose.'));
       return base;
     }
     const systemPulled = await pullSystem(status);

@@ -60,16 +60,14 @@ PENDING ──deps resolved──▶ spawned ──▶ RUNNING ──exit 0─�
 | `agents teams create <team>` | `c`, `new` | Create a new team |
 | `agents teams add <team> <agent> <task>` | `a` | Add a teammate |
 | `agents teams status [team]` | `s`, `st`, `check` | Check team progress |
-| `agents teams active` | — | All teammates running right now, across all teams |
+| `agents teams list --active` | — | All teammates running right now, across all teams |
 | `agents teams start [team]` | — | Launch pending teammates whose deps are satisfied |
-| `agents teams pr-watch [team]` | — | Watch the PRs a team opened: red CI spawns a fix teammate, a new review comment routes a bugfix teammate |
-| `agents teams message <team> <teammate> <message>` | — | Send a follow-up: steers a running teammate via its mailbox, resumes a stopped one |
-| `agents teams resume <team> <teammate> [message]` | — | Resume a stopped teammate (re-enter its own session with the message) |
-| `agents teams stop [team] [teammate]` | — | Stop a running teammate (resume it later with `teams resume`) |
-| `agents teams remove [team] [teammate]` | `rm` | Remove a stopped teammate's logs and metadata |
+| `agents teams message <team> <teammate> [message]` | — | Send a follow-up: steers a running teammate via its mailbox, resumes a stopped one |
+| `agents teams stop [team] [teammate]` | — | Stop a running teammate (resume it later with `teams message`) |
+| `agents teams disband <team> <teammate>` | `d` | Remove a stopped teammate's logs and metadata |
 | `agents teams disband [team]` | `d` | Stop all teammates and delete the team |
 | `agents teams logs [teammate]` | `log` | Show a teammate's concise session summary (`--full` or `-n` for raw stdout) |
-| `agents teams doctor` | `dr` | Check which agent CLIs are installed |
+| `agents doctor --teams` | — | Check which agent CLIs are installed |
 
 ### `teams list` options
 
@@ -217,16 +215,16 @@ pointed the team at so you keep it in sync.
 
 A teammate often ends its turn with more to do — a PR opened and waiting on review,
 a headless run that hit a turn cap, a task you want to redirect after the fact.
-`agents teams resume` re-enters that teammate's **own** session with your message as
+`agents teams message` re-enters that teammate's **own** session with your message as
 the next user turn, so it picks up with full context instead of you finishing the
 work by hand or spawning a fresh, context-less teammate.
 
 ```bash
 # A teammate finished with its PR open, waiting on review. Nudge it home:
-agents teams resume my-team backend "prix-cloud approved — rebase-merge the PR, then cut the release"
+agents teams message my-team backend "prix-cloud approved — rebase-merge the PR, then cut the release"
 ```
 
-`teams message` is the same command with automatic routing by the teammate's current
+Omit the message to continue a stopped teammate’s assignment. Routing depends on the current
 state:
 
 | Teammate state | What happens |
@@ -417,7 +415,7 @@ the pick:
 
 If **no** pool device can run a pending teammate's agent, `teams start` **fails
 loud** — e.g. `No device in the team pool can run claude@2.1.112. Run 'agents
-devices ping' to see which devices have the agent installed + signed in.` —
+view --device all' to see which devices have the agent installed + signed in.` —
 instead of stranding the teammate; it never silently falls back to a local run you
 did not ask for. A probe that simply
 could not reach the pool (no positive evidence) does **not** trigger the failure —

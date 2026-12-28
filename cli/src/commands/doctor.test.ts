@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth, withLiveAuthRows } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -31,7 +31,7 @@ function row(kind: ResourceDiff['kind'], name: string, status: ResourceDiff['sta
 
 describe('wrapLine', () => {
   it('wraps advisory text under its prefix', () => {
-    const lines = wrapLine('  ', 'Reconcile with `agents sync claude@latest --yes` or `agents repo pull user` (not applied on launch).', 62);
+    const lines = wrapLine('  ', 'Reconcile with `agents sync claude@latest --yes` or `agents repos pull user` (not applied on launch).', 62);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.every((line) => stringWidth(line) <= 62)).toBe(true);
     expect(lines[1].startsWith('  ')).toBe(true);
@@ -112,7 +112,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
     expect(issue!.severity).toBe('warning');
     expect(issue!.subject).toBe('~/.agents');
     expect(issue!.impact).toContain('75 commits behind origin/main');
-    expect(issue!.fix).toBe('agents repo pull user');
+    expect(issue!.fix).toBe('agents repos pull user');
   });
 
   it('triages a MISSING commands resource as warning, a DIVERGENT as warning, an EXTRA as info — by name', () => {
@@ -138,7 +138,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
     expect(byCat['divergent'].fix).toBe('agents sync claude@2.1.220 --yes');
     expect(byCat['extra'].severity).toBe('info');
     expect(byCat['extra'].subject).toBe('ghost');
-    expect(byCat['extra'].fix).toBe('agents prune cleanup');
+    expect(byCat['extra'].fix).toBe('agents doctor --fix');
     expect(v.issues.map((i) => i.severity)).toEqual(['warning', 'warning', 'info']);
   });
 
@@ -242,7 +242,7 @@ describe('computeOverviewHealth (bare `agents doctor` triage across versions)', 
     expect(unwired.fix).toBe('agents sync claude@2.1.220 --yes');
     const behind = v.issues.find((i) => i.category === 'source-behind')!;
     expect(behind.subject).toBe('~/.agents');
-    expect(behind.fix).toBe('agents repo pull user');
+    expect(behind.fix).toBe('agents repos pull user');
     expect(v.issues.find((i) => i.category === 'orphan')!.severity).toBe('info');
     expect(verdictIsAutoFixable(v)).toBe(true);
   });
@@ -258,7 +258,7 @@ describe('computeOverviewHealth (bare `agents doctor` triage across versions)', 
   });
 });
 
-describe('doctor remediations point only at `agents sync` (never `doctor --fix`)', () => {
+describe('doctor remediations distinguish sync from orphan cleanup', () => {
   const AUTO_FIXABLE = new Set([
     'hook-runtime-broken', 'unwired-hook', 'settings-missing', 'settings-unparseable',
     'missing', 'divergent', 'stale', 'never-synced', 'duplicate-hook', 'duplicate-hook-drift',
@@ -267,8 +267,8 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
   function assertRemediations(issues: { category: string; fix: string }[]): void {
     expect(issues.length).toBeGreaterThan(0);
     for (const i of issues) {
-      expect(i.fix, `category '${i.category}'`).not.toContain('doctor');
-      expect(i.fix, `category '${i.category}'`).not.toContain('--fix');
+      if (i.category === 'extra' || i.category === 'orphan') expect(i.fix).toBe('agents doctor --fix');
+      else expect(i.fix, `category '${i.category}'`).not.toContain('--fix');
       if (AUTO_FIXABLE.has(i.category)) {
         expect(i.fix, `category '${i.category}'`).toMatch(/^agents sync /);
       }
@@ -296,8 +296,8 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
       }),
     );
     assertRemediations(v.issues);
-    expect(v.issues.find((i) => i.category === 'source-behind')!.fix).toBe('agents repo pull user');
-    expect(v.issues.find((i) => i.category === 'extra')!.fix).toBe('agents prune cleanup');
+    expect(v.issues.find((i) => i.category === 'source-behind')!.fix).toBe('agents repos pull user');
+    expect(v.issues.find((i) => i.category === 'extra' || i.category === 'orphan')!.fix).toBe('agents doctor --fix');
   });
 
   it('computeOverviewHealth: every fixable finding is an `agents sync` invocation', () => {
@@ -342,7 +342,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
     expect(joined).toContain('✗ critical  ask-user-question-guard — on disk but not wired into settings.json');
     expect(joined).toContain('→ agents sync claude@2.1.220 --yes');
     expect(joined).toContain('⚠ warning   ~/.agents — 16 commits behind origin/main');
-    expect(joined).toContain('→ agents repo pull user');
+    expect(joined).toContain('→ agents repos pull user');
     expect(joined).toContain("heal what's auto-fixable:  agents sync claude@2.1.220 --yes");
   });
 
@@ -356,7 +356,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
       }),
     );
     const out = healthBlockLines(v, { healthySummary: 'x' }).map(stripAnsi).join('\n');
-    expect(out).toContain('+4 more orphans — agents prune cleanup');
+    expect(out).toContain('+4 more orphans — agents doctor --fix');
     expect(out).not.toContain("heal what's auto-fixable");
   });
 });
@@ -743,4 +743,102 @@ describe('doctor when the standalone `secrets` CLI is missing (PHNX-3989)', () =
     expect(r.stdout + r.stderr).not.toMatch(/\n\s+at /);
     expect(r.stdout + r.stderr).not.toContain('secrets-client.ts');
   });
+});
+
+describe('renderAuthMatrix — `doctor --devices --refresh` live sign-in (was `devices ping`)', () => {
+  it('counts signed-in accounts per harness per device and names the fix for revoked and older peers', () => {
+    const at = Date.now();
+    const lines = renderAuthMatrix([
+      { host: 'box-a', rows: [
+        { agent: 'claude', version: '2.1.0', health: { verdict: 'live', checkedAt: at } },
+        { agent: 'claude', version: '2.1.1', health: { verdict: 'revoked', checkedAt: at } },
+      ] },
+      { host: 'box-b', rows: [], error: "older agents-cli on box-b; run 'agents upgrade' there (or 'agents upgrade --all')" },
+      { host: 'box-c', rows: [], error: 'unreachable — line one\nline two' },
+    ] as Parameters<typeof renderAuthMatrix>[0]).map(stripAnsi);
+    expect(lines[0]).toBe('Live sign-in');
+    expect(lines.find((l) => l.includes('box-a'))).toMatch(/box-a\s+1\/2\s+1 revoked — re-login/);
+    expect(lines.find((l) => l.includes('box-b'))).toContain("run 'agents upgrade' there");
+    expect(lines.find((l) => l.includes('box-c'))).toContain('unreachable — line one line two');
+  });
+});
+
+describe('liveFleetAuth — classifying a peer without sign-in rows', () => {
+  it('names an old CLI only when the peer answered without authRows, and keeps a real probe failure', async () => {
+    const results = [
+      { name: 'old-box', online: true, agents: {} },
+      { name: 'broken-box', online: true, agents: {} },
+      { name: 'gone-box', online: false, error: 'ssh: connect timed out', agents: {} },
+    ];
+    const payloads = new Map([
+      ['old-box', { inventory: null, secretFindings: [] }],
+      ['broken-box', null],
+    ]);
+    const errors = new Map([['broken-box', "invalid JSON from 'agents doctor --json' (Unexpected token)"]]);
+    const out = await liveFleetAuth(null, results, payloads, errors);
+    expect(out.map((r) => r.error)).toEqual([
+      "older agents-cli on old-box; run 'agents upgrade' there (or 'agents upgrade --all')",
+      "sign-in probe failed — invalid JSON from 'agents doctor --json' (Unexpected token)",
+      'unreachable — ssh: connect timed out',
+    ]);
+  });
+});
+
+describe('withLiveAuthRows — a refreshed overview always carries sign-in rows', () => {
+  it('adds live authRows to an overview served from the cache when --refresh asked for them', async () => {
+    const cached = JSON.stringify({ clis: {}, findings: [] });
+    const out = JSON.parse(await withLiveAuthRows(cached, true));
+    expect(Array.isArray(out.authRows)).toBe(true);
+    expect(out.findings).toEqual([]);
+  });
+
+  it('leaves the cached overview untouched without --refresh', async () => {
+    const cached = JSON.stringify({ clis: {} });
+    expect(await withLiveAuthRows(cached, false)).toBe(cached);
+  });
+});
+
+describe('`agents doctor --devices --refresh` exit status (was `devices ping --strict`)', () => {
+  const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata');
+
+  function fakePeerBin(doctorFixture: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-doctor-peer-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nfor a; do last="$a"; done\nHOME='${dir}' exec sh -c "$last"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'agents'), [
+      '#!/bin/sh',
+      'case "$*" in',
+      "  'doctor --teams --json') echo '{}' ;;",
+      `  'doctor --json --refresh') cat '${path.join(TESTDATA, doctorFixture)}' ;;`,
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    return bin;
+  }
+
+  function runAgainstPeer(fixture: string, ...extra: string[]): { status: number | null; stdout: string } {
+    seedHome([]);
+    const bin = fakePeerBin(fixture);
+    const env = { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_NO_UPDATE_CHECK: '1', PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    const reg = spawnSync('bun', [INDEX, 'devices', 'register', 'peer', 'ops@peer.example.ts.net', '--platform', 'linux'], { encoding: 'utf-8', env, timeout: 30_000 });
+    expect(reg.status).toBe(0);
+    const r = spawnSync('bun', [INDEX, 'doctor', '--devices', '--refresh', '--device', 'peer', ...extra], { encoding: 'utf-8', env, timeout: 60_000 });
+    fs.rmSync(path.dirname(bin), { recursive: true, force: true });
+    return { status: r.status, stdout: r.stdout ?? '' };
+  }
+
+  it.skipIf(process.platform === 'win32')('exits 1 when a peer reports a revoked account, in text and JSON', () => {
+    const text = runAgainstPeer('doctor-peer-revoked.json');
+    expect(stripAnsi(text.stdout)).toMatch(/peer\s+0\/1/);
+    expect(text.status).toBe(1);
+    const json = runAgainstPeer('doctor-peer-revoked.json', '--json');
+    expect(JSON.parse(json.stdout).auth[0].rows[0].health.verdict).toBe('revoked');
+    expect(json.status).toBe(1);
+  }, 120_000);
+
+  it.skipIf(process.platform === 'win32')('exits 0 when every account the peer reports is live', () => {
+    expect(runAgainstPeer('doctor-peer-live.json', '--json').status).toBe(0);
+  }, 120_000);
 });

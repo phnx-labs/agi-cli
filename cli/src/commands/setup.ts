@@ -17,24 +17,19 @@ import { ensureShimCurrent, switchHomeFileSymlinks, isShimsInPath, addShimsToPat
 import { setHelpSections } from '../lib/help.js';
 import { registerSetupBrowserCommand, runBrowserWizard } from './setup-browser.js';
 import { registerSetupComputerCommand, runComputerWizard } from './setup-computer.js';
-import { registerSetupMineCommand } from './setup-mine.js';
 import { registerSetupSecretsCommand } from './setup-secrets.js';
 import { registerSetupToolsCommand } from './setup-tools.js';
-import { registerSetupTermCommand, runTermWizard, isTermCliInstalled } from './setup-term.js';
-import { registerSetupFleetCommand } from './setup-fleet.js';
-import { registerSetupAccountsCommand, runAccountsSetupWizard } from './setup-accounts.js';
-import { registerSetupSessionBackupCommand } from './setup-session-backup.js';
 import { hasMintedSetupToken } from '../lib/auth-mint.js';
-import { registerAliasCommand } from './alias.js';
-import { registerBetaCommands } from './beta.js';
-import { addUrlSchemeSubcommands } from './open.js';
+import { resolveTermBin } from '../lib/term-client.js';
+import { getCliLaunch } from '../lib/cli-entry.js';
 import { runPreferencesStep } from './setup-preferences.js';
 import { browserInstalled } from '../lib/browser-client.js';
 import { probeComputerTrust } from '../lib/computer-client.js';
 import { loadDevices } from '../lib/devices/registry.js';
-import { getConfigValue } from '../lib/device-config.js';
+import { getConfigValue, isHeadedDeviceRole, selfConfiguredDeviceRole } from '../lib/device-config.js';
 import { setupSecretsPrefsPath } from './setup-secrets.js';
 import { SETUP_TOOLS, getCachedToolSetup, refreshToolSetup, type SetupTool } from '../lib/setup-tool-status.js';
+import { spawnSync } from 'child_process';
 
 const HOME = os.homedir();
 
@@ -84,6 +79,7 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
 
   if (alreadyConfigured && !options.force) {
     if (options.suppressFooter) return;
+    await registerUrlSchemeIfMissing();
     await (options.runHub ?? runSetupHub)();
     return;
   }
@@ -224,12 +220,7 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
     }
   }
 
-  try {
-    const { registerAgentsUrlScheme } = await import('../lib/deeplink/register.js');
-    const scheme = registerAgentsUrlScheme({ ifMissing: true });
-    if (scheme.registered) console.log(chalk.gray('Registered the agents:// URL scheme (artifact session deep links).'));
-  } catch {
-  }
+  await registerUrlSchemeIfMissing();
 
   if (options.suppressFooter) return;
 
@@ -239,7 +230,16 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
   console.log(chalk.cyan('  agents view                 ') + chalk.gray(' # see what\'s installed'));
   console.log(chalk.cyan('  agents run <agent> "hello"  ') + chalk.gray(' # run an agent'));
   console.log(chalk.gray('\nWhen you want your own editable repo, scaffold one with:'));
-  console.log(chalk.cyan('  agents repos init'));
+  console.log(chalk.cyan('  agents repos add --init'));
+}
+
+async function registerUrlSchemeIfMissing(): Promise<void> {
+  if (!isInteractiveTerminal() || !isHeadedDeviceRole(selfConfiguredDeviceRole())) return;
+  const { agentsUrlSchemeStatus, registerAgentsUrlScheme } = await import('../lib/deeplink/register.js');
+  if (agentsUrlSchemeStatus().registered) return;
+  const scheme = registerAgentsUrlScheme({ ifMissing: true });
+  if (scheme.registered) console.log(chalk.gray('Registered the agents:// URL scheme (artifact session deep links).'));
+  else console.log(chalk.yellow(`Could not register the agents:// URL scheme: ${scheme.detail}`));
 }
 
 export async function ensureInitialized(program: Command): Promise<void> {
@@ -281,7 +281,7 @@ export async function getSetupStatus(): Promise<SetupStatusRow[]> {
   const devices = await loadDevices();
   const coreReady = isGitRepo(getAgentsDir());
   const secretsReady = fs.existsSync(setupSecretsPrefsPath());
-  const termReady = isTermCliInstalled();
+  const termReady = resolveTermBin() !== null;
   const minted = hasMintedSetupToken();
   const interactiveHost = getConfigValue('interactive.host').value;
   const defaultBrowser = getConfigValue('browser.profile').value;
@@ -306,14 +306,25 @@ function renderSetupStatus(rows: SetupStatusRow[]): void {
   }
 }
 
+export const PHASE_COMMANDS: Readonly<Record<'term' | 'accounts' | 'fleet', readonly string[]>> = {
+  term: ['setup', 'tools', '--tool', 'term'],
+  accounts: ['accounts', 'add', 'claude'],
+  fleet: ['devices', 'sync'],
+};
+
+function runAgentsCommand(args: readonly string[]): void {
+  const launch = getCliLaunch([...args]);
+  const res = spawnSync(launch.command, launch.args, { stdio: 'inherit', env: process.env });
+  if (res.error) throw res.error;
+  if (res.status !== 0) console.log(chalk.yellow(`agents ${args.join(' ')} exited ${res.status ?? 'abnormally'}.`));
+}
+
 async function runSetupPhase(phase: SetupPhase): Promise<void> {
   if (phase === 'browser') await runBrowserWizard();
   else if (phase === 'computer') await runComputerWizard();
   else if (phase === 'secrets') await import('./setup-secrets.js').then((m) => m.runSecretsSetupWizard());
-  else if (phase === 'term') await runTermWizard();
-  else if (phase === 'accounts') await runAccountsSetupWizard();
-  else if (phase === 'fleet') await import('./setup-fleet.js').then((m) => m.runFleetSetupWizard());
-  else await runPreferencesStep();
+  else if (phase === 'preferences') await runPreferencesStep();
+  else runAgentsCommand(PHASE_COMMANDS[phase]);
 }
 
 export async function runSetupHub(deps: {
@@ -367,32 +378,8 @@ export function registerSetupCommand(program: Command): void {
 
   registerSetupBrowserCommand(setupCmd);
   registerSetupComputerCommand(setupCmd);
-  registerSetupTermCommand(setupCmd);
   registerSetupToolsCommand(setupCmd);
-  registerSetupMineCommand(setupCmd);
   registerSetupSecretsCommand(setupCmd);
-  registerSetupAccountsCommand(setupCmd);
-  registerSetupFleetCommand(setupCmd);
-  registerSetupSessionBackupCommand(setupCmd);
-  registerAliasCommand(setupCmd);
-  registerBetaCommands(setupCmd);
-
-  const urlScheme = setupCmd
-    .command('url-scheme')
-    .description('Register/unregister/status the agents:// OS URL-scheme handler for artifact session deep links.');
-  addUrlSchemeSubcommands(urlScheme, { hidden: false });
-  setHelpSections(urlScheme, {
-    examples: `
-      # Register the handler so agents:// links in rendered artifacts resume sessions
-      agents setup url-scheme register
-
-      # Check whether the handler is registered on this machine
-      agents setup url-scheme status
-
-      # Remove the handler
-      agents setup url-scheme unregister
-    `,
-  });
 
   setupCmd.command('status')
     .description('Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.')
@@ -424,33 +411,23 @@ export function registerSetupCommand(program: Command): void {
       # Re-run after corruption or to repair ~/.agents/.system/
       agents setup --force
 
-      # Set up a specific capability on its own
-      agents setup browser
-      agents setup computer
-      agents setup secrets
-      agents setup term
+      # Where each capability stands, then the standalone CLIs at their pinned versions
+      agents setup status
       agents setup tools
-      agents setup accounts
-      agents setup fleet
-      agents setup alias add teams
-      agents setup beta enable factory
     `,
     notes: `
       What it does:
         1. Clones the system repo into ~/.agents/.system/
         2. Imports any unmanaged agent installations it finds
-        3. Opens a re-runnable capability menu with live ready/missing status
-        4. Delegates each selection to its existing setup wizard
+        3. Registers the agents:// URL scheme (artifact session deep links)
+        4. Opens a re-runnable capability menu with live ready/missing status
 
-      Capability setup can also be run any time on its own:
-        agents setup browser    # detect a browser + create the default profile
-        agents setup computer    # install the signed macOS helper + grant permissions
-        agents setup secrets     # choose secrets backend/policy defaults + import
-        agents setup term        # install the standalone term CLI (PTY engine agents accounts add/login spawn)
-        agents setup accounts    # mint a Claude setup-token for unattended usage/probe
-        agents setup fleet       # discover Tailscale devices + configure SSH access
-        agents setup alias add teams  # PATH shorthand: teams runs agents teams
-        agents setup beta enable factory  # opt into preview features
+      Each menu entry runs the command that owns it, which you can also run directly:
+        browser, computer, secrets  agents setup browser | computer | secrets
+        term                        agents setup tools --tool term
+        accounts                    agents accounts add claude [name]
+        fleet                       agents devices sync
+        preferences                 asks which machine you sit at and picks a default browser profile
 
       To install CLIs from agents.yaml and sync resources into version homes:
         agents sync --local -y

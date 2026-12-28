@@ -29,7 +29,7 @@ export function sshTargetFor(device: DeviceProfile): string {
   const resolved = resolveDeviceProfile(device);
   const host = hostNameFor(resolved);
   if (!host) {
-    throw new Error(`Device '${resolved.name}' has no address (dnsName/ip). Run \`agents devices sync\` or \`agents devices add\`.`);
+    throw new Error(`Device '${resolved.name}' has no address (dnsName/ip). Run \`agents devices sync\` or \`agents devices register <name> <user@host>\`.`);
   }
   const target = resolved.user ? `${resolved.user}@${host}` : host;
   assertValidSshTarget(target);

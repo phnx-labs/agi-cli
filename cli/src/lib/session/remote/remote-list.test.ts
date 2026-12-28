@@ -9,8 +9,6 @@ import { sessionHeadline } from '../title.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import {
   parseRemoteListPayload,
-  parsePeerPreviewDigest,
-  remoteListCommand,
   sshCapture,
   peerHopCloseNotice,
   peerHopOutcome,
@@ -151,6 +149,13 @@ describe('parseRemoteListPayload', () => {
     });
   });
 
+  it('rejects a resolver row with a non-string field and strips control bytes from its text', () => {
+    const base = { id: 'abcd7777', shortId: 'abcd7777', agent: 'claude', timestamp: '2026-08-03T00:00:00Z' };
+    expect(parseRemoteListPayload(JSON.stringify([{ ...base, label: {} }]), 'peer-one', true).valid).toBe(false);
+    const [row] = parseRemoteListPayload(JSON.stringify([{ ...base, topic: 'ship\u0000it', label: null }]), 'peer-one', true).items;
+    expect(row.topic).toBe('shipit');
+  });
+
   it('carries a peer\'s daemon-generated title through the fan-out (PHNX-3797)', () => {
     const stdout = JSON.stringify([{
       id: 'a', shortId: 'a', agent: 'claude', timestamp: '2026-07-01T00:00:00Z',
@@ -209,40 +214,6 @@ describe('parseRemoteListPayload', () => {
 
   it('accepts an exit-0 empty array as a complete peer response', () => {
     expect(parseRemoteListPayload('[]', 'peer')).toEqual({ items: [], valid: true });
-  });
-});
-
-describe('remoteListCommand', () => {
-  it('passes the recursion guard so the peer stays local and never re-fans-out', () => {
-    const cmd = remoteListCommand(['sessions', 'auth bug', '--json']);
-    expect(cmd).toContain('AGENTS_SESSIONS_LOCAL=1');
-    expect(cmd).toContain('agents');
-  });
-
-  it('carries the caller query and filters over to the peer', () => {
-    const cmd = remoteListCommand(['sessions', 'deploy', '--since', '2d', '--json']);
-    expect(cmd).toContain('deploy');
-    expect(cmd).toContain('--since');
-    expect(cmd).toContain('--json');
-  });
-});
-
-describe('parsePeerPreviewDigest', () => {
-  it('returns the preview object from the peer JSON envelope verbatim', () => {
-    const preview = { summary: 'remote result', files: ['src/a.ts'], nested: { ok: true } };
-    expect(parsePeerPreviewDigest({ preview, ignored: 'peer metadata' })).toBe(preview);
-  });
-
-  it.each([
-    { payload: null },
-    { payload: [] },
-    { payload: 'not an envelope' },
-    { payload: {} },
-    { payload: { preview: null } },
-    { payload: { preview: 'not an object' } },
-    { payload: { preview: [] } },
-  ])('rejects a missing or malformed preview envelope: $payload', ({ payload }) => {
-    expect(parsePeerPreviewDigest(payload)).toBeUndefined();
   });
 });
 

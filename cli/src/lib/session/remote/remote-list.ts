@@ -19,7 +19,7 @@ import { sshTargetFor } from '../../devices/connect.js';
 import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { loadDevices, type DeviceProfile } from '../../devices/registry.js';
 import { remoteShellFor, buildWindowsAgentsCommand, stripClixml } from '../../hosts/remote-cmd.js';
-import { gatherRemoteAgentsJson, type RemoteAgentsJsonParseResult } from '../../remote-agents-json.js';
+import { gatherRemoteAgentsJson, remoteAgentsJsonCommand, type RemoteAgentsJsonParseResult } from '../../remote-agents-json.js';
 import type { RemoteToolBin } from '../../hosts/remote-cmd.js';
 import { normalizeHost } from '../sync/config.js';
 import { NO_FANOUT_ENV } from '../remote-active.js';
@@ -29,19 +29,6 @@ import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { PEER_HOP_ENV } from '../../types.js';
 import { markAgentStarted } from '../../launch-log.js';
 
-export function remoteListCommand(forwardedArgs: string[], os?: string): string {
-  if (remoteShellFor(os) === 'powershell') {
-    return buildWindowsAgentsCommand({
-      args: forwardedArgs,
-      env: { [NO_FANOUT_ENV]: '1' },
-    });
-  }
-  const inner = [`${NO_FANOUT_ENV}=1`, 'agents', ...forwardedArgs].map((t, i) =>
-    i === 0 ? t : shellQuote(t),
-  ).join(' ');
-  return `bash -lc ${shellQuote(inner)}`;
-}
-
 const SAFE_RESOLVER_KEYS = new Set([
   'id', 'shortId', 'agent', 'origin', 'timestamp', 'lastActivity', 'project',
   'version', 'harness', 'mode', 'label', 'topic', 'machine',
@@ -50,7 +37,12 @@ const SAFE_RESOLVER_KEYS = new Set([
 function isSafeResolverRow(value: Record<string, unknown>): boolean {
   if (typeof value.id !== 'string' || typeof value.shortId !== 'string'
     || typeof value.agent !== 'string' || typeof value.timestamp !== 'string') return false;
-  return Object.keys(value).every(key => SAFE_RESOLVER_KEYS.has(key));
+  return Object.entries(value).every(([key, field]) => SAFE_RESOLVER_KEYS.has(key)
+    && (field === null || typeof field === 'string'));
+}
+
+function cleanResolverRow(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, typeof field === 'string' ? sanitizeForTerminal(field) : field]));
 }
 
 export function parseRemoteListPayload(stdout: string, machine: string, safeResolver = false): {
@@ -70,7 +62,8 @@ export function parseRemoteListPayload(stdout: string, machine: string, safeReso
     if (safeResolver && !isSafeResolverRow(x as Record<string, unknown>)) {
       return { items: [], valid: false };
     }
-    out.push({ ...(x as SessionMeta), machine, _remote: true });
+    const row = safeResolver ? cleanResolverRow(x as Record<string, unknown>) : x;
+    out.push({ ...(row as SessionMeta), machine, _remote: true });
   }
   return { items: out, valid: true };
 }
@@ -176,42 +169,43 @@ export async function resolvePeerTarget(machine: string): Promise<{ target: stri
 
 const PEER_PREVIEW_TIMEOUT_MS = 15_000;
 
-export async function fetchPeerPreviewDigest(
-  sessionId: string,
-  machine: string,
-  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
-): Promise<unknown | undefined> {
-  const envelope = await fetchPeerPreviewEnvelope(sessionId, machine, timeoutMs);
-  if (!envelope.ok) return undefined;
-  return parsePeerPreviewDigest(envelope.envelope);
-}
+export type PeerSessionsJson =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'no-target' | 'no-answer' | 'invalid-json' };
 
-export type PeerPreviewEnvelopeResult =
-  | { ok: true; envelope: unknown }
-  | { ok: false; reason: 'no-target' | 'unreachable' | 'invalid-json' };
-
-export async function fetchPeerPreviewEnvelope(
-  sessionId: string,
-  machine: string,
-  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
-): Promise<PeerPreviewEnvelopeResult> {
+async function peerSessionsJson(args: string[], machine: string, timeoutMs: number): Promise<PeerSessionsJson> {
   const peer = await resolvePeerTarget(machine);
   if (!peer) return { ok: false, reason: 'no-target' };
-  const cmd = remoteListCommand(['ps', 'preview', sessionId, '--local', '--json'], peer.os);
-  const capture = await sshCapture(peer.target, cmd, timeoutMs);
-  if (capture.code !== 0) return { ok: false, reason: 'unreachable' };
+  const capture = await sshCapture(peer.target, remoteAgentsJsonCommand(args, NO_FANOUT_ENV, peer.os, 'sessions'), timeoutMs);
+  if (capture.code !== 0) return { ok: false, reason: 'no-answer' };
   try {
-    return { ok: true, envelope: JSON.parse(stripClixml(capture.stdout)) };
+    return { ok: true, value: JSON.parse(stripClixml(capture.stdout)) };
   } catch {
     return { ok: false, reason: 'invalid-json' };
   }
 }
 
-export function parsePeerPreviewDigest(parsed: unknown): unknown | undefined {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
-  const preview = (parsed as { preview?: unknown }).preview;
-  if (!preview || typeof preview !== 'object' || Array.isArray(preview)) return undefined;
-  return preview;
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export async function fetchPeerPreviewDigest(
+  sessionId: string,
+  machine: string,
+  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
+): Promise<Record<string, unknown> | undefined> {
+  const read = await peerSessionsJson(['preview', sessionId, '--local', '--json'], machine, timeoutMs);
+  return read.ok ? plainObject(read.value) : undefined;
+}
+
+export async function fetchPeerSessionRow(
+  sessionId: string,
+  machine: string,
+  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
+): Promise<Record<string, unknown> | undefined> {
+  const read = await peerSessionsJson([sessionId, '--json', '--local'], machine, timeoutMs);
+  if (!read.ok || !Array.isArray(read.value)) return undefined;
+  return read.value.map(plainObject).find((row) => row?.id === sessionId);
 }
 
 const PEER_PROBE_TIMEOUT_MS = 15_000;

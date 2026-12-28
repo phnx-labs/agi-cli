@@ -298,6 +298,47 @@ describe('agents inspect', () => {
   });
 });
 
+describe('agents inspect resource kinds', () => {
+  it('lists memory, permissions and clis for an agent and a repo as JSON', () => {
+    writeFile(path.join(fixtureHome, '.agents', 'memory', 'prefers-vim.md'), '# Prefers vim\n\nUses vim keybindings.\n');
+    writeFile(path.join(fixtureHome, '.agents', 'memory', 'MEMORY.md'), '# index\n');
+    writeFile(
+      path.join(fixtureHome, '.agents', 'permissions', 'groups', 'edit.yaml'),
+      'name: edit\ndescription: Edit files\nallow:\n  - Edit\ndeny:\n  - Read(~/.ssh)\n',
+    );
+    writeFile(
+      path.join(fixtureHome, '.agents', 'clis', 'truth.yaml'),
+      'name: truth\ndescription: Always present\ncheck: "true"\ninstall:\n  - npm: "truth-unused"\n',
+    );
+
+    const memory = run(fixtureHome, ['inspect', 'claude', '--memory', '--json']);
+    expect(memory.status).toBe(0);
+    const memoryItems = JSON.parse(memory.stdout).items as Array<{ name: string }>;
+    expect(memoryItems.map((item) => item.name)).toContain('prefers-vim');
+    expect(memoryItems.map((item) => item.name)).not.toContain('MEMORY');
+
+    const perms = run(fixtureHome, ['inspect', 'claude', '--permissions', 'edit', '--json']);
+    expect(perms.status).toBe(0);
+    const match = JSON.parse(perms.stdout).match as { allow: string; deny: string };
+    expect(match.allow).toContain('Edit');
+    expect(match.deny).toContain('Read(~/.ssh)');
+
+    const clis = run(fixtureHome, ['inspect', 'user', '--clis', '--json']);
+    expect(clis.status).toBe(0);
+    const cli = (JSON.parse(clis.stdout).items as Array<{ name: string; installed: boolean }>).find((item) => item.name === 'truth');
+    expect(cli?.installed).toBe(true);
+
+    writeFile(
+      path.join(fixtureHome, '.agents', 'clis', 'gonecli.yaml'),
+      'name: gonecli\ncheck: gonecli-not-on-path\ninstall:\n  - script: https://example.com/nope.sh\n',
+    );
+    const missing = run(fixtureHome, ['inspect', 'user', '--clis', '--json']);
+    expect(missing.status).toBe(1);
+    const gone = (JSON.parse(missing.stdout).items as Array<{ name: string; installed: boolean }>).find((item) => item.name === 'gonecli');
+    expect(gone?.installed).toBe(false);
+  });
+});
+
 describe('agents inspect <repo>', () => {
   let projectRepo: string;
 

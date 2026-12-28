@@ -70,7 +70,7 @@ the rules. Run `computer reload` after editing a group so the helper picks it up
   into an ssh target or `--host <address>` for the engine, and the context has no
   `target` field. The engine takes `--host <address>` and also accepts
   `--device <alias>`, which it resolves as an ssh host (fleet devices become ssh
-  aliases once `agents devices render --write` has written `~/.ssh/config.d/agents`
+  aliases once `agents devices sync` has written `~/.ssh/config.d/agents`
   and `~/.ssh/config` includes it).
 - **No `devices.<name>.computer.host` config key.**
 - **No fd-4 action recorder.** agents-cli no longer opens an events pipe or

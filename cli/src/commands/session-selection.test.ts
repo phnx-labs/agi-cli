@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { resolveSessionQuery, metadataResolveOutcome, isDefinitiveMatch, selectorAllowsEarlyExit, resolveSessionAgentName, parseInstalledAgentVersionQuery } from '../lib/session/selection.js';
 import { buildSessionDescription } from '../lib/session/presentation.js';
-import { buildResumeCommand, resumeSpawnInvocation } from '../lib/session/resume-command.js';
-import { needsWindowsShell, composeWin32CommandLine } from '../lib/platform/index.js';
+import { resumeSpawnInvocation } from '../lib/session/resume-command.js';
+import { composeWin32CommandLine } from '../lib/platform/index.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 
 
@@ -30,97 +30,16 @@ describe('positional installed agent version filters', () => {
     expect(parseInstalledAgentVersionQuery('claude@2.1.181 notes', installed)).toBeUndefined();
   });
 });
-describe('buildResumeCommand version-pinned resume', () => {
-  const baseSession = (overrides: Partial<SessionMeta> = {}): SessionMeta => ({
-    id: 'abc12345-def6-7890-1234-567890abcdef',
-    shortId: 'abc12345',
-    agent: 'claude',
-    timestamp: '2026-04-19T12:00:00.000Z',
-    filePath: '/fake/path.jsonl',
-    ...overrides,
-  });
-
-  it('uses version-pinned binary when claude session has a recorded version', () => {
-    const session = baseSession({ version: '2.1.138' });
-    expect(buildResumeCommand(session)).toEqual([
-      'claude@2.1.138', '--resume', session.id,
-    ]);
-  });
-
-  it('falls back to bare shim when claude session has no recorded version', () => {
-    const session = baseSession({ version: undefined });
-    expect(buildResumeCommand(session)).toEqual([
-      'claude', '--resume', session.id,
-    ]);
-  });
-
-  it('uses version-pinned binary when codex session has a recorded version', () => {
-    const session = baseSession({ agent: 'codex', version: '0.116.0' });
-    expect(buildResumeCommand(session)).toEqual([
-      'codex@0.116.0', 'resume', session.id,
-    ]);
-  });
-
-  it('falls back to bare shim when codex session has no recorded version', () => {
-    const session = baseSession({ agent: 'codex', version: undefined });
-    expect(buildResumeCommand(session)).toEqual([
-      'codex', 'resume', session.id,
-    ]);
-  });
-
-  it('opencode always uses shared --session flag (not version-isolated)', () => {
-    const session = baseSession({ agent: 'opencode', version: '0.5.0' });
-    expect(buildResumeCommand(session)).toEqual([
-      'opencode', '--session', session.id,
-    ]);
-  });
-
-  it('returns null for agents without resume support', () => {
-    expect(buildResumeCommand(baseSession({ agent: 'gemini', version: '1.0.0' }))).toBeNull();
-    expect(buildResumeCommand(baseSession({ agent: 'openclaw', version: '1.0.0' }))).toBeNull();
-  });
-
-  it('resume launcher requires a shell on win32 and not on posix', () => {
-    for (const session of [
-      baseSession({ version: '2.1.138' }),
-      baseSession({ version: undefined }),
-      baseSession({ agent: 'codex', version: '0.116.0' }),
-      baseSession({ agent: 'opencode', version: '0.5.0' }),
-    ]) {
-      const launcher = buildResumeCommand(session)![0];
-      expect(needsWindowsShell(launcher, 'win32')).toBe(true);
-      expect(needsWindowsShell(launcher, 'linux')).toBe(false);
-    }
-  });
-
-  it('quotes shell metacharacters in session id on win32 resume spawn (RUSH-1753)', () => {
+describe('resumeSpawnInvocation quotes the resume argv on win32 (RUSH-1753)', () => {
+  it('quotes shell metacharacters in the session id', () => {
     const evilId = 'x&calc.exe&';
-    const cmd = buildResumeCommand(baseSession({ id: evilId }))!;
-    expect(cmd).toEqual(['claude', '--resume', evilId]);
-
+    const cmd = ['claude', '--resume', evilId];
     const inv = resumeSpawnInvocation(cmd, 'win32');
     expect(inv.shell).toBe(true);
     expect(inv.args).toEqual([]);
     expect(inv.command).toBe(composeWin32CommandLine(cmd[0], cmd.slice(1)));
     expect(inv.command).toBe('claude --resume "x&calc.exe&"');
-
-    const posix = resumeSpawnInvocation(cmd, 'linux');
-    expect(posix).toEqual({ command: 'claude', args: ['--resume', evilId], shell: false });
-  });
-
-  it('quotes shell metacharacters for codex and opencode resume spawn too', () => {
-    const evilId = 'a|b<c>d';
-    for (const session of [
-      baseSession({ agent: 'codex', id: evilId }),
-      baseSession({ agent: 'opencode', id: evilId }),
-    ]) {
-      const cmd = buildResumeCommand(session)!;
-      const inv = resumeSpawnInvocation(cmd, 'win32');
-      expect(inv.shell).toBe(true);
-      expect(inv.args).toEqual([]);
-      expect(inv.command).toBe(composeWin32CommandLine(cmd[0], cmd.slice(1)));
-      expect(inv.command).toContain(`"${evilId}"`);
-    }
+    expect(resumeSpawnInvocation(cmd, 'linux')).toEqual({ command: 'claude', args: ['--resume', evilId], shell: false });
   });
 });
 describe('resolveSessionQuery id-vs-search resolution', () => {
