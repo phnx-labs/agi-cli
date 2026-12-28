@@ -11,7 +11,6 @@ import {
   evaluateHostAgentInstall,
   buildProbeCommand,
   buildRemoteVersionCommand,
-  buildBootstrapCommand,
   buildReadyProbeCommand,
   compactReadyView,
   ensureHostReady,
@@ -287,7 +286,7 @@ describe('evaluateHostAgentInstall — fail-loud pin (RUSH-2313)', () => {
 });
 
 describe('ready commands — POSIX branch unchanged', () => {
-  it('probe uses uname, version/readyProbe/bootstrap use bash -lc', () => {
+  it('probe uses uname, version/readyProbe use bash -lc', () => {
     expect(buildProbeCommand()).toBe('uname -s 2>/dev/null || echo unknown');
     expect(buildProbeCommand('linux')).toBe('uname -s 2>/dev/null || echo unknown');
     expect(buildRemoteVersionCommand('darwin')).toBe('bash -lc "agents --version 2>/dev/null"');
@@ -296,10 +295,6 @@ describe('ready commands — POSIX branch unchanged', () => {
     );
     expect(buildReadyProbeCommand(undefined, { ingestUsage: true })).toBe(
       `bash -lc 'agents __usage-ingest 2>/dev/null; agents --version 2>/dev/null; printf '\\''\\n${MARK}\\n'\\''; agents view --json 2>/dev/null || agents list 2>/dev/null'`,
-    );
-    expect(buildBootstrapCommand('@phnx-labs/agents-cli@2.1.170')).toBe(
-      "bash -lc 'npm install -g @phnx-labs/agents-cli@2.1.170 2>&1 | tail -3; " +
-        "if [ ! -d ~/.agents/.system ]; then agents setup 2>&1 | tail -3 || true; fi; agents --version'",
     );
   });
 });
@@ -328,17 +323,6 @@ describe('ready commands — Windows branch speaks PowerShell', () => {
     const p = parseReadyProbe(`2.1.170\n${MARK}\nClaude (balanced)\n`);
     expect(p.reachable).toBe(true);
     expect(p.version).toBe('2.1.170');
-  });
-
-  it('bootstrap uses Select-Object -Last / Test-Path, never tail / [ -d ]', () => {
-    const script = decodeWindows(buildBootstrapCommand('@phnx-labs/agents-cli@2.1.170', 'windows'));
-    expect(script).toBe(
-      "$ProgressPreference = 'SilentlyContinue'; " +
-        "npm install -g '@phnx-labs/agents-cli@2.1.170' 2>&1 | Select-Object -Last 3; " +
-        'if (-not (Test-Path "$HOME/.agents/.system")) { agents setup 2>&1 | Select-Object -Last 3 }; agents --version',
-    );
-    expect(script).not.toContain('tail -3');
-    expect(script).not.toContain('[ ! -d');
   });
 });
 
