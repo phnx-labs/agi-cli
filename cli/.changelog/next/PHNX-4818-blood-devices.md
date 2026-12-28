@@ -1,0 +1,1 @@
+- **Device reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary can show dismissed devices and print a named device's settings in text or JSON. Interactive menus and health probes still run in TypeScript. The Blood binary is not yet shipped.

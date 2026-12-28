@@ -27,9 +27,12 @@ HINT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)"
 env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE_EVENT_LOG=1 AGENTS_DISABLE_PERF=1 \
   node contract.mjs --fleet-fixture "$OUT/dist/bin/agents" testdata/fleet-list.json
 node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
+env -i PATH="$PATH" HOME="$OUT/home" bun devices.test.mjs "$OUT/dist/bin/agents" &
+device_check=$!
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick &
 ps_check=$!
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick || status=$?
+wait "$device_check" || status=$?
 wait "$ps_check" || status=$?
 if ((status)); then exit "$status"; fi
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"

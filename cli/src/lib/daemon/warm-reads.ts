@@ -180,6 +180,24 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
       })));
       return { targets, discoveryFailed, captures };
     },
+    'devices.list': async (params) => {
+      if (params.home !== process.env.HOME || process.env.AGENTS_DEVICES_DIR) return { needsCaller: true };
+      const { getDevice, loadIgnoredEntries, assertValidDeviceName } = await import('../devices/registry.js');
+      if (params.view === 'ignored') {
+        const { readMeta } = await import('../state.js');
+        return { ignored: loadIgnoredEntries(readMeta({ migrate: false })) };
+      }
+      if (params.view !== 'config' || typeof params.name !== 'string') {
+        throw new DaemonRpcError('INVALID_PARAMS', 'expected ignored or a named device config');
+      }
+      assertValidDeviceName(params.name);
+      const { machineId } = await import('../machine-id.js');
+      if (params.self !== machineId() || !await getDevice(params.name)) return { needsCaller: true };
+      const { deviceConfigEntries } = await import('../device-config.js');
+      return { config: deviceConfigEntries(params.name, false).map(({ spec, value, source }) => ({
+        name: spec.name, description: spec.description, value: value ?? null, source,
+      })) };
+    },
     'fleet.list': async (params) => {
       const names = stringList(params.devices, 'devices');
       if (!names) throw new DaemonRpcError('INVALID_PARAMS', 'devices must be a list of device names');

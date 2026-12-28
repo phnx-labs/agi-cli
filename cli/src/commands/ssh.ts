@@ -92,6 +92,7 @@ import {
 import {
   getConfigValue,
   listConfig,
+  deviceConfigEntries,
   setConfigValue,
   unsetConfigValue,
   configKeySpec,
@@ -821,9 +822,6 @@ function registerDevicesCommands(program: Command): void {
   const writeJson = (payload: unknown): void => {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
   };
-
-  const deviceConfigEntries = (name: string) =>
-    listConfig({ device: name }).filter((e) => e.spec.scope === 'device');
 
   const entryValueText = (e: ConfigEntry): string => {
     if (e.source === 'default') return chalk.gray('— (default)');
