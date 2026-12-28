@@ -99,6 +99,7 @@ interface PersistToolCallsOptions {
   mode?: 'replace' | 'append';
   resume?: ToolScanResumePoint | null;
   maxSessionBytes?: number;
+  removeOrdinals?: number[];
 }
 
 export function persistToolCalls(
@@ -173,10 +174,24 @@ export function persistToolCalls(
     if (mode === 'append' && !priorLedger) {
       throw new Error('Append tool evidence requires an existing tool ledger row.');
     }
+    const removeOrdinals = mode === 'append' ? options.removeOrdinals ?? [] : [];
+    let removedBytes = 0;
+    let removedCount = 0;
+    for (const ordinal of removeOrdinals) {
+      const key = toolCallKey(session.id, ordinal);
+      const row = db.prepare(`SELECT rowid, evidence_bytes FROM tool_calls WHERE call_key = ?`).get(key) as { rowid: number; evidence_bytes: number } | undefined;
+      if (!row) continue;
+      deletePrograms.run(key);
+      deleteOccurrences.run(key);
+      deleteText.run(row.rowid);
+      deleteCall.run(key);
+      removedBytes += row.evidence_bytes;
+      removedCount++;
+    }
     if (mode === 'append' && calls.length === 0) {
       writeLedger.run(
         session.id, ledgerPath, sourceStamp.fileMtimeMs, sourceStamp.fileSize, TOOL_INDEX_VERSION, Date.now(),
-        priorLedger!.call_count, priorLedger!.evidence_bytes,
+        priorLedger!.call_count - removedCount, priorLedger!.evidence_bytes - removedBytes,
         resume?.parserState ?? null, resume?.parsedOffset ?? null,
       );
       return;
@@ -202,8 +217,8 @@ export function persistToolCalls(
         }))
       : [];
     const existingByOrdinal = new Map(existingRows.map((row) => [row.ordinal, row.bytes]));
-    let storedBytes = priorLedger?.evidence_bytes ?? 0;
-    let count = priorLedger?.call_count ?? 0;
+    let storedBytes = (priorLedger?.evidence_bytes ?? 0) - removedBytes;
+    let count = (priorLedger?.call_count ?? 0) - removedCount;
     if (priorLimit) {
       storedBytes -= priorLimit.evidence_bytes;
       count--;

@@ -641,7 +641,7 @@ export async function runDaemon(): Promise<void> {
 
   const warnBrokenServicesConfig = () => {
     const problem = daemonServicesConfigProblem();
-    if (problem) log('WARN', `${problem}; every service runs with its default (on) until it is fixed: agents config unset daemon.logLevel`);
+    if (problem) log('WARN', `${problem}. Until then every service runs with its default (on) and the log level is info.`);
   };
   warnBrokenServicesConfig();
   let servicesConfig = readDaemonServicesConfig();

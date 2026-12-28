@@ -208,7 +208,9 @@ function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string
 
 export function daemonServicesConfigProblem(): string | undefined {
   const read = readServicesDoc();
-  return 'broken' in read ? `${getDaemonServicesConfigPath()} ${read.broken}` : undefined;
+  if (!('broken' in read)) return undefined;
+  const repair = read.unreadable ? 'fix its permissions' : 'repair it with: agents config unset daemon.logLevel';
+  return `${getDaemonServicesConfigPath()} ${read.broken}; ${repair}`;
 }
 
 export function readStoredDaemonLogLevel(): string | undefined {
@@ -218,12 +220,10 @@ export function readStoredDaemonLogLevel(): string | undefined {
 }
 
 export function readDaemonLogLevel(): LogLevel {
-  const raw = readServicesConfigText();
-  if (raw === undefined) return 'INFO';
-  const parsed = yaml.parse(raw) as Record<string, unknown> | null;
-  if (!parsed || parsed.logLevel === undefined) return 'INFO';
-  const level = parseLogLevel(parsed.logLevel);
-  if (!level) throw new Error(`${getDaemonServicesConfigPath()}: logLevel '${String(parsed.logLevel)}' is not one of ${LOG_LEVELS.join(', ').toLowerCase()}`);
+  const read = readServicesDoc();
+  if (!('doc' in read) || read.doc.logLevel === undefined) return 'INFO';
+  const level = parseLogLevel(read.doc.logLevel);
+  if (!level) throw new Error(`${getDaemonServicesConfigPath()}: logLevel '${String(read.doc.logLevel)}' is not one of ${LOG_LEVELS.join(', ').toLowerCase()}`);
   return level;
 }
 

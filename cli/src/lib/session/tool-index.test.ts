@@ -13,6 +13,7 @@ const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
   ensureToolIndex,
   BACKFILL_MAX_STREAM_SOURCE_BYTES,
+  COLLECTION_BYTE_BUDGET,
 } = await import('./tool-index.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
 
@@ -347,7 +348,7 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(sliced.id);
   }, 60_000);
 
-  it('applies the collector byte budget across slices exactly as a whole read does', async () => {
+  it('keeps calls that complete in order under the collector byte budget across slices, as a whole read does', async () => {
     const big = (name: string, minute: number) => {
       const filePath = path.join(TEST_HOME, `${name}.jsonl`);
       const lines: string[] = [];
@@ -418,6 +419,89 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     await drain(meta, 2048);
     expect(ids(meta.id)).toHaveLength(40);
   });
+
+  const PROSE = 'Long notes about the build follow, written out in full so the record is large but not a tool call. ';
+  const use = (id: string, command: string) => JSON.stringify({ type: 'assistant', timestamp: '2026-08-03T00:00:00Z', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command } }] } });
+  const result = (id: string, content: string) => JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:01Z', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] } });
+  const note = (bytes: number) => JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:00Z', message: { content: PROSE.repeat(Math.ceil(bytes / PROSE.length)) } });
+  const register = (name: string, lines: string[], minute: number): SessionMeta => {
+    const filePath = path.join(TEST_HOME, `${name}.jsonl`);
+    fs.writeFileSync(filePath, lines.join('\n') + '\n');
+    const st = fs.statSync(filePath);
+    const at = `2098-01-01T03:${String(minute).padStart(2, '0')}:00Z`;
+    const meta = { id: `${name}-session`, shortId: name.slice(0, 8), agent: 'claude', timestamp: at, lastActivity: at, filePath, machine: 'test-box' } as SessionMeta;
+    upsertSession(meta, name, { fileMtimeMs: st.mtimeMs, fileSize: st.size } as never);
+    return meta;
+  };
+  const markers = (id: string) => (getDB().prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND tool = 'index_limit'`).get(id) as { n: number }).n;
+  const fillerCommand = (i: number) => `echo ${String(i).padStart(6, '0')} ${'checking the build output for the release notes, line by line. '.repeat(11)}`;
+
+  it('drops a stored call whose result, read in a later slice, would pass the byte budget', async () => {
+    const probe = register('dropprobe', [use('dropprobe-000000', fillerCommand(0)), result('dropprobe-000000', 'done')], 10);
+    await ensureToolIndex([probe]);
+    const perCall = (getDB().prepare(`SELECT evidence_bytes FROM tool_calls WHERE session_id = ?`).get(probe.id) as { evidence_bytes: number }).evidence_bytes;
+    const build = (name: string, minute: number) => {
+      const pendingProbe = register(`${name}probe`, [use(`${name}-pending`, 'echo the one that waits')], minute + 20);
+      return { pendingProbe, make: async () => {
+        await ensureToolIndex([pendingProbe]);
+        const pendingBytes = (getDB().prepare(`SELECT evidence_bytes FROM tool_calls WHERE session_id = ?`).get(pendingProbe.id) as { evidence_bytes: number }).evidence_bytes;
+        let fillers = Math.floor(COLLECTION_BYTE_BUDGET / perCall);
+        while (COLLECTION_BYTE_BUDGET - fillers * perCall < pendingBytes) fillers--;
+        expect(COLLECTION_BYTE_BUDGET - fillers * perCall).toBeLessThan(pendingBytes + 2000);
+        const lines: string[] = [];
+        for (let i = 0; i < fillers; i++) lines.push(use(`${name}-${String(i).padStart(6, '0')}`, fillerCommand(i)), result(`${name}-${String(i).padStart(6, '0')}`, 'done'));
+        lines.push(use(`${name}-pending`, 'echo the one that waits'), note(600 * 1024));
+        lines.push(result(`${name}-pending`, 'The waiting call finally answered with a long report. '.repeat(60)));
+        return register(name, lines, minute);
+      } };
+    };
+    const whole = await build('dropwhole', 11).make();
+    await ensureToolIndex([whole]);
+    const sliced = await build('dropslice', 12).make();
+    await drain(sliced, 256 * 1024);
+    expect(ids(whole.id)).not.toContain('pending');
+    expect(markers(whole.id)).toBe(1);
+    expect(ids(sliced.id)).toEqual(ids(whole.id));
+    expect(markers(sliced.id)).toBe(1);
+    const ledger = (id: string) => getDB().prepare(`SELECT call_count, evidence_bytes FROM tool_scan_ledger WHERE session_id = ?`).get(id);
+    const actual = (id: string) => getDB().prepare(`SELECT COUNT(*) AS call_count, SUM(evidence_bytes) AS evidence_bytes FROM tool_calls WHERE session_id = ?`).get(id);
+    expect(ledger(sliced.id)).toEqual(actual(sliced.id));
+  }, 120_000);
+
+  it('keeps the marker when the collector stops a slice itself and a later slice only finishes an older call', async () => {
+    const build = (name: string, minute: number) => {
+      const head = [use(`${name}-early`, 'echo started first')];
+      for (let i = 0; i < 10_050; i++) head.push(use(`${name}-${i}`, `echo ${i}`), result(`${name}-${i}`, 'ok'));
+      const lines = [...head, note(300 * 1024), result(`${name}-early`, 'finished last')];
+      return { meta: register(name, lines, minute), headBytes: Buffer.byteLength(head.join('\n') + '\n') };
+    };
+    const whole = build('ownmarkwhole', 13).meta;
+    await ensureToolIndex([whole]);
+    const { meta: sliced, headBytes } = build('ownmarkslice', 14);
+    await drain(sliced, headBytes + 1024);
+    expect(markers(whole.id)).toBe(1);
+    expect(ids(whole.id)).toContain('early');
+    expect(ids(sliced.id)).toEqual(ids(whole.id));
+    expect(markers(sliced.id)).toBe(1);
+  }, 120_000);
+
+  it('never reads more than the tick budget, even when a record crosses the last slice', async () => {
+    const metas = [0, 1, 2, 3].map((n) => {
+      const lines: string[] = [];
+      for (let i = 0; i < 12; i++) lines.push(use(`tick${n}-${i}`, `echo ${i}`), result(`tick${n}-${i}`, 'ok'), note(90 * 1024));
+      return register(`tickbudget${n}`, lines, 15 + n);
+    });
+    const budget = 540 * 1024;
+    let ticks = 0;
+    while (ticks < 40 && metas.some((m) => querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === m.id))) {
+      const pending = querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).filter((s) => metas.some((m) => m.id === s.id));
+      const coverage = await ensureToolIndex(pending, { maxBytes: budget, maxSliceBytes: 256 * 1024 });
+      expect(coverage.readBytes).toBeLessThanOrEqual(budget);
+      expect(coverage.indexedFiles).toBeGreaterThan(0);
+      ticks++;
+    }
+    for (const meta of metas) expect(ids(meta.id)).toHaveLength(12);
+  }, 60_000);
 
   it('steps past a record bigger than a slice, keeps every later call, and keeps the marker', async () => {
     const huge = writeManyCalls('hugerec', 40, 4, { hugeAt: 10 });

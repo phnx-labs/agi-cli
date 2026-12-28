@@ -3569,8 +3569,14 @@ export function queryResourceUsageStats(
 
 export function resourceUsageCoverage(): { covered: number; scanned: number; total: number } {
   const db = getDB();
-  const covered = (db.prepare(`SELECT COUNT(DISTINCT session_id) AS n FROM session_resource_usage`).get() as { n: number }).n;
-  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL`;
+  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o WHERE o.file_path = s.file_path AND o.session_id <> s.id)`;
+  const covered = (db.prepare(`
+    SELECT COUNT(DISTINCT r.session_id) AS n
+    FROM session_resource_usage r
+    JOIN sessions s ON s.id = r.session_id
+    WHERE ${eligible}
+  `).get() as { n: number }).n;
   const scanned = (db.prepare(`
     SELECT COUNT(*) AS n
     FROM resource_scan_ledger l
@@ -3635,13 +3641,15 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     })();
     resourceBackfillAttempts.delete(meta.id);
   };
-  const keepExisting = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
+  const keepExisting = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }): boolean => {
     const kept = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
+    resourceBackfillAttempts.delete(meta.id);
     try {
       stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
+      return true;
     } catch {
+      return false;
     }
-    resourceBackfillAttempts.delete(meta.id);
   };
   const retryOrGiveUp = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
     const attempts = (resourceBackfillAttempts.get(meta.id) ?? 0) + 1;
@@ -3663,8 +3671,8 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     } catch (err) {
       result.scanned++;
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        keepExisting(meta, { fileMtimeMs: 0, fileSize: 0 });
-        result.gone++;
+        if (keepExisting(meta, { fileMtimeMs: 0, fileSize: 0 })) result.gone++;
+        else result.failed++;
       } else {
         retryOrGiveUp(meta, { fileMtimeMs: 0, fileSize: 0 });
       }
@@ -3672,8 +3680,8 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     }
     if (stamp.fileSize > RESOURCE_BACKFILL_MAX_FILE_BYTES) {
       result.scanned++;
-      keepExisting(meta, stamp);
-      result.oversize++;
+      if (keepExisting(meta, stamp)) result.oversize++;
+      else result.failed++;
       continue;
     }
     if (readBytes > 0 && readBytes + stamp.fileSize > maxBytes) break;

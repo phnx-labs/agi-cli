@@ -226,6 +226,19 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(backfillResourceUsage(100).scanned).toBe(0);
   });
 
+  it('counts a ledger write it cannot make as failed, and leaves a path another session owns out of coverage', () => {
+    const gone = path.join(SEED_FILES_DIR, 'gone-shared.jsonl');
+    seedSession('sessGoneA', { timestamp: '2026-09-04T00:00:00.000Z', filePath: gone });
+    seedSession('sessGoneB', { timestamp: '2026-09-03T00:00:00.000Z', filePath: gone });
+    fs.rmSync(gone);
+    const before = resourceUsageCoverage();
+    const result = backfillResourceUsage(2);
+    expect(result).toMatchObject({ scanned: 2, gone: 1, failed: 1 });
+    const after = resourceUsageCoverage();
+    expect(after.total).toBe(before.total - 1);
+    expect(after.scanned).toBe(before.scanned + 1);
+  });
+
   it('leaves rows with no transcript path out of the batch, and sizes a Grok session by the transcript it parses', () => {
     for (const n of [1, 2, 3]) {
       seedSession(`sessRemote${n}`, { timestamp: `2026-08-0${n}T00:00:00.000Z` });

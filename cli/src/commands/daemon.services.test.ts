@@ -106,7 +106,10 @@ describeDaemon('agents daemon — service rows, broker, daemon.services.<id>', (
     fs.writeFileSync(cfgPath, 'services:\n  device-probe: false\n');
     fs.chmodSync(cfgPath, 0o000);
     try {
-      expect(String(runAgents(home, ['config', 'list']).stderr)).toContain('cannot be read');
+      const listed = String(runAgents(home, ['config', 'list']).stderr);
+      expect(listed).toContain('cannot be read');
+      expect(listed).toContain('fix its permissions');
+      expect(listed).not.toContain('config unset');
       const set = runAgents(home, ['config', 'set', 'daemon.services.feed-stream', 'off']);
       expect(set.status).not.toBe(0);
       expect(String(set.stderr)).toContain('fix its permissions');
