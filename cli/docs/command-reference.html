@@ -637,7 +637,7 @@ interactive.host (stored centrally; the device name is syntax only).
 three layers, read in order — built-in default &lt; fleet default
 (--fleet, central fleet.defaults.config) &lt; per-device value
 (devices/&lt;name&gt;/agents.yaml config:). both files are tracked and sync
-with &#39;agents repo push/pull&#39;; per-device files are conflict-free because
+with &#39;agents repos push/pull&#39;; per-device files are conflict-free because
 each machine writes only its own folder. --unset removes the value at
 the targeted layer, so a device key falls back to the fleet default.
 
@@ -682,7 +682,7 @@ interactive.host (stored centrally; the device name is syntax only).
 Three layers, read in order — built-in default &lt; fleet default
 (--fleet, central fleet.defaults.config) &lt; per-device value
 (devices/&lt;name&gt;/agents.yaml config:). Both files are tracked and sync
-with &#39;agents repo push/pull&#39;; per-device files are conflict-free because
+with &#39;agents repos push/pull&#39;; per-device files are conflict-free because
 each machine writes only its own folder. --unset removes the value at
 the targeted layer, so a device key falls back to the fleet default.
 
@@ -705,7 +705,7 @@ agents devices describe mark-1 --unset                # remove it
 agents devices describe mark-1 --json                 # machine-readable
 agents devices config mark-1 description &quot;gpu box&quot;    # equivalent — same store the description is the device-scope &#39;description&#39; config key: stored in
 the tracked per-device doc (devices/&lt;name&gt;/agents.yaml config: block),
-synced fleet-wide with &#39;agents repo push/pull&#39;, and rendered as the tail
+synced fleet-wide with &#39;agents repos push/pull&#39;, and rendered as the tail
 column of &#39;agents devices list&#39;. it replaces on each set — for appended
 long-form scratch use &#39;agents devices config &lt;name&gt; notes &quot;…&quot;&#39;."><div class="command-head"><h3><code>agents devices describe &lt;name&gt; [text...]</code></h3></div><p>Show or set the one-line description of what a device is FOR (&quot;gpu box — cuda 12.4&quot;). Rendered as the tail column of `agents devices list` and synced fleet-wide. Same key as `agents devices config &lt;name&gt; description` — one store, two names.</p><h4>Arguments</h4><table><thead><tr><th>Argument</th><th>Description</th><th>Choices</th><th>Default</th></tr></thead><tbody><tr><td><code>&lt;name&gt;</code></td><td>—</td><td></td><td></td></tr><tr><td><code>[text...]</code></td><td>—</td><td></td><td></td></tr></tbody></table><h4>Options</h4><table><thead><tr><th>Flags</th><th>Description</th><th>Choices</th><th>Default</th></tr></thead><tbody><tr><td><code>--unset</code></td><td>remove the description (the device falls back to the fleet default / unset)</td><td></td><td></td></tr><tr><td><code>--json</code></td><td>output machine-readable JSON</td><td></td><td></td></tr><tr><td><code>-h, --help</code></td><td>Show help</td><td></td><td></td></tr></tbody></table><h4>Examples</h4><pre><code>agents devices describe mark-1 &quot;gpu box — cuda 12.4&quot;  # set it (80 chars, one line)
 agents devices describe mark-1                        # read it back
@@ -713,7 +713,7 @@ agents devices describe mark-1 --unset                # remove it
 agents devices describe mark-1 --json                 # machine-readable
 agents devices config mark-1 description &quot;gpu box&quot;    # equivalent — same store</code></pre><h4>Notes</h4><p class="notes">The description is the device-scope &#39;description&#39; config key: stored in
 the tracked per-device doc (devices/&lt;name&gt;/agents.yaml config: block),
-synced fleet-wide with &#39;agents repo push/pull&#39;, and rendered as the tail
+synced fleet-wide with &#39;agents repos push/pull&#39;, and rendered as the tail
 column of &#39;agents devices list&#39;. It replaces on each set — for appended
 long-form scratch use &#39;agents devices config &lt;name&gt; notes &quot;…&quot;&#39;.</p></article>
 <article id="devices-disable" data-search="disable devices disable  drop a device from every automatic-placement path (sets auto-launch.enabled off) name  -h, --help show help  "><div class="command-head"><h3><code>agents devices disable &lt;name&gt;</code></h3></div><p>Drop a device from every automatic-placement path (sets auto-launch.enabled off)</p><h4>Arguments</h4><table><thead><tr><th>Argument</th><th>Description</th><th>Choices</th><th>Default</th></tr></thead><tbody><tr><td><code>&lt;name&gt;</code></td><td>—</td><td></td><td></td></tr></tbody></table><h4>Options</h4><table><thead><tr><th>Flags</th><th>Description</th><th>Choices</th><th>Default</th></tr></thead><tbody><tr><td><code>-h, --help</code></td><td>Show help</td><td></td><td></td></tr></tbody></table></article>
@@ -735,7 +735,7 @@ Use `agents devices accounts` for the same data grouped by account.</p></article
 <article id="devices-ignored" data-search="ignored devices ignored  list dismissed tailscale nodes — what was dismissed, when, and on which machine. --json output machine-readable json -h, --help show help agents devices ignored          # what was dismissed, when, and on which machine
 agents devices ignored --json   # machine-readable [{ name, ignoredat, ignoredon }]
 agents devices unignore old-laptop   # undo a dismissal dismissals live in each box&#39;s tracked device doc
-(devices/&lt;host&gt;/agents.yaml fleet.ignored) and sync with &#39;agents repo
+(devices/&lt;host&gt;/agents.yaml fleet.ignored) and sync with &#39;agents repos
 push/pull&#39;; the effective list is their cross-box union, so a node
 dismissed on one box stays dismissed everywhere without the boxes ever
 rewriting one shared file. an ignored node is not a device — it never
@@ -743,7 +743,7 @@ enters the registry, so &#39;agents devices list&#39; never shows it; this comma
 is where dismissals are visible."><div class="command-head"><h3><code>agents devices ignored</code></h3></div><p>List dismissed tailscale nodes — what was dismissed, when, and on which machine.</p><h4>Options</h4><table><thead><tr><th>Flags</th><th>Description</th><th>Choices</th><th>Default</th></tr></thead><tbody><tr><td><code>--json</code></td><td>output machine-readable JSON</td><td></td><td></td></tr><tr><td><code>-h, --help</code></td><td>Show help</td><td></td><td></td></tr></tbody></table><h4>Examples</h4><pre><code>agents devices ignored          # what was dismissed, when, and on which machine
 agents devices ignored --json   # machine-readable [{ name, ignoredAt, ignoredOn }]
 agents devices unignore old-laptop   # undo a dismissal</code></pre><h4>Notes</h4><p class="notes">Dismissals live in each box&#39;s tracked device doc
-(devices/&lt;host&gt;/agents.yaml fleet.ignored) and sync with &#39;agents repo
+(devices/&lt;host&gt;/agents.yaml fleet.ignored) and sync with &#39;agents repos
 push/pull&#39;; the effective list is their cross-box union, so a node
 dismissed on one box stays dismissed everywhere without the boxes ever
 rewriting one shared file. An ignored node is not a device — it never
@@ -768,7 +768,7 @@ agents devices role mac-mini desktop         # headed always-on box — also kep
 agents devices role yosemite-s0 --clear      # unmark
 agents devices role --json                   # machine-readable roles live in that device&#39;s tracked per-device doc
 (devices/&lt;name&gt;/agents.yaml config.role) and travel with
-&#39;agents repo push/pull&#39;, so a mark set on one box is the whole fleet&#39;s
+&#39;agents repos push/pull&#39;, so a mark set on one box is the whole fleet&#39;s
 answer.
 
 effect on &#39;--device auto&#39; (agents run, teams, agents ssh auto, and the agi
@@ -786,7 +786,7 @@ agents devices role mac-mini desktop         # headed always-on box — also kep
 agents devices role yosemite-s0 --clear      # unmark
 agents devices role --json                   # machine-readable</code></pre><h4>Notes</h4><p class="notes">Roles live in that device&#39;s tracked per-device doc
 (devices/&lt;name&gt;/agents.yaml config.role) and travel with
-&#39;agents repo push/pull&#39;, so a mark set on one box is the whole fleet&#39;s
+&#39;agents repos push/pull&#39;, so a mark set on one box is the whole fleet&#39;s
 answer.
 
 Effect on &#39;--device auto&#39; (agents run, teams, agents ssh auto, and the AGI
