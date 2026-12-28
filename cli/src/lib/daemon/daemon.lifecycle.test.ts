@@ -95,6 +95,8 @@ describe('startDetached (integration: daemon stays alive)', () => {
           expect(fs.statSync(path.join(root, 'hooks', script)).size).toBeGreaterThan(0);
           expect(fs.readFileSync(path.join(root, 'agents.yaml'), 'utf8')).toContain(script);
         }
+        const removed = path.join(root, 'hooks', '10-feed-publish.py');
+        fs.unlinkSync(removed);
         const block = {
           blockId: 'fixture', sessionId: 'fixture', mailboxId: 'fixture', runtime: 'terminal', host: 'unit',
           ts: new Date().toISOString(), questions: [{ text: 'Should I continue?' }],
@@ -136,6 +138,7 @@ describe('startDetached (integration: daemon stays alive)', () => {
         fs.writeFileSync(file, JSON.stringify({ ...block, generation: 'third', questions: [{ text: 'Which repo?' }] }));
         expect(await list({ json: true })).toMatchObject({ rows: [{ ask: { class: 'clarification' } }] });
         expect(cli([])).toContain('Which repo?');
+        expect(fs.existsSync(removed)).toBe(false);
         expect(messages()).toHaveLength(2);
       },
     });

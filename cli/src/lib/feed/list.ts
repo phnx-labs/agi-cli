@@ -76,7 +76,6 @@ export function prepareLocalFeedBlocks(
   };
 }
 
-
 export function sessionHintsFromActive(
   sessions: Array<{
     sessionId?: string;
@@ -181,7 +180,6 @@ async function gatherStatusPosts(opts: {
   return merged.slice(0, opts.limit);
 }
 
-
 export interface FeedOptions {
   filter?: string;
   project?: string;
@@ -252,7 +250,6 @@ export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
     sessions,
   });
   const visibleLocalBlocks = preparedLocal.visible;
-  const dispatchBlocks = preparedLocal.dispatch;
 
   let blocks = visibleLocalBlocks;
   const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
@@ -270,11 +267,8 @@ export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
   }
 
   blocks = rankFeedBlocks(blocks, localSignals).filter((b) => blockMatchesProject(b, opts.project));
-  const dispatchBlocksProject = opts.project
-    ? dispatchBlocks.filter((b) => blockMatchesProject(b, opts.project))
-    : dispatchBlocks;
   const digest = suppressionDigest(preparedLocal.filter);
-  const dispatch = opts.dispatch ? dispatchBlocksProject : [];
+  const dispatch = opts.dispatch ? preparedLocal.dispatch.filter(b => blockMatchesProject(b, opts.project)) : [];
   if (opts.json) {
     const rows = stampBlockOutcomes(blocks).map(b => ({ ...b, ask: classifyBlock(b) }));
     return { view: 'json' as const, warnings, gc, dispatch, rows };
@@ -295,9 +289,13 @@ export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
 
 export type FeedList = Awaited<ReturnType<typeof gatherFeed>>;
 
+export function feedOverrides(): boolean {
+  return ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID',
+    'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH', MAILBOX_TTL_ENV].some(key => process.env[key] !== undefined);
+}
+
 export async function readFeed(opts: FeedOptions): Promise<FeedList> {
-  if (opts.dispatch || opts.device?.length || ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID',
-    'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH', MAILBOX_TTL_ENV].some(key => process.env[key] !== undefined)) {
+  if (opts.dispatch || opts.device?.length || feedOverrides()) {
     return gatherFeed(opts);
   }
   try {

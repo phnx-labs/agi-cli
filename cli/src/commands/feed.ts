@@ -46,11 +46,9 @@ import {
 } from '../lib/feed/answer.js';
 import { GLYPH, masthead } from '../lib/comms-render.js';
 import { resolveProvider } from '../lib/cloud/registry.js';
-import {
-  type FeedSessionSignal,
-} from '../lib/feed-ranking.js';
+import type { FeedSessionSignal } from '../lib/feed-ranking.js';
 
-import { localFeedSignals, readFeed, resolveFeedFilter, shouldIncludeLocalFeed, type FeedList } from '../lib/feed/list.js';
+import { localFeedSignals, readFeed, resolveFeedFilter, shouldIncludeLocalFeed, type FeedList, type FeedOptions } from '../lib/feed/list.js';
 export { resolveFeedFilter, shouldIncludeLocalFeed, remoteFeedHostsToDial, prepareLocalFeedBlocks, sessionHintsFromActive,
   isSqliteBusyError, loadSessionMetasForFeedEnrichment, mergeFeedBlocks, parseRemoteFeed } from '../lib/feed/list.js';
 
@@ -438,18 +436,7 @@ export function registerFeedCommand(program: Command): void {
       }
     });
 
-  feed.action(async (opts: {
-      json?: boolean;
-      filter?: string;
-      project?: string;
-      flat?: boolean;
-      all?: boolean;
-      local?: boolean;
-      device?: string[];
-      dispatch?: boolean;
-      pause?: string;
-      kill?: string;
-    }) => {
+  feed.action(async (opts: FeedOptions & { pause?: string; kill?: string }) => {
       if ((opts.pause || opts.kill) && resolveFeedFilter(opts.filter) !== 'updates') {
         const includeLocal = shouldIncludeLocalFeed(opts.device, machineId());
         const warnings: FeedList['warnings'] = [];
