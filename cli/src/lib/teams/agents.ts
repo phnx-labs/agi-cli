@@ -2249,6 +2249,7 @@ export class AgentManager {
     | { kind: 'none' }
     | { kind: 'ambiguous'; matches: string[] }
   > {
+    if (!ref.trim()) return { kind: 'none' };
     const agents = await this.listByTask(taskName);
     const byName = agents.find((a) => a.name === ref);
     if (byName) return { kind: 'ok', agentId: byName.agentId };

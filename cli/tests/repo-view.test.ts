@@ -73,6 +73,13 @@ describe('agents inspect', () => {
     expect(out).toContain('demo-skill');
   });
 
+  it('rejects an unknown repository with a list of valid targets', () => {
+    const result = runAgents(makeTempHome(), ['inspect', 'unknown-repo']);
+    expect(result.status).toBe(1);
+    expect(strip(result.stderr)).toContain('Unknown target: unknown-repo');
+    expect(strip(result.stderr)).toContain('Repos:');
+  });
+
   it('initializes from a template, inspects the alias and syncs it without a deprecation warning', () => {
     const home = makeTempHome();
     const template = path.join(home, 'source');
