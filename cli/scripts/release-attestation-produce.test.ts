@@ -67,6 +67,7 @@ function buildFixture(root: string, opts: { failSuite?: boolean; suite?: 'greenW
   fs.chmodSync(path.join(caller, 'cli/scripts/test.sh'), 0o755);
   fs.copyFileSync(BUILD_SCRIPT, path.join(caller, 'cli/scripts/build.sh'));
   fs.chmodSync(path.join(caller, 'cli/scripts/build.sh'), 0o755);
+  fs.copyFileSync(path.resolve(__dirname, 'agents-launcher.sh'), path.join(caller, 'cli/scripts/agents-launcher.sh'));
   const tracker = path.join(caller, 'packages/session-tracker');
   fs.mkdirSync(path.join(tracker, 'src'), { recursive: true });
   fs.writeFileSync(path.join(tracker, 'package.json'), '{"name":"@agents/session-tracker","scripts":{"build":"tsc"}}\n');

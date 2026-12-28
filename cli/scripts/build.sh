@@ -71,9 +71,12 @@ mkdir -p dist/session-tracker/dist
 cp -R "$ST_ROOT/dist/"* dist/session-tracker/dist/
 cp "$ST_ROOT/src/hook.sh" dist/session-tracker/dist/hook.sh
 
+mkdir -p dist/bin
+cp scripts/agents-launcher.sh dist/bin/agents
+chmod 755 dist/bin/agents
+
 if [[ -n "${AGENTS_BLOOD_DIR:-}" ]]; then
   dim "  Adding the Blood binaries from $AGENTS_BLOOD_DIR"
-  mkdir -p dist/bin
   for target in "${BLOOD_TARGETS[@]}"; do
     [[ -f "$AGENTS_BLOOD_DIR/agents-$target" ]] || die "AGENTS_BLOOD_DIR has no agents-$target"
     cp "$AGENTS_BLOOD_DIR/agents-$target" "dist/bin/agents-$target"

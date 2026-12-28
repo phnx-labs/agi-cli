@@ -31,7 +31,10 @@ describe('Blood binaries workflow', () => {
     expect(workflow.jobs.publish.permissions).toEqual({ contents: 'write' });
     expect(workflow.jobs.publish.if).toBe("github.ref == 'refs/heads/main'");
     expect(workflow.jobs.publish.needs).toEqual(['plan', 'build']);
-    expect(steps('publish').map((s) => s.run ?? '').join('\n')).toContain('cli/scripts/release-blood.sh publish');
+    const run = steps('publish').map((s) => s.run ?? '').join('\n');
+    expect(run).toContain('cli/scripts/release-blood.sh publish');
+    expect(run.indexOf('release-blood.sh prune')).toBeGreaterThan(run.indexOf('release-blood.sh publish'));
+    expect(steps('publish')[0].with['fetch-depth']).toBe(0);
   });
 
   test('pins every action by commit SHA and keeps credentials out of the checkout', () => {

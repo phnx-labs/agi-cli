@@ -485,12 +485,12 @@ export async function ensureGlobalBinLinks(packageRoot: string, prefix: string):
     );
   }
   const binDir = path.join(prefix, 'bin');
-  const native = path.join(packageRoot, 'dist', 'bin', 'agents');
-  const nativeReady = (await realpathOrNull(native)) !== null;
+  const agentsBin = path.join(packageRoot, 'dist', 'bin', 'agents');
+  const agentsBinReady = (await realpathOrNull(agentsBin)) !== null;
   const repairs: BinLinkRepair[] = [];
   for (const [name, rel] of Object.entries(bin)) {
     if (typeof rel !== 'string' || !rel) continue;
-    const target = nativeReady && rel === 'dist/index.js' ? native : path.resolve(packageRoot, rel);
+    const target = agentsBinReady && rel === 'dist/index.js' ? agentsBin : path.resolve(packageRoot, rel);
     repairs.push(await reconcileBinLink(name, path.join(binDir, name), target));
   }
   return repairs;

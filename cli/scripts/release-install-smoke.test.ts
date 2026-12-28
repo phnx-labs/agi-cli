@@ -16,12 +16,14 @@ const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 const TARGETS = ['macos-arm64', 'linux-x64', 'linux-arm64'];
 const HANDS_OFF = '#!/bin/sh\nif [ "$1" = --version ]; then echo 9.9.9-smoke; else exec node "$(dirname "$0")/../index.js" "$@"; fi\n';
 
-function packFixture(blood: Record<string, string>): string {
+function packFixture(blood: Record<string, string>, launcher = true): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rel-smoke-pkg-'));
   temps.push(dir);
   fs.mkdirSync(path.join(dir, 'dist', 'bin'), { recursive: true });
   fs.mkdirSync(path.join(dir, 'scripts'), { recursive: true });
   fs.copyFileSync(path.resolve(__dirname, 'postinstall.js'), path.join(dir, 'scripts', 'postinstall.js'));
+  fs.copyFileSync(path.resolve(__dirname, 'agents-launcher.sh'), path.join(dir, 'scripts', 'agents-launcher.sh'));
+  if (launcher) fs.copyFileSync(path.resolve(__dirname, 'agents-launcher.sh'), path.join(dir, 'dist', 'bin', 'agents'));
   fs.writeFileSync(
     path.join(dir, 'dist', 'index.js'),
     '#!/usr/bin/env node\nconsole.log(process.argv[2] === "--help" ? "Usage: agents" : "9.9.9-smoke");\n',
@@ -60,6 +62,12 @@ describeUnix('release-install-smoke.sh', () => {
     if (supportedHost) expect(run.out).toContain('--help handed to TypeScript');
   });
 
+  it('refuses a tarball without the dist/bin/agents launcher', () => {
+    const run = smoke(packFixture(Object.fromEntries(TARGETS.map((t) => [t, HANDS_OFF])), false));
+    expect(run.status).not.toBe(0);
+    expect(run.out).toContain('carries no launcher at package/dist/bin/agents');
+  });
+
   it('refuses a tarball that is missing a Blood binary', () => {
     const run = smoke(packFixture({ 'macos-arm64': HANDS_OFF, 'linux-x64': HANDS_OFF }));
     expect(run.status).not.toBe(0);
@@ -77,7 +85,7 @@ describeUnix('release-install-smoke.sh', () => {
     const wrong = '#!/bin/sh\necho 1.0.0\n';
     const run = smoke(packFixture(Object.fromEntries(TARGETS.map((t) => [t, wrong]))));
     expect(run.status).not.toBe(0);
-    expect(run.out).toContain('did not put the');
+    expect(run.out).toMatch(/is not the (macos-arm64|linux-x64|linux-arm64) Blood binary/);
   });
 
   it('fails closed when the tarball is missing', () => {

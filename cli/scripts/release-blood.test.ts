@@ -13,25 +13,33 @@ const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 const FAKE_GH = `#!/usr/bin/env bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "$GH_STORE/gh.log"
+[[ -z "\${GH_FAIL:-}" ]] || { echo "HTTP 502: Bad Gateway" >&2; exit 1; }
 [[ "$1" == release ]] || { echo "unhandled gh: $*" >&2; exit 1; }
 verb="$2"; tag="$3"; shift 3
-dir=""; pattern=""; files=()
+dir=""; pattern=""; clobber=""; files=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir) dir="$2"; shift 2;;
     --pattern) pattern="$2"; shift 2;;
-    --repo) shift 2;;
-    --clobber) shift;;
+    --repo|--json|--jq) shift 2;;
+    --clobber) clobber=1; shift;;
+    --yes) shift;;
     *) files+=("$1"); shift;;
   esac
 done
 assets="$GH_STORE/$tag"
 mkdir -p "$assets"
 case "$verb" in
-  upload) for f in "\${files[@]}"; do cp "$f" "$assets/"; done ;;
+  view) ls "$assets" ;;
+  upload)
+    for f in "\${files[@]}"; do
+      [[ -n "$clobber" || ! -e "$assets/$(basename "$f")" ]] || { echo "asset already exists" >&2; exit 1; }
+      cp "$f" "$assets/"
+    done ;;
   download)
     [[ -f "$assets/$pattern" ]] || { echo "no assets match $pattern" >&2; exit 1; }
     mkdir -p "$dir"; cp "$assets/$pattern" "$dir/" ;;
+  delete-asset) rm "$assets/\${files[0]}" ;;
   *) echo "unhandled gh: release $verb" >&2; exit 1 ;;
 esac
 `;
@@ -50,12 +58,13 @@ function setup() {
   }
   const tree = 'b'.repeat(40);
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, GH_STORE: store };
+  const extraEnv: Record<string, string> = {};
   const blood = (...args: string[]) => {
-    const r = spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf-8', env });
+    const r = spawnSync('bash', [SCRIPT, ...args], { encoding: 'utf-8', env: { ...env, ...extraEnv } });
     return { status: r.status, out: `${r.stdout}${r.stderr}` };
   };
   const assets = path.join(store, 'main-attestations');
-  return { root, store, built, tree, blood, assets };
+  return { root, store, built, tree, blood, assets, extraEnv };
 }
 
 afterEach(() => {
@@ -79,15 +88,16 @@ describeUnix('release-blood.sh', () => {
 
   it('publishes every binary, then the manifest, and fetches the same bytes back', () => {
     const fx = setup();
-    expect(fx.blood('published', 'o/r', fx.tree).status).not.toBe(0);
+    expect(fx.blood('published', 'o/r', fx.tree).out.trim()).toBe('no');
 
     const pub = fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built);
     expect(pub.status, pub.out).toBe(0);
     const uploads = fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8').trim().split('\n')
       .filter((line) => line.startsWith('release upload'));
+    expect(uploads.at(-1)).not.toContain('--clobber');
     expect(uploads).toHaveLength(4);
     expect(uploads.at(-1)).toContain(`blood-${fx.tree}.json`);
-    expect(fx.blood('published', 'o/r', fx.tree).status).toBe(0);
+    expect(fx.blood('published', 'o/r', fx.tree).out.trim()).toBe('yes');
 
     const manifest = JSON.parse(fs.readFileSync(path.join(fx.assets, `blood-${fx.tree}.json`), 'utf-8'));
     expect(manifest.bloodTree).toBe(fx.tree);
@@ -108,14 +118,14 @@ describeUnix('release-blood.sh', () => {
     const pub = fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built);
     expect(pub.status).not.toBe(0);
     expect(pub.out).toContain('no agents-linux-arm64');
-    expect(fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8')).toBe('');
+    expect(fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8')).not.toContain('release upload');
   });
 
   it('treats binaries without their manifest as unpublished and refuses to fetch them', () => {
     const fx = setup();
     expect(fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built).status).toBe(0);
     fs.rmSync(path.join(fx.assets, `blood-${fx.tree}.json`));
-    expect(fx.blood('published', 'o/r', fx.tree).status).not.toBe(0);
+    expect(fx.blood('published', 'o/r', fx.tree).out.trim()).toBe('no');
     const fetched = fx.blood('fetch', 'o/r', fx.tree, path.join(fx.root, 'out'));
     expect(fetched.status).not.toBe(0);
     expect(fetched.out).toContain(`no Blood binaries for blood/ tree ${fx.tree}`);
@@ -140,5 +150,78 @@ describeUnix('release-blood.sh', () => {
     const fetched = fx.blood('fetch', 'o/r', other, path.join(fx.root, 'out'));
     expect(fetched.status).not.toBe(0);
     expect(fetched.out).toContain(`no Blood binaries for blood/ tree ${other}`);
+  });
+
+  it('reports a gh failure as an error, never as unpublished', () => {
+    const fx = setup();
+    fx.extraEnv.GH_FAIL = '1';
+    for (const args of [['published', 'o/r', fx.tree], ['fetch', 'o/r', fx.tree, path.join(fx.root, 'out')],
+      ['publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built]]) {
+      const r = fx.blood(...args);
+      expect(r.status).not.toBe(0);
+      expect(r.out).toContain('could not list the assets of the main-attestations release on o/r');
+      expect(r.out).not.toContain('no Blood binaries');
+    }
+  });
+
+  it('never overwrites a published tree', () => {
+    const fx = setup();
+    expect(fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built).status).toBe(0);
+    const before = fs.readFileSync(path.join(fx.assets, `blood-${fx.tree}-agents-linux-x64`));
+    fs.writeFileSync(path.join(fx.built, 'agents-linux-x64'), 'rebuilt\n');
+    const again = fx.blood('publish', 'o/r', fx.tree, 'd'.repeat(40), fx.built);
+    expect(again.status).not.toBe(0);
+    expect(again.out).toContain(`blood/ tree ${fx.tree} is already published on main-attestations; refusing to overwrite it`);
+    expect(fs.readFileSync(path.join(fx.assets, `blood-${fx.tree}-agents-linux-x64`))).toEqual(before);
+  });
+
+  it('prunes only trees that neither main, a release tag, a release branch nor the caller keeps, manifest first', () => {
+    const fx = setup();
+    const repo = path.join(fx.root, 'repo');
+    fs.mkdirSync(path.join(repo, 'blood'), { recursive: true });
+    const git = (...args: string[]) => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf-8' });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    };
+    git('init', '-q');
+    const trees: Record<string, string> = {};
+    for (const name of ['tagged', 'releasing', 'kept', 'stale', 'main']) {
+      fs.writeFileSync(path.join(repo, 'blood/main.blood'), `${name}\n`);
+      git('add', '-A');
+      git('commit', '-qm', name);
+      trees[name] = git('rev-parse', 'HEAD:blood');
+      if (name === 'tagged') git('tag', '-a', 'v1.0.0', '-m', 'v1.0.0');
+      if (name === 'releasing') git('update-ref', 'refs/remotes/origin/release/1.0.1', 'HEAD');
+    }
+    git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+    for (const name of Object.keys(trees)) {
+      const r = fx.blood('publish', 'o/r', trees[name], 'c'.repeat(40), fx.built);
+      expect(r.status, r.out).toBe(0);
+    }
+    fs.writeFileSync(path.join(fx.store, 'gh.log'), '');
+
+    const pruned = fx.blood('prune', 'o/r', repo, trees.kept);
+    expect(pruned.status, pruned.out).toBe(0);
+    expect(pruned.out.trim()).toBe(`Pruned the Blood binaries for blood/ tree ${trees.stale} from main-attestations`);
+    const left = fs.readdirSync(fx.assets);
+    for (const name of ['tagged', 'releasing', 'kept', 'main']) expect(left).toContain(`blood-${trees[name]}.json`);
+    expect(left.filter((asset) => asset.includes(trees.stale))).toEqual([]);
+    const deletes = fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8').trim().split('\n')
+      .filter((line) => line.startsWith('release delete-asset'));
+    expect(deletes).toHaveLength(4);
+    expect(deletes[0]).toContain(`blood-${trees.stale}.json`);
+  });
+
+  it('refuses to prune when it cannot tell which tree main uses', () => {
+    const fx = setup();
+    const repo = path.join(fx.root, 'empty');
+    fs.mkdirSync(repo);
+    spawnSync('git', ['init', '-q'], { cwd: repo });
+    expect(fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built).status).toBe(0);
+    const r = fx.blood('prune', 'o/r', repo);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('refusing to prune');
+    expect(fs.readdirSync(fx.assets)).toHaveLength(4);
   });
 });

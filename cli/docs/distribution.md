@@ -61,29 +61,51 @@ The package carries `dist/bin/agents-macos-arm64`, `dist/bin/agents-linux-x64` a
 machine with no matching binary runs the TypeScript CLI exactly as before: Windows, Intel Macs,
 and every other platform.
 
+The tarball also ships `dist/bin/agents` itself, a small POSIX shell launcher that runs
+`node dist/index.js`, so the file every link points at exists after any install, including
+`--ignore-scripts`, Bun and pnpm (both skip lifecycle scripts by default) and a downgrade.
+
 On install, `scripts/postinstall.js` picks this machine's binary, runs its `--version`, and
-copies it to `dist/bin/agents` only when it exits 0 and prints the package version. It then
-points the launchers that resolve into this package at `dist/bin/agents`: `agents` and `ag` in
-npm's prefix `bin`, Bun's `~/.bun/bin` and `~/.local/bin`, plus the `teams` alias shim. A binary
-that does not start (glibc older than 2.34, macOS older than 14.4, musl) logs one warning, which
-npm shows only with `--foreground-scripts`, and leaves every launcher on `dist/index.js`. The daemon's systemd unit or launchd plist names
-`node dist/index.js __daemon-run`, and harness shims name `dist/index.js`, because those commands
-are TypeScript either way.
+replaces the launcher with it only when it exits 0 and prints the package version. Otherwise it
+puts the launcher back. A binary that does not start (glibc older than 2.34, macOS older than
+14.4, musl) logs one warning, which npm shows only with `--foreground-scripts`. Then it points
+links:
+
+- `agents` and `ag` in npm's prefix `bin` and in Bun's `~/.bun/bin` at `dist/bin/agents`. Those
+  links belong to the package manager, which rewrites them on every install, so a later install
+  of another version never leaves them pointing at a missing file.
+- `~/.local/bin/{agents,ag}` and the `teams` alias shim at the package manager's link
+  (`<prefix>/bin/agents`), never into the package, so they follow whatever the package manager
+  installs next, 1.24.0 included. With no package manager link (pnpm writes shell shims, not
+  links), they name `dist/index.js`, which every version ships.
+
+The daemon's systemd unit or launchd plist names `node dist/index.js __daemon-run`, and harness
+shims name `dist/index.js`, because those commands are TypeScript either way. A postinstall
+failure (a read-only directory, a full disk) prints a warning and exits 0: the launcher and
+npm's own links still run TypeScript. `AGENTS_NO_HEAL=1` skips only the daemon restart; links are
+still repointed.
 
 | How it was installed | What `agents` runs |
 |---|---|
 | `npm install -g` | the Blood binary, once postinstall has checked it |
-| `npm install -g --ignore-scripts`, `bun add -g` (Bun skips lifecycle scripts) | TypeScript, until the next upgrade |
-| `agents upgrade`, the daemon's self-update | the Blood binary. Both install with `--ignore-scripts`, then run postinstall's launcher step (`refreshAliasShims`) and `ensureGlobalBinLinks`, which links `agents` and `ag` to `dist/bin/agents` when it exists |
+| `npm install -g --ignore-scripts`, `bun add -g`, `pnpm add -g` | TypeScript, until the next upgrade |
+| `agents upgrade`, the daemon's self-update | the Blood binary. Both install with `--ignore-scripts`, then run postinstall's launcher step (`refreshAliasShims`) and `ensureGlobalBinLinks`, which links `agents` and `ag` to `dist/bin/agents` |
 
 The binary finds its package two directories above its own resolved path and becomes
 `node dist/index.js` for every command it does not run itself, so a symlink to it works from
 anywhere.
 
+**If the binary stops loading after install.** Postinstall checks the binary once, on the
+machine it installs on. If it later stops loading there (an OS or glibc downgrade, or a
+`node_modules` copied to an older machine), `agents` fails with the loader's error, while
+`node <prefix>/lib/node_modules/@phnx-labs/agents-cli/dist/index.js` keeps working. Run
+`npm rebuild -g @phnx-labs/agents-cli`: postinstall probes again and, when the binary does not
+start, puts the launcher back, so `agents` runs TypeScript. A reinstall does the same.
+
 To go back to TypeScript only, create `~/.agents/.cache/typescript-only` and reinstall
-(`npm install -g @phnx-labs/agents-cli`). Postinstall then removes `dist/bin/agents` and points
-every launcher back at `dist/index.js`, and later upgrades keep it that way. Delete the file and
-reinstall to return.
+(`npm install -g @phnx-labs/agents-cli`) or run `npm rebuild -g @phnx-labs/agents-cli`.
+Postinstall then keeps the launcher at `dist/bin/agents`, and later upgrades keep it that way.
+Delete the file and reinstall to return.
 
 The release does not build the binary. `.github/workflows/blood-main.yml` runs when a change to
 `blood/` reaches `main` and does nothing when binaries for that `blood/` tree (`git rev-parse
@@ -98,6 +120,10 @@ when it runs, so one build serves every release with the same `blood/` source.
 a missing manifest or binary, or a sha256 mismatch, stops the release with a message naming
 `blood-main.yml`. It never builds and never takes another tree's binaries. If it stops, run
 `blood-main.yml` from the Actions tab on `main` (`workflow_dispatch`) and retry the release.
+A tree that is already published is never overwritten, and a `gh` error stops the run rather
+than reading as "not published". After publishing, `release-blood.sh prune` deletes the binaries
+of every other tree except those of current `main`, every `v*` tag and every open `release/*`
+branch, manifest first.
 
 The build sets `BLOOD_CPU=generic`, so the binary needs no AVX2 or newer Arm features, and
 `MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood accepts. The check fails unless the binary prints
@@ -106,7 +132,7 @@ code. macOS is built on a Mac because Linux has no Apple linker or SDK. Apple's 
 output ad hoc, which is enough to run a file npm or Bun wrote, since neither sets the quarantine
 attribute that sends a file to Gatekeeper. The release's `scripts/build.sh` copies the three fetched
 binaries from `AGENTS_BLOOD_DIR` and fails if one is missing. `scripts/release-install-smoke.sh` refuses a
-tarball that lacks any of them, then, on the release runner, runs postinstall and requires the
+tarball that lacks any of them or the launcher, runs the launcher before postinstall, then, on the release runner, runs postinstall and requires the
 promoted binary to print the version and to answer `--help` exactly as TypeScript does. A change
 under `blood/` is a release input and cannot inherit a suite result from an older proof.
 

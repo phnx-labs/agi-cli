@@ -9,13 +9,19 @@ PRODUCER=".github/workflows/blood-main.yml"
 USAGE="usage: release-blood.sh tree <repo-root> <commit>
        release-blood.sh published <owner/repo> <blood-tree>
        release-blood.sh publish <owner/repo> <blood-tree> <commit> <dir-with-agents-TARGET>
-       release-blood.sh fetch <owner/repo> <blood-tree> <out-dir>"
+       release-blood.sh fetch <owner/repo> <blood-tree> <out-dir>
+       release-blood.sh prune <owner/repo> <repo-root> [blood-tree-to-keep...]"
 
 manifest_name() { printf 'blood-%s.json' "$1"; }
 asset_name() { printf 'blood-%s-agents-%s' "$1" "$2"; }
 
 require_tree() {
   [[ "$1" =~ ^[0-9a-f]{40}$ ]] || die "not a git tree hash: '$1'"
+}
+
+list_assets() {
+  gh release view "$TAG" --repo "$1" --json assets --jq '.assets[].name' \
+    || die "could not list the assets of the $TAG release on $1"
 }
 
 case "${1:-}" in
@@ -27,16 +33,17 @@ case "${1:-}" in
   published)
     [[ $# -eq 3 ]] || die "$USAGE"
     require_tree "$3"
-    WORK="$(mktemp -d)"
-    trap 'rm -rf "$WORK"' EXIT
-    gh release download "$TAG" --repo "$2" --pattern "$(manifest_name "$3")" --dir "$WORK" >/dev/null 2>&1 \
-      && [[ -f "$WORK/$(manifest_name "$3")" ]]
+    NAMES="$(list_assets "$2")" || exit 1
+    if grep -qxF "$(manifest_name "$3")" <<<"$NAMES"; then echo yes; else echo no; fi
     ;;
 
   publish)
     [[ $# -eq 5 ]] || die "$USAGE"
     REPO="$2" TREE="$3" COMMIT="$4" SRC="$5"
     require_tree "$TREE"
+    NAMES="$(list_assets "$REPO")" || exit 1
+    ! grep -qxF "$(manifest_name "$TREE")" <<<"$NAMES" \
+      || die "blood/ tree $TREE is already published on $TAG; refusing to overwrite it"
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
     entries="[]"
@@ -52,7 +59,7 @@ case "${1:-}" in
     done
     jq -n --arg tree "$TREE" --arg commit "$COMMIT" --argjson binaries "$entries" \
       '{schemaVersion: 1, bloodTree: $tree, commit: $commit, binaries: $binaries}' > "$WORK/$(manifest_name "$TREE")"
-    gh release upload "$TAG" "$WORK/$(manifest_name "$TREE")" --repo "$REPO" --clobber
+    gh release upload "$TAG" "$WORK/$(manifest_name "$TREE")" --repo "$REPO"
     printf 'Published the Blood binaries for blood/ tree %s to %s\n' "$TREE" "$TAG"
     ;;
 
@@ -61,11 +68,13 @@ case "${1:-}" in
     REPO="$2" TREE="$3" OUT="$4"
     require_tree "$TREE"
     MISSING="no Blood binaries for blood/ tree $TREE on the $TAG release. $PRODUCER builds them when a change to blood/ reaches main; rerun it for this tree, then retry the release"
+    NAMES="$(list_assets "$REPO")" || exit 1
+    grep -qxF "$(manifest_name "$TREE")" <<<"$NAMES" || die "$MISSING"
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
     MANIFEST="$WORK/$(manifest_name "$TREE")"
-    gh release download "$TAG" --repo "$REPO" --pattern "$(manifest_name "$TREE")" --dir "$WORK" >/dev/null 2>&1 \
-      && [[ -f "$MANIFEST" ]] || die "$MISSING"
+    gh release download "$TAG" --repo "$REPO" --pattern "$(manifest_name "$TREE")" --dir "$WORK" >/dev/null \
+      && [[ -f "$MANIFEST" ]] || die "could not download $(manifest_name "$TREE") from $TAG"
     [[ "$(jq -r .bloodTree "$MANIFEST")" == "$TREE" ]] \
       || die "$(manifest_name "$TREE") names blood/ tree $(jq -r .bloodTree "$MANIFEST"), not $TREE"
     mkdir -p "$OUT"
@@ -73,14 +82,37 @@ case "${1:-}" in
       name="$(asset_name "$TREE" "$target")"
       want="$(jq -r --arg t "$target" --arg a "$name" '.binaries[] | select(.target == $t and .asset == $a) | .sha256' "$MANIFEST")"
       [[ "$want" =~ ^[0-9a-f]{64}$ ]] || die "$(manifest_name "$TREE") lists no $target binary"
-      gh release download "$TAG" --repo "$REPO" --pattern "$name" --dir "$WORK" >/dev/null 2>&1 \
-        && [[ -f "$WORK/$name" ]] || die "$MISSING ($name is missing)"
+      grep -qxF "$name" <<<"$NAMES" || die "$MISSING ($name is missing)"
+      gh release download "$TAG" --repo "$REPO" --pattern "$name" --dir "$WORK" >/dev/null \
+        && [[ -f "$WORK/$name" ]] || die "could not download $name from $TAG"
       got="$(file_sha256 "$WORK/$name")"
       [[ "$got" == "$want" ]] || die "$name has sha256 $got, but $(manifest_name "$TREE") records $want"
       cp "$WORK/$name" "$OUT/agents-$target"
       chmod 755 "$OUT/agents-$target"
     done
     printf 'Fetched the Blood binaries for blood/ tree %s\n' "$TREE"
+    ;;
+
+  prune)
+    [[ $# -ge 3 ]] || die "$USAGE"
+    REPO="$2" ROOT="$3"
+    shift 3
+    KEEP="$(git -C "$ROOT" rev-parse refs/remotes/origin/main:blood)" \
+      || die "could not resolve origin/main:blood in $ROOT; refusing to prune"
+    for tree in "$@"; do require_tree "$tree"; KEEP+=$'\n'"$tree"; done
+    while read -r ref; do
+      [[ -n "$ref" ]] || continue
+      tree="$(git -C "$ROOT" rev-parse "$ref:blood" 2>/dev/null)" && KEEP+=$'\n'"$tree"
+    done < <(git -C "$ROOT" for-each-ref --format='%(refname)' 'refs/tags/v*' 'refs/remotes/origin/release/')
+    NAMES="$(list_assets "$REPO")" || exit 1
+    STALE="$(grep -oE '^blood-[0-9a-f]{40}' <<<"$NAMES" | cut -c7- | sort -u | grep -vxF -f <(sort -u <<<"$KEEP") || true)"
+    for tree in $STALE; do
+      for name in "$(manifest_name "$tree")" $(grep -E "^$(asset_name "$tree" '')" <<<"$NAMES" || true); do
+        grep -qxF "$name" <<<"$NAMES" || continue
+        gh release delete-asset "$TAG" "$name" --repo "$REPO" --yes || die "could not delete $name from $TAG"
+      done
+      printf 'Pruned the Blood binaries for blood/ tree %s from %s\n' "$tree" "$TAG"
+    done
     ;;
 
   *) die "$USAGE" ;;

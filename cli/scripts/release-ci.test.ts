@@ -20,6 +20,8 @@ function stageBlood(cli: string): void {
     );
   }
   fs.copyFileSync(path.join(SOURCE_DIR, 'postinstall.js'), path.join(cli, 'scripts/postinstall.js'));
+  fs.copyFileSync(path.join(SOURCE_DIR, 'agents-launcher.sh'), path.join(cli, 'scripts/agents-launcher.sh'));
+  fs.copyFileSync(path.join(SOURCE_DIR, 'agents-launcher.sh'), path.join(cli, 'dist/bin/agents'));
 }
 
 function git(cwd: string, ...args: string[]): string {
@@ -225,6 +227,9 @@ printf '%s\n' "$*" >> "$CI_TEST_STATE/gh.log"
 if [[ "$1" == api && "$2" == -i ]]; then
   if [[ "$(cat "$CI_TEST_STATE/release-state")" == present ]]; then exit 0; fi
   echo 'HTTP/2 404 Not Found' >&2; exit 1
+fi
+if [[ "$1" == release && "$2" == view && "$3" == main-attestations ]]; then
+  ls "$CI_TEST_STATE/blood-assets"; exit 0
 fi
 if [[ "$1" == release && "$2" == download ]]; then
   tag="$3"; dir=""; pattern=""

@@ -13,36 +13,64 @@ const USER_DIR = path.join(HOME, '.agents');
 const SHIMS_DIR = path.join(USER_DIR, '.cache', 'shims');
 const SYSTEM_DIR = path.join(USER_DIR, '.system');
 const AGENTS_JS_ENTRYPOINT = fileURLToPath(new URL('../dist/index.js', import.meta.url));
-const AGENTS_NATIVE_BIN = fileURLToPath(new URL('../dist/bin/agents', import.meta.url));
+const AGENTS_BIN = fileURLToPath(new URL('../dist/bin/agents', import.meta.url));
+const AGENTS_LAUNCHER = fileURLToPath(new URL('./agents-launcher.sh', import.meta.url));
+const PACKAGE_ROOT = path.dirname(path.dirname(AGENTS_JS_ENTRYPOINT));
+const PACKAGE_DIRS = [PACKAGE_ROOT, realpathOr(PACKAGE_ROOT)].map((dir) => dir + path.sep);
+const inPackage = (file) => PACKAGE_DIRS.some((dir) => file.startsWith(dir));
+const MANAGER_BIN_DIRS = [
+  path.resolve(PACKAGE_ROOT, '..', '..', '..', '..', 'bin'),
+  path.resolve(PACKAGE_ROOT, '..', '..', '..', '..', '..', 'bin'),
+];
 const TYPESCRIPT_ONLY = path.join(USER_DIR, '.cache', 'typescript-only');
 const BLOOD_TARGETS = { 'darwin-arm64': 'macos-arm64', 'linux-x64': 'linux-x64', 'linux-arm64': 'linux-arm64' };
-const AGENTS_BIN = resolveAgentsBin();
 
-function resolveAgentsBin() {
-  fs.rmSync(AGENTS_NATIVE_BIN, { force: true });
+process.on('uncaughtException', (err) => {
+  console.warn(`  warning: agents-cli setup stopped early (${err.message}); 'agents' still runs the TypeScript CLI.`);
+  process.exit(0);
+});
+
+if (process.platform !== 'win32') installAgentsBin();
+
+function bloodBinary() {
   const target = BLOOD_TARGETS[`${process.platform}-${process.arch}`];
-  if (!target || fs.existsSync(TYPESCRIPT_ONLY)) return AGENTS_JS_ENTRYPOINT;
+  if (!target || fs.existsSync(TYPESCRIPT_ONLY)) return null;
   const built = fileURLToPath(new URL(`../dist/bin/agents-${target}`, import.meta.url));
-  if (!fs.existsSync(built)) return AGENTS_JS_ENTRYPOINT;
+  if (!fs.existsSync(built)) return null;
   const probe = spawnSync(built, ['--version'], {
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 15000,
     encoding: 'utf-8',
   });
   const version = getVersion();
-  if (probe.status !== 0 || probe.stdout.trim() !== version) {
-    const why = probe.error ? probe.error.message
-      : probe.status !== 0 ? `exit status ${probe.status}${probe.stderr ? `: ${probe.stderr.trim().split('\n')[0]}` : ''}`
-      : `it printed '${probe.stdout.trim()}', not ${version}`;
-    console.warn(`  warning: the agents binary at ${built} failed to run (${why}).`);
-    console.warn(`  'agents' runs the TypeScript CLI instead.`);
-    return AGENTS_JS_ENTRYPOINT;
+  if (probe.status === 0 && probe.stdout.trim() === version) return built;
+  const why = probe.error ? probe.error.message
+    : probe.status !== 0 ? `exit status ${probe.status}${probe.stderr ? `: ${probe.stderr.trim().split('\n')[0]}` : ''}`
+    : `it printed '${probe.stdout.trim()}', not ${version}`;
+  console.warn(`  warning: the agents binary at ${built} failed to run (${why}).`);
+  console.warn(`  'agents' runs the TypeScript CLI instead.`);
+  return null;
+}
+
+function installAgentsBin() {
+  const source = bloodBinary() ?? AGENTS_LAUNCHER;
+  const staged = `${AGENTS_BIN}.${process.pid}`;
+  try {
+    fs.copyFileSync(source, staged);
+    fs.chmodSync(staged, 0o755);
+    fs.renameSync(staged, AGENTS_BIN);
+  } catch (err) {
+    fs.rmSync(staged, { force: true });
+    console.warn(`  warning: could not install ${AGENTS_BIN} (${err.message}); 'agents' runs the TypeScript CLI.`);
   }
-  const staged = `${AGENTS_NATIVE_BIN}.${process.pid}`;
-  fs.copyFileSync(built, staged);
-  fs.chmodSync(staged, 0o755);
-  fs.renameSync(staged, AGENTS_NATIVE_BIN);
-  return AGENTS_NATIVE_BIN;
+}
+
+function managerLink() {
+  for (const binDir of MANAGER_BIN_DIRS) {
+    const link = path.join(binDir, 'agents');
+    if (inPackage(realpathOr(link))) return link;
+  }
+  return AGENTS_JS_ENTRYPOINT;
 }
 
 function shellQuote(value) {
@@ -72,12 +100,13 @@ function removeRetiredAliasShims() {
 function writeAliasShims() {
   removeRetiredAliasShims();
   const written = [];
+  const agents = process.platform === 'win32' ? AGENTS_JS_ENTRYPOINT : managerLink();
   for (const name of ALIASES) {
     const target = path.join(SHIMS_DIR, name);
-    const script = `#!/bin/sh\nAGENTS_BIN=${shellQuote(AGENTS_BIN)}\nif [ -z "$AGENTS_BIN" ] || [ ! -x "$AGENTS_BIN" ]; then\n  echo "agents: agents-cli entrypoint missing or not executable: $AGENTS_BIN" >&2\n  exit 127\nfi\nexec "$AGENTS_BIN" ${name} "$@"\n`;
+    const script = `#!/bin/sh\nAGENTS_BIN=${shellQuote(agents)}\nif [ -z "$AGENTS_BIN" ] || [ ! -x "$AGENTS_BIN" ]; then\n  echo "agents: agents-cli entrypoint missing or not executable: $AGENTS_BIN" >&2\n  exit 127\nfi\nexec "$AGENTS_BIN" ${name} "$@"\n`;
     fs.writeFileSync(target, script, { mode: 0o755 });
     if (process.platform === 'win32') {
-      fs.writeFileSync(target + '.cmd', `@echo off\r\nnode "${AGENTS_BIN}" ${name} %*\r\n`);
+      fs.writeFileSync(target + '.cmd', `@echo off\r\nnode "${agents}" ${name} %*\r\n`);
     }
     written.push(name);
   }
@@ -87,7 +116,7 @@ function writeAliasShims() {
 if (process.env.AGENTS_POSTINSTALL_SHIMS_ONLY === '1') {
   fs.mkdirSync(SHIMS_DIR, { recursive: true });
   writeAliasShims();
-  if (process.platform !== 'win32' && !process.env.CI && process.env.AGENTS_NO_HEAL !== '1') pointLaunchersAtAgentsBin();
+  if (process.platform !== 'win32' && !process.env.CI) pointLaunchersAtAgentsBin();
   process.exit(0);
 }
 
@@ -255,7 +284,7 @@ To enable version-aware shims, add this to your shell config:
 }
 
 async function ensureAgentsResolvablePosix() {
-  if (process.env.CI || process.env.AGENTS_NO_HEAL === '1') return;
+  if (process.env.CI) return;
   pointLaunchersAtAgentsBin();
   try {
     const { localBinDir, ensureLocalBinSymlink, loginShellResolves, dirOnLoginPath } =
@@ -264,7 +293,7 @@ async function ensureAgentsResolvablePosix() {
     if (loginShellResolves('agents')) return;
 
     const binDir = localBinDir();
-    const results = ['agents', 'ag'].map((name) => ensureLocalBinSymlink(name, AGENTS_BIN, binDir));
+    const results = ['agents', 'ag'].map((name) => ensureLocalBinSymlink(name, managerLink(), binDir));
     if (!results.some((r) => r.created)) return;
 
     if (dirOnLoginPath(binDir)) {
@@ -294,26 +323,34 @@ function realpathOr(p) {
 }
 
 function pointLaunchersAtAgentsBin() {
-  const ours = new Set([AGENTS_JS_ENTRYPOINT, AGENTS_NATIVE_BIN, realpathOr(AGENTS_JS_ENTRYPOINT), realpathOr(AGENTS_NATIVE_BIN)]);
-  const packageRoot = path.dirname(path.dirname(AGENTS_JS_ENTRYPOINT));
-  const binDirs = [
-    path.join(HOME, '.local', 'bin'),
-    path.resolve(packageRoot, '..', '..', '..', '..', 'bin'),
-    path.resolve(packageRoot, '..', '..', '..', '..', '..', 'bin'),
-  ];
-  for (const binDir of new Set(binDirs)) {
+  const repoint = (linkPath, target) => {
+    if (fs.readlinkSync(linkPath) === target) return;
+    const staged = `${linkPath}.${process.pid}`;
+    try {
+      fs.symlinkSync(target, staged);
+      fs.renameSync(staged, linkPath);
+    } catch (err) {
+      fs.rmSync(staged, { force: true });
+      throw err;
+    }
+    if (process.env.AGENTS_POSTINSTALL_SHIMS_ONLY !== '1') console.log(`  Pointed ${linkPath} at ${target}.`);
+  };
+  for (const binDir of new Set(MANAGER_BIN_DIRS)) {
     for (const name of ['agents', 'ag']) {
       const linkPath = path.join(binDir, name);
-      let current;
-      try { current = fs.readlinkSync(linkPath); } catch { continue; }
-      const resolved = realpathOr(path.resolve(binDir, current));
-      if (!ours.has(resolved) || resolved === realpathOr(AGENTS_BIN)) continue;
       try {
-        fs.unlinkSync(linkPath);
-        fs.symlinkSync(AGENTS_BIN, linkPath);
-        if (process.env.AGENTS_POSTINSTALL_SHIMS_ONLY !== '1') console.log(`  Pointed ${linkPath} at ${AGENTS_BIN}.`);
+        if (fs.lstatSync(linkPath).isSymbolicLink() && inPackage(realpathOr(linkPath))) repoint(linkPath, AGENTS_BIN);
       } catch {
       }
+    }
+  }
+  const manager = managerLink();
+  for (const name of ['agents', 'ag']) {
+    const linkPath = path.join(HOME, '.local', 'bin', name);
+    try {
+      const current = path.resolve(path.dirname(linkPath), fs.readlinkSync(linkPath));
+      if (inPackage(current)) repoint(linkPath, manager);
+    } catch {
     }
   }
 }

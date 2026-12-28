@@ -37,7 +37,8 @@ jobs:
           set -euo pipefail
           tree="$(cli/scripts/release-blood.sh tree . HEAD)"
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
-          if cli/scripts/release-blood.sh published "${{ github.repository }}" "$tree"; then
+          published="$(cli/scripts/release-blood.sh published "${{ github.repository }}" "$tree")"
+          if [[ "$published" == yes ]]; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "blood/ tree $tree already has its binaries on main-attestations"
           else
@@ -96,6 +97,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -111,3 +113,10 @@ jobs:
           set -euo pipefail
           cli/scripts/release-blood.sh publish "${{ github.repository }}" \
             "${{ needs.plan.outputs.tree }}" "${{ github.sha }}" "$RUNNER_TEMP/blood"
+
+      - name: Prune trees that neither main nor a release uses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cli/scripts/release-blood.sh prune "${{ github.repository }}" . "${{ needs.plan.outputs.tree }}"
