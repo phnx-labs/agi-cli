@@ -602,6 +602,16 @@ describe('remote preview — fetched peer digest fills the pane', () => {
     expect(after).toContain('review');
   });
 
+  it('says why the card is missing when the peer sessions CLI does not answer', async () => {
+    setPeerDigestFetcherForTest(async () => undefined);
+    const session = remote({ id: 'fail-1', topic: 'Fix the fan-out preview' });
+    buildPreview(session);
+    await new Promise((r) => setImmediate(r));
+    const after = stripVTControlCharacters(buildPreview(session));
+    expect(after).toContain('no preview: peerbox did not answer through its standalone sessions CLI');
+    expect(after).toContain('agents setup tools --tool sessions');
+  });
+
   it('repaints the open picker when the digest lands', async () => {
     setPeerDigestFetcherForTest(async () => digest());
     const repaint = vi.fn();

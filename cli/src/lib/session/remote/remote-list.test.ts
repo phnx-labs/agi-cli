@@ -150,6 +150,13 @@ describe('parseRemoteListPayload', () => {
     });
   });
 
+  it('rejects a resolver row with a non-string field and strips control bytes from its text', () => {
+    const base = { id: 'abcd7777', shortId: 'abcd7777', agent: 'claude', timestamp: '2026-08-03T00:00:00Z' };
+    expect(parseRemoteListPayload(JSON.stringify([{ ...base, label: {} }]), 'peer-one', true).valid).toBe(false);
+    const [row] = parseRemoteListPayload(JSON.stringify([{ ...base, topic: 'ship\u0000it', label: null }]), 'peer-one', true).items;
+    expect(row.topic).toBe('shipit');
+  });
+
   it('carries a peer\'s daemon-generated title through the fan-out (PHNX-3797)', () => {
     const stdout = JSON.stringify([{
       id: 'a', shortId: 'a', agent: 'claude', timestamp: '2026-07-01T00:00:00Z',

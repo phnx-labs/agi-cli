@@ -50,7 +50,12 @@ const SAFE_RESOLVER_KEYS = new Set([
 function isSafeResolverRow(value: Record<string, unknown>): boolean {
   if (typeof value.id !== 'string' || typeof value.shortId !== 'string'
     || typeof value.agent !== 'string' || typeof value.timestamp !== 'string') return false;
-  return Object.keys(value).every(key => SAFE_RESOLVER_KEYS.has(key));
+  return Object.entries(value).every(([key, field]) => SAFE_RESOLVER_KEYS.has(key)
+    && (field === null || typeof field === 'string'));
+}
+
+function cleanResolverRow(value: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, typeof field === 'string' ? sanitizeForTerminal(field) : field]));
 }
 
 export function parseRemoteListPayload(stdout: string, machine: string, safeResolver = false): {
@@ -70,7 +75,8 @@ export function parseRemoteListPayload(stdout: string, machine: string, safeReso
     if (safeResolver && !isSafeResolverRow(x as Record<string, unknown>)) {
       return { items: [], valid: false };
     }
-    out.push({ ...(x as SessionMeta), machine, _remote: true });
+    const row = safeResolver ? cleanResolverRow(x as Record<string, unknown>) : x;
+    out.push({ ...(row as SessionMeta), machine, _remote: true });
   }
   return { items: out, valid: true };
 }

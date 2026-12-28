@@ -3594,7 +3594,7 @@
               "negate": false
             }
           ],
-          "examples": "# One-shot inventory + local active sessions (JSON)\nagents devices snapshot --json\n\n# Same, plus open feed blocks for needs-you polls\nagents devices snapshot --json --with-feed\n\n# Fleet-wide active sessions (matches sessions --active scope)\nagents devices snapshot --json --all-hosts\n\n# Inventory for one harness only (an AGI EXT-style usage poll)\nagents devices snapshot --json --agent claude\n\n# Run the whole snapshot on another device\nagents devices snapshot --json --device yosemite-s0",
+          "examples": "# One-shot inventory + local active sessions (JSON)\nagents devices snapshot --json\n\n# Same, plus open feed blocks for needs-you polls\nagents devices snapshot --json --with-feed\n\n# Fleet-wide active sessions (matches sessions --active scope)\nagents devices snapshot --json --all-hosts\n\n# Inventory for one harness only (an AGI EXT-style usage poll)\nagents devices snapshot --json --agent claude\n\n# Run the whole snapshot on another device\nagents devices snapshot --json --device build-box",
           "subcommands": []
         },
         {
