@@ -7,7 +7,7 @@ BLOOD="$(scripts/toolchain.sh)"
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test
-OUT="$(mktemp -d)"
+OUT="$(mktemp -d /tmp/agents-blood.XXXXXX)"
 trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/dist/bin"
 "$BLOOD" build --release -o "$OUT/dist/bin/agents"
