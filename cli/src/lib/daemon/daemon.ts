@@ -16,7 +16,7 @@ import { recordSubsystemOk, recordSubsystemError, recordSubsystemErrorReason, re
 import { ServiceSupervisor } from './supervisor.js';
 import type { ServiceHealth } from './service.js';
 import { emitAsync } from '../feed/events.js';
-import { readDaemonServicesConfig, readDaemonLogLevel, isDaemonServiceEnabled, drainDaemonServiceRestartQueue, type DaemonServiceId } from '../daemon-services.js';
+import { daemonServicesConfigProblem, readDaemonServicesConfig, readDaemonLogLevel, isDaemonServiceEnabled, drainDaemonServiceRestartQueue, type DaemonServiceId } from '../daemon-services.js';
 import { atomicWriteFileSync, sleepSync } from '../fs-atomic.js';
 import { DaemonVitals, installSpanLog, levelEnabled, topSpansSinceReport, type LogFields, type LogLevel } from './diagnostics.js';
 
@@ -639,6 +639,11 @@ export async function runDaemon(): Promise<void> {
     log('WARN', `tmux hook reconcile failed: ${(err as Error).message}`);
   }
 
+  const warnBrokenServicesConfig = () => {
+    const problem = daemonServicesConfigProblem();
+    if (problem) log('WARN', `${problem}; every service runs with its default (on) until it is fixed: agents config unset daemon.logLevel`);
+  };
+  warnBrokenServicesConfig();
   let servicesConfig = readDaemonServicesConfig();
   const isEnabled = (id: DaemonServiceId): boolean => servicesConfig.services[id] !== false;
 
@@ -713,7 +718,6 @@ export async function runDaemon(): Promise<void> {
   if (isEnabled('tmux-reap')) supervisor.register(new TmuxReapService());
   else log('INFO', 'Tmux reap service disabled');
 
-  atomicWriteFileSync(getRegisteredServicesPath(), JSON.stringify({ pid: process.pid, services: supervisor.registeredIds() }), 'utf-8');
   await supervisor.startAll({ log });
   activeServiceSupervisor = supervisor;
 
@@ -723,6 +727,7 @@ export async function runDaemon(): Promise<void> {
   const handleReload = () => {
     log('INFO', 'Reloading services (SIGHUP)');
     applyConfiguredLogLevel();
+    warnBrokenServicesConfig();
     const reloadedConfig = readDaemonServicesConfig();
     const reloadedEnabled = (id: DaemonServiceId): boolean => reloadedConfig.services[id] !== false;
     for (const id of Object.keys(servicesConfig.services) as DaemonServiceId[]) {
@@ -780,6 +785,7 @@ export async function runDaemon(): Promise<void> {
   } else {
     log('INFO', 'State-dir self-check disabled');
   }
+  atomicWriteFileSync(getRegisteredServicesPath(), JSON.stringify({ pid: process.pid, services: supervisor.registeredIds() }), 'utf-8');
 
   liveReloadHandler = guardSignalHandler(handleReload, (err) => {
     try { log('ERROR', `SIGHUP reload failed: ${(err as Error).message}`); } catch {  }

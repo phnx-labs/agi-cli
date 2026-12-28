@@ -29,6 +29,8 @@ export function canonicalToolLedgerPath(filePath: string): string {
   }
 }
 
+export const PARTIAL_SCAN_MTIME = -1;
+
 export function toolEvidenceSourcePath(filePath: string, agent: string): string {
   if (agent === 'kimi' && path.basename(filePath) === 'state.json') {
     return path.join(path.dirname(filePath), 'agents', 'main', 'wire.jsonl');

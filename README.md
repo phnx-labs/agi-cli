@@ -1201,8 +1201,9 @@ supervisor relaunches the daemon onto the new code — the daemon used to run
 with auto-update forced off and only picked up new code on a manual
 `agents daemon restart`.
 `agents daemon` lists every service; `agents config set daemon.services.<id>
-on|off` flips one and applies it to a running daemon. Missing keys default to
-enabled. Only `agents daemon start|stop|restart` owns the
+on|off` flips one and signals a running daemon to apply it. A service that was
+off when the daemon started runs only after `agents daemon restart`, and the
+command says so. Missing keys default to enabled. Only `agents daemon start|stop|restart` owns the
 whole process lifecycle. Browser IPC is not a daemon service:
 the standalone `browser` CLI runs its own (`browser stop --service`).
 

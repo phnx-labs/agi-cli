@@ -31,10 +31,6 @@ jobs:
         continue-on-error: true
         run: HOME="$(mktemp -d)" bun bench/resolve-perf.ts
 
-      - name: Bench — sessions indexing pipeline
-        continue-on-error: true
-        run: HOME="$(mktemp -d)" bun bench/sessions-perf.ts
-
       - name: Bench — concurrent session writes
         continue-on-error: true
         run: HOME="$(mktemp -d)" bun tests/bench-concurrent-writes.ts

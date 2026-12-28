@@ -114,7 +114,7 @@ describe('daemon.services.<id> and `daemon restart <id>` live path (integration:
     }
   }, 30_000);
 
-  it('a service that was off at boot is reported as starting on the next restart, and restarting it alone is refused', async () => {
+  it('a single-service restart needs a registered, enabled service on a daemon that reports its services', async () => {
     if (!fs.existsSync(DIST_ENTRY)) execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'ignore' });
     const tmpHome = freshHome();
     const servicesConfigDir = path.join(tmpHome, '.agents', 'daemon');
@@ -131,12 +131,26 @@ describe('daemon.services.<id> and `daemon restart <id>` live path (integration:
       expect(record.pid).toBe(pid);
       expect(record.services).not.toContain('device-probe');
       expect(record.services).toContain('session-index');
+      expect(record.services).toContain('state-dir-check');
 
       expect(agents(tmpHome, ['config', 'set', 'daemon.services.device-probe', 'on'])).toContain('device-probe was off when this daemon started, so it starts on the next restart');
       const restart = agentsRaw(tmpHome, ['daemon', 'restart', 'device-probe']);
       expect(restart.status).toBe(1);
       expect(restart.stderr).toContain("'device-probe' is not running in this daemon");
       expect(fs.existsSync(path.join(servicesConfigDir, 'service-actions.json'))).toBe(false);
+
+      expect(agents(tmpHome, ['daemon', 'restart', 'state-dir-check'])).toContain("Restart requested for 'state-dir-check'");
+
+      agents(tmpHome, ['config', 'set', 'daemon.services.session-index', 'off']);
+      const offRestart = agentsRaw(tmpHome, ['daemon', 'restart', 'session-index']);
+      expect(offRestart.status).toBe(1);
+      expect(offRestart.stderr).toContain("'session-index' is off in the daemon config");
+
+      agents(tmpHome, ['config', 'set', 'daemon.services.session-index', 'on']);
+      fs.rmSync(path.join(runtimeDir, 'registered-services.json'));
+      const unknownRestart = agentsRaw(tmpHome, ['daemon', 'restart', 'session-index']);
+      expect(unknownRestart.status).toBe(1);
+      expect(unknownRestart.stderr).toContain('does not report its services');
     } finally {
       await killAndWait(pid);
       fs.rmSync(tmpHome, { recursive: true, force: true });

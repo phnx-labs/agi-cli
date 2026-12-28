@@ -74,6 +74,19 @@ describeDaemon('agents daemon — service rows, broker, daemon.services.<id>', (
     expect(fs.readFileSync(path.join(path.dirname(cfgPath), kept[0]), 'utf-8')).toBe(broken);
     expect(String(runAgents(home, ['config', 'list']).stderr)).not.toContain('is not valid YAML');
   });
+  it('a services value that is not a map of booleans is kept aside, not overwritten with defaults', () => {
+    const home = makeHome();
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    const malformed = 'services: [device-probe]\nlogLevel: debug\n';
+    fs.writeFileSync(cfgPath, malformed);
+    expect(String(runAgents(home, ['config', 'list']).stderr)).toContain("'services' value that is not a mapping");
+    const set = runAgents(home, ['config', 'set', 'daemon.services.feed-stream', 'off']);
+    expect(set.status, String(set.stderr)).toBe(0);
+    const kept = fs.readdirSync(path.dirname(cfgPath)).filter((f) => f.startsWith('services.yaml.broken-'));
+    expect(kept).toHaveLength(1);
+    expect(fs.readFileSync(path.join(path.dirname(cfgPath), kept[0]), 'utf-8')).toBe(malformed);
+  });
   it('config unset of a daemon key that was never set leaves services.yaml unwritten', () => {
     const home = makeHome();
     const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
