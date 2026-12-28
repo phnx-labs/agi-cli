@@ -1,7 +1,7 @@
 export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'accounts migrate': 'agents doctor --fix accounts',
-  'config budget set': 'agents config set budget.<cap> <amount>',
   'config budget': 'agents config list',
+  'config budget set': 'agents config set budget.<cap> <amount>',
   'events audit': 'agents events --include runs',
   'events rotate': '',
   'events stats': 'agents events --limit 0 --json',
@@ -15,9 +15,9 @@ export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'mcp show': 'agents inspect <agent> --mcp <name>',
   'mcp view': 'agents inspect <agent> --mcp <name>',
   'models set': 'agents config set run.<agent@version>.model <model>',
+  'models tier': 'agents config list',
   'models tier clear': 'agents config unset run.<agent@version>.tier.<tier>',
   'models tier set': 'agents config set run.<agent@version>.tier.<tier> <model>',
-  'models tier': 'agents config list',
   'plugins info': 'agents inspect <agent> --plugin <name>',
   'plugins marketplaces': 'agents plugins list --marketplaces',
   'plugins show': 'agents inspect <agent> --plugin <name>',
@@ -26,10 +26,10 @@ export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'projects pull': 'agents repos pull --project <name>',
   'projects save': 'agents projects edit <name> --json',
   'projects set': 'agents projects edit <name>',
-  'prune cleanup': 'agents doctor --fix',
-  'prune trash empty': '',
-  'prune trash': 'agents remove --restore',
   'prune': 'agents remove',
+  'prune cleanup': 'agents doctor --fix',
+  'prune trash': 'agents remove --restore',
+  'prune trash empty': '',
   'purge': 'agents remove',
   'repo': 'agents repos',
   'repos init': 'agents repos add --init',
@@ -55,8 +55,8 @@ export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'trash empty': '',
   'trash list': 'agents remove --restore',
   'trash restore': 'agents remove --restore <target>',
-  'update list': 'agents view <agent>',
   'update': 'agents add --update [target]',
+  'update list': 'agents view <agent>',
 };
 
 export function removedCommandMessage(tokens: readonly string[]): string | undefined {
