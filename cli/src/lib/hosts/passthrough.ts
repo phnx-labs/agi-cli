@@ -104,6 +104,10 @@ export function olderPeerHint(stderr: string): string | undefined {
   return refused ? `${refused.trim()} (if this device runs an older agents-cli, run 'agents upgrade' there)` : undefined;
 }
 
+export function retiredForwardMessage(allArgs: string[]): string | undefined {
+  return removedCommandMessage(stripRoutingFlags(allArgs, STRIP_SPECS));
+}
+
 export function buildPassthroughForwardedArgs(
   command: string,
   allArgs: string[],
@@ -111,7 +115,8 @@ export function buildPassthroughForwardedArgs(
 ): string[] {
   const spec = REMOTE_PASSTHROUGH[command];
   let forwarded = stripRoutingFlags(allArgs, STRIP_SPECS);
-  const skipInheritedYes = command === 'sync' && forwarded.includes('--status');
+  const skipInheritedYes = command === 'sync'
+    && (forwarded.includes('--status') || forwarded.slice(1).find((a) => !a.startsWith('-')) === 'status');
   if (!interactive && spec?.nonInteractive && !skipInheritedYes) {
     forwarded = [...forwarded, ...spec.nonInteractive];
   }
@@ -466,7 +471,7 @@ export async function maybeRunOnHost(
 
   if (!isKnownTopLevelCommand(command)) return false;
 
-  const retired = removedCommandMessage(stripRoutingFlags(allArgs, STRIP_SPECS).filter((token) => !token.startsWith('-')));
+  const retired = retiredForwardMessage(allArgs);
   if (retired) {
     console.error(chalk.red(retired));
     process.exitCode = 1;

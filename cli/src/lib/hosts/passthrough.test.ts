@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { flagValue, maybeRunOnHost, summarizeViewInventory, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs,
-  olderPeerHint, renderForwardDecision, OWN_HOST_COMMANDS } from './passthrough.js';
+  olderPeerHint, renderForwardDecision, retiredForwardMessage, OWN_HOST_COMMANDS } from './passthrough.js';
 import { machineId } from '../session/sync/config.js';
 import type { DeviceProfile, DeviceRegistry } from '../devices/registry.js';
 
@@ -39,6 +39,10 @@ describe('buildPassthroughForwardedArgs — sync --status does not inherit --yes
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--device', 'peer'], false)).toEqual(['sync', '--status']);
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--no-tty', '--device', 'peer'], false)).toEqual(['sync', '--status']);
     expect(buildPassthroughForwardedArgs('sync', ['sync', '-D', 'peer', '--status'], false)).toEqual(['sync', '--status']);
+  });
+
+  it('never hands an older peer a flag-first `sync status` with an inherited --yes', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--json', '--device', 'peer', 'status'], false)).toEqual(['sync', '--json', 'status']);
   });
 
   it('keeps an explicit --yes on sync --status', () => {
@@ -140,16 +144,16 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
     expect(await maybeRunOnHost('ps', ['ps', '--device', 'mac'])).toBe(false);
   });
 
-  it('refuses a removed spelling before it reaches a peer, whatever the flag order', async () => {
+  it('refuses a removed spelling before it reaches a peer, and never reads an option value as one', async () => {
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       expect(await maybeRunOnHost('sync', ['sync', '--device', 'peer', 'status', '--no-tty'])).toBe(true);
       expect(process.exitCode).toBe(1);
-      expect(await maybeRunOnHost('sync', ['sync', '--json', '--device', 'peer', 'status'])).toBe(true);
       expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain("'agents sync status' was removed; use 'agents sync --status'.");
     } finally {
       err.mockRestore();
     }
+    expect(retiredForwardMessage(['sync', '--device', 'peer', '--repo', 'status', 'claude'])).toBeUndefined();
   });
 
   it('leaves feed host lists to the command-level fleet aggregator', async () => {
