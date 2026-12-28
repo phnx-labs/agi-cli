@@ -7,7 +7,7 @@ BLOOD="$(scripts/toolchain.sh)"
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test
-OUT="$(mktemp -d)"
+OUT="$(mktemp -d /tmp/blood.XXXXXX)"
 trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/dist/bin"
 "$BLOOD" build --release -o "$OUT/dist/bin/agents"
@@ -20,3 +20,4 @@ GOT="$("$OUT/dist/bin/agents" run 'two words' '')" || CODE=$?
 mkdir -p "$OUT/home/.agents/.system/.git"
 HINT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)"
 [[ "$HINT" == 'No devices.'* ]] && grep -qF "\"$HINT\"" ../cli/src/commands/ssh.ts || { echo "the no-devices hint is not TypeScript's: '$HINT'" >&2; exit 1; }
+node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
