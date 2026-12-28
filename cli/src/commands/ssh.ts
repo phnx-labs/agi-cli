@@ -44,7 +44,7 @@ import { deriveMirroredCwd } from '../lib/project-root.js';
 import { clearPendingSentinel } from '../lib/devices/pending.js';
 import { getDeviceDiscoveryStatus, setDeviceDiscoveryStatus } from '../lib/devices/discovery-policy.js';
 import { isInteractiveTerminal, isPromptCancelled } from './utils.js';
-import { hostNameFor, renderSshConfig } from '../lib/devices/ssh-config.js';
+import { hostNameFor, renderSshConfig, SSH_CONFIG_MANAGED_MARK } from '../lib/devices/ssh-config.js';
 import {
   ASKPASS_BUNDLE_ENV,
   ASKPASS_KEY_ENV,
@@ -688,11 +688,26 @@ function warnDismissedElsewhere(name: string): boolean {
   return true;
 }
 
-export function writeSshConfigInclude(reg: DeviceRegistry, home: string = os.homedir()): { file: string; included: boolean } {
+export function writeSshConfigInclude(
+  reg: DeviceRegistry,
+  home: string = os.homedir(),
+): { file: string; included: boolean; skipped?: string } {
   const dir = path.join(home, '.ssh', 'config.d');
   const file = path.join(dir, 'agents');
-  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, renderSshConfig(reg), { mode: 0o600 });
+  let existing: string | undefined;
+  try {
+    existing = fs.readFileSync(file, 'utf8');
+  } catch {
+  }
+  if (existing !== undefined && !existing.includes(SSH_CONFIG_MANAGED_MARK)) {
+    return { file, included: false, skipped: `${file} was not written by agents-cli; left it unchanged` };
+  }
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(file, renderSshConfig(reg), { mode: 0o600 });
+  } catch (err) {
+    return { file, included: false, skipped: `could not write ${file}: ${err instanceof Error ? err.message : String(err)}` };
+  }
   let included = false;
   try {
     included = /^\s*Include\s+\S*config\.d\/agents\b/m.test(fs.readFileSync(path.join(home, '.ssh', 'config'), 'utf8'));
@@ -702,7 +717,11 @@ export function writeSshConfigInclude(reg: DeviceRegistry, home: string = os.hom
 }
 
 async function reportSshConfigInclude(): Promise<void> {
-  const { file, included } = writeSshConfigInclude(await loadDevices());
+  const { file, included, skipped } = writeSshConfigInclude(await loadDevices());
+  if (skipped) {
+    console.error(chalk.yellow(`SSH config not updated: ${skipped}.`));
+    return;
+  }
   console.log(chalk.gray(`Wrote ${file}`) + (included ? '' : chalk.gray('  (add `Include config.d/agents` to ~/.ssh/config once to use it from plain ssh)')));
 }
 

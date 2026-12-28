@@ -134,7 +134,7 @@ to already be present in the managed store and uses a fresh, non-multiplexed SSH
 connection. A registered device earns its pin by connecting once with
 `agents ssh <device>` and verifying the host before syncing an account.
 **Remaining:** the broad `accept-new` baseline still governs
-non-credential fan-outs (`sessions --device`, `fleet run`),
+non-credential fan-outs (`sessions --device`, `agents ssh --all`),
 which still use OpenSSH default `~/.ssh/known_hosts`, not the managed store, so
 they neither pin into it nor verify against it. Wiring those call sites onto the
 managed store (so they verify strictly too) is follow-up.

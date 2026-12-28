@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth, withLiveAuthRows } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth, withLiveAuthRows, hasRevokedSignIn } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -760,6 +760,15 @@ describe('renderAuthMatrix — `doctor --devices --refresh` live sign-in (was `d
     expect(lines.find((l) => l.includes('box-a'))).toMatch(/box-a\s+1\/2\s+1 revoked — re-login/);
     expect(lines.find((l) => l.includes('box-b'))).toContain("run 'agents upgrade' there");
     expect(lines.find((l) => l.includes('box-c'))).toContain('unreachable — line one line two');
+  });
+  it('fails the run only when a live check finds a revoked account', () => {
+    const at = Date.now();
+    const live = { host: 'box-a', rows: [{ agent: 'claude', version: '2.1.0', health: { verdict: 'live', checkedAt: at } }] };
+    const revoked = { host: 'box-b', rows: [{ agent: 'claude', version: '2.1.1', health: { verdict: 'revoked', checkedAt: at } }] };
+    const unreachable = { host: 'box-c', rows: [], error: 'unreachable' };
+    type Hosts = Parameters<typeof hasRevokedSignIn>[0];
+    expect(hasRevokedSignIn([live, unreachable] as Hosts)).toBe(false);
+    expect(hasRevokedSignIn([live, revoked] as Hosts)).toBe(true);
   });
 });
 

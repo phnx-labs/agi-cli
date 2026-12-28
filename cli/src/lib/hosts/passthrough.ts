@@ -95,8 +95,6 @@ export const OWN_HOST_COMMANDS = new Set([
   'hosts',
   'ssh',
   'devices',
-  'fleet',
-  'apply',
 ]);
 
 const STRIP_SPECS: StripSpec[] = ROUTING_OPTION_SPECS;

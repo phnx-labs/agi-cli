@@ -194,4 +194,10 @@ describe('probeAnyAgentReady', () => {
     expect(ready.has('not-registered')).toBe(false);
     expect(ready.get(self)).toBe(false);
   });
+
+  it('asks a peer over the real ssh probe and counts one that never answers as not ready', async () => {
+    await upsertDevice('peer-box', { platform: 'linux', user: 'ops', address: { via: 'manual', ip: '192.0.2.10' } });
+    const ready = await probeAnyAgentReady(['peer-box']);
+    expect(ready.get('peer-box')).toBe(false);
+  }, 60_000);
 });

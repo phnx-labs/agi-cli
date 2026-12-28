@@ -575,6 +575,31 @@ describe('devices sync writes the ssh_config include (was `devices render --writ
     fs.writeFileSync(path.join(testHome, '.ssh', 'config'), 'Include config.d/agents\n');
     expect(writeSshConfigInclude(reg, testHome).included).toBe(true);
   });
+
+  it('leaves a hand-written ~/.ssh/config.d/agents alone and says why', () => {
+    guardedHome();
+    const reg = { lab: { name: 'lab', platform: 'linux', user: 'ops', auth: { method: 'key' }, address: { via: 'manual', dnsName: 'lab.example.com' } } } as unknown as DeviceRegistry;
+    const file = path.join(testHome, '.ssh', 'config.d', 'agents');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'Host mine\n  HostName mine.example.com\n');
+    const r = writeSshConfigInclude(reg, testHome);
+    expect(r.skipped).toContain('was not written by agents-cli');
+    expect(fs.readFileSync(file, 'utf-8')).toBe('Host mine\n  HostName mine.example.com\n');
+  });
+
+  it('reports a failed write instead of throwing', () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    guardedHome();
+    const reg = { lab: { name: 'lab', platform: 'linux', user: 'ops', auth: { method: 'key' }, address: { via: 'manual', dnsName: 'lab.example.com' } } } as unknown as DeviceRegistry;
+    const sshDir = path.join(testHome, '.ssh');
+    fs.mkdirSync(sshDir, { recursive: true });
+    fs.chmodSync(sshDir, 0o500);
+    try {
+      expect(writeSshConfigInclude(reg, testHome).skipped).toMatch(/^could not write /);
+    } finally {
+      fs.chmodSync(sshDir, 0o700);
+    }
+  });
 });
 
 describe('fleet-wide commands (was `devices run` / `devices update`)', () => {

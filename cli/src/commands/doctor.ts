@@ -519,6 +519,7 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
   }
 
   const auth = opts.refresh ? await liveFleetAuth(singleName ? null : localName, results, payloadByName, inventoryErrors) : undefined;
+  if (auth && hasRevokedSignIn(auth)) process.exitCode = 1;
 
   if (opts.json) {
     console.log(JSON.stringify({ devices: results, fleet: divergence, findings, ...(auth ? { auth } : {}) }, null, 2));
@@ -1229,7 +1230,7 @@ export function registerDoctorCommand(program: Command): void {
     .option('--release <agent>', 'Undo --adopt: restore the native launcher agents-cli previously adopted')
     .option('--devices', 'Check agent readiness AND cross-device harness divergence (missing resources/versions, repo drift) on every registered device')
     .option('--check', 'CI drift gate: exit non-zero when any installed version is out of sync (stale or never-synced), zero when clean. Combine with --devices to gate the whole fleet.')
-    .option('--refresh', 'Recompute live instead of reading caches: the bare `doctor --json` overview (refreshing the shared cache the menu bar and other pollers read) plus a real request for every agent account on this box; with --devices, that live sign-in check runs on every device and writes the shared auth-health cache `agents view` reads')
+    .option('--refresh', 'Recompute live instead of reading caches: the bare `doctor --json` overview (refreshing the shared cache the menu bar and other pollers read) plus a real request for every agent account on this box; with --devices, that live sign-in check runs on every device, writes the shared auth-health cache `agents view` reads, and exits 1 when an account is revoked')
     .option('-q, --quiet', 'With --check, suppress per-version lines; print only the one-line verdict');
 
   setHelpSections(doctorCmd, {
@@ -1538,6 +1539,10 @@ export async function withLiveAuthRows(cachedOverview: string, refresh: boolean)
   const { refreshLocalFleetAuthState } = await import('../lib/daemon-ticks.js');
   const { authRows } = await refreshLocalFleetAuthState({ force: true });
   return JSON.stringify({ ...JSON.parse(cachedOverview), authRows }, null, 2);
+}
+
+export function hasRevokedSignIn(results: FleetAuthHostResult[]): boolean {
+  return results.some((host) => host.rows.some((row) => isDeadVerdict(row.health.verdict)));
 }
 
 export async function liveFleetAuth(
