@@ -283,7 +283,7 @@ pub fn list(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Std
     }
     if positional is .Some(p) { filter = .Some(p) }
     if filter is .Some(f) { if !agents().contains(f) { return false } }
-    if !store.prepared() || std.sys.Stdio.is_tty(1) { return false }
+    if !store.prepared() { return false }
     let meta = store.read_machine_meta()?
     let warnings: Vec<str> = []
     let declared = central(plugins.project_dir()?, mut warnings)?
@@ -370,6 +370,7 @@ pub fn list(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Std
         if filter is .Some(_) { return false }
         out = "${p.gray("No MCP servers registered. Add one with: agents mcp add <name> -- <command>")}\n"
     } else {
+        if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return false }
         let Option.Some(cols) = plugins.columns() else { return false }
         out = table(rows, cols, p)
     }

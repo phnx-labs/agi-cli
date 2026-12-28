@@ -6,7 +6,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
-`plugins list` when piped or with `--json`, `mcp list [agent]` when stdout is not a terminal, and `view --json`.
+`plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -51,7 +51,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `plugins` finds plugins in the system, user, extra and project repos and checks each harness's plugin directory
   and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
   `mcp` reads the central server files, `agents.yaml` and each installed version's own config: JSON, JSONC, YAML
-  and TOML. A terminal on stdout goes to TypeScript, whose spinner draws on stderr there.
+  and TOML. A terminal on both stdin and stdout gets TypeScript's picker.
 - When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
   `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
   for the current process so neither roster nor device reads spend another deadline on the socket.
@@ -83,8 +83,10 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `config list` goes to TypeScript whenever TypeScript would first move device settings to their new homes:
   an `auto-launch.json` or `ignored.json`, a device doc with `agents`, `isolatedAgents`, `defaultBrowserProfile`
   or an empty `config`, a `config` under `fleet.devices`, `fleet.discovery`, `fleet.ignored`, `hosts`, or an
-  account scoped to a device. It also goes there once the spend ledger has a line, because today's spend needs
-  the local date and Blood has no time zone, and with `--device`, which reads another machine's settings.
+  account scoped to a device. It also goes there with `--device`, which reads another machine's settings.
+- `config list` sums today's spend from the ledger. Each line stores the local day it was written on, so only
+  today needs a time zone: `std.time.local` asks the system for it, and the command goes to TypeScript when `TZ`
+  names no zone file under `/usr/share/zoneinfo` or `/etc/localtime` is missing, because Node would then guess.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 
