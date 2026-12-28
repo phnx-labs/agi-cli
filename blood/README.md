@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`repos list` for local repos, `plugins list` and `mcp list` without installed versions, and `view --json`.
+`repos list` for local repos, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -27,15 +27,15 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `plugins`, `mcp` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
   Config listing and device settings stay in TypeScript because they can migrate device files.
   Listing also resolves project budgets and reads the spend ledger.
   `repos` groups local and upstream changes by resource. TypeScript handles wide tables, interactive terminals and fleet queries.
-  TypeScript handles project resources, version sync status and interactive selection.
-  The two resource lists share the table and card renderer in `plugins`.
+  `plugins list` stays in TypeScript until Blood checks marketplace installs and each harness’s plugin registry.
+  `mcp list` needs the per-version TOML, JSON, JSONC and YAML readers to include unmanaged servers and show sync status.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
 

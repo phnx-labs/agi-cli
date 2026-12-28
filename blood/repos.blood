@@ -1,6 +1,6 @@
 namespace repos
 
-pub fn extras() -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+priv fn extras() -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let out: Vec<(str, str)> = []
     let meta = store.read_machine_meta()?
     let entries = js.member(meta, "extraRepos")
