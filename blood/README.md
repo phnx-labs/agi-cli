@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`repos list` for local repos, and `view --json`.
+`repos list` for local repos, noninteractive `ps` lists with a compatible daemon, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -27,10 +27,16 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
+  `ps` asks for the optional `list-v1` projection of `ps.list`. The daemon shares the TypeScript
+  grouping, cell definitions and JSON field selection. Blood fits cells at the caller’s width, lays out
+  rows and headers, prints warnings and handles the waiting exit status. An older daemon omits the
+  projection marker, so Blood hands over. Local tmux panes and text needing Ghostty tabs also hand
+  over before printing. Terminal discovery belongs to the caller because the service PATH and macOS
+  Automation grants can differ. The picker and terminal hyperlink output stay in TypeScript.
   Config listing and device settings stay in TypeScript because they can migrate device files.
   Listing also resolves project budgets and reads the spend ledger.
   `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
@@ -57,6 +63,13 @@ blood/scripts/check.sh                          # what CI runs; downloads the pi
 B=$(blood/scripts/toolchain.sh)                 # the compiler itself
 mkdir -p cli/dist/bin && (cd blood && "$B" build --release -o ../cli/dist/bin/agents)
 node blood/contract.mjs "node $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
+node blood/contract.mjs --ps "node --no-warnings=ExperimentalWarning $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
 ```
 
 `cli/dist/index.js` has to be built first (`cd cli && bun run build`).
+
+
+The `--ps` check starts the feed service in a disposable home and uses a package that exits 3
+on handover. Append `--timeout` for the slower timeout regression. Synchronous child launches
+hold the test service’s event loop busy for each client’s real deadline. A second RPC during
+TypeScript fallback would exceed the 32-second limit.

@@ -46,20 +46,20 @@ import { ticketLabel } from './selection.js';
 import { sessionHeadline } from './title.js';
 import { padToWidth, stringWidth, terminalWidth, truncateToWidth } from '../text/width.js';
 
-export function signalBadges(s: Pick<ActiveSession, 'awaitingReason' | 'pr' | 'worktree' | 'ticket'>): string {
+export function signalBadges(s: Pick<ActiveSession, 'awaitingReason' | 'pr' | 'worktree' | 'ticket'>, paint = chalk): string {
   const parts: string[] = [];
-  if (s.awaitingReason === 'plan_review') parts.push(chalk.yellow('plan'));
-  else if (s.awaitingReason === 'question') parts.push(chalk.yellow('ask'));
-  else if (s.awaitingReason === 'permission') parts.push(chalk.yellow('perm'));
+  if (s.awaitingReason === 'plan_review') parts.push(paint.yellow('plan'));
+  else if (s.awaitingReason === 'question') parts.push(paint.yellow('ask'));
+  else if (s.awaitingReason === 'permission') parts.push(paint.yellow('perm'));
   if (s.ticket) {
     const url = linearIssueUrl(s.ticket.id);
-    parts.push(chalk.cyan(url ? linkUrl(url, s.ticket.id) : s.ticket.id));
+    parts.push(paint.cyan(url ? linkUrl(url, s.ticket.id) : s.ticket.id));
   }
   if (s.pr) {
     const label = `PR#${s.pr.number ?? '?'}`;
-    parts.push(chalk.blue(s.pr.url ? linkUrl(s.pr.url, label) : label));
+    parts.push(paint.blue(s.pr.url ? linkUrl(s.pr.url, label) : label));
   }
-  if (s.worktree) parts.push(chalk.magenta(`wt:${s.worktree.slug}`));
+  if (s.worktree) parts.push(paint.magenta(`wt:${s.worktree.slug}`));
   return parts.join(' ');
 }
 
@@ -279,17 +279,17 @@ export function formatTodoCompact(todos?: Pick<TodoProgress, 'done' | 'total' | 
   return step ? `${tally} · ${step}` : tally;
 }
 
-export function statusColor(status: ActiveSession['status']): (s: string) => string {
+export function statusColor(status: ActiveSession['status'], paint = chalk): (s: string) => string {
   switch (status) {
-    case 'running': return chalk.green;
-    case 'idle': return chalk.gray;
-    case 'queued': return chalk.blue;
-    case 'input_required': return chalk.yellow;
-    case 'closed': return chalk.dim;
-    case 'abandoned': return chalk.red;
-    case 'crashed': return chalk.redBright;
-    case 'orphaned': return chalk.yellow;
-    case 'unknown': return chalk.magenta;
+    case 'running': return paint.green;
+    case 'idle': return paint.gray;
+    case 'queued': return paint.blue;
+    case 'input_required': return paint.yellow;
+    case 'closed': return paint.dim;
+    case 'abandoned': return paint.red;
+    case 'crashed': return paint.redBright;
+    case 'orphaned': return paint.yellow;
+    case 'unknown': return paint.magenta;
   }
 }
 

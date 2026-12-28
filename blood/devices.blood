@@ -195,7 +195,7 @@ pub fn list(options: Options)
     }
     let out = "${paint.bold("Devices (${all.len()})")}\n"
     let ignored = ignored_count(meta)?
-    if options.stats { out.push(table(all, stats, me, interactive, options.full, terminal_width(), ignored, paint)) }
+    if options.stats { out.push(table(all, stats, me, interactive, options.full, term.terminal_width(), ignored, paint)) }
     else { for d in all { out.push("${summary(d, me, interactive, paint)}\n") } }
     if js.is_bool(result, "servedFromCache", true) && js.get_number(result, "oldestFetchedAt") is .Some(at) {
         let now = (std.sys.Clock.wall().ns / 1000000).to_f64()
@@ -275,18 +275,6 @@ priv fn ignored_count(meta: std.json.Value) -> u64
         }
     }
     names.len()
-}
-
-priv fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
-    let raw: u64 = 100
-    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if set > 0 { raw = set }
-    else {
-        let out = std.os.from_raw(1)
-        if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
-        let _ = std.os.into_raw(move out)
-    }
-    std.num.max(60, std.num.min(200, raw))
 }
 
 priv fn half_up(v: f64) -> f64 { std.f64.floor(v + 0.5) }

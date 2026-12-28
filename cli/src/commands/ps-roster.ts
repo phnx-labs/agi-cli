@@ -1,6 +1,6 @@
 import * as path from 'path';
 import { withoutLeadSessions } from '../lib/lead/visibility.js';
-import chalk from 'chalk';
+import chalk, { Chalk } from 'chalk';
 import { sessionDisplayAgent, linkUrl } from '@phnx-labs/sessions-cli/reader';
 import {
   gatherActiveSessions,
@@ -15,7 +15,7 @@ import { enumerateGhosttyTabs, assignGhosttyTabs, type GhosttySurface } from '..
 import { mapPanesToTargets, listClients } from '../lib/tmux/session.js';
 import { resolveViewingIn, viewingInLabel } from '../lib/session/viewing-in.js';
 import { machineId, normalizeHost } from '../lib/session/sync/config.js';
-import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/text/width.js';
+import { stripAnsi, stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/text/width.js';
 import { formatCompactAge } from '../lib/text/relative-time.js';
 import { colorAgent } from '../lib/agents.js';
 import { listBookmarks } from '../lib/session/bookmarks.js';
@@ -71,23 +71,23 @@ function activityLabel(s: ActiveSession): string {
   return s.status === 'input_required' ? 'waiting' : s.status;
 }
 
-function locatorBadge(s: ActiveSession): string {
+function locatorBadge(s: ActiveSession, paint = chalk): string {
   const p = s.provenance;
   const parts: string[] = [];
-  if (p?.transport === 'ssh') parts.push(chalk.red(p.origin ? `ssh←${p.origin.device}` : 'ssh'));
+  if (p?.transport === 'ssh') parts.push(paint.red(p.origin ? `ssh←${p.origin.device}` : 'ssh'));
   if (p?.mux?.kind === 'tmux' && (s.tmuxTarget || p.mux.pane)) {
-    parts.push(chalk.green(s.tmuxTarget ?? p.mux.pane!));
+    parts.push(paint.green(s.tmuxTarget ?? p.mux.pane!));
     const label = viewingInLabel(s);
-    if (label) parts.push(chalk.gray(label === 'detached' ? label : `viewing in ${label}`));
+    if (label) parts.push(paint.gray(label === 'detached' ? label : `viewing in ${label}`));
   } else if (p?.mux?.kind === 'screen') {
-    parts.push(chalk.green('screen'));
+    parts.push(paint.green('screen'));
   }
-  if (s.ghosttyTab != null) parts.push(chalk.green(`tab ${s.ghosttyTab}`));
+  if (s.ghosttyTab != null) parts.push(paint.green(`tab ${s.ghosttyTab}`));
   if (s.context === 'cloud') {
     const bits = [s.cloudProvider, s.cloudTaskId ? s.cloudTaskId.slice(0, 12) : undefined].filter(Boolean);
-    if (bits.length) parts.push(chalk.dim(bits.join(' · ')));
+    if (bits.length) parts.push(paint.dim(bits.join(' · ')));
   } else if (typeof s.pid === 'number' && s.pid > 0) {
-    parts.push(chalk.dim(`${s.machine ? `${s.machine}:` : ''}pid ${s.pid}`));
+    parts.push(paint.dim(`${s.machine ? `${s.machine}:` : ''}pid ${s.pid}`));
   }
   return parts.join(' ');
 }
@@ -111,14 +111,18 @@ function fitCell(content: string, room: number): string {
   return stringWidth(content) <= room ? content : truncateToWidth(content, room);
 }
 
-export function renderActiveRowLines(s: ActiveSession, indent: string, termW: number): string[] {
-  const idCol = chalk.dim(padToWidth((s.sessionId?.slice(0, 8)) ?? '-', ROW_ID_W));
+function fixedColumns(s: ActiveSession, paint = chalk) {
+  const idCol = paint.dim(padToWidth((s.sessionId?.slice(0, 8)) ?? '-', ROW_ID_W));
   const shownKind = sessionDisplayAgent({ agent: s.kind, harness: s.harness });
-  const kindCol = colorAgent(shownKind)(padToWidth(truncateToWidth(shownKind, ROW_AGENT_W), ROW_AGENT_W + 1));
-  const versionCol = chalk.gray(padToWidth(truncateToWidth(s.version ?? '', ROW_VERSION_W), ROW_VERSION_W + 1));
-  const statusCol = statusColor(s.status)(padToWidth(truncateToWidth(activityLabel(s), ROW_STATUS_W - 1), ROW_STATUS_W));
-  const ownerCol = chalk.cyan(padToWidth(truncateToWidth(ownerLabel(s), ROW_OWNER_W - 1), ROW_OWNER_W));
-  const fixedCols = idCol + kindCol + versionCol + statusCol + ownerCol;
+  const kindCol = colorAgent(shownKind, paint)(padToWidth(truncateToWidth(shownKind, ROW_AGENT_W), ROW_AGENT_W + 1));
+  const versionCol = paint.gray(padToWidth(truncateToWidth(s.version ?? '', ROW_VERSION_W), ROW_VERSION_W + 1));
+  const statusCol = statusColor(s.status, paint)(padToWidth(truncateToWidth(activityLabel(s), ROW_STATUS_W - 1), ROW_STATUS_W));
+  const ownerCol = paint.cyan(padToWidth(truncateToWidth(ownerLabel(s), ROW_OWNER_W - 1), ROW_OWNER_W));
+  return idCol + kindCol + versionCol + statusCol + ownerCol;
+}
+
+export function renderActiveRowLines(s: ActiveSession, indent: string, termW: number): string[] {
+  const fixedCols = fixedColumns(s);
   const fixedW = stringWidth(indent) + ROW_ID_W + (ROW_AGENT_W + 1) + (ROW_VERSION_W + 1) + ROW_STATUS_W + ROW_OWNER_W;
   const remaining = Math.max(0, termW - fixedW - 1);
 
@@ -431,6 +435,43 @@ export async function gatherPsRoster(opts: PsListOptions, skipDaemon = false) {
     ? await describeEmptyActiveDiscovery(opts, remoteSkipped, remoteDiscoveryFailed)
     : undefined;
   return { ...diagnostics, sessions, emptyMessage };
+}
+
+export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean) {
+  const { sessions, ...info } = roster;
+  const self = machineId();
+  if (sessions.some(s => sessionProcessIsLocal(s, self) && (
+    (s.provenance?.mux?.kind === 'tmux' && s.provenance.mux.pane)
+    || (!json && s.host === 'ghostty' && s.provenance?.transport !== 'ssh')
+  ))) return { needsLocators: true };
+  const projection = 'list-v1';
+  if (json) return { projection, ...info, sessions: serializeActiveSessionsForJson(sessions) };
+
+  const paint = new Chalk({ level: color ? 1 : 0 });
+  const row = (s: ActiveSession) => {
+    const badges = (s.pidCount && s.pidCount > 1 ? paint.dim(`×${s.pidCount} `) : '') + signalBadges(s, paint);
+    const locator = locatorBadge(s, paint);
+    const message = s.importantMessage;
+    return {
+      fixed: fixedColumns(s, paint), time: activeTimeCell(s), description: formatActiveRowDescription(s),
+      badges, plainBadges: stripAnsi(badges), locator, plainLocator: stripAnsi(locator),
+      question: message?.kind === 'question',
+      message: message && (message.kind === 'question' || message.kind === 'needs_you') ? cleanPreview(message.text) : '',
+    };
+  };
+  const machines = groupSessionsByMachine(sessions, self).machines.map(({ machine, isLocal, total, layout }) => ({
+    machine, isLocal, total,
+    workspaces: layout.workspaces.map(ws => ({
+      key: ws.key, label: shortCwd(ws.key), total: ws.total,
+      tally: groupTally([...ws.windows.flatMap(w => w.sessions), ...ws.flat]),
+      windows: ws.windows.map(w => ({
+        host: w.sessions.find(s => s.host)?.host ?? 'terminal',
+        label: shortWindowLabel(w.windowId), rows: w.sessions.map(row),
+      })),
+      flat: ws.flat.map(row),
+    })),
+  }));
+  return { projection, ...info, machines, total: sessions.length, tally: groupTally(sessions) };
 }
 
 export async function readPsRoster(opts: PsListOptions) {

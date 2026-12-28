@@ -1,0 +1,89 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
+import assert from 'node:assert/strict';
+
+export async function comparePs(ts, blood, timeout) {
+  const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'ps-'));
+  const bin = path.join(home, 'dist/bin/agents');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.copyFileSync(blood, bin);
+  fs.writeFileSync(path.join(home, 'dist/index.js'), 'process.exit(3)');
+  fs.mkdirSync(path.join(home, '.agents/.system/.git'), { recursive: true });
+  const env = { HOME: home, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, env);
+  const { FeedStreamService } = await import('../cli/dist/lib/daemon/feed-stream-service.js');
+  const { writeActiveSessionsCache } = await import('../cli/dist/lib/session/session-cache.js');
+  const { setBookmark } = await import('../cli/dist/lib/session/bookmarks.js');
+  const { machineId } = await import('../cli/dist/lib/machine-id.js');
+  const { upsertDevice } = await import('../cli/dist/lib/devices/registry.js');
+  const service = new FeedStreamService();
+  const row = { kind: 'codex', context: 'headless', machine: machineId(), pid: process.pid, pidAlive: true, status: 'idle' };
+  const rows = [
+    { ...row, sessionId: '00000001', status: 'input_required', awaitingReason: 'permission', cwd: '/srv/雪', pidCount: 3 },
+    { ...row, sessionId: '00000002', context: 'terminal', windowId: 'win-42', cwd: '/srv/雪', version: '1.2.3' },
+    { ...row, machine: 'birch', status: 'running', sessionId: '00000003', lead: true },
+    { ...row, machine: 'cedar', status: 'running', sessionId: '00000004', activity: 'working', ticket: { id: 'TEST-1' } },
+    { ...row, context: 'cloud', cloudProvider: 'example', cloudTaskId: '00000005' },
+  ];
+  async function run(command, args, extra) {
+    const [file, ...head] = command.split(' ');
+    const result = await promisify(execFile)(file, [...head, 'ps', ...args], { cwd: home, env: { ...env, ...extra } }).catch(e => e);
+    return [result.stdout, result.stderr, result.code ?? 0];
+  }
+  const seed = (sessions, capturedAt = Date.now()) => {
+    for (const scope of ['local', 'fleet']) writeActiveSessionsCache(scope, sessions, { capturedAt, remoteDeviceCount: sessions.length ? 2 : 0 });
+  };
+  try {
+    assert.deepEqual(await run(bin, [], {}), ['', '', 3]);
+    await service.start({ log: console.error });
+    if (timeout) {
+      const [file, ...head] = ts.split(' ');
+      const start = performance.now();
+      const child = spawnSync(file, [...head, 'ps', '--json'], { cwd: home, env, timeout: 32_000, encoding: 'utf8' });
+      assert.equal(child.status, 0);
+      assert.ok(performance.now() - start >= 20_000);
+      assert.ok(Array.isArray(JSON.parse(child.stdout)));
+      const native = spawnSync(bin, ['ps', '--json'], { cwd: home, env, timeout: 32_000, encoding: 'utf8' });
+      assert.deepEqual([native.stdout, native.stderr, native.status], ['', '', 3]);
+      console.log('ps.list timeout: TypeScript finished within 32 seconds, Blood handed over silently');
+      return;
+    }
+    setBookmark('00000002', true);
+    for (const [args, sessions] of [
+      [[], rows], [['--json'], rows], [['--status', 'waiting'], rows], [['--status', 'idle,working', '--json'], rows],
+      [['--local'], rows], [['--include-lead'], rows], [['--bookmarks'], rows], [['--status', 'waiting'], []],
+      [['--max-age', '4'], rows], [[], [{ ...row, machine: 'm'.repeat(60) }]],
+      [[], []], [['--json'], []], [['--status', 'closed'], null],
+    ]) {
+      if (!sessions) await upsertDevice('unreachable', { platform: 'linux', user: 'fixture', address: { via: 'manual', ip: '127.0.0.1' } });
+      for (const [COLUMNS, FORCE_COLOR] of [['60', '1'], ['160', '0']]) {
+        const extra = { COLUMNS, FORCE_COLOR };
+        seed(sessions ?? [], sessions ? Date.now() : 0);
+        const expected = await run(ts, args, extra);
+        if (!sessions) assert.match(expected[1], /unreachable.*skipped/);
+        seed(sessions ?? [], sessions ? Date.now() : 0);
+        const got = await run(bin, args, extra);
+        assert.deepEqual(got, expected);
+        console.log('same', COLUMNS, FORCE_COLOR, 'ps', ...args, 'exit', got[2]);
+      }
+    }
+    for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH']) {
+      assert.deepEqual(await run(bin, [], { [key]: '1' }), ['', '', 3]);
+    }
+    seed([{ ...row, host: 'ghostty' }]);
+    assert.deepEqual(await run(bin, [], {}), ['', '', 3]);
+    seed([{ ...row, provenance: { mux: { kind: 'tmux', pane: '%1' } } }]);
+    assert.deepEqual(await run(bin, ['--json'], {}), ['', '', 3]);
+    for (const args of [['--max-age', '0'], ['-D', 'birch'], ['stop'], ['--help']]) {
+      assert.deepEqual(await run(bin, args, {}), ['', '', 3]);
+    }
+    console.log('every ps case matches');
+  } finally {
+    await service.stop();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+}

@@ -1,0 +1,174 @@
+namespace ps
+
+priv fn field(v: std.json.Value, key: str) -> str { js.get_text(v, key) ?? "" }
+priv fn count(v: std.json.Value, key: str) -> str { js.number_text(js.get_number(v, key) ?? 0.0) }
+priv fn free(room: u64, used: u64) -> u64 { if room > used { room - used } else { 0 } }
+
+priv fn fit(styled: str, plain: str, room: u64) -> str {
+    if room == 0 { "" } else if term.width(plain) <= room { styled.clone() } else { term.truncate(plain, room) }
+}
+
+priv fn rows(mut out: str, entries: Vec<std.json.Value>, indent: str, width: u64, p: term.Paint) {
+    let remaining = free(width, indent.len() + 46)
+    let cont = "$indent         "
+    let room = free(width, cont.len() + 2)
+    for row in entries {
+        let badges = fit(field(row, "badges"), field(row, "plainBadges"), remaining)
+        let used = term.width(badges)
+        let time = term.truncate(field(row, "time"), if used > 0 { free(remaining, used + 2) } else { remaining })
+        out.push("$indent${field(row, "fixed")}${p.gray(time)}")
+        if badges != "" && term.width(time) > 0 { out.push("  ") }
+        out.push("$badges\n")
+        let desc = field(row, "description")
+        let loc = field(row, "locator")
+        if desc != "" || loc != "" {
+            let cell = fit(loc, field(row, "plainLocator"), room)
+            let n = term.width(cell)
+            let space = if n > 0 { free(room, n + 2) } else { room }
+            if n + 2 > room {
+                let plain = field(row, "plainLocator")
+                out.push("$cont└   ${term.truncate(plain, room - 2)}\n")
+            } else {
+                out.push("$cont${p.dim("└ ")}")
+                out.push(p.white(term.truncate(if desc == "" { "-" } else { desc.clone() }, space)))
+                if cell != "" { out.push("  $cell") }
+                out.push("\n")
+            }
+        }
+        let message = term.truncate(field(row, "message"), free(room, 2))
+        if message != "" {
+            let mark = if js.is_bool(row, "question", true) { "?" } else { "!" }
+            out.push("$cont${p.dim("$mark $message")}\n")
+        }
+    }
+}
+
+priv fn workspace(mut out: str, ws: std.json.Value, cloud: bool, width: u64, p: term.Paint) {
+    let key = field(ws, "key")
+    let base = "  "
+    if !cloud || key != "__cloud__" {
+        let name = if key == "__cloud__" { p.magenta(p.bold("cloud")) }
+            else if key == "__unknown__" { p.gray(p.bold("unknown")) }
+            else { p.cyan(p.bold(field(ws, "label"))) }
+        out.push("  $name ${p.gray("(${count(ws, "total")})")}")
+        let tally = field(ws, "tally")
+        if tally != "" { out.push(p.gray("  $tally")) }
+        out.push("\n")
+        base = "    "
+    }
+    for win in js.items(js.member(ws, "windows")) {
+        let entries = js.items(js.member(win, "rows"))
+        out.push("$base${p.gray(field(win, "host"))} ${p.gray("·")} ${p.gray(field(win, "label"))} ${p.gray("(${entries.len()})")}\n")
+        rows(mut out, entries, "$base  ", width, p)
+    }
+    rows(mut out, js.items(js.member(ws, "flat")), base, width, p)
+}
+
+priv fn render(data: std.json.Value, local: bool, waiting: bool, width: u64, p: term.Paint) -> str {
+    let out = ""
+    let machines = js.items(js.member(data, "machines"))
+    for m in machines {
+        if out != "" { out.push("\n") }
+        let name = field(m, "machine")
+        let here = js.is_bool(m, "isLocal", true)
+        let cloud = name == "cloud"
+        out.push(if here { p.cyan("▸ ") } else if cloud { p.magenta("▸ ") } else { p.gray("▸ ") })
+        out.push(p.bold(if here { p.cyan(name) } else if cloud { p.magenta(name) } else { name.clone() }))
+        out.push(" ${p.gray("(${count(m, "total")})")}")
+        if here { out.push(p.cyan("  ← this machine")) }
+        out.push("\n")
+        let first = true
+        for ws in js.items(js.member(m, "workspaces")) {
+            if !first { out.push("\n") }
+            first = false
+            workspace(mut out, ws, cloud, width, p)
+        }
+    }
+    if machines.len() == 0 {
+        if waiting { return "${p.gray("No sessions waiting on input.")}\n" }
+        out.push(p.gray(field(data, "emptyMessage")))
+    } else {
+        let n = count(data, "machineCount")
+        let word = if n == "1" { "machine" } else { "machines" }
+        let extra = if js.is_bool(data, "hasCloud", true) { " + cloud" } else { "" }
+        let tally = std.text.join(field(data, "tally").split(" · "), ", ")
+        out.push(p.gray_lines("\n${count(data, "total")} active ($tally) across $n $word$extra."))
+    }
+    out.push("\n")
+    if !local && count(data, "remoteDeviceCount") == "0" {
+        out.push(p.gray_lines("\nTip: include sessions from your other machines — register them with 'ag devices sync', then rerun. Use --local to skip."))
+        out.push("\n")
+    }
+    out
+}
+
+pub fn list(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { daemon.Error, std.sys.IoError }
+{
+    for key in ["AGENTS_SESSIONS_DB", "AGENTS_PROJECTS_DIR", "AGENTS_SYNC_MACHINE_ID", "AGENTS_SESSIONS_LOCAL", "AGENTS_SESSIONS_FORCE_REFRESH"] {
+        if std.sys.Env.var(key) is .Some(_) { return 3 }
+    }
+    let statuses: Vec<std.json.Value> = []
+    let waiting = false
+    let opts = js.Object.new()
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--status" {
+            let start = i
+            while i < args.len() && !args[i].starts_with("-") {
+                for word in args[i].split(",") {
+                    let value = std.text.lower(word.trim().clone())
+                    if value == "orphan" { value = "orphaned" }
+                    if !js.one_of(value, ["working", "waiting", "idle", "orphaned", "crashed", "closed", "abandoned", "queued", "unknown"]) { return 3 }
+                    if value == "waiting" { waiting = true }
+                    statuses.push(js.text(value))
+                }
+                i += 1
+            }
+            if start == i { return 3 }
+        } else if flag == "--max-age" {
+            if i >= args.len() { return 3 }
+            let age = std.num.parse_u64(args[i]) ?? return 3
+            if age == 0 { return 3 }
+            opts.set("maxAgeMs", js.number(age.to_f64() * 1000.0))
+            i += 1
+        } else if !js.one_of(flag, ["--local", "--json", "--bookmarks", "--include-lead", "--no-interactive"]) { return 3 }
+    }
+    let json = args.contains("--json")
+    let local = args.contains("--local")
+    if !json && std.sys.Stdio.is_tty(1) {
+        if std.sys.Stdio.is_tty(0) && statuses.len() == 0 && !args.contains("--no-interactive") { return 3 }
+        for key in ["TERM_PROGRAM", "WT_SESSION", "KITTY_WINDOW_ID", "WEZTERM_PANE"] {
+            if std.sys.Env.var(key) is .Some(_) { return 3 }
+        }
+    }
+    if !json && std.sys.Env.var("COLUMNS") is .Some(cols) {
+        if cols != "" { let _ = std.num.parse_u64(cols) ?? return 3 }
+    }
+    let paint = term.Paint.detect()
+    opts.set("projection", js.text("list-v1"))
+    opts.set("color", js.bool(paint.on))
+    opts.set("json", js.bool(json))
+    opts.set("local", js.bool(local))
+    opts.set("waitingOnly", js.bool(waiting))
+    opts.set("statuses", js.list(statuses))
+    opts.set("bookmarksOnly", js.bool(args.contains("--bookmarks")))
+    opts.set("includeLead", js.bool(args.contains("--include-lead")))
+    let data = daemon.call("ps.list", opts.finish())?
+    if field(data, "projection") != "list-v1" { return 3 }
+    let key = if json { "sessions" } else { "machines" }
+    if !(js.member(data, key) is .List { .. }) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
+    let err = ""
+    for warning in js.items(js.member(data, "warnings")) {
+        let text = warning.as_str() ?? return 3
+        err.push(paint.gray_lines(text))
+    }
+    let body = if json { "${js.stringify_pretty(js.member(data, "sessions"))}\n" }
+        else { render(data, local, waiting, term.terminal_width(), paint) }
+    if err != "" { std.sys.Stdio.write_err_bytes(err)? }
+    std.sys.Stdio.write_out(body)?
+    if waiting && js.is_bool(data, "awaitingUser", true) { 1 } else { 0 }
+}
