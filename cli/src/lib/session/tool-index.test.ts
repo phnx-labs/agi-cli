@@ -13,6 +13,7 @@ const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
   ensureToolIndex,
   BACKFILL_MAX_STREAM_SOURCE_BYTES,
+  MIN_SLICED_TICK_BYTES,
 } = await import('./tool-index.js');
 const { COLLECTION_BYTE_BUDGET } = await import('./tool-store.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
@@ -486,12 +487,12 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
   }, 120_000);
 
   it('never reads more than the tick budget, even when a record crosses the last slice', async () => {
-    const metas = [0, 1, 2, 3].map((n) => {
+    const metas = [0, 1, 2, 3, 4, 5].map((n) => {
       const lines: string[] = [];
       for (let i = 0; i < 12; i++) lines.push(use(`tick${n}-${i}`, `echo ${i}`), result(`tick${n}-${i}`, 'ok'), note(90 * 1024));
       return register(`tickbudget${n}`, lines, 15 + n);
     });
-    const budget = 540 * 1024;
+    const budget = 1_380_000;
     let ticks = 0;
     while (ticks < 40 && metas.some((m) => querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === m.id))) {
       const pending = querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).filter((s) => metas.some((m) => m.id === s.id));
@@ -505,16 +506,22 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
 
   it('bounds the read by the file on disk, not the size the session row last recorded', async () => {
     const lines: string[] = [];
-    for (let i = 0; i < 60; i++) lines.push(use(`grown-${i}`, `echo ${i}`), result(`grown-${i}`, 'ok'));
+    for (let i = 0; i < 30; i++) lines.push(use(`grown-${i}`, `echo ${i}`), result(`grown-${i}`, 'ok'), note(90 * 1024));
     const meta = register('grownfile', lines, 20);
     upsertSession(meta, 'grownfile', { fileMtimeMs: 1, fileSize: 512 } as never);
     let ticks = 0;
-    while (ticks < 200 && querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === meta.id)) {
-      const coverage = await ensureToolIndex([meta], { maxBytes: 1024, maxSliceBytes: 512 });
-      expect(coverage.readBytes).toBeLessThanOrEqual(1024);
+    while (ticks < 40 && querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === meta.id)) {
+      const coverage = await ensureToolIndex([meta], { maxBytes: MIN_SLICED_TICK_BYTES, maxSliceBytes: 256 * 1024 });
+      expect(coverage.readBytes).toBeLessThanOrEqual(MIN_SLICED_TICK_BYTES);
       ticks++;
     }
-    expect(ids(meta.id)).toHaveLength(60);
+    expect(ticks).toBeGreaterThan(1);
+    expect(ids(meta.id)).toHaveLength(30);
+  }, 60_000);
+
+  it('refuses a sliced tick budget too small to hold one whole record', async () => {
+    const meta = register('tinybudget', [use('tinybudget-0', 'echo 0'), result('tinybudget-0', 'ok')], 23);
+    await expect(ensureToolIndex([meta], { maxBytes: MIN_SLICED_TICK_BYTES - 1, maxSliceBytes: 512 })).rejects.toThrow(/at least \d+ bytes so one whole record fits/);
   }, 60_000);
 
   it('finishes a partial backfill after the transcript is truncated under it', async () => {

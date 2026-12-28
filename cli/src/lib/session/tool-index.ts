@@ -27,6 +27,7 @@ const BACKFILL_MAX_BYTES = 16 * 1024 * 1024;
 const BACKFILL_MAX_IN_MEMORY_SOURCE_BYTES = 16 * 1024 * 1024;
 const BACKFILL_MAX_JSONL_RECORD_BYTES = 1024 * 1024;
 export const BACKFILL_MAX_STREAM_SOURCE_BYTES = 64 * 1024 * 1024;
+export const MIN_SLICED_TICK_BYTES = BACKFILL_MAX_JSONL_RECORD_BYTES + 64 * 1024;
 
 export interface ToolIndexCoverage {
   indexedFiles: number;
@@ -289,6 +290,9 @@ export async function ensureToolIndex(
 ): Promise<ToolIndexCoverage> {
   const maxFiles = limits.maxFiles ?? BACKFILL_MAX_FILES;
   const maxBytes = limits.maxBytes ?? BACKFILL_MAX_BYTES;
+  if (limits.maxSliceBytes !== undefined && maxBytes < MIN_SLICED_TICK_BYTES) {
+    throw new Error(`A sliced tool backfill needs a tick budget of at least ${MIN_SLICED_TICK_BYTES} bytes so one whole record fits; got ${maxBytes}.`);
+  }
   const db = getDB();
   const pending: Array<{
     session: SessionMeta;
@@ -355,9 +359,8 @@ export async function ensureToolIndex(
     }
     try {
       const covered = parsed.coveredTo === undefined ? item.stamp : { fileMtimeMs: PARTIAL_SCAN_MTIME, fileSize: parsed.coveredTo };
-      persistToolCalls(db, item.session, parsed.calls, covered, { mode: item.plan.mode, resume: parsed.resume });
+      indexedCalls += persistToolCalls(db, item.session, parsed.calls, covered, { mode: item.plan.mode, resume: parsed.resume });
       indexedFiles++;
-      indexedCalls += parsed.calls.length;
     } catch {
       skippedFiles++;
     }

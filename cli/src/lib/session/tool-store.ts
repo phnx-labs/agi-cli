@@ -173,8 +173,9 @@ export function persistToolCalls(
   calls: IndexedToolCall[],
   sourceStamp: { fileMtimeMs: number; fileSize: number },
   options: PersistToolCallsOptions = {},
-): void {
+): number {
   const mode = options.mode ?? 'replace';
+  let written = 0;
   const maxSessionBytes = options.maxSessionBytes ?? TOOL_SESSION_EVIDENCE_MAX_BYTES;
   let resume = options.resume ?? null;
   const sourcePath = toolEvidenceSourcePath(session.filePath, session.agent);
@@ -306,7 +307,7 @@ export function persistToolCalls(
     for (const call of [...calls].sort((a, b) => a.ordinal - b.ordinal)) {
       const replacingBytes = existingByOrdinal.get(call.ordinal) ?? 0;
       const nextBytes = storedBytes - replacingBytes + toolCallEvidenceBytes(call);
-      if (nextBytes > ordinaryLimit) {
+      if (nextBytes > (call.ordinal === TOOL_INDEX_LIMIT_ORDINAL ? maxSessionBytes : ordinaryLimit)) {
         truncated = true;
         break;
       }
@@ -323,6 +324,7 @@ export function persistToolCalls(
       }
     }
 
+    written = accepted.filter((call) => call.ordinal !== TOOL_INDEX_LIMIT_ORDINAL).length;
     for (const call of accepted) {
       const key = toolCallKey(session.id, call.ordinal);
       insertCall.run(
@@ -348,6 +350,7 @@ export function persistToolCalls(
     );
   });
   txn();
+  return written;
 }
 
 export function planEventToolResume(
