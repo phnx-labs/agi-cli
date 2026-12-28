@@ -400,7 +400,7 @@ priv fn fix(w: World, r: Row, verdict: str, label: Option<str>, provisioning: st
     if name.len() > 0 {
         if !headed(w) {
             let role = if w.role.len() > 0 { w.role } else { "unmarked" }
-            return .Some("$id#$name: this device is a worker (role $role) and never runs an interactive login. Add the account on your personal device with `agents accounts add $id $name`; workers are provisioned from the durable credential automatically ($id: ${r.h.provisioning()}). To mark this box as your interactive seat: agents devices role ${w.machine} personal.")
+            return .Some("$id#$name: this device is a worker (role $role) and never runs an interactive login. Add the account on your personal device with `agents accounts add $id $name`; workers are provisioned from the durable credential automatically ($id: ${r.h.provisioning()}). To mark this box as your interactive seat: agents devices config ${w.machine} role personal.")
         }
         return .Some(if slot.is_null() { "agents accounts add $id $name" } else { "agents accounts login $id#$name" })
     }
@@ -419,7 +419,7 @@ pub fn providers() -> Vec<Provider>
     fails { secrets.Unavailable, store.Fatal }
 {
     if installs.exists(store.agents_path("accounts.yaml")) {
-        fail store.Fatal { message: "agents (blood trial): not ported: moving accounts.yaml into the secrets store", code: 3 }
+        fail store.Fatal { message: "not ported: moving accounts.yaml into the secrets store", code: 3 }
     }
     let out: Vec<Provider> = []
     let items: Vec<str> = []

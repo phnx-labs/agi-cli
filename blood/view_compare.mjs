@@ -163,7 +163,7 @@ function build(home, seed) {
         program(`${root}/node_modules/.bin/${bin}`, 'exit 1');
       } else if (COMMAND[agent]) program(`${root}/node_modules/.bin/${COMMAND[agent]}`, 'exit 1');
       else program(`.local/bin/${agent}`, `echo "${agent} ${release}"`);
-      if (r.chance(0.7)) {
+      if (r.chance(0.98)) {
         const when = iso(ago(900));
         put(`${root}/installation.json`, { schema: 1, id: `inst-${agent}-${label}`, agent, label, releaseVersion: release, createdAt: when, updatedAt: when, history: [{ releaseVersion: release, installedAt: when }], updatePolicy: some(r.pick(['latest', 'pinned'])) });
       }
@@ -294,7 +294,7 @@ for (let seed = Number(first); seed < Number(first) + Number(homes); seed++) {
     if (ours[2] !== theirs[2] || ours[1] !== theirs[1]) console.log(`  exit ${theirs[2]} | ${ours[2]}\n  stderr ${JSON.stringify(theirs[1].slice(0, 300))}\n       | ${JSON.stringify(ours[1].slice(0, 300))}`);
     if (theirs[0] && ours[0]) for (const line of differences(JSON.parse(theirs[0]), JSON.parse(ours[0])).slice(0, 12)) console.log(`  ${line}`);
   }
-  fs.rmSync(home, { recursive: true });
+  fs.rmSync(home, { recursive: true, maxRetries: 20, retryDelay: 100 });
 }
 if (!SQLITE) console.log('sqlite3 is not installed: no home had a SQLite login store');
 console.log(`${Object.entries(tally).map(([k, v]) => `${v} ${k}`).join(', ')} (${bytes} bytes compared)`);

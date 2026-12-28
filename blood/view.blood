@@ -12,11 +12,11 @@ pub fn json(only: Option<str>)
     for h in w.harnesses.clone() { versions.push(installations(mut w, h, shown(only, h.id))?) }
     let named: Vec<std.json.Value> = if only is .None { models.profiles()? } else { [] }
     let native = accounts.native(mut w)?
+    let note = ""
     let providers = accounts.providers() catch {
         secrets.Unavailable { code, refusal } => {
             if refusal.len() > 0 { fail store.Fatal { message: refusal } }
-            let note = "secrets unavailable ($code) — provider accounts not shown; native logins and the rest are current."
-            std.sys.Stdio.eprintln(term.Paint.detect().yellow(note))
+            note = "secrets unavailable ($code) — provider accounts not shown; native logins and the rest are current."
             []
         },
         store.Fatal { message, code } => fail store.Fatal { message: message, code: code },
@@ -38,6 +38,7 @@ pub fn json(only: Option<str>)
         row.set("harnesses", js.list(mine))
         out.push(row.finish())
     }
+    if note.len() > 0 { std.sys.Stdio.eprintln(term.Paint.detect().yellow(note)) }
     std.sys.Stdio.write_out("${js.stringify_pretty(if only is .Some(_) { out[0].clone() } else { js.list(out) })}\n")?
 }
 
@@ -74,7 +75,10 @@ priv fn installations(mut w: accounts.World, h: harness.Harness, wanted: bool) -
         }
         let is_default = installs.default_of(w.meta, "agents", h.id) == .Some(label.clone())
         let health = w.health(h.id, label)
+        let record = installs.record(h.id, label)?
+        if record.is_null() { fail store.Fatal { message: "not ported: recording ${h.id}@$label", code: 3 } }
         let out = js.Object.new()
+        for key in ["id", "createdAt", "updatedAt"] { if js.get(record, key) is .Some(v) { out.set(key, v) } }
         out.set("version", js.text(label))
         out.set("releaseVersion", js.text(live ?? installs.release(h.id, label)?))
         out.set("isDefault", js.bool(is_default))
@@ -243,7 +247,7 @@ priv fn why_not(w: accounts.World, h: harness.Harness, a: identity.Account, sign
     if h.id == "claude" && usage.has_refusals(w.usage, key) {
         let model = js.get_text(models.configured(w.meta, h, label, home, w.now)?, "model") ?? ""
         if js.one_of(model, ["cheap", "default", "best", "ultra"]) {
-            fail store.Fatal { message: "agents (blood trial): not ported: the model tier '$model' of claude@$label", code: 3 }
+            fail store.Fatal { message: "not ported: the model tier '$model' of claude@$label", code: 3 }
         }
         if model.len() > 0 && usage.model_refused(w.usage, key, model, w.now) { return "model_limited" }
     }

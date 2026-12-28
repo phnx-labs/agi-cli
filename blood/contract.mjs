@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs the TypeScript CLI and the Blood binary on this HOME and compares stdout, stderr and exit code.
 // Usage: node blood/contract.mjs <typescript command> <blood binary> [fleet.list result]
+// The binary finds TypeScript two directories up, so give it as <package>/dist/bin/agents; one whose
+// dist/index.js only exits 3 shows which cases it does not run itself.
 //   e.g. node blood/contract.mjs "node $PWD/cli/dist/index.js" /tmp/agents-blood
 // The third argument is for a copy of testdata/home: a JSON file that a stand-in daemon on its socket answers with.
 import { execFile } from 'node:child_process';

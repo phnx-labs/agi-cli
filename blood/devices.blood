@@ -414,7 +414,7 @@ priv fn table(all: Vec<Device>, me: str, interactive: Option<str>, full: bool, w
     }
     if ignored > 0 {
         let plural = if ignored == 1 { "" } else { "s" }
-        out.push(paint.gray("  $ignored ignored node$plural not listed — 'agents devices ignored'"))
+        out.push(paint.gray("  $ignored ignored node$plural not listed — 'agents devices list --ignored'"))
         out.push("\n")
     }
     out

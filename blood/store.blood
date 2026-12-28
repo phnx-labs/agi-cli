@@ -2,7 +2,7 @@
 /// them, the central `agents.yaml` layers and each device's document.
 namespace store
 
-/// A failure whose message the user sees; the command exits with `code`, 3 for what the trial does not cover.
+/// A failure whose message the user sees; the command exits with `code`, 3 to run it in TypeScript instead.
 @derive(std.Show)
 pub struct Fatal { message: str, code: u8 = 1 }
 
