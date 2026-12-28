@@ -6,7 +6,7 @@ import { getEnabledExtraRepos, getProjectAgentsDir, getSystemAgentsDir, getSyste
 import { getVersionHomePath } from './installations/versions.js';
 import { listResources } from './resources.js';
 import { removeCommandFromVersion } from './commands.js';
-import { removeHookFromVersion } from './hooks/install.js';
+import { parseHookManifest, registerHooksToSettings, removeHookFromVersion } from './hooks/install.js';
 import { removeSkillFromVersion } from './plugins/skills.js';
 import { removeSubagentFromVersion } from './subagents.js';
 import { cleanOrphanedPluginSkills, discoverPlugins, listVersionMarketplaceNames } from './plugins/plugins.js';
@@ -90,7 +90,7 @@ export function pruneRepoRemovals(args: {
   const kinds = [
     { kind: 'commands' as const, label: 'command', remove: removeCommandFromVersion },
     { kind: 'skills' as const, label: 'skill', remove: removeSkillFromVersion },
-    { kind: 'hooks' as const, label: 'hook', remove: removeHookFromVersion },
+    { kind: 'hooks' as const, label: 'hook', remove: (a: AgentId, v: string, entry: string) => removeHookFromVersion(a, v, entry, { installedEntry: true }) },
     { kind: 'subagents' as const, label: 'subagent', remove: removeSubagentFromVersion },
   ];
   for (const { kind, label, remove } of kinds) {
@@ -125,6 +125,12 @@ export function pruneRepoRemovals(args: {
   }
   if (manifest && !dryRun && (report.removed.commands.length > 0 || report.removed.skills.length > 0 || report.removed.hooks.length > 0 || report.removed.subagents.length > 0)) {
     saveManifest(agent, version, manifest);
+  }
+  if (!dryRun && report.removed.hooks.length > 0) {
+    const manifestHooks = parseHookManifest({ warn: false });
+    const gone = Object.entries(manifestHooks).filter(([, h]) => report.removed.hooks.includes(path.basename(h.script))).map(([n]) => n);
+    const errors = registerHooksToSettings(agent, versionHome, manifestHooks).errors.filter((e) => !gone.some((n) => e.startsWith(`${n}: `)));
+    if (errors.length > 0) throw new Error(`could not unregister the removed hooks from ${agent}@${version}: ${errors.join('; ')}`);
   }
   return report;
 }

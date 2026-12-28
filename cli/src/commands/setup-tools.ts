@@ -137,6 +137,7 @@ async function installDeclaredClis(
       rows.push({ kind: 'declared-cli', cli: manifest.name, state: 'dry-run', method: result.method ? describeMethod(result.method) : undefined, output: result.output });
       continue;
     }
+    if (result.installed && manifest.postInstall && !opts.json) console.log(chalk.gray(manifest.postInstall.trim()));
     rows.push({
       kind: 'declared-cli',
       cli: manifest.name,

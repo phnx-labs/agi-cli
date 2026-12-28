@@ -52,7 +52,7 @@
 npm install -g @phnx-labs/agents-cli   # or: curl -fsSL agi-cli.sh | sh
 agents setup                           # first-time setup, or re-open the capability hub
 agents setup status                    # readiness for browser, computer, fleet, and more
-agents setup tools                     # install/upgrade the standalone sessions, browser, secrets, computer, term CLIs to their pins
+agents setup tools                     # install the standalone CLIs (sessions, browser, secrets, computer, term) and the ones you declare in ~/.agents/clis/
 agents run claude "explain this repo"  # run any agent on your existing subscription
 ```
 

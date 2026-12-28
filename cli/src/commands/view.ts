@@ -283,7 +283,7 @@ function renderHostClisSection(cwd: string): void {
   const { statuses, errors } = listCliStatus(cwd);
   console.log(chalk.bold('\nHost CLIs\n'));
   if (statuses.length === 0) {
-    console.log(`  ${chalk.gray('none declared')} ${chalk.gray('— add a YAML file under ~/.agents/clis/, then run `agents sync`')}`);
+    console.log(`  ${chalk.gray('none declared')} ${chalk.gray('— add a YAML file under ~/.agents/clis/, then run `agents setup tools`')}`);
   } else {
     const nameWidth = Math.max(...statuses.map((s) => s.manifest.name.length));
     let anyMissing = false;

@@ -423,14 +423,14 @@ describe('host CLIs (restored — `renderOverviewText` was its only text rendere
     const f = findings.find((x) => x.kind === 'host-cli-missing');
     expect(f?.severity).toBe('warning');
     expect(f?.message).toBe('2 declared host CLIs not installed (mq, fd)');
-    expect(f?.remediation).toBe('agents cli install');
+    expect(f?.remediation).toBe('agents setup tools');
   });
 
   it('a single missing host CLI is named in full with its exact install command', () => {
     const findings = buildLocalFindings(localInput({ hostClis: { statuses: [{ name: 'mq', installed: false }], errors: [] } }));
     const f = findings.find((x) => x.kind === 'host-cli-missing');
     expect(f?.message).toBe("host CLI 'mq' declared but not installed");
-    expect(f?.remediation).toBe('agents cli install mq');
+    expect(f?.remediation).toBe('agents setup tools --tool mq');
   });
 
   it('all host CLIs installed and no bad manifests → no finding', () => {
