@@ -407,10 +407,10 @@ interface PsListOptions {
   waitingOnly?: boolean;
 }
 
-export async function gatherPsRoster(opts: PsListOptions) {
+export async function gatherPsRoster(opts: PsListOptions, skipDaemon = false) {
   const self = machineId();
   const warnings: string[] = [];
-  const gathered = await gatherActiveSessions({ ...opts, onWarning: message => warnings.push(message) });
+  const gathered = await gatherActiveSessions({ ...opts, skipDaemon, onWarning: message => warnings.push(message) });
   gathered.sessions = gathered.sessions.map(row => ({ ...row }));
   if (!opts.includeLead) gathered.sessions = withoutLeadSessions(gathered.sessions);
   const { remoteDeviceCount, remoteSkipped, remoteDiscoveryFailed } = gathered;
@@ -418,38 +418,36 @@ export async function gatherPsRoster(opts: PsListOptions) {
   const merged = opts.bookmarksOnly
     ? gathered.sessions.filter((s) => !!s.sessionId && listBookmarks().has(s.sessionId))
     : gathered.sessions;
-  const statusFiltered = opts.statuses?.length
+  const sessions = opts.statuses?.length
     ? merged.filter((session) => opts.statuses!.some((status) => matchesLiveStatus(session, status)))
     : merged.filter(isRunningLiveSession);
-  const sessions = statusFiltered;
-  const local = sessions.filter(s => sessionProcessIsLocal(s, self));
-  if (opts.json) await enrichTmuxLocators(local);
-  else if (sessions.length) await enrichLocalLocators(local);
-
   const machines = new Set(sessions.map(s => machineKeyFor(s, self)));
   const hasCloud = machines.delete(CLOUD_MACHINE_KEY);
   const diagnostics = {
     capturedAt: gathered.capturedAt, remoteDeviceCount, remoteSkipped, remoteDiscoveryFailed, warnings,
     machineCount: machines.size, hasCloud, awaitingUser: sessions.some(isAwaitingUser),
   };
-  if (opts.json) return { ...diagnostics, json: true as const, sessions: serializeActiveSessionsForJson(sessions) };
-  const emptyMessage = !sessions.length && !opts.waitingOnly
+  const emptyMessage = !opts.json && !sessions.length && !opts.waitingOnly
     ? await describeEmptyActiveDiscovery(opts, remoteSkipped, remoteDiscoveryFailed)
     : undefined;
-  return { ...diagnostics, json: false as const, sessions, emptyMessage };
+  return { ...diagnostics, sessions, emptyMessage };
 }
 
-async function readPsRoster(opts: PsListOptions) {
-  if (!opts.hosts?.length && opts.maxAgeMs !== 0 && process.env.AGENTS_SESSIONS_FORCE_REFRESH !== '1'
-    && process.env.AGENTS_SESSIONS_LOCAL !== '1') {
-    const { callDaemon, DaemonRpcError } = await import('../lib/feed/hub-server.js');
-    try {
-      return await callDaemon<Awaited<ReturnType<typeof gatherPsRoster>>>('ps.list', { ...opts });
-    } catch (error) {
-      if (!(error instanceof DaemonRpcError && (error.code === 'DAEMON_UNAVAILABLE' || error.code === 'METHOD_NOT_FOUND'))) throw error;
-    }
+export async function readPsRoster(opts: PsListOptions) {
+  const overridden = ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID']
+    .some(key => process.env[key] !== undefined);
+  if (overridden || opts.hosts?.length || opts.maxAgeMs === 0 || process.env.AGENTS_SESSIONS_FORCE_REFRESH === '1'
+    || process.env.AGENTS_SESSIONS_LOCAL === '1') return gatherPsRoster(opts, true);
+
+  const { callDaemon, DaemonRpcError } = await import('../lib/feed/hub-server.js');
+  try {
+    return await callDaemon<Awaited<ReturnType<typeof gatherPsRoster>>>('ps.list', { ...opts });
+  } catch (error) {
+    if (!(error instanceof DaemonRpcError)) throw error;
+    if (error.code === 'DAEMON_UNAVAILABLE') return gatherPsRoster(opts, true);
+    if (error.code === 'METHOD_NOT_FOUND') return gatherPsRoster(opts);
+    throw error;
   }
-  return gatherPsRoster(opts);
 }
 
 export async function renderActiveSessions(
@@ -460,8 +458,11 @@ export async function renderActiveSessions(
   const roster = await readPsRoster({ ...opts, json: asJson, waitingOnly });
   for (const warning of roster.warnings) process.stderr.write(chalk.gray(warning));
   if (waitingOnly && roster.awaitingUser) process.exitCode = 1;
-  if (roster.json) {
-    process.stdout.write(JSON.stringify(roster.sessions, null, 2) + '\n');
+  const self = machineId();
+  const local = roster.sessions.filter(s => sessionProcessIsLocal(s, self));
+  if (asJson) {
+    await enrichTmuxLocators(local);
+    process.stdout.write(JSON.stringify(serializeActiveSessionsForJson(roster.sessions), null, 2) + '\n');
     return;
   }
 
@@ -476,7 +477,8 @@ export async function renderActiveSessions(
     return;
   }
 
-  const grouped = groupSessionsByMachine(sessions, machineId());
+  await enrichLocalLocators(local);
+  const grouped = groupSessionsByMachine(sessions, self);
   let firstMachine = true;
   for (const mg of grouped.machines) {
     if (!firstMachine) console.log();
