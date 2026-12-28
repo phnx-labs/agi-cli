@@ -1,0 +1,10 @@
+namespace agents
+
+test "repos list distinguishes a missing system checkout from a local directory" {
+    provide { std.sys.Host } {
+        let out = run("repos list --json")?.0
+        assert out.contains("missing testdata/home/.agents/.system")
+        assert out.contains("local (no git remote) testdata/home/.agents")
+        assert run("repos list --devices-all")?.2 == UNPORTED
+    }
+}

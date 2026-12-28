@@ -1,0 +1,104 @@
+namespace repos
+
+pub fn extras() -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, str)> = []
+    let meta = store.read_machine_meta()?
+    let entries = js.member(meta, "extraRepos")
+    if !entries.is_null() && !entries.is_object() { fail store.Fatal { message: "extraRepos" } }
+    for e in js.entries(entries) {
+        if js.is_bool(e.1, "enabled", false) { continue }
+        if !js.is_bool(e.1, "enabled", true) || e.0.contains("/") { fail store.Fatal { message: e.0.clone() } }
+        let dir = js.get_text(e.1, "path") ?? "${store.home()}/.agents-${e.0}"
+        if js.get(e.1, "path") is .Some(_) && proc.resolve(dir) != Option.Some(dir.clone()) { fail store.Fatal { message: dir } }
+        out.push((e.0.clone(), dir))
+    }
+    out
+}
+
+priv fn clean(dir: str, row: js.Object) -> std.json.Value needs { std.sys.Process } fails { store.Fatal } {
+    let bad = store.Fatal { message: dir.clone() }
+    let Option.Some(status) = proc.capture("git", ["--no-optional-locks", "-C", dir.clone(), "status", "--porcelain=v2", "--branch"], 3) else { fail bad }
+    let branch = ""
+    let commit = ""
+    let tracking = false
+    let synced = false
+    for line in status.trim_end().split("\n") {
+        if line.starts_with("# branch.oid ") && line.len() >= 53 { commit = line[13..21].clone() }
+        else if line.starts_with("# branch.head ") { branch = line[14..line.len()].clone() }
+        else if line.starts_with("# branch.upstream ") { tracking = true }
+        else if line == "# branch.ab +0 -0" { synced = true }
+        else { fail bad }
+    }
+    if branch == "" || branch == "(detached)" || tracking != synced || commit == "" { fail bad }
+    let Option.Some(remotes) = proc.capture("git", ["-C", dir.clone(), "remote", "-v"], 3) else { fail bad }
+    let url = ""
+    for line in remotes.split("\n") {
+        if line.starts_with("origin\t") && line.ends_with(" (fetch)") { url = line[7..line.len() - 8].clone() }
+    }
+    let result = js.Object.spread(row.finish())
+    result.set("branch", js.text(branch))
+    result.set("tracking", js.bool(tracking))
+    result.set("clean", js.bool(true))
+    result.set("url", js.text(url))
+    result.set("commit", js.text(commit))
+    result.finish()
+}
+
+pub fn list(json: bool) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+    fails { store.Fatal, std.sys.IoError }
+{
+    if !json && (std.sys.Stdio.is_tty(1) || (std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0) >= 120) { return false }
+    let user = "${store.home()}/.agents"
+    let targets: Vec<(str, str)> = [("system", "$user/.system"), ("user", user.clone())]
+    for pair in extras()? { targets.push(pair.clone()) }
+    let p = term.Paint.detect()
+    let rows: Vec<std.json.Value> = []
+    let cards: Vec<str> = []
+    for pair in targets {
+        let alias = pair.0
+        let dir = pair.1
+        let row = js.Object.new()
+        row.set("alias", js.text(alias))
+        if !installs.exists("$dir/.git") {
+            let missing = !installs.exists(dir)
+            let label = if missing { "missing" } else { "local (no git remote)" }
+            row.set("raw", js.text("$label $dir"))
+            rows.push(row.finish())
+            let mark = if missing { p.red(label) } else { p.gray(label) }
+            cards.push("  ${p.cyan(alias)}  $mark ${p.gray(dir)}")
+            continue
+        }
+        let r = clean(dir, row)?
+        rows.push(r.clone())
+        if json { continue }
+        let parts: Vec<str> = [js.get_text(r, "branch") ?? "", js.get_text(r, "commit") ?? ""]
+        let url = js.get_text(r, "url") ?? ""
+        if url != "" {
+            let slug = url.clone()
+            for prefix in ["github.com:", "github.com/"] {
+                if url.contains(prefix) {
+                    slug = url.split(prefix)[1].clone()
+                    if slug.ends_with(".git") { slug = slug[0..slug.len() - 4].clone() }
+                    if slug.split("/").len() != 2 { return false }
+                }
+            }
+            parts.push(slug)
+        }
+        let gray = p.gray(" · ").split(" · ")[0].clone()
+        let card = "  ${p.green("●")} ${p.cyan(alias)}  ${p.gray(std.text.join(parts, "${p.gray(" · ")}$gray"))}\n"
+        if !js.is_bool(r, "tracking", true) { card.push("      ${p.gray("no upstream")}\n") }
+        card.push("      ${p.gray("local    ")}${p.green("clean")}")
+        cards.push(card)
+    }
+    if json { std.sys.Stdio.write_out("${js.stringify_pretty(js.list(rows))}\n")? }
+    else {
+        let out = "\n${std.text.join(cards, "\n\n")}\n"
+        if !installs.exists("$user/.git") && installs.exists(user) {
+            let hint = "  user repo has no git remote — scaffold one with: agents repos add --init"
+            out.push("${std.text.join(p.gray(" ").split(" "), "")}\n${p.gray(hint)}")
+            out.push("\n")
+        }
+        std.sys.Stdio.write_out("$out\n")?
+    }
+    true
+}
