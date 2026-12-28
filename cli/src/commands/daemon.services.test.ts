@@ -95,8 +95,6 @@ describeDaemon('agents daemon — service rows, broker, daemon.services.<id>', (
     const rows = (JSON.parse(String(run(home, ['--json']).stdout)) as { serviceRows: Array<{ id: string; enabled: boolean }> }).serviceRows;
     expect(rows.find((r) => r.id === 'session-index')?.enabled).toBe(true);
     expect(String(runAgents(home, ['config', 'list']).stderr)).toContain("non-boolean value for service 'device-probe'");
-    fs.writeFileSync(cfgPath, 'services:\n');
-    expect(String(runAgents(home, ['config', 'list']).stderr)).toContain("'services' value that is not a mapping");
   });
   it('an unreadable services.yaml is reported and never replaced', () => {
     if (process.getuid?.() === 0) return;

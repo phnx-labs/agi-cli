@@ -188,8 +188,8 @@ function readServicesDoc(): ServicesDocRead {
   if (parsed === null) return { doc: {} };
   if (typeof parsed !== 'object' || Array.isArray(parsed)) return { broken: 'is not a YAML mapping' };
   const services = (parsed as Record<string, unknown>).services;
-  if (services !== undefined) {
-    if (services === null || typeof services !== 'object' || Array.isArray(services)) return { broken: "has a 'services' value that is not a mapping of service ids to true or false" };
+  if (services !== undefined && services !== null) {
+    if (typeof services !== 'object' || Array.isArray(services)) return { broken: "has a 'services' value that is not a mapping of service ids to true or false" };
     const bad = Object.entries(services).find(([, value]) => typeof value !== 'boolean');
     if (bad) return { broken: `has a non-boolean value for service '${bad[0]}'` };
   }
@@ -209,7 +209,7 @@ function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string
 export function daemonServicesConfigProblem(): string | undefined {
   const read = readServicesDoc();
   if (!('broken' in read)) return undefined;
-  const repair = read.unreadable ? 'fix its permissions' : 'repair it with: agents config unset daemon.logLevel';
+  const repair = read.unreadable ? 'fix its permissions' : 'edit it to keep its settings, or start a new file with: agents config unset daemon.logLevel (the old one is kept beside it as services.yaml.broken-<time>)';
   return `${getDaemonServicesConfigPath()} ${read.broken}; ${repair}`;
 }
 

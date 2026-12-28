@@ -10,6 +10,7 @@ import {
   setDaemonServiceEnabled,
   listDaemonServiceStates,
   getDaemonServicesConfigPath,
+  daemonServicesConfigProblem,
 } from './daemon-services.js';
 
 describe('daemon-services', () => {
@@ -69,6 +70,16 @@ describe('daemon-services', () => {
     expect((cfg.services as Record<string, boolean>)['catchup']).toBeUndefined();
     expect((cfg.services as Record<string, boolean>)['recordings']).toBeUndefined();
     expect(cfg.services['session-index']).toBe(true);
+  });
+
+  it('accepts a services key with every entry commented out and writes it in place', () => {
+    const filePath = getDaemonServicesConfigPath();
+    fs.writeFileSync(filePath, 'logLevel: debug\nservices:\n  # device-probe: false\n', 'utf-8');
+    expect(daemonServicesConfigProblem()).toBeUndefined();
+    expect(setDaemonServiceEnabled('device-probe', false)).toBeUndefined();
+    const raw = fs.readFileSync(filePath, 'utf-8');
+    expect(raw).toContain('logLevel: debug');
+    expect(raw).toContain('device-probe: false');
   });
 
   it('writeDaemonServicesConfig preserves extra top-level fields', () => {
