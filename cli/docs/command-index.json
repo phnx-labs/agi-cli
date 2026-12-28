@@ -14032,7 +14032,7 @@
           "aliases": [
             "d"
           ],
-          "description": "Remove one stopped teammate, or stop and disband the whole team.",
+          "description": "Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).",
           "args": [
             {
               "name": "team",

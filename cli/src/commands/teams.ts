@@ -2210,7 +2210,7 @@ export function registerTeamsCommands(program: Command): void {
   teams
     .command('disband [team] [teammate]')
     .alias('d')
-    .description('Remove one stopped teammate, or stop and disband the whole team.')
+    .description('Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).')
     .option('--keep-logs', 'Keep all teammate logs on disk (default: delete them)')
     .option('--json', 'Output machine-readable JSON')
     .action(async (team: string | undefined, ref: string | undefined, opts: { keepLogs?: boolean; json?: boolean }) => {
