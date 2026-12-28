@@ -201,6 +201,7 @@ export function readBlock(blockId: string, root?: string): OpenBlock | undefined
 }
 
 type RecordAnswerResult =
+  | { ok: false; stale: true }
   | { ok: true }
   | { ok: false; existing: AnswerRecord }
   | { ok: false; unauthorized: true; reason: string };
@@ -209,7 +210,7 @@ export function recordAnswer(
   blockId: string,
   answer: { answeredBy?: string; answeredFrom: string; operatorId?: string; verified?: boolean },
   root?: string,
-  options: { pending?: boolean } = {},
+  options: { pending?: boolean; expectedGeneration?: string } = {},
 ): RecordAnswerResult {
   const dir = root ?? getFeedDir();
   const block = readBlock(blockId, dir);
@@ -254,6 +255,14 @@ export function recordAnswer(
   try {
     const fd = fs.openSync(marker, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o644);
     try {
+      if (options.expectedGeneration !== undefined) {
+        const current = readBlock(blockId, dir);
+        if (!current || blockGeneration(current) !== options.expectedGeneration ||
+            readResolution(blockId, dir)?.generation === options.expectedGeneration) {
+          fs.unlinkSync(marker);
+          return { ok: false, stale: true };
+        }
+      }
       const buf = Buffer.from(JSON.stringify(record, null, 2), 'utf-8');
       fs.writeSync(fd, buf, 0, buf.length);
     } finally {
