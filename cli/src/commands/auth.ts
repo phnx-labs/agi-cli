@@ -85,7 +85,7 @@ async function whoami(json: boolean): Promise<void> {
 
 export function registerAuthCommand(program: Command): void {
   const auth = program
-    .command('auth')
+    .command('auth', { hidden: true })
     .description('Sign in to Phoenix ID, the account owner notifications go through');
 
   setHelpSections(auth, {

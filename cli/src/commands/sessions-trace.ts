@@ -495,5 +495,5 @@ Three or more selectors, and --tree with more than one selector, fail loud.`,
 }
 
 export function registerTraceCommand(program: Command): void {
-  configureTraceCommand(program.command('trace <selectors...>'));
+  configureTraceCommand(program.command('trace <selectors...>', { hidden: true }));
 }

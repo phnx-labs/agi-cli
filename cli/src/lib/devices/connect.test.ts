@@ -1,6 +1,6 @@
 import { controlOpts } from '../ssh-exec.js';
 import { describe, expect, it } from 'vitest';
-import { buildAskpassShimBody, buildInteractiveShellCommand, buildSshInvocation, deviceIdentityArgs, fleetDialTarget, isBrowserDrive, markFleetRemote, sshTargetFor, wrapRemoteCommand, ASKPASS_BUNDLE_ENV, ASKPASS_KEY_ENV, ASKPASS_AGENT_ONLY_ENV } from './connect.js';
+import { buildAskpassShimBody, buildInteractiveShellCommand, buildSshInvocation, deviceIdentityArgs, fleetDialTarget, fleetRemotePrelude, isBrowserDrive, sshTargetFor, wrapRemoteCommand, ASKPASS_BUNDLE_ENV, ASKPASS_KEY_ENV, ASKPASS_AGENT_ONLY_ENV } from './connect.js';
 import type { DeviceProfile } from './registry.js';
 import { decodeRenderedPowershell } from '../hosts/remote-cmd.test-fixture.js';
 
@@ -340,10 +340,10 @@ describe('buildSshInvocation — fleet-remote consent marker (PHNX-3065)', () =>
 
   it('does not double-prefix a command the --device fan-out already marked', () => {
     const posix = dev({ name: 'peer', user: 'me', auth: { method: 'key' } });
-    const already = markFleetRemote(['agents', 'browser', 'start'], posix, {
+    const already = [...fleetRemotePrelude(posix, {
       AGENTS_ACTOR: 'claude@yosemite-m1',
       AGENTS_ACTOR_KIND: 'agent',
-    });
+    }), 'agents', 'browser', 'start'];
     const { args } = buildSshInvocation(posix, already, '/shim');
     expect(args.at(-1)).toBe(
       'env AGENTS_FLEET_REMOTE=1 AGENTS_ACTOR=claude@yosemite-m1 AGENTS_ACTOR_KIND=agent agents browser start',
@@ -354,7 +354,7 @@ describe('buildSshInvocation — fleet-remote consent marker (PHNX-3065)', () =>
 
   it('forwards the caller actor so a task created over `agents ssh` is owned by the real caller, not UNRESOLVED@host (PHNX-3317)', () => {
     const posix = dev({ name: 'peer', user: 'me', auth: { method: 'key' } });
-    const marked = markFleetRemote(['agents', 'browser', 'start'], posix, {
+    const marked = fleetRemotePrelude(posix, {
       AGENTS_ACTOR: 'claude@yosemite-m1',
       AGENTS_ACTOR_KIND: 'agent',
       AGENTS_ACTOR_NAME: 'Muqsit Nawaz',
@@ -365,12 +365,9 @@ describe('buildSshInvocation — fleet-remote consent marker (PHNX-3065)', () =>
       'AGENTS_ACTOR=claude@yosemite-m1',
       'AGENTS_ACTOR_KIND=agent',
       "'AGENTS_ACTOR_NAME=Muqsit Nawaz'",
-      'agents',
-      'browser',
-      'start',
     ]);
 
-    const win = markFleetRemote(['agents', 'browser', 'start'], { shell: 'powershell' }, {
+    const win = fleetRemotePrelude({ shell: 'powershell' }, {
       AGENTS_ACTOR: 'claude@yosemite-m1',
       AGENTS_ACTOR_KIND: 'agent',
     });
@@ -378,9 +375,6 @@ describe('buildSshInvocation — fleet-remote consent marker (PHNX-3065)', () =>
       "$env:AGENTS_FLEET_REMOTE='1';",
       "$env:AGENTS_ACTOR='claude@yosemite-m1';",
       "$env:AGENTS_ACTOR_KIND='agent';",
-      'agents',
-      'browser',
-      'start',
     ]);
   });
 });

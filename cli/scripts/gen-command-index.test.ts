@@ -96,10 +96,10 @@ describe('command index generation', () => {
 
   it('captures nested option variants, choices, defaults, examples, and notes', async () => {
     const nodes = await tree();
-    const query = find(nodes, 'insights query');
-    expect(query).toBeDefined();
-    expect(query!.options.some((option) => option.long?.startsWith('--'))).toBe(true);
-    expect(query!.options.some((option) => option.defaultValue !== undefined)).toBe(true);
+    const add = find(nodes, 'teams add');
+    expect(add).toBeDefined();
+    expect(add!.options.some((option) => option.long?.startsWith('--'))).toBe(true);
+    expect(add!.options.some((option) => option.defaultValue !== undefined)).toBe(true);
     const empty = find(nodes, 'accounts default');
     expect(empty?.examples).toContain('agents accounts default claude');
     expect(empty?.notes?.length).toBeGreaterThan(0);

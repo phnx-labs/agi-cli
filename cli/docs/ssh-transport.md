@@ -270,9 +270,7 @@ parse its own arguments.
 POSIX `K=V` pair is already `shellQuote`d and a PowerShell assignment is a complete
 statement. Those tokens are composed around the quoted argv rather than mixed into
 it: quoting them a second time turns `'AGENTS_ACTOR=Some Name'` into escaped
-garbage and turns a pwsh assignment into an inert string literal. `markFleetRemote`
-(the array-prefixing form the `--device` passthrough uses) shares that one prelude
-definition, so the two paths cannot drift.
+garbage and turns a pwsh assignment into an inert string literal.
 
 ### 2f. The Windows `agents` launcher, and why the shim is bypassed (PHNX-3999)
 

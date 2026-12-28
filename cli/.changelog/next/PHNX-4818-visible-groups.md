@@ -1,0 +1,1 @@
+- **`agents --help-all` lists 23 command groups (PHNX-4818).** `auth`, `daemon`, `events`, `insights`, `lead` and `trace` still work and still answer `--help`, but the help and the command reference no longer list them. Source: `cli/src/lib/help.test.ts`.

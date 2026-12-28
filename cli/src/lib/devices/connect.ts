@@ -126,15 +126,6 @@ function alreadyMarked(cmd: string[], device: Pick<DeviceProfile, 'shell'>): boo
   return cmd[0] === 'env' && cmd[1] === 'AGENTS_FLEET_REMOTE=1';
 }
 
-export function markFleetRemote(
-  cmd: string[],
-  device: Pick<DeviceProfile, 'shell'>,
-  provenanceEnv: Record<string, string> = actorEnv(resolveActor()),
-): string[] {
-  if (alreadyMarked(cmd, device)) return cmd;
-  return [...fleetRemotePrelude(device, provenanceEnv), ...cmd];
-}
-
 export function buildInteractiveShellCommand(
   device: DeviceProfile,
   mirrorCwd: string | undefined,

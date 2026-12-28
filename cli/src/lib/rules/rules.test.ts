@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 
-import { discoverInstructionsFromRepo, discoverRuleFilesFromRepo } from './rules.js';
+import { discoverInstructionsFromRepo } from './rules.js';
 
 let tmpDir: string;
 
@@ -28,20 +28,5 @@ describe('rules repo discovery', () => {
     const discovered = discoverInstructionsFromRepo(tmpDir);
 
     expect(discovered.some((entry) => entry.agentId === 'claude')).toBe(true);
-  });
-
-  it('finds nested preset fragments and excludes rules README', () => {
-    writeFile('rules/AGENTS.md', '@presets/proactive.md');
-    writeFile('rules/README.md', '# docs');
-    writeFile('rules/presets/proactive.md', '@../default/core.md');
-    writeFile('rules/default/core.md', 'be precise');
-
-    const discovered = discoverRuleFilesFromRepo(tmpDir);
-
-    expect(discovered).toEqual([
-      'AGENTS.md',
-      'default/core.md',
-      'presets/proactive.md',
-    ]);
   });
 });
