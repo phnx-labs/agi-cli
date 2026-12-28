@@ -1,0 +1,1 @@
+- **`agents inspect <harness>[@version] --brief [--json]` can run in the native Blood binary (PHNX-4818).** It prints the same header, paths, capabilities and modes as TypeScript, and hands any other form of `inspect` to TypeScript unchanged. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/inspect.blood`.

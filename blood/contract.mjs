@@ -23,6 +23,7 @@ const CASES = [
   ['repos', 'list'], ['repos', 'list', '--json'], ['repos', 'list', '--bogus'],
   ['plugins', 'list'], ['plugins', 'list', '--json'], ['plugins', 'ls'], ['plugins', 'list', '--bogus'],
   ['mcp', 'list'], ['mcp', 'list', '--json'], ['mcp', 'list', 'claude', '--json'], ['mcp', 'ls', '-a', 'codex'],
+  ['inspect', 'claude', '--brief'], ['inspect', 'claude', '--brief', '--json'], ['inspect', 'codex@latest', '--brief', '--json'],
   ['view', '--json'],
 ];
 const NO_DEVICES = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-no-devices-'));

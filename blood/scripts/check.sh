@@ -27,3 +27,4 @@ node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
 node lists.test.mjs --check "$OUT/dist/bin/agents" "$OUT/lists" "bun $PWD/../cli/src/index.ts"
+node inspect.test.mjs "$OUT/dist/bin/agents" "$OUT/inspect" "bun $PWD/../cli/src/index.ts"

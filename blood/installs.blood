@@ -84,7 +84,7 @@ pub fn default_of(meta: std.json.Value, key: str, id: str) -> Option<str> { js.g
 
 pub fn isolated(id: str, label: str) -> bool needs { std.sys.Fs, std.sys.Env } { exists("${dir(id, label)}/.isolated") }
 
-priv fn installed(h: harness.Harness, label: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub fn installed(h: harness.Harness, label: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let root = dir(h.id, label)
     for name in [h.package.clone(), h.legacy_package.clone()] {
         if h.package.len() == 0 || name.len() == 0 { continue }
@@ -147,7 +147,7 @@ pub fn managed(h: harness.Harness, meta: std.json.Value) -> Option<str> needs { 
     if all.len() > 0 { .Some(all[0].clone()) } else { .None }
 }
 
-priv fn valid_label(label: str) -> bool {
+pub fn valid_label(label: str) -> bool {
     if label.len() == 0 || label.len() > 64 || label.contains("..") { return false }
     let bytes: [u8] = label
     for b in bytes {

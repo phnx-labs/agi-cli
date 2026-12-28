@@ -1,0 +1,176 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const [binary, home, typescript] = process.argv.slice(2);
+if (!binary || !home || !typescript) {
+  console.error('usage: inspect.test.mjs <binary> <home> <typescript command>');
+  process.exit(2);
+}
+
+function put(rel, text, mode) {
+  const file = join(home, rel);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof text === 'string' ? text : `${JSON.stringify(text, null, 2)}\n`);
+  if (mode) chmodSync(file, mode);
+}
+
+const PACKAGES = {
+  claude: ['@anthropic-ai/claude-code', 'claude'], codex: ['@openai/codex', 'codex'], opencode: ['@opencode/cli', 'opencode'],
+  openclaw: ['openclaw', 'openclaw'], copilot: ['@github/copilot', 'copilot'], amp: ['@sourcegraph/amp', 'amp'],
+  kimi: ['@moonshot-ai/kimi-code', 'kimi'], cursor: [null, 'cursor-agent'], goose: [null, 'goose'],
+  antigravity: [null, 'agy'], hermes: [null, 'hermes'],
+};
+
+function install(agent, label, release, linked = true) {
+  const [pkg, command] = PACKAGES[agent];
+  const root = `.agents/.history/versions/${agent}/${label}`;
+  if (pkg) {
+    put(`${root}/node_modules/${pkg}/package.json`, { name: pkg, version: release ?? label, bin: { [command]: 'cli.js' } });
+    put(`${root}/node_modules/${pkg}/cli.js`, '', 0o755);
+    if (linked) {
+      mkdirSync(join(home, root, 'node_modules/.bin'), { recursive: true });
+      symlinkSync(`../${pkg}/cli.js`, join(home, root, 'node_modules/.bin', command));
+    }
+  } else {
+    put(`${root}/node_modules/.bin/${command}`, '', 0o755);
+  }
+  mkdirSync(join(home, root, 'home'), { recursive: true });
+  if (release) {
+    put(`${root}/installation.json`, { schema: 1, id: `${agent}-${label}`, agent, label, releaseVersion: release,
+      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', history: [{ at: '2026-01-01T00:00:00.000Z' }] });
+  }
+}
+
+function build() {
+  for (const dir of ['.agents', '.agents/.system']) {
+    mkdirSync(join(home, dir), { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', join(home, dir)]);
+  }
+  for (const dir of ['.history/runs', '.history/versions', '.cache/packages', '.cache/shims',
+    '.system/commands', '.system/hooks', '.system/skills', '.system/rules', '.system/permissions', '.system/subagents']) {
+    mkdirSync(join(home, '.agents', dir), { recursive: true });
+  }
+  chmodSync(join(home, '.agents'), 0o700);
+  chmodSync(join(home, '.agents/.system'), 0o700);
+  put('.agents/agents.yaml', [
+    'agents:', '  claude: 2.1.100', '  codex: 0.130.0', '  goose: 1.40.0', '  copilot: 0.0.300', '  hermes: 0.12.0', '  opencode: 1.2.0',
+    'isolatedAgents:', '  kimi: 0.30.0',
+    'run:', '  claude:', '    strategy: balanced', '  amp:', '    strategy: "two\\nlines"',
+    '  defaults:', '    "claude:*":', '      model: example-model', '      mode: auto', '    "codex:*":', '      mode: FULL',
+    '    "opencode:1.2.0":', '      mode: plan', '      effort: high',
+    '',
+  ].join('\n'));
+  install('claude', '2.1.100');
+  install('claude', '2.1.99');
+  install('codex', '0.130.0');
+  install('codex', '0.115.0');
+  install('codex', 'work', '0.140.0');
+  install('opencode', '1.2.0');
+  install('opencode', '0.3.0');
+  install('openclaw', '2026.1.5');
+  install('copilot', '0.0.300');
+  install('amp', '0.1.0');
+  install('amp', '0.2.0', undefined, false);
+  install('kimi', '0.28.0');
+  install('kimi', '0.30.0');
+  put('.agents/.history/versions/kimi/0.30.0/.isolated', '2026-01-01T00:00:00.000Z\n');
+  install('cursor', '2026.1.1');
+  install('goose', '1.40.0');
+  install('goose', '1.20.0');
+  install('antigravity', '1.0.10');
+  install('hermes', '0.12.0');
+  install('hermes', '0.10.0');
+  put('.agents/.cache/shims/claude', '#!/bin/sh\n', 0o755);
+  symlinkSync(join(home, '.agents/.history/versions/claude/2.1.100/home'), join(home, '.claude'));
+  symlinkSync('/srv/elsewhere\nsecond line', join(home, '.codex'));
+  put('work/app/agents.yaml', 'agents:\n  opencode: 0.3.0\n');
+  mkdirSync(join(home, 'work/app/src'), { recursive: true });
+}
+
+const bin = mkdtempSync(join(tmpdir(), 'inspect-path-'));
+for (const tool of ['node', 'bun', 'git']) {
+  const found = execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
+  symlinkSync(found, join(bin, tool));
+}
+const env = (extra = {}) => ({
+  PATH: `${bin}:/usr/bin:/bin`, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
+  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', ...extra,
+});
+const PTY = `import os, pty, subprocess, sys, tty
+master, slave = pty.openpty()
+tty.setraw(slave)
+child = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE)
+os.close(slave)
+out = b''
+while True:
+    try:
+        chunk = os.read(master, 65536)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk
+sys.stdout.buffer.write(out)
+sys.stderr.buffer.write(child.stderr.read())
+sys.exit(child.wait())`;
+const run = (command, args, { extra, dir = '', terminal = false } = {}) => new Promise((resolve) => {
+  const [file, ...head] = command.split(' ');
+  const argv = terminal ? ['python3', ['-c', PTY, file, ...head, ...args]] : [file, [...head, ...args]];
+  const ptyEnv = terminal ? { PATH: `${join(home, '.agents/.cache/shims')}:${bin}:/usr/bin:/bin`, TERM: 'xterm-256color' } : {};
+  const child = spawn(argv[0], argv[1], { cwd: join(home, dir), env: env({ ...ptyEnv, ...extra }), stdio: ['ignore', 'pipe', 'pipe'] });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (d) => { stdout += d; });
+  child.stderr.setEncoding('utf8').on('data', (d) => { stderr += d; });
+  child.on('close', (code, signal) => resolve([stdout, stderr, code ?? signal]));
+});
+
+async function pool(jobs, size) {
+  const results = new Array(jobs.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: size }, async () => {
+    while (next < jobs.length) {
+      const i = next++;
+      results[i] = await jobs[i]();
+    }
+  }));
+  return results;
+}
+
+build();
+const TARGETS = ['claude', 'claude@2.1.99', 'claude@oldest', 'claude@default', 'codex', 'codex@0.115.0', 'codex@work',
+  'opencode@0.3.0', 'openclaw', 'copilot', 'amp@0.1.0', 'amp@latest', 'kimi', 'kimi@0.28.0', 'kimi@pinned', 'cursor',
+  'goose@1.20.0', 'goose', 'antigravity', 'hermes', 'hermes@0.10.0'];
+const CASES = [];
+for (const target of TARGETS) {
+  CASES.push({ args: ['inspect', target, '--brief', '--json'] });
+  CASES.push({ args: ['inspect', '--brief', target] });
+  CASES.push({ args: ['inspect', target, '--brief'], extra: { FORCE_COLOR: '1', COLUMNS: '70' } });
+}
+CASES.push({ args: ['inspect', 'opencode', '--brief', '--json'], dir: 'work/app/src' });
+CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
+CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
+for (const target of ['claude', 'codex', 'kimi']) CASES.push({ args: ['inspect', target, '--brief'], terminal: true });
+const HANDOVER = [
+  { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },
+  { args: ['inspect', 'claude,codex', '--brief'] }, { args: ['inspect', 'claude@9.9.9', '--brief'] }, { args: ['inspect', 'amp', '--brief'] },
+  { args: ['inspect', 'user', '--brief'] }, { args: ['inspect', 'claude', '--brief', '--device', 'alder'] },
+  { args: ['inspect', 'opencode', '--brief'], extra: { PATH: `${join(home, 'bin')}:${bin}:/usr/bin:/bin` } },
+];
+
+const started = Date.now();
+const results = await pool(CASES.map((c) => async () => [c, await run(typescript, c.args, c), await run(binary, c.args, c)]), 8);
+for (const [c, ts, blood] of results) {
+  assert.equal(ts[2], 0, `${c.args.join(' ')}: TypeScript exited ${ts[2]}: ${ts[1]}`);
+  assert.deepEqual(blood, ts, `${c.terminal ? 'terminal ' : ''}${c.extra ? 'narrow color ' : ''}${c.dir ? `${c.dir}: ` : ''}${c.args.join(' ')}`);
+}
+put('bin/opencode', '#!/bin/sh\necho 1.0.0\n', 0o755);
+rmSync(join(home, '.agents/.history/versions/opencode/0.3.0/node_modules/.bin'), { recursive: true });
+rmSync(join(home, '.agents/.history/versions/opencode/1.2.0/node_modules/.bin'), { recursive: true });
+const handed = await pool(HANDOVER.map((c) => () => run(binary, c.args, c)), 8);
+HANDOVER.forEach((c, i) => assert.deepEqual(handed[i], [`${c.args.join('|')}\n`, '', 7], `hands over: ${c.args.join(' ')}`));
+rmSync(bin, { recursive: true });
+console.log(`inspect: ${CASES.length} cases match TypeScript, ${HANDOVER.length} hand over (${((Date.now() - started) / 1000).toFixed(1)} s)`);
