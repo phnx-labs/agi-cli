@@ -16,9 +16,9 @@ describe('provision-session-backup: the operator path that replaced agents setup
     expect(r.stdout).toContain('--domain <host>');
   });
 
-  it('fails loud before any Cloudflare call when no account id is known', () => {
+  it('takes no token on the command line, where other processes could read it', () => {
     const r = run(['--token', 'not-a-real-token']);
-    expect(r.status).toBe(1);
-    expect(r.stderr).toContain('A Cloudflare account id is required');
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toContain("Unknown option '--token'");
   });
 });

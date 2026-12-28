@@ -26,7 +26,7 @@ import { runPreferencesStep } from './setup-preferences.js';
 import { browserInstalled } from '../lib/browser-client.js';
 import { probeComputerTrust } from '../lib/computer-client.js';
 import { loadDevices } from '../lib/devices/registry.js';
-import { getConfigValue } from '../lib/device-config.js';
+import { getConfigValue, isHeadedDeviceRole, selfConfiguredDeviceRole } from '../lib/device-config.js';
 import { setupSecretsPrefsPath } from './setup-secrets.js';
 import { SETUP_TOOLS, getCachedToolSetup, refreshToolSetup, type SetupTool } from '../lib/setup-tool-status.js';
 import { spawnSync } from 'child_process';
@@ -234,9 +234,10 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
 }
 
 async function registerUrlSchemeIfMissing(): Promise<void> {
+  if (!isInteractiveTerminal() || !isHeadedDeviceRole(selfConfiguredDeviceRole())) return;
   const { agentsUrlSchemeStatus, registerAgentsUrlScheme } = await import('../lib/deeplink/register.js');
   if (agentsUrlSchemeStatus().registered) return;
-  const scheme = registerAgentsUrlScheme();
+  const scheme = registerAgentsUrlScheme({ ifMissing: true });
   if (scheme.registered) console.log(chalk.gray('Registered the agents:// URL scheme (artifact session deep links).'));
   else console.log(chalk.yellow(`Could not register the agents:// URL scheme: ${scheme.detail}`));
 }
