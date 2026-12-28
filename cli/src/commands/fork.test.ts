@@ -56,6 +56,16 @@ describe('agents sessions fork (recap-seeded sibling)', () => {
     expect(args).not.toContain('--cwd');
   });
 
+  it('exits 1 and says so when the sibling never starts', async () => {
+    const src = { id: '11111111-bbbb-3333-4444-555555555555', shortId: '11111111', agent: 'claude', cwd: '/home/u/prix', machine: 'fixture-box-a', label: 'x' };
+    const deps: ForkDeps = { resolveSource: async () => found(src, null), launch: () => ({ status: null, error: 'spawnSync agents E2BIG' }) };
+    const err = capture('error');
+    await runFork(src.id, {}, deps);
+    err.restore();
+    expect(process.exitCode).toBe(1);
+    expect(err.text).toContain('Could not start the fork: spawnSync agents E2BIG.');
+  });
+
   it('starts the sibling in the source cwd, and reads the source without --host, only on the machine that holds it', async () => {
     const remote = { id: '11111111-aaaa-3333-4444-555555555555', shortId: '11111111', agent: 'claude', cwd: '/home/u/prix', machine: 'fixture-box-b', label: 'x' };
     const onDevice = fakeDeps(found(remote, null));

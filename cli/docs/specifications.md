@@ -741,8 +741,7 @@ SSH access (§7); rendering sessions that no harness produced.
   peer argv (`agents ps --local --json`, `agents ps watch --json --local`,
   the hidden `agents ps resolve <selector>
   --json --local`, `agents daemon index backfill tools --json --local`), built by
-  `remoteAgentsJsonCommand` (`lib/remote-agents-json.ts:74`) and `remoteListCommand`
-  (`lib/session/remote/remote-list.ts:27`). A recursion guard
+  `remoteAgentsJsonCommand` (`lib/remote-agents-json.ts:74`). A recursion guard
   (`AGENTS_SESSIONS_LOCAL=1`, `NO_FANOUT_ENV` in `lib/session/remote-active.ts:5`)
   MUST prevent re-fan-out and MUST also suppress the interactive browser, so a peer
   answering a fan-out can never open a TUI (`commands/ps-roster.ts:667,684`). A peer
@@ -1796,7 +1795,7 @@ normative — a change that widens/narrows a cell is a spec change.
 | cwd of a live process | `lsof` | `readlink /proc/<pid>/cwd`; unreadable means unknown, never the error text | pid-registry only (no `lsof`) |
 | Codex home relocation (SUN_LEN socket) | yes (`lib/codex-home.ts:40-46,76-83`) | n/a | n/a |
 | Foreign-absolute-cwd drive rebase | n/a | n/a | **prohibited** (SES-6) |
-| Remote shell for a peer question | `bash -lc` | `bash -lc` | PowerShell (`remoteAgentsJsonCommand`, `lib/remote-agents-json.ts:74`; `remoteListCommand`, `lib/session/remote/remote-list.ts:27`) |
+| Remote shell for a peer question | `bash -lc` | `bash -lc` | PowerShell (`remoteAgentsJsonCommand`, `lib/remote-agents-json.ts:74`) |
 
 - **SES-CROSS-1 (MUST).** All three desktop platforms MUST be supported for discovery,
   parsing, the live roster, and its `-D` fan-out. Windows-specific gaps (no provenance, no

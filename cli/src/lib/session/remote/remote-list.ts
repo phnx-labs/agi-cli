@@ -29,19 +29,6 @@ import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { PEER_HOP_ENV } from '../../types.js';
 import { markAgentStarted } from '../../launch-log.js';
 
-export function remoteListCommand(forwardedArgs: string[], os?: string): string {
-  if (remoteShellFor(os) === 'powershell') {
-    return buildWindowsAgentsCommand({
-      args: forwardedArgs,
-      env: { [NO_FANOUT_ENV]: '1' },
-    });
-  }
-  const inner = [`${NO_FANOUT_ENV}=1`, 'agents', ...forwardedArgs].map((t, i) =>
-    i === 0 ? t : shellQuote(t),
-  ).join(' ');
-  return `bash -lc ${shellQuote(inner)}`;
-}
-
 const SAFE_RESOLVER_KEYS = new Set([
   'id', 'shortId', 'agent', 'origin', 'timestamp', 'lastActivity', 'project',
   'version', 'harness', 'mode', 'label', 'topic', 'machine',

@@ -29,7 +29,7 @@ export interface ForkSource {
 
 export interface ForkDeps {
   resolveSource: (query: string) => Promise<ForkSource | { errorLines: string[] }>;
-  launch: (sub: string[]) => { status: number | null };
+  launch: (sub: string[]) => { status: number | null; error?: string };
 }
 
 async function resolveForkSession(query: string): Promise<{ session: SessionMeta } | { errorLines: string[] }> {
@@ -103,7 +103,7 @@ function defaultDeps(): ForkDeps {
     launch: (sub) => {
       const l = getCliLaunch(sub);
       const r = spawnSync(l.command, l.args, { stdio: 'inherit' });
-      return { status: r.status };
+      return { status: r.status, error: r.error?.message };
     },
   };
 }
@@ -190,7 +190,12 @@ export async function runFork(
   console.error(chalk.gray(`Forking ${source.shortId} → new ${source.agent} session${where}, seeded with a recap…`));
 
   const child = deps.launch(runArgs);
-  process.exitCode = child.status ?? 0;
+  if (child.status === null) {
+    console.error(chalk.red(`Could not start the fork${child.error ? `: ${child.error}` : ''}.`));
+    process.exitCode = 1;
+    return;
+  }
+  process.exitCode = child.status;
 }
 
 export function registerForkCommand(program: Command): void {

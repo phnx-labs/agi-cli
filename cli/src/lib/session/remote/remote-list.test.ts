@@ -9,7 +9,6 @@ import { sessionHeadline } from '../title.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import {
   parseRemoteListPayload,
-  remoteListCommand,
   sshCapture,
   peerHopCloseNotice,
   peerHopOutcome,
@@ -215,21 +214,6 @@ describe('parseRemoteListPayload', () => {
 
   it('accepts an exit-0 empty array as a complete peer response', () => {
     expect(parseRemoteListPayload('[]', 'peer')).toEqual({ items: [], valid: true });
-  });
-});
-
-describe('remoteListCommand', () => {
-  it('passes the recursion guard so the peer stays local and never re-fans-out', () => {
-    const cmd = remoteListCommand(['sessions', 'auth bug', '--json']);
-    expect(cmd).toContain('AGENTS_SESSIONS_LOCAL=1');
-    expect(cmd).toContain('agents');
-  });
-
-  it('carries the caller query and filters over to the peer', () => {
-    const cmd = remoteListCommand(['sessions', 'deploy', '--since', '2d', '--json']);
-    expect(cmd).toContain('deploy');
-    expect(cmd).toContain('--since');
-    expect(cmd).toContain('--json');
   });
 });
 

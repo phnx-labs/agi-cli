@@ -81,7 +81,7 @@ export function registerPsCommand(program: Command): void {
       agents ps --json --local
 
       # One peer's running agents, over SSH
-      agents ps --json -D yosemite-s0
+      agents ps --json -D build-box
 
       # Only agents waiting on you (exits 1 when any are waiting)
       agents ps --status waiting

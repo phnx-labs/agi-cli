@@ -602,8 +602,8 @@ describe('remote preview — fetched peer digest fills the pane', () => {
     expect(after).toContain('review');
   });
 
-  it('says why the card is missing when the peer sessions CLI does not answer', async () => {
-    setPeerDigestFetcherForTest(async () => undefined);
+  it('says why the card is missing when the real peer reader gets no answer', async () => {
+    setPeerDigestFetcherForTest(undefined);
     const session = remote({ id: 'fail-1', topic: 'Fix the fan-out preview' });
     buildPreview(session);
     await new Promise((r) => setImmediate(r));
