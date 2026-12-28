@@ -926,9 +926,7 @@ enforcement mechanism those harnesses don't expose. **Enable server-side GitHub 
 protection requiring a review** to close it uniformly regardless of harness or
 dispatch surface — that is the only guard that does not depend on the client.
 
-agents-cli itself never merges a teammate's PR (`pr-watch` only opens follow-up
-fixers or escalates to a human — there is no merge action); the teammate's own
-`gh pr merge` is the only merge path, which is why both layers target that call.
+Both layers target the teammate's own `gh pr merge` call.
 
 ### 7. Every agent conversation is a session; execution ledgers link to it
 

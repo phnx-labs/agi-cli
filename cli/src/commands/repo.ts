@@ -628,11 +628,9 @@ function addDeviceStatusOptions(cmd: Command): Command {
 }
 
 export function registerRepoCommands(program: Command): void {
-  const repoCmd = addHostOption(
-    program
-      .command('repos')
-      .description('Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).'),
-  );
+  const repoCmd = program
+    .command('repos')
+    .description('Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).');
 
   setHelpSections(repoCmd, {
     examples: `
@@ -915,7 +913,7 @@ export function registerRepoCommands(program: Command): void {
     .command('pull [alias] [url]')
     .description('Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repos pull user <url>".')
     .option('--project <name>', 'Fast-forward project checkouts across the fleet')
-    .option('--device <name...>', 'Scope a project pull to specific devices')
+    .option('-D, --device <name...>', 'Scope a project pull to specific devices')
     .option('--devices <names>', 'Comma-separated devices for a project pull')
     .option('--json', 'Machine-readable project pull results')
     .action(async (alias: string | undefined, url: string | undefined, opts: { project?: string; device?: string[]; devices?: string; json?: boolean }) => {
@@ -1046,6 +1044,9 @@ export function registerRepoCommands(program: Command): void {
       }
     });
 
+  for (const cmd of repoCmd.commands) {
+    if (cmd !== pullCmd) addHostOption(cmd);
+  }
 }
 
 interface RepoTarget {
