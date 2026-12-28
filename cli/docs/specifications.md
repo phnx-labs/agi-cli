@@ -2347,8 +2347,8 @@ Credential account selection adds three requirements to that funnel:
   that names a provider bundle MUST use the same provider adapter and fail before
   spawn when the provider cannot authenticate the host or the credential is absent
   on the execution device (`lib/account-registry.ts`; `commands/exec.ts`;
-  `lib/profiles.ts`). Explicit `--env` remains the final env override. Cloud and
-  lease placement MUST reject device-local accounts.
+  `lib/profiles.ts`). Explicit `--env` remains the final env override. Cloud
+  placement MUST reject device-local accounts.
 - **EXEC-ACCOUNT-5 (MUST).** Unpinned version selection (`resolveRunVersion`) MUST
   consult **this device's** per-version auth state. A logged-out (or revoked)
   workspace/global default MUST yield to a signed-in sibling version on the
@@ -2373,14 +2373,13 @@ scenarios are written Given/When/Then so they map 1:1 to tests.
 
 `agents run [agent] [prompt]` (`commands/exec.ts:599-601`) is the single funnel
 every agent invocation passes through — interactive or headless, local or
-`--device`-dispatched, single-shot or `--loop`, primary or a `--fallback` chain
+`--device`-dispatched, primary or a `--fallback` chain
 entry. Its job: translate one `ExecOptions` into (a) an isolated child process
 env and (b) the right CLI argv for whichever of the 15 registered agents is
 being run, spawn it, and return one exit code.
 
 **In scope:** env composition and merge order; per-version config isolation;
-the buildExecEnv → execAgent/runWithFallback invariant and its one named
-exception (`--acp`); rate-limit fallback/retry semantics; `--device` SSH
+the buildExecEnv → execAgent/runWithFallback invariant; rate-limit fallback/retry semantics; `--device` SSH
 dispatch (what crosses the hop, what is refused); how `--secrets` reaches a
 run's child env; POSIX/Windows spawn parity; the exit-code contract.
 
@@ -2620,31 +2619,16 @@ schema (`--json` passes through each agent's native stream format).
 
 #### 3.3 The single execution engine
 
-- **EXEC-18 (MUST).** Every non-ACP `agents run` invocation MUST resolve to
+- **EXEC-18 (MUST).** Every `agents run` invocation MUST resolve to
   `buildExecCommand` (argv, `lib/exec.ts:642-817`) + `buildExecEnv` (env) +
   `spawn`, reached via `execAgent` (single-shot, `lib/exec.ts:819-822`) or
   `runWithFallback` (chain, `lib/exec.ts:1825-1937`) on the plain path
-  (`commands/exec.ts:3082-3111`); the `--loop` and `--resume-checkpoint` paths
-  (`commands/exec.ts:3029-3071`, `commands/exec.ts:1886-1967`) call `runLoop`, whose
-  `defaultRunIteration` builds the same `buildExecCommand` argv and `buildExecEnv` env and
-  spawns them itself (`lib/loop.ts:116-158`); a
+  (`commands/exec.ts`); a
   `--device` run re-execs `agents run` itself on the remote box (§3.5), so it
   is the same engine one hop further out, not a third path.
-- **EXEC-19 (NAMED EXCEPTION).** `--acp` is the one documented bypass: it
-  routes through `runAcpHeadless` (`lib/acp/run.ts`) instead of
-  `buildExecEnv`/`execAgent`, calling `recordDispatchedRun` directly as its
-  own finalize (`commands/exec.ts:2912-2945`).
-- **EXEC-20.** The ACP child spawn builds its env with `buildExecEnv`
-  (`lib/acp/client.ts:49-53`, PHNX-3681), so it gets `sanitizeProcessEnv` stripping, the
-  per-version config pin, and actor provenance. It passes no `sessionId`, so no
-  mailbox/session id is wired, and it passes `interactive: true`, so `AGENTS_RUNTIME`
-  reads `terminal` for a headless run.
-
-  Status: `[Drift]` — the ACP env carries no session/mailbox wiring and mislabels
-  `AGENTS_RUNTIME`; see EXEC-GAP-2.
-- **EXEC-21 (MUST).** Every finalized run path (plain, fallback, loop, resume-checkpoint, ACP)
+- **EXEC-21 (MUST).** Every finalized run path (plain, fallback)
   MUST call `recordDispatchedRun` exactly once as its audit funnel
-  (`commands/exec.ts:1954,2935,3059,3100`).
+  (`commands/exec.ts`).
 - **EXEC-22 (MUST).** `buildExecCommand` MUST resolve the requested `Mode`
   against the target agent's declared capabilities before building flags:
   `resolveMode`/`resolveHeadlessMode` (`lib/exec.ts:85-149`) — `auto`
@@ -2827,7 +2811,7 @@ schema (`--json` passes through each agent's native stream format).
   The auto-injected share token (`autoSecrets`, classified `'forward'`)
   instead resolves from the REMOTE host's own keychain, never the
   launcher's.
-- **EXEC-34 (MUST NOT).** Device and lease placement MUST NOT resolve,
+- **EXEC-34 (MUST NOT).** Device placement MUST NOT resolve,
   serialize, or transfer native OAuth/session credentials (the former
   `--copy-creds` refusal flag was removed, PHNX-4818). Portable provider credentials move only through
   explicit `agents accounts sync <account> <device>`, which requires an already
@@ -2885,7 +2869,7 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   raw prompt — into the shell line unescaped: a DEP0190 +
   command-injection guard (`lib/exec.ts:1443-1454`; `composeWin32CommandLine`,
   `lib/platform/exec.ts:54`; the same rule mirrored for shim dispatch by `resolveShimSpawn`,
-  `lib/exec.ts:824-837`, and in `lib/loop.ts:125-136`).
+  `lib/exec.ts:824-837`).
 - **EXEC-42 (MUST).** The interactive tmux spawn-wrap MUST be POSIX-only —
   Windows always uses the bare/shell spawn path
   (`resolveTmuxWrap`, `lib/exec.ts`, `platform === 'win32'` excluded
@@ -2984,10 +2968,9 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   `agents rules switch`/`agents add`/`agents use`
   (`applyActiveRulesPresetAtRun`, `lib/rules/run-sync.ts:37-66`; called from
   `commands/exec.ts:2617-2620`, immediately after `defaultVersion` resolves and
-  before the ACP/loop/fallback/plain dispatch branches, so every one of
-  those paths for this agent+version sees a fresh rules file; `runWithFallback` also
-  re-applies per chain entry, `lib/exec.ts:1848-1852`). The `--resume-checkpoint` path
-  (`commands/exec.ts:1886-1967`) exits before this line and skips the re-apply.
+  before the fallback/plain dispatch branches, so both
+  paths for this agent+version sees a fresh rules file; `runWithFallback` also
+  re-applies per chain entry, `lib/exec.ts:1848-1852`).
 - **EXEC-45 (MUST).** The re-apply MUST be skip-fast: it MUST compare the
   resolved preset name AND the composed source-file fingerprints (mtime+size,
   sha256 on a stat miss — `staleness/fingerprint.ts:isFileStale`) against a
@@ -3024,11 +3007,8 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
 broadcast (`--broadcast`/`--task`/`--list-tasks`/`--results`/`--concurrency`), resume
 (`--resume`/`--session-id`/`--name`, picker filters `--all`/`--teams`/`--since`/`--limit`),
 notification (`--notify`/`--no-trace-sync`), `--terminal`, tmux (`--raw`),
-reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), `--acp`, budget (`--yes`),
-loop (`--loop`/`--resume-checkpoint`/`--max-iterations`/`--budget`/`--until`/`--interval`), placement
-and host/lease dispatch (`--where`/`--local`/`--device`/`--remote-cwd`/`--no-follow`/`--any`/
-`--lease`/`--box`/`--keep-box`/`--fresh`/`--reuse`/`--bare`/`--tailscale`/`--no-tailscale`),
-and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
+reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), budget (`--yes`), and placement
+(`--local`/`--device`/`--remote-cwd`/`--no-follow`/`--any`).
 
 #### 4.2 Exit code contract (STABLE)
 
@@ -3036,17 +3016,13 @@ and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
 |---|---|---|
 | Plain run / fallback chain (no tmux wrapper) | the child's own exit code, verbatim (a Claude per-model refusal on exit 0 reads 1, `lib/exec.ts:1306-1311,1920`) | `commands/exec.ts:3111` |
 | tmux-wrapped run (incl. `--interactive`, `--resume` attach) | the pane's exit status when tmux reported one; `0` for a confirmed-alive pane (clean detach); otherwise **1 if unknown** — there is no child exit code to read once the pane is unreadable (EXEC-23b) | `lib/exec.ts: tmuxRunExitCode`, `runInTmux` |
-| `--acp` | `runAcpHeadless`'s own exit code, verbatim | `commands/exec.ts:2928-2940` |
-| `--loop` | `loopExitCode(stoppedBy)`: `condition-met`/`max`→0, `budget`→7, `signal`→130, `stalled`/`error`→1 | `commands/exec.ts:380-394` |
-| Live budget hard-cap kill (non-loop) | 7 (`BUDGET_KILL_EXIT_CODE`) | `lib/exec.ts:1545,1553` |
+| Live budget hard-cap kill | 7 (`BUDGET_KILL_EXIT_CODE`) | `lib/exec.ts:1545,1553` |
 | `--device`, followed to completion | the remote's own exit code (read from the sidecar `.exit` file), or 1 if unknown | `commands/exec.ts:1880` |
 | `--device`, `--no-follow` or follow window closed | 0 locally; the remote run continues untethered | `commands/exec.ts:1870-1879` |
 
 - **EXEC-IF-1 (MUST).** Exit code 7 MUST mean "budget-killed," never overloaded
-  for any other failure — shared between the live watcher's hard-cap kill
-  and a loop's budget stop, so CI/headless callers can tell it apart from an
-  ordinary failure (`lib/exec.ts:1545,1553`; `commands/exec.ts:385-386`; pinned by
-  `commands/exec-loop.test.ts:62-64`).
+  for any other failure, so CI/headless callers can tell the live watcher's
+  hard-cap kill apart from an ordinary failure (`lib/exec.ts:1545,1553`).
 - **EXEC-IF-2 (MUST).** Fallback/retry/handoff banners MUST print to stderr,
   never stdout, so a piped `agents run … | jq` stays parseable
   (`lib/exec.ts:1838-1844,1883,1890,1931`).
@@ -3120,10 +3096,6 @@ and cloud (`--cloud`/`--provider`/`--repo`/`--branch`/`--cloud-env`).
   the run engine (EXEC-15), and the doc's own claim is imprecise even for
   the shim it describes. Either wire the remaining 12 agents into
   `buildExecEnv` (so `agents run` and the shim path agree) or narrow the doc.
-- **EXEC-GAP-2.** `--acp` bypasses every `buildExecEnv` guarantee (EXEC-20) — no
-  `sanitizeProcessEnv`, no per-version isolation, no actor provenance, no
-  mailbox/session wiring. This is undocumented as an isolation exception
-  anywhere outside this spec.
 - **EXEC-GAP-3.** OpenCode auth is explicitly
   account-global, not per-version (`cli/AGENTS.md:150`;
   `lib/agents.ts:1410-1425`) — a deliberate, named exception to "isolated
@@ -3164,12 +3136,6 @@ alias shim materialized on disk; When `agents run grok@1.0.0 "..."` runs; Then
 (`lib/exec.ts:667-678`), but `buildExecEnv` still sets `GROK_HOME` to
 `<versionDir>/home/.grok` through the grok harness adapter
 (`lib/harness/adapters/grok.ts:8-13`) — the env, not the shim, carries the isolation.
-
-**GWT-E4 — Single engine, ACP included.**
-Given a plain headless run and an `--acp` run of the same agent+prompt; When both
-execute; Then both child envs are `buildExecEnv`'s output (sanitized, isolated,
-actor-stamped): the ACP spawn calls `buildExecEnv` directly (`lib/acp/client.ts:49-53`,
-PHNX-3681).
 
 **GWT-E5 — Fallback cascades on a rate limit, never on an auth failure.**
 Given `--fallback codex` and a primary claude run that exits 1 with "Invalid
@@ -3272,14 +3238,11 @@ When `spawnAgent` builds the child process; Then it calls
 the single quoted command line, never concatenated by Node into an
 already-open shell invocation.
 
-**GWT-E8 — Budget kill and loop-budget-stop share one exit code.**
-Given a `--budget 1000` run whose live stream-json usage crosses the cap
-mid-run; When the watcher fires; Then `spawnAgent` sends `SIGTERM`/`SIGKILL`
-and resolves exit code 7 (`lib/exec.ts:1545,1553`); given instead a `--loop
---budget 1000` run whose cumulative iteration spend crosses the same cap;
-Then the driver stops with `stoppedBy: 'budget'` and `loopExitCode` maps it
-to the same 7 (`commands/exec.ts:380-386`) — a CI caller can `if exit==7` for
-"budget," regardless of which path produced it.
+**GWT-E8 — A budget kill has its own exit code.**
+Given a budget hard cap in `agents.yaml` and a run whose live stream-json usage
+crosses it mid-run; When the watcher fires; Then `spawnAgent` sends
+`SIGTERM`/`SIGKILL` and resolves exit code 7 (`lib/exec.ts:1545,1553`), so a CI
+caller can `if exit==7` for "budget".
 
 **GWT-E9 — A preset switch takes effect on the next `agents run`, no
 explicit sync needed.**
