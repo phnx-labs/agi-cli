@@ -2339,8 +2339,8 @@ Credential account selection adds three requirements to that funnel:
   the reserved FILE-BASED `auth` bundle keyed per-account email
   (`claude-account-token.ts`). `--json` MUST emit
   only the machine-readable result on stdout — no progress / Authorize lines,
-  never the token (`commands/accounts.ts`, `lib/auth-mint.ts` `mintAndSeed` /
-  `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
+  never the token (`commands/accounts.ts`, `lib/accounts/add.ts`,
+  `lib/auth-mint.ts` `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
   MUST fail loud with the path that actually provisions it (a token-less
   harness's per-box native login, or `agents accounts add`).
 - **EXEC-ACCOUNT-3 (MUST).** `agents run --account <name>` and a profile `account:`
