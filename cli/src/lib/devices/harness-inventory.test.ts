@@ -6,11 +6,7 @@ import { usageHeadlessScopeError } from '../accounting/usage.js';
 import {
   applyUsageHonesty,
   computeReady,
-  formatQuota,
-  groupByAccount,
-  renderAccountsMatrix,
   renderAccountFleetMatrix,
-  renderHarnessMatrix,
   summarizeObservedQuota,
   summarizeQuota,
   type HarnessRow,
@@ -176,7 +172,7 @@ describe('summarizeObservedQuota', () => {
     expect(observed.unverified).toBe(true);
     expect(observed.quota.status).toBeNull();
     expect(observed.quota.verdict).toBe('unavailable');
-    expect(formatQuota(observed.quota)).toBe('—');
+    expect(observed.quota.usedPercent).toBeNull();
   });
 
   it('does not hide an expired or revoked auth failure behind a usage-scope 403', () => {
@@ -212,123 +208,6 @@ describe('computeReady', () => {
   it('is ready when signed in and not throttled — even with no quota data', () => {
     expect(computeReady(true, quota(null, null))).toEqual({ ready: true });
     expect(computeReady(true, quota('available', 30))).toEqual({ ready: true });
-  });
-});
-
-describe('formatQuota', () => {
-  it('renders limited / percent / dash, marking cached with *', () => {
-    expect(formatQuota(quota('rate_limited', 100))).toBe('limited');
-    expect(formatQuota(quota('available', 42))).toBe('42%');
-    expect(formatQuota(quota('available', 42, true))).toBe('42%*');
-    expect(formatQuota(quota(null, null))).toBe('—');
-  });
-});
-
-describe('groupByAccount', () => {
-  it('collapses installs that share one account into a single row', () => {
-    const rows = [
-      row({ agent: 'claude', version: '1.0.0', account: 'me@ex.com' }),
-      row({ agent: 'claude', version: '1.1.0', account: 'me@ex.com' }),
-      row({ agent: 'codex', version: '0.1.0', account: 'work@ex.com' }),
-    ];
-    const groups = groupByAccount(rows);
-    expect(groups).toHaveLength(2);
-    const me = groups.find((g) => g.account === 'me@ex.com')!;
-    expect(me.installs).toBe(2);
-    expect(me.agents).toEqual(['claude']);
-    expect(me.signedIn).toBe(true);
-  });
-
-  it('buckets signed-out installs under a null account', () => {
-    const groups = groupByAccount([
-      row({ account: null, signedIn: false, ready: false, reason: 'signed out' }),
-    ]);
-    expect(groups).toHaveLength(1);
-    expect(groups[0].account).toBeNull();
-    expect(groups[0].signedIn).toBe(false);
-    expect(groups[0].ready).toBe(false);
-  });
-
-  it('does not merge a real account labelled "signed-out" into the signed-out bucket', () => {
-    const groups = groupByAccount([
-      row({ agent: 'claude', version: '1', account: 'signed-out', signedIn: true, ready: true }),
-      row({ agent: 'codex', version: '2', account: null, signedIn: false, ready: false, reason: 'signed out' }),
-    ]);
-    expect(groups).toHaveLength(2);
-    expect(groups.find((g) => g.account === 'signed-out')?.signedIn).toBe(true);
-    expect(groups.find((g) => g.account === null)?.signedIn).toBe(false);
-  });
-
-  it('surfaces a throttled member so a rate-limit is never hidden by an available sibling', () => {
-    const groups = groupByAccount([
-      row({ agent: 'droid', version: '1', account: 'x@ex.com', quota: quota('available', 5) }),
-      row({ agent: 'droid', version: '2', account: 'x@ex.com', quota: quota('rate_limited', 100), ready: false, reason: 'rate-limited' }),
-    ]);
-    expect(groups[0].quota.status).toBe('rate_limited');
-    expect(groups[0].ready).toBe(false);
-    expect(groups[0].reason).toBe('rate-limited');
-  });
-
-  it('collects distinct agent ids sorted', () => {
-    const groups = groupByAccount([
-      row({ agent: 'codex', account: 'shared@ex.com' }),
-      row({ agent: 'claude', account: 'shared@ex.com' }),
-      row({ agent: 'claude', version: '2', account: 'shared@ex.com' }),
-    ]);
-    expect(groups[0].agents).toEqual(['claude', 'codex']);
-    expect(groups[0].installs).toBe(3);
-  });
-});
-
-describe('renderHarnessMatrix', () => {
-  it('groups rows under each device and shows account / signed / quota / ready', () => {
-    const out = renderHarnessMatrix([
-      { host: 'zion', rows: [row({ agent: 'claude', version: '1.2.3', account: 'me@ex.com', quota: quota('available', 12) })] },
-    ]).join('\n');
-    expect(out).toContain('Fleet harnesses');
-    expect(out).toContain('zion');
-    expect(out).toContain('claude@1.2.3');
-    expect(out).toContain('me@ex.com');
-    expect(out).toContain('12%');
-    expect(out).toContain('ready');
-  });
-
-  it('shows a signed-out install with its reason, not "ready"', () => {
-    const out = renderHarnessMatrix([
-      { host: 'box', rows: [row({ signedIn: false, account: null, ready: false, reason: 'signed out', quota: quota(null, null) })] },
-    ]).join('\n');
-    expect(out).toContain('signed out');
-  });
-
-  it('notes an offline / skipped host instead of rows', () => {
-    const out = renderHarnessMatrix([
-      { host: 'sleepy', rows: [], skipped: 'offline' },
-      { host: 'broken', rows: [], error: 'timed out' },
-      { host: 'bare', rows: [] },
-    ]).join('\n');
-    expect(out).toContain('offline');
-    expect(out).toContain('timed out');
-    expect(out).toContain('no harnesses installed');
-  });
-});
-
-describe('renderAccountsMatrix', () => {
-  it('renders one row per account with its harnesses', () => {
-    const out = renderAccountsMatrix([
-      {
-        host: 'mac-mini',
-        rows: [
-          row({ agent: 'claude', version: '1', account: 'me@ex.com' }),
-          row({ agent: 'claude', version: '2', account: 'me@ex.com' }),
-          row({ agent: 'codex', version: '1', account: 'work@ex.com' }),
-        ],
-      },
-    ]).join('\n');
-    expect(out).toContain('Fleet accounts');
-    expect(out).toContain('mac-mini');
-    expect(out).toContain('me@ex.com');
-    expect(out).toContain('work@ex.com');
-    expect(out.match(/me@ex\.com/g)?.length).toBe(1);
   });
 });
 

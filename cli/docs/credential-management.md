@@ -14,12 +14,10 @@ token plus a **single-use refresh token that rotates server-side on every refres
 
 Two failures follow from treating that login as fleet state:
 
-1. **Fleet-wide logout.** `agents fleet apply` copies the login file across machines
-   (`FLEET_AUTH_FILES`). When one box refreshes, the server rotates the refresh
-   token and invalidates every other copy — the whole fleet drops to "run /login"
-   (the codebase already documents this: `fleet/auth-sync.ts`
-   `SINGLE_USE_ROTATING_REFRESH_AGENTS` — "droid/WorkOS collapsed 10 boxes → 1
-   overnight").
+1. **Fleet-wide logout.** Copying a login file across machines (what the removed
+   `agents fleet apply` once did) breaks every copy: when one box refreshes, the
+   server rotates the refresh token and invalidates the rest, and the whole fleet
+   drops to "run /login" (droid/WorkOS collapsed 10 boxes to 1 overnight).
 2. **Touch ID storm.** On macOS the login lives in the login Keychain, ACL-bound to
    the harness (Claude Code, etc.). agents-cli isn't on that ACL, so every time it
    reads the token — to draw `ag view` usage bars, to select an account — macOS
@@ -354,8 +352,8 @@ from the single legacy `auth` bundle to every portable account:
   the existing encrypted SSH bundle push (the process client's
   `pushBundleToHostAsync`, `lib/secrets-client.ts`) and retains
   nothing beyond its own store; slot materialization writes only locally on the box
-  where the key landed. A native OAuth/session file is never transported
-  (`fleet/auth-sync.ts` `isCredentialSafeToPropagate` stays `false`).
+  where the key landed. A native OAuth/session file is never transported: no code path
+  copies one between machines.
 
 ## One account namespace: provider credentials and named native logins (RUSH-2527)
 
@@ -466,12 +464,6 @@ crosses only when the user runs `agents accounts sync <name> <device>`.
 
 ## How each surface changes
 
-- **`agents fleet apply`** does not copy login files. `FLEET_AUTH_FILES` is inventory
-  metadata only; fleet apply has no native-login materialization path. Per
-  agent per box `apply` surfaces: "logged in" / "log in on this box" (interactively,
-  by running the harness on that box and completing its native login) / "add or
-  sync a provider account (`agents accounts add` / `sync`)" — driven by whether the
-  box has its own login or a declared account bundle, never by agent identity.
 - **Per-box native login** — for a token-less harness, sign in on the box itself
   (`agents run <harness> --device <box>`, then the harness's native login), which
   writes the credential on that box and never transports it. Onboarding a new
@@ -507,7 +499,7 @@ crosses only when the user runs `agents accounts sync <name> <device>`.
 ## Per-harness credential map (evidence-based, verified)
 
 macOS keychain-ACL (→ Touch ID when we read it) is **claude + antigravity only**
-(`KEYCHAIN_BOUND_ON_MAC`, `fleet/auth-sync.ts`). Every other harness reads its login from a plain file and
+Every other harness reads its login from a plain file and
 **never triggers Touch ID** (`usage.ts` per-provider reads). Setup-token env vars
 are already mapped in `profiles.ts:365-367` for BYOK profiles.
 

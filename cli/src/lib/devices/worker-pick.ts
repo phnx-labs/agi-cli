@@ -105,6 +105,6 @@ export function formatNoWorkerError(excluded: WorkerExclusion[], platforms: Set<
   return (
     `agents: no worker device is available for offloaded work `
     + `[platforms: ${[...platforms].sort().join(', ')}] — excluded: ${detail}. `
-    + 'Mark a worker with `agents devices role <name> worker`, or name one explicitly.'
+    + 'Mark a worker with `agents devices config <name> role worker`, or name one explicitly.'
   );
 }

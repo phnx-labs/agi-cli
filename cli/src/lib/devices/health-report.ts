@@ -340,7 +340,7 @@ export function buildFleetAttentionItems(report: FleetHealthReport, now: number 
     const stark = starkCliGap(row);
     if (stark) reasons.push(`only ${stark.installed} of ${stark.total} agent CLIs installed`);
     if (reasons.length > 0) {
-      items.push({ glyph: 'warn', subject: row.name, detail: reasons.join(' · '), fix: `agents fleet apply --device ${row.name}` });
+      items.push({ glyph: 'warn', subject: row.name, detail: reasons.join(' · '), fix: `agents sync --device ${row.name}` });
     }
   }
   const skew = report.warnings.find((w) => w.kind === 'version-skew');
@@ -355,7 +355,7 @@ export function buildFleetAttentionItems(report: FleetHealthReport, now: number 
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .map(([v, n]) => `${n}× ${v}`)
       .join(' · ');
-    items.push({ glyph: 'warn', subject: 'version skew', detail: summary, fix: 'agents upgrade --fleet' });
+    items.push({ glyph: 'warn', subject: 'version skew', detail: summary, fix: 'agents upgrade --all' });
   }
   for (const w of report.warnings) {
     if (w.kind !== 'divergence') continue;
@@ -363,7 +363,7 @@ export function buildFleetAttentionItems(report: FleetHealthReport, now: number 
       glyph: 'warn',
       subject: w.devices[0] ?? 'fleet',
       detail: w.message.replace(`${w.devices[0]} `, ''),
-      fix: `agents fleet apply --device ${w.devices[0] ?? ''}`.trim(),
+      fix: `agents sync --device ${w.devices[0] ?? ''}`.trim(),
     });
   }
   return items;

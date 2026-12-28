@@ -3,7 +3,7 @@ import { resolveDeviceProfile } from './resolve-profile.js';
 
 const HEADER = [
   '# Managed by `agents devices` — do not edit by hand.',
-  '# Regenerate with: agents devices render',
+  '# Regenerate with: agents devices sync',
   '# Include from ~/.ssh/config with:  Include config.d/agents',
 ].join('\n');
 

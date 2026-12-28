@@ -30,7 +30,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 
 | Removed | Replacement | Record |
 |---|---|---|
-| `agents hosts` | `agents devices` (`ps`, `stop`, `run`, `add`) | `cli/src/lib/startup/command-registry.test.ts` |
+| `agents hosts` | `agents devices` (`register`, `list`), `agents ps`, `agents ssh --all` | `cli/src/lib/startup/command-registry.test.ts` |
 | `agents monitors` | none | PHNX-4241 |
 | `agents humans`, `reminders`, `modes`, `feedback`, `restore` | the account owner path; `prune trash restore` | PHNX-4267, `RETIRED_TOP_LEVEL_COMMANDS` |
 | `agents artifacts` and the share Worker | the standalone `artifacts` CLI | PHNX-3992 |
@@ -51,6 +51,10 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | Workflows, removed because nothing used them (no `agents workflows` call and no workflow run in 30 days of sessions; the one scheduled caller died with routines): `agents workflows` (`list`, `add`, `remove`, `view`), `agents run <workflow-name>` dispatch of a `WORKFLOW.md` bundle (orchestrator prompt, bundled subagents/skills/plugins, `tools:`/`mcpServers:`/`allowedAgents:` scoping, `secrets:` auto-injection, `loop:` and `for_each:` frontmatter), the `workflows` capability and resource kind, workflow sync into version homes and project agent dirs, `agents sync --workflow`, `agents view --workflows`, `--resources workflows`, `agents doctor --kind workflows`, `agents inspect --workflows`/`--workflow`, and the `workflows` fields in `agents sync --json`, `agents view --json` and `agents doctor --json` | a skill, subagent or plugin for the reusable prompt; `agents run <agent> --loop` for iteration; `agents teams` for fan-out | owner decision 2026-12-08, `RETIRED_TOP_LEVEL_COMMANDS` |
 | Recordings, removed because nothing used them (one `agents recordings` call in 30 days of sessions; the only watcher stopped publishing in October with 69 files stuck in its queue unnoticed): `agents recordings` (`watch`, `unwatch`, `list`, `upload`), the daemon `recordings` service that watched a CleanShot export folder, transcoded settled videos with ffmpeg and published them as org-only artifacts, and the `services.recordings` toggle in `~/.agents/daemon/services.yaml` (a leftover key is ignored). The ledger under `~/.agents/.history/recordings/` and pages already published are left in place | `artifacts share` from the standalone `artifacts` CLI for a one-off publish | owner decision 2026-12-08, `RETIRED_TOP_LEVEL_COMMANDS` |
 | `agents events audit` (with `list`, `verify`), `events stats`, `events rotate` | `agents events --include runs`; `agents events --limit 0 --json`; retention runs by itself once a day (`maybePruneLocked`, `cli/src/lib/feed/events.ts`) | owner decision 2026-12-28, PHNX-4818 |
+| `agents fleet` (alias of `devices`, with `fleet run`, `status`, `update`) | `agents devices`; `agents ssh --all <cmd>`; `agents devices list --health`; `agents upgrade --all` | owner decision 2026-12-28, PHNX-4818 |
+| `agents devices add`, `unignore`, `ignored`, `status`, `role`, `describe`, `render` | `devices register <name> [target] [--platform]`; `devices register <name>`; `devices list --ignored`; `devices list --health`; `devices config <name> role\|description <value>`; `devices sync` writes the SSH config | owner decision 2026-12-28, PHNX-4818 |
+| `agents devices run`, `update`, `harnesses`, `accounts`, `ping`, `apply` | `agents ssh --all <cmd>`; `agents upgrade --all [version]`; `agents view --device all`; `agents accounts list --fleet`; `agents doctor --devices --refresh`; `agents sync --device all` (plus `agents add <agent> --device all` for a missing agent) | owner decision 2026-12-28, PHNX-4818 |
+| `agents devices capture`, `snapshot`, `worktrees`, and the fleet manifest behind `apply` (`lib/fleet/{apply,capture,manifest,auth-sync}.ts`) | none; nothing called them outside their own commands | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 

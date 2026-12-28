@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { renderDeviceTable, renderLeasedBoxesSection, showLeasedBoxesSection, leasedBoxRemoteCmd } from './ssh.js';
+import { renderDeviceTable, renderLeasedBoxesSection, showLeasedBoxesSection, leasedBoxRemoteCmd, writeSshConfigInclude } from './ssh.js';
 import { stripAnsi } from '../lib/text/width.js';
 import type { CrabboxBox } from '../lib/crabbox/cli.js';
 import type { DeviceProfile, DeviceRegistry } from '../lib/devices/registry.js';
@@ -45,6 +45,13 @@ function run(args: string[], extraEnv: Record<string, string> = {}): { stdout: s
   return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status };
 }
 
+function pathWithoutTailscale(): string {
+  return (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter((dir) => dir && !fs.existsSync(path.join(dir, 'tailscale')) && !fs.existsSync(path.join(dir, 'tailscale.exe')))
+    .join(path.delimiter);
+}
+
 describe('devices command', () => {
   it('runs the list action when invoked without a subcommand', () => {
     guardedHome();
@@ -55,7 +62,7 @@ describe('devices command', () => {
     expect(stdout).not.toContain('Usage: agents devices');
   });
 
-  it("persists add, ignore, and unignore decisions in THIS box's device doc, not central", () => {
+  it("persists register, ignore, and re-register decisions in THIS box's device doc, not central", () => {
     guardedHome();
     const env = { AGENTS_SYNC_MACHINE_ID: 'testbox' };
     const docPath = path.join(testHome, '.agents', 'devices', 'testbox', 'agents.yaml');
@@ -63,8 +70,10 @@ describe('devices command', () => {
     const central = () => (fs.existsSync(centralPath) ? fs.readFileSync(centralPath, 'utf-8') : '');
     const doc = () => (fs.existsSync(docPath) ? fs.readFileSync(docPath, 'utf-8') : '');
 
-    const added = run(['devices', 'add', 'mac-mini', 'operator@mac-mini.internal', '--platform', 'macos'], env);
-    expect(added.status).toBe(0);
+    const added = run(['devices', 'register', 'mac-mini', 'operator@mac-mini.internal', '--platform', 'macos'], env);
+    expect(added.status, added.stderr).toBe(0);
+    expect(added.stdout).toContain("Registered 'mac-mini'");
+    expect(added.stdout).toContain('operator@mac-mini.internal');
     expect(doc()).toContain('mac-mini: approved');
     expect(central()).not.toContain('mac-mini: approved');
 
@@ -73,10 +82,25 @@ describe('devices command', () => {
     expect(doc()).toContain('mac-mini: ignored');
     expect(central()).not.toContain('mac-mini: ignored');
 
-    const unignored = run(['devices', 'unignore', 'mac-mini'], env);
-    expect(unignored.status).toBe(0);
+    const unignored = run(['devices', 'register', 'mac-mini'], { ...env, PATH: pathWithoutTailscale() });
+    expect(unignored.status, unignored.stderr).toBe(0);
+    expect(unignored.stdout).toContain("No longer ignoring 'mac-mini'");
     expect(doc()).not.toContain('mac-mini: approved');
     expect(doc()).not.toContain('mac-mini: ignored');
+  });
+
+  it('register without a target refuses a name tailscale does not know, naming the address form', () => {
+    guardedHome();
+    const r = run(['devices', 'register', 'ghost'], { PATH: pathWithoutTailscale() });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/tailscale not found|not a current tailscale node/);
+  });
+
+  it('register rejects --platform without an address', () => {
+    guardedHome();
+    const r = run(['devices', 'register', 'ghost', '--platform', 'linux']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain('--platform applies only with a [target] address');
   });
 });
 
@@ -197,21 +221,21 @@ describe('showLeasedBoxesSection — devices list leased-boxes gate (RUSH-2190)'
   });
 });
 
-describe('devices ignored (RUSH-3062 surface)', () => {
+describe('devices list --ignored (RUSH-3062 surface)', () => {
   it('lists dismissed nodes with when and which machine, and emits --json entries', () => {
     guardedHome();
-    run(['devices', 'add', 'old-laptop', 'operator@old-laptop.internal', '--platform', 'linux']);
+    run(['devices', 'register', 'old-laptop', 'operator@old-laptop.internal', '--platform', 'linux']);
     expect(run(['devices', 'ignore', 'old-laptop'], { AGENTS_SYNC_MACHINE_ID: 'zion' }).status).toBe(0);
 
-    const list = run(['devices', 'ignored']);
+    const list = run(['devices', 'list', '--ignored']);
     expect(list.status, list.stderr).toBe(0);
     expect(list.stdout).toContain('Ignored nodes (1)');
     expect(list.stdout).toContain('old-laptop');
     expect(list.stdout).toContain('dismissed on zion');
     expect(list.stdout).toContain('ago');
-    expect(list.stdout).toContain('agents devices unignore');
+    expect(list.stdout).toContain('agents devices register <name>');
 
-    const json = run(['devices', 'ignored', '--json']);
+    const json = run(['devices', 'list', '--ignored', '--json']);
     expect(json.status, json.stderr).toBe(0);
     const entries = JSON.parse(json.stdout) as Array<{ name: string; ignoredAt: string; ignoredOn: string }>;
     expect(entries).toHaveLength(1);
@@ -219,20 +243,20 @@ describe('devices ignored (RUSH-3062 surface)', () => {
     expect(entries[0].ignoredOn).toBe('zion');
     expect(Number.isFinite(Date.parse(entries[0].ignoredAt))).toBe(true);
 
-    expect(run(['devices', 'unignore', 'old-laptop'], { AGENTS_SYNC_MACHINE_ID: 'zion' }).status).toBe(0);
-    expect(run(['devices', 'ignored']).stdout).toContain('No ignored nodes');
+    expect(run(['devices', 'register', 'old-laptop', 'operator@old-laptop.internal'], { AGENTS_SYNC_MACHINE_ID: 'zion' }).status).toBe(0);
+    expect(run(['devices', 'list', '--ignored']).stdout).toContain('No ignored nodes');
   });
 
-  it('warns (never falsely succeeds) when unignore runs on a box that did not record the dismissal (PHNX-3315)', () => {
+  it('warns (never falsely succeeds) when register runs on a box that did not record the dismissal (PHNX-3315)', () => {
     guardedHome();
-    expect(run(['devices', 'add', 'old-laptop', 'operator@old-laptop.internal', '--platform', 'linux']).status).toBe(0);
+    expect(run(['devices', 'register', 'old-laptop', 'operator@old-laptop.internal', '--platform', 'linux']).status).toBe(0);
     expect(run(['devices', 'ignore', 'old-laptop'], { AGENTS_SYNC_MACHINE_ID: 'zion' }).status).toBe(0);
 
-    const r = run(['devices', 'unignore', 'old-laptop'], { AGENTS_SYNC_MACHINE_ID: 'other' });
+    const r = run(['devices', 'register', 'old-laptop'], { AGENTS_SYNC_MACHINE_ID: 'other', PATH: pathWithoutTailscale() });
     expect(r.stderr + r.stdout).toContain('still dismissed on');
     expect(r.stderr + r.stdout).toContain('zion');
     expect(r.stdout).not.toContain('No longer ignoring');
-    expect(run(['devices', 'ignored']).stdout).toContain('old-laptop');
+    expect(run(['devices', 'list', '--ignored']).stdout).toContain('old-laptop');
   });
 });
 
@@ -524,11 +548,69 @@ describe('renderDeviceTable — spec/disk/description columns (RUSH-3062)', () =
     const footer = all.find((l) => l.includes('Fleet capacity'));
     expect(footer).toContain('64 cores');
     expect(footer).toContain('disk free');
-    expect(all.some((l) => l.includes("2 ignored nodes not listed — 'agents devices ignored'"))).toBe(true);
+    expect(all.some((l) => l.includes("2 ignored nodes not listed — 'agents devices list --ignored'"))).toBe(true);
   });
 
   it('omits the ignored-nodes line when nothing is ignored', () => {
     const { all } = render(200);
     expect(all.some((l) => l.includes('ignored'))).toBe(false);
   });
+});
+
+describe('devices sync writes the ssh_config include (was `devices render --write`)', () => {
+  it('renders every registered device into ~/.ssh/config.d/agents with 0600 and reports whether ~/.ssh/config includes it', () => {
+    guardedHome();
+    const reg = {
+      lab: { name: 'lab', platform: 'linux', user: 'ops', auth: { method: 'key' }, address: { via: 'manual', dnsName: 'lab.example.com' } },
+    } as unknown as DeviceRegistry;
+    const first = writeSshConfigInclude(reg, testHome);
+    expect(first.file).toBe(path.join(testHome, '.ssh', 'config.d', 'agents'));
+    expect(first.included).toBe(false);
+    const text = fs.readFileSync(first.file, 'utf-8');
+    expect(text).toContain('Host lab');
+    expect(text).toContain('lab.example.com');
+    expect(text).toContain('Regenerate with: agents devices sync');
+    if (process.platform !== 'win32') expect(fs.statSync(first.file).mode & 0o777).toBe(0o600);
+
+    fs.writeFileSync(path.join(testHome, '.ssh', 'config'), 'Include config.d/agents\n');
+    expect(writeSshConfigInclude(reg, testHome).included).toBe(true);
+  });
+});
+
+describe('fleet-wide commands (was `devices run` / `devices update`)', () => {
+  const unreachable = () => {
+    guardedHome();
+    expect(run(['devices', 'register', 'lab', 'ops@192.0.2.10', '--platform', 'linux']).status).toBe(0);
+  };
+
+  it('`agents ssh --all <cmd>` runs on every registered device and reports one row each', () => {
+    unreachable();
+    const r = run(['ssh', '--all', 'uname', '-s']);
+    const out = stripAnsi(r.stdout);
+    expect(out).toContain('Running `uname -s` on 1 online device(s)');
+    expect(out).toMatch(/lab\s+failed/);
+    expect(out).toContain('0 ok · 1 failed · 0 skipped');
+    expect(r.status).toBe(1);
+  }, 60_000);
+
+  it('`agents ssh` with neither a device nor --all names both forms', () => {
+    guardedHome();
+    const r = run(['ssh']);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("agents ssh --all <cmd...>");
+  });
+
+  it('`agents upgrade --all` rolls `agents upgrade --yes` out with the per-device report', () => {
+    unreachable();
+    const r = run(['upgrade', '--all', '1.2.3']);
+    const out = stripAnsi(r.stdout);
+    expect(out).toContain('Running `agents upgrade 1.2.3 --yes` on 1 online device(s)');
+    expect(out).toMatch(/lab\s+failed/);
+    expect(out).toContain('0 ok · 0 not upgraded · 1 failed · 0 skipped');
+    expect(r.status).toBe(1);
+
+    const bad = run(['upgrade', '--all', 'not a version']);
+    expect(bad.status).toBe(1);
+    expect(bad.stderr).toContain("Invalid version 'not a version'");
+  }, 60_000);
 });

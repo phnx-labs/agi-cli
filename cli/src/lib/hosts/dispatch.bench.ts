@@ -91,7 +91,7 @@ describe('readMeta vs isSshConfigHost — the CACHED overlay lookup next to the 
   });
 });
 
-describe('matchHost fan-out — resolving every device in a 14-host fleet sequentially (agents fleet status / doctor --devices / teams --device shape)', () => {
+describe('matchHost fan-out — resolving every device in a 14-host fleet sequentially (agents devices list --health / doctor --devices / teams --device shape)', () => {
   bench(`matchHost across all ${DEVICE_COUNT} seeded devices, one call per host — each pays a fresh loadDevices() with no cache`, async () => {
     for (const name of ALL_DEVICE_NAMES) {
       await matchHost(name);

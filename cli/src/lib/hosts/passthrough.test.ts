@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { flagValue, maybeRunOnHost, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs, renderForwardDecision, OWN_HOST_COMMANDS } from './passthrough.js';
+import { flagValue, maybeRunOnHost, summarizeViewInventory, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs, renderForwardDecision, OWN_HOST_COMMANDS } from './passthrough.js';
 import { machineId } from '../session/sync/config.js';
 import type { DeviceProfile, DeviceRegistry } from '../devices/registry.js';
 
@@ -503,5 +503,27 @@ describe('sync fan-out roster surfaces a refused write', () => {
 describe('OWN_HOST_COMMANDS', () => {
   it('does NOT list view — `agents view --device <name>` still SSHes the whole command, not a --host rewrite', () => {
     expect(OWN_HOST_COMMANDS.has('view')).toBe(false);
+  });
+});
+
+describe('summarizeViewInventory — `agents view --device all` per-harness readiness', () => {
+  const strip = (text: string) => text.replace(/\x1b\[[0-9;]*m/g, '');
+
+  it('names each installed harness with its version count and whether a run can start, from the peer view --json', () => {
+    const text = strip(summarizeViewInventory([
+      { agent: 'claude', versions: [{}, {}], runReady: { ready: true, reason: 'ready (work)', accounts: [{ name: 'work', ready: true }, { name: 'dev', ready: false, reason: 'rate_limited' }] } },
+      { agent: 'kimi', versions: [{}], runReady: { ready: false, reason: 'all signed_out', accounts: [{ name: '0.29.0', ready: false }] } },
+      { agent: 'amp', versions: [] },
+    ]));
+    const [head, ...rows] = text.split('\n');
+    expect(head).toBe('3 versions · 1/2 harnesses ready');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatch(/claude\s+2 versions\s+ready work$/);
+    expect(rows[1]).toMatch(/kimi\s+1 version\s+not ready: all signed_out$/);
+  });
+
+  it('says so when a peer predates runReady, and when nothing is installed', () => {
+    expect(strip(summarizeViewInventory([{ agent: 'codex', versions: [{}] }]))).toContain('readiness unknown (older agents-cli)');
+    expect(summarizeViewInventory([])).toBe('no agents installed');
   });
 });

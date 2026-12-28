@@ -1142,9 +1142,8 @@ export interface DroidBillingLimitsResponse {
  * here would race a concurrently running droid session and can permanently
  * invalidate the user's login chain. Droid refreshes its own credential when
  * it runs; if the stored token is expired we skip the live fetch and let the
- * SWR cache serve the last-seen snapshot. This same single-use-rotation property
- * is why `agents apply` refuses to propagate droid credentials across machines
- * (see `isCredentialSafeToPropagate` in `../fleet/auth-sync.ts`).
+ * SWR cache serve the last-seen snapshot. The same single-use rotation is why a
+ * droid OAuth file is never copied to another machine.
  */
 async function getDroidUsageInfo(options?: UsageOptions): Promise<UsageInfo> {
   try {

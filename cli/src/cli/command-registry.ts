@@ -101,7 +101,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   events: [loadEvents],
   ssh: [loadSsh],
   devices: [loadSsh],
-  fleet: [loadSsh],
   repos: [loadRepo],
   repo: [loadRepo],
   setup: [loadSetup],

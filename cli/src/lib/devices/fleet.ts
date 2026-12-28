@@ -233,23 +233,10 @@ export async function fanOutDevices<T, Target extends FanOutDeviceTarget = FanOu
   }));
 }
 
-export async function raceFleetPingDeadline<T, Target extends FanOutDeviceTarget>(
-  fanOut: Promise<FanOutDeviceResult<T>[]>,
-  remoteTargets: Target[],
-  overallTimeoutMs: number,
-): Promise<FanOutDeviceResult<T>[]> {
-  const overallDeadline = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error('fleet ping overall deadline exceeded')), overallTimeoutMs),
-  );
-  try {
-    return await Promise.race([fanOut, overallDeadline]);
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : String(err);
-    return remoteTargets.map((t) => ({
-      name: t.name,
-      status: t.skip ? ('skipped' as const) : ('failed' as const),
-      reason: t.skip,
-      error: t.skip ? undefined : errMsg,
-    }));
-  }
+const OLDER_PEER_STDERR = /unknown option|unknown command|too many arguments|was removed/i;
+
+export function peerCommandError(peer: string, stderr: string, code: number | null): string {
+  const text = stderr.trim();
+  if (OLDER_PEER_STDERR.test(text)) return `older agents-cli on ${peer}; run 'agents upgrade' there (or 'agents upgrade --all')`;
+  return text || `exit ${code ?? 'unknown'}`;
 }

@@ -4,7 +4,7 @@ import {
   remoteFleetTargets,
   fanOutDevices,
   fleetHealthSkip,
-  raceFleetPingDeadline,
+  peerCommandError,
   runFleet,
   skipLabel,
   upgradeCommand,
@@ -271,36 +271,15 @@ describe('skipLabel', () => {
   });
 });
 
-describe('runFleetPing overall-deadline (RUSH-2041)', () => {
-  it('exits promptly and marks all remotes failed/skipped when the overall deadline fires before probes settle', async () => {
-    const OVERALL_TIMEOUT_MS = 50;
+describe('peerCommandError (mixed-version fleet)', () => {
+  it('names agents upgrade when a peer predates the command it was asked to run', () => {
+    expect(peerCommandError('box-a', "error: unknown option '--local'\n", 1))
+      .toBe("older agents-cli on box-a; run 'agents upgrade' there (or 'agents upgrade --all')");
+    expect(peerCommandError('box-a', "error: 'agents devices list' was removed; use 'x'.", 1)).toContain("run 'agents upgrade'");
+  });
 
-    const remoteTargets: FanOutDeviceTarget[] = [
-      { name: 'worker-a' },
-      { name: 'worker-b' },
-      { name: 'offline-c', skip: 'offline' as const },
-    ];
-
-    const hangingFanOut = new Promise<Awaited<ReturnType<typeof fanOutDevices<string[], FanOutDeviceTarget>>>>(() => {
-    });
-
-    const start = Date.now();
-    const remote = await raceFleetPingDeadline(hangingFanOut, remoteTargets, OVERALL_TIMEOUT_MS);
-    const elapsed = Date.now() - start;
-
-    expect(elapsed).toBeLessThan(OVERALL_TIMEOUT_MS * 20);
-
-    expect(remote).toHaveLength(3);
-    const byName = Object.fromEntries(remote.map((r) => [r.name, r]));
-
-    expect(byName['worker-a'].status).toBe('failed');
-    expect(byName['worker-a'].error).toBe('fleet ping overall deadline exceeded');
-
-    expect(byName['worker-b'].status).toBe('failed');
-    expect(byName['worker-b'].error).toBe('fleet ping overall deadline exceeded');
-
-    expect(byName['offline-c'].status).toBe('skipped');
-    expect(byName['offline-c'].reason).toBe('offline');
-    expect(byName['offline-c'].error).toBeUndefined();
-  }, 2000);
+  it('passes any other failure through unchanged', () => {
+    expect(peerCommandError('box-a', 'Permission denied (publickey).\n', 255)).toBe('Permission denied (publickey).');
+    expect(peerCommandError('box-a', '', 3)).toBe('exit 3');
+  });
 });

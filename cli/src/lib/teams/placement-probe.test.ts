@@ -11,8 +11,10 @@ import type { DeviceStats } from '../devices/health.js';
 import {
   confirmPlacementTarget,
   mergePlacementSignal,
+  probeAnyAgentReady,
   probePoolSignals,
   refreshPlacementSnapshot,
+  viewHasReadyAgent,
   snapshotSignal,
 } from './placement-probe.js';
 import { resolveDeviceAuto } from '../smart-launch.js';
@@ -165,5 +167,31 @@ describe('mergePlacementSignal', () => {
     });
     expect(signal.reachable).toBe(false);
     expect(signal.timedOut).toBe(true);
+  });
+});
+
+describe('viewHasReadyAgent — no-agent `--device auto` readiness from the peer `view --json`', () => {
+  it('is true when any harness can start a run, false when none can or the view is unreadable', () => {
+    const view = (rows: unknown[]) => JSON.stringify(rows);
+    expect(viewHasReadyAgent(view([
+      { agent: 'kimi', runReady: { ready: false, reason: 'all signed_out', accounts: [] }, versions: [{ signedIn: false }] },
+      { agent: 'claude', runReady: { ready: true, reason: 'ready (work)', accounts: [{ ready: true }] }, versions: [{ signedIn: true }] },
+    ]))).toBe(true);
+    expect(viewHasReadyAgent(view([
+      { agent: 'codex', runReady: { ready: false, reason: 'out_of_credits', accounts: [{ ready: false, reason: 'out_of_credits' }] }, versions: [{ signedIn: true }] },
+    ]))).toBe(false);
+    expect(viewHasReadyAgent('')).toBe(false);
+    expect(viewHasReadyAgent('{"not":"an array"}')).toBe(false);
+  });
+});
+
+describe('probeAnyAgentReady', () => {
+  it('answers for this machine from its own inventory, with no ssh, and skips unknown names', async () => {
+    const { localMachineId } = await import('../origin-machine.js');
+    const self = localMachineId();
+    await upsertDevice(self, { platform: 'linux', address: { via: 'manual', dnsName: 'localhost' } });
+    const ready = await probeAnyAgentReady([self, 'not-registered']);
+    expect(ready.has('not-registered')).toBe(false);
+    expect(ready.get(self)).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -742,5 +742,23 @@ describe('doctor when the standalone `secrets` CLI is missing (PHNX-3989)', () =
     expect(r.stdout + r.stderr).not.toContain('SecretsClientError');
     expect(r.stdout + r.stderr).not.toMatch(/\n\s+at /);
     expect(r.stdout + r.stderr).not.toContain('secrets-client.ts');
+  });
+});
+
+describe('renderAuthMatrix — `doctor --devices --refresh` live sign-in (was `devices ping`)', () => {
+  it('counts signed-in accounts per harness per device and names the fix for revoked and older peers', () => {
+    const at = Date.now();
+    const lines = renderAuthMatrix([
+      { host: 'box-a', rows: [
+        { agent: 'claude', version: '2.1.0', health: { verdict: 'live', checkedAt: at } },
+        { agent: 'claude', version: '2.1.1', health: { verdict: 'revoked', checkedAt: at } },
+      ] },
+      { host: 'box-b', rows: [], error: "older agents-cli on box-b; run 'agents upgrade' there (or 'agents upgrade --all')" },
+      { host: 'box-c', rows: [], error: 'unreachable — line one\nline two' },
+    ] as Parameters<typeof renderAuthMatrix>[0]).map(stripAnsi);
+    expect(lines[0]).toBe('Live sign-in');
+    expect(lines.find((l) => l.includes('box-a'))).toMatch(/box-a\s+1\/2\s+1 revoked — re-login/);
+    expect(lines.find((l) => l.includes('box-b'))).toContain("run 'agents upgrade' there");
+    expect(lines.find((l) => l.includes('box-c'))).toContain('unreachable — line one line two');
   });
 });

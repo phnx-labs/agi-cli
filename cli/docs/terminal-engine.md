@@ -106,7 +106,7 @@ natively via the surface configuration; iTerm/tmux `cd` inside the wrapped shell
 through [`sshExec`](../src/lib/ssh-exec.ts) — the same hardened primitive
 `agents run --device` and the `lib/hosts/` dispatch helpers use (target-injection
 guard, connection multiplexing). Host aliases resolve via the
-`~/.ssh/config.d/agents` include that `agents devices render --write` maintains,
+`~/.ssh/config.d/agents` include that `agents devices sync` maintains,
 so `--device zion` "just works".
 
 Caveat: driving a GUI app (iTerm/Ghostty) over SSH needs the remote user logged

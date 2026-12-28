@@ -417,7 +417,7 @@ the pick:
 
 If **no** pool device can run a pending teammate's agent, `teams start` **fails
 loud** — e.g. `No device in the team pool can run claude@2.1.112. Run 'agents
-devices ping' to see which devices have the agent installed + signed in.` —
+view --device all' to see which devices have the agent installed + signed in.` —
 instead of stranding the teammate; it never silently falls back to a local run you
 did not ask for. A probe that simply
 could not reach the pool (no positive evidence) does **not** trigger the failure —
