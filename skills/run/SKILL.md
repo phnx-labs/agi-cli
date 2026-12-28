@@ -38,21 +38,21 @@ Permission mode controls what the agent can do.
 | `plan` (default) | Read-only — research, audit, analysis. No writes, no shell side-effects. |
 | `edit` | Read + write files; prompts for shell / risky operations |
 | `auto` | Harness-native automatic approval: Claude/Copilot use the smart classifier; Droid uses `--auto high`; Kimi uses `--auto` interactively, while headless `-p` already auto-approves and emits no mode flag. |
-| `skip` | Last-resort bypass of every permission prompt. Direct exec uses the native unsafe flag; ACP selects a protocol permission option. `full` remains an alias. |
+| `skip` | Last-resort bypass of every permission prompt. Uses the harness's native unsafe flag. `full` remains an alias. |
 
 ```bash
 agents run claude "fix lint errors in src/" --mode edit
 agents run claude "/code:commit" --mode auto          # run a command unattended, safely
 ```
 
-**Treat `skip` as a last resort.** In direct-exec runs (without `--acp`), agents-cli
+**Treat `skip` as a last resort.** For every run, agents-cli
 forwards the harness's native bypass flag; it does not add another safety layer. Prefer
 `auto` where it adds a safer automatic policy (smart classifier on Claude/Copilot, Grok's native auto mode,
 native high-auto mode on Droid, or interactive Kimi), or `edit` everywhere else.
 For headless Kimi, `edit`, `auto`, and `skip` all use the same already-auto-approved
 `-p` behavior, so prefer `edit` rather than signaling a blanket bypass.
 
-| Harness | Direct-exec `--mode skip` becomes |
+| Harness | `--mode skip` becomes |
 |---|---|
 | Claude Code | `--dangerously-skip-permissions` |
 | Codex | `--dangerously-bypass-approvals-and-sandbox` (equivalent to `--yolo`) |
@@ -65,15 +65,10 @@ For headless Kimi, `edit`, `auto`, and `skip` all use the same already-auto-appr
 | Kimi | `--yolo` interactively; no extra flag in headless `-p` runs, which already auto-approve |
 | Droid | `--skip-permissions-unsafe` |
 
-With `--acp`, these native flags are not used. agents-cli instead grants `skip`
-permission requests at the ACP protocol layer: it selects `allow_always` when offered,
-otherwise the first permission option offered by the server. The same last-resort
-warning applies.
-
 Codex has no native smart-classifier mode, so `agents run codex --mode auto` resolves
 to sandboxed `edit` and can still prompt. `agents run codex --mode skip` instead
 bypasses approvals **and** removes the sandbox. Harnesses without a native bypass flag
-reject direct-exec `skip`.
+reject `skip`.
 
 **Headless runs need a non-`plan` mode to act.** The default `plan` is read-only, so an
 action command (e.g. `/code:commit`) run headless would otherwise stall forever at
@@ -204,16 +199,15 @@ Run options follow a strict forwarding contract on `--device` runs — nothing
 silently drops at the SSH boundary:
 
 - **Forwarded** (same behavior remote as local): `--mode --model --name
-  --effort --env --add-dir --timeout --strategy/--fallback`, the
-  `--loop` family, `--json --verbose --yes --acp`, `--resume <id>`, and `--
+  --effort --env --add-dir --timeout --strategy/--fallback`,
+  `--json --verbose --yes`, `--resume <id>`, and `--
   <passthrough>`.
 - **Rejected loud** (exit non-zero before dispatch): `--secrets/--secrets-keys/
   --allow-expired` (Keychain values never cross SSH implicitly — provision with
   `secrets export <bundle> --host <box>` instead), bare `--resume` (the picker can't
-  cross a detached dispatch — pass a concrete id),
-  `--resume-checkpoint`.
+  cross a detached dispatch — pass a concrete id).
 - **Local-only** (consumed by the dispatching side): `--quiet --no-follow
-  --cwd/--project/--remote-cwd --device/--any --lease`.
+  --cwd/--project/--remote-cwd --device/--any`.
 
 Hosts are also a task backend (`agents cloud run "…" --device <name>` — see the
 `cloud` skill).
@@ -248,47 +242,6 @@ agents defaults project-root ~/src/github.com/<user>          # set/show the roo
 `--remote-cwd <dir>` is the explicit escape hatch — a literal remote path, used
 verbatim (not re-rooted). Precedence: `--remote-cwd` > `--project`/`--cwd`.
 
-## Lease a disposable cloud box (`--lease`)
-
-`agents run <agent> "<task>" --lease` runs the agent on a **disposable cloud box**
-(via crabbox) instead of locally, then tears it down. Unlike `--device`, no machine is
-registered — the box is ephemeral. One-time provider setup, then run:
-
-```bash
-agents devices lease setup                            # provider creds (hetzner today)
-agents run claude "refactor the auth module" --lease  # cwd must be a git repo
-```
-
-Progress renders as a live checklist: provision (or reuse a warm pool box) → sync the
-working dir → install agents-cli + the runtime → **copy your local `~/.agents` setup**
-(skills / hooks / commands / MCP) onto the box → run the agent → tear down. Because your
-setup is copied, the agent on the box has the same skills it does locally.
-
-**Reuse-first, self-cleaning.** By default `--lease` reuses a ready box from the repo's
-warm profile pool when one exists (and keeps it); only a freshly-provisioned box is
-destroyed after the run. Each lease also **auto-stops expired, idle strays** in that pool
-(an expired box can never be reused, so it's pure cost) — the pool self-cleans toward a
-single warm box. Control the box lifecycle:
-
-| Flag | Effect |
-|------|--------|
-| `--fresh` | Always provision a brand-new box (skip the warm-pool reuse); tear down after |
-| `--reuse` | Reuse the most-recently-used warm box if any, else provision fresh (scriptable form of the picker) |
-| `--box <slug>` | Reuse one specific warm box by slug (see `agents devices lease list`) |
-| `--keep-box` | Keep the box after the run instead of stopping it |
-| `--bare` | Skip copying your `~/.agents` setup — a stock box with just the runtime |
-| `--tailscale` / `--no-tailscale` | Join the box to your tailnet (private) vs. force a public-IP lease |
-| `--lease <backend>` | Pick the cloud: `hetzner` (default), `aws`, `do`. Also spellable `--where lease[:backend]` |
-
-### Manage leased boxes
-
-```bash
-agents devices lease list             # warm boxes you can reuse (--box <slug>)
-agents devices lease stop <slug>      # stop / release one now
-agents devices lease gc               # stop expired, idle boxes holding provider quota (safe)
-agents devices list --all     # also show ephemeral leased boxes alongside the fleet
-```
-
 ## Bounded runs
 
 Kill the agent after a duration. Useful in CI and scheduled jobs.
@@ -297,33 +250,6 @@ Kill the agent after a duration. Useful in CI and scheduled jobs.
 agents run claude "generate sales report" --timeout 30m
 agents run claude "..." --timeout 2h30m
 ```
-
-## Autonomous loop (`--loop`) + checkpoint/resume
-
-`--loop` re-injects the prompt each iteration until a stop condition. The driver is deterministic; the agent inside stays free to spawn subagents. Every guard runs OUTSIDE the agent — the agent cannot vote past a kill-switch.
-
-```bash
-# Re-inject up to 5 turns, stop early on the agent's signal, 100k-token hard cap.
-agents run claude "drive the migration to green" \
-  --loop --until signal --max-iterations 5 --budget 100000 --interval 0 --mode skip
-```
-
-| Loop flag | Stop reason | Meaning |
-|-----------|-------------|---------|
-| `--max-iterations <n>` | `max` | Hard cap on iterations. |
-| `--budget <tokens>` | `budget` | Cumulative-token cap, enforced outside the agent (exit 7). |
-| `--until signal` | `condition-met` | Reads `<runDir>/loop-signal.json` `{continue,reason}` each turn; absent or `continue:false` stops (fail-closed). |
-| `--interval <dur>` | — | Delay between turns (`0` back-to-back, `30m` paces; units `w/d/h/m`, `30s`/bare numbers rejected). |
-
-Each iteration pins its **own fresh `--session-id`** (`--session-id` *creates* a session — re-passing one errors `Session ID already in use`). To carry memory forward, iteration 2+ prepends `/continue <prior session id>` to the re-injected prompt so the agent recalls the prior turn first. Continuity is **claude-only**; other agents loop as independent fresh conversations (the driver warns). The driver hands the entrypoint `AGENTS_LOOP_SIGNAL` (path to write its `{continue, reason}` vote), `AGENTS_RUN_DIR`, and `AGENTS_LOOP_ITERATION`.
-
-**Checkpoint/resume.** A `checkpoint.json` is written under `~/.agents/.history/runs/<runId>/` after every iteration (and on SIGINT/SIGTERM). Resume a killed run:
-
-```bash
-agents run claude --resume-checkpoint ~/.agents/.history/runs/<runId>/checkpoint.json --max-iterations 10
-```
-
-Resume continues from the last completed iteration with the same runId, prompt, and carried token count; the first resumed iteration `/continue`s from the checkpoint's recorded session id (the last completed iteration's). CLI loop flags on a resume RAISE the checkpoint's bounds (e.g. a higher `--max-iterations`), so "continue, run more" is one command.
 
 ## Budget guardrails (pre-flight estimate + hard kill)
 
@@ -376,17 +302,6 @@ agents run claude "..." --project app          # shorthand: <root>/app
 <slug>[@worktree]` resolves a project name against your cached projects root; set it
 with `agents defaults project-root <path>`.
 
-## ACP routing
-
-Route through the Agent Client Protocol (Zed integration).
-
-```bash
-agents run gemini "..." --acp
-agents run claude "..." --acp           # via @zed-industries/claude-code-acp adapter
-```
-
-Emits a unified event stream; ndjson when combined with `--json`.
-
 ## Quick reference
 
 | Flag | Purpose |
@@ -405,15 +320,8 @@ Emits a unified event stream; ndjson when combined with `--json`.
 | `--verbose` | Detailed logs |
 | `--timeout 30m` | Kill after duration |
 | `--session-id <id>` | Resume conversation (Claude) |
-| `--loop` | Re-inject the prompt until a stop condition |
-| `--max-iterations <n>` | Loop iteration hard cap (`stoppedBy: max`) |
-| `--budget <tokens>` | Loop cumulative-token cap (`stoppedBy: budget`) |
-| `--until signal` | Loop stops on `loop-signal.json` `{continue:false}` / absent (fail-closed) |
-| `--interval <dur>` | Loop delay between iterations (`0` back-to-back) |
-| `--resume-checkpoint <file>` | Resume a killed loop from its `checkpoint.json` |
 | `--fallback codex,gemini` | Rate-limit fallback chain |
 | `--strategy pinned\|available\|balanced` | Version selection |
-| `--acp` | Route via Agent Client Protocol |
 | `-y, --yes` | Skip the budget confirm prompt (never skips a hard block) |
 
 For everything else, run `agents run --help`.

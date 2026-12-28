@@ -48,15 +48,9 @@ export interface HostPromptRun {
   strategy?: string;
   account?: string;
   fallback?: string;
-  loop?: boolean;
-  maxIterations?: string;
-  budget?: string;
-  until?: string;
-  interval?: string;
   json?: boolean;
   verbose?: boolean;
   yes?: boolean;
-  acp?: boolean;
   autoSecrets?: boolean;
   passthroughArgs?: string[];
 }
@@ -93,15 +87,9 @@ export async function dispatchPromptToHost(host: Host, opts: HostPromptRun): Pro
     strategy: opts.strategy,
     account: opts.account,
     fallback: opts.fallback,
-    loop: opts.loop,
-    maxIterations: opts.maxIterations,
-    budget: opts.budget,
-    until: opts.until,
-    interval: opts.interval,
     json: opts.json,
     verbose: opts.verbose,
     yes: opts.yes,
-    acp: opts.acp,
     autoSecrets: opts.autoSecrets,
     passthroughArgs: opts.passthroughArgs,
   });

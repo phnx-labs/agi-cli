@@ -180,13 +180,6 @@ agents run antigravity "Write tests for the fixed code"
 
 Each resolves to the project-pinned version with skills, MCP servers, and permissions already synced. Single-typo names auto-correct across every command — `agents view cladue` resolves to `claude`, `agents add codx@latest` to `codex`.
 
-`agents run claude "task" --lease` reuses one shared warm crabbox pool across
-repositories by default. Concurrent runs share the box but execute in isolated
-`~/workspaces/<repo>-<run>` directories with separate agent homes and credential
-files. Add `leaseProfile: private-hot-box` to
-`.crabbox.yaml` only when a repo intentionally needs a dedicated warm pool;
-cross-repo reuse trades re-sync latency for lower idle-compute cost.
-
 ### Rate-limited? Keep working.
 
 ```bash
@@ -226,7 +219,7 @@ agents run auto --device yosemite-s0 "fix the flaky test"   # pin the host layer
 
 A trailing `@` opens an account picker before either an interactive or prompt-based run. Each installed version shows its account identity, exact version, login state, plan, and every available session, weekly, or monthly limit. Logged-out, rate-limited, and out-of-credit accounts remain visible with the reason they cannot be selected; signed-in accounts whose provider does not expose quota data stay selectable and say `limits unavailable`. The choice pins only that run and does not change your default version.
 
-Account selection is available for Claude, Codex, Gemini, Cursor, Antigravity, Grok, Kimi, Droid, and OpenCode. It requires a terminal and cannot be combined with `--resume`, `--strategy`, `--lease`, or a warm-box lease. Device routing is resolved first, then the picker is populated from the selected device. Profiles must use their concrete host agent instead.
+Account selection is available for Claude, Codex, Gemini, Cursor, Antigravity, Grok, Kimi, Droid, and OpenCode. It requires a terminal and cannot be combined with `--resume` or `--strategy`. Device routing is resolved first, then the picker is populated from the selected device. Profiles must use their concrete host agent instead.
 
 ### Chain agents
 
@@ -239,15 +232,15 @@ Supports plan (read-only), edit, auto, and skip modes, effort levels, JSON outpu
 
 ### What does `--mode skip` actually do?
 
-Treat `skip` as a last-resort escape hatch. In direct-exec runs (without `--acp`),
+Treat `skip` as a last-resort escape hatch. For every run
 agi-cli forwards the harness's native no-prompt flag; it does not add another
 safety layer. Prefer `auto` where it adds a safer automatic policy (smart classifier
 on Claude/Copilot, Grok's native auto mode, never-prompt over a sandbox on Codex, native high-auto mode on
 Droid, or interactive Kimi), or `edit` everywhere else. For headless Kimi, `edit`, `auto`, and `skip` all use the same
 already-auto-approved `-p` behavior, so prefer `edit` rather than signaling a blanket
-bypass. Harnesses without a native bypass flag reject direct-exec `skip`.
+bypass. Harnesses without a native bypass flag reject `skip`.
 
-| Harness | Direct-exec `--mode skip` becomes |
+| Harness | `--mode skip` becomes |
 |---|---|
 | Claude Code | `--dangerously-skip-permissions` |
 | Codex | `--dangerously-bypass-approvals-and-sandbox` (equivalent to `--yolo`) |
@@ -260,11 +253,6 @@ bypass. Harnesses without a native bypass flag reject direct-exec `skip`.
 | Kimi | `--yolo` interactively; no extra flag in headless `-p` runs, which already auto-approve |
 | Droid | `--skip-permissions-unsafe` |
 
-With `--acp`, these native flags are not used. agi-cli instead grants `skip`
-permission requests at the ACP protocol layer: it selects `allow_always` when offered,
-otherwise the first permission option offered by the server. The same last-resort
-warning applies.
-
 Codex has three managed permission profiles rather than a smart classifier. `edit`
 and `auto` share one sandbox — the workspace, `~/.agents`, and regenerable toolchain
 caches are writable, and network access is enabled — and differ only in approvals:
@@ -275,17 +263,6 @@ is watching. When `--mode` is omitted for Codex, `edit` is used. An explicit
 `agents run codex --mode skip` is different:
 it bypasses approvals **and** removes the sandbox. `full` remains an alias for `skip`,
 but new scripts should use the explicit `skip` name.
-
-### One protocol, every harness
-
-```bash
-# Typed event stream instead of raw stdout. Same command, any supported agent.
-agents run claude "review this diff" --acp --json
-```
-
-`--acp` routes through the [Agent Client Protocol](https://github.com/zed-industries/agent-client-protocol) so you get a unified event stream -- `agent_message_chunk`, `tool_call`, `plan_update`, `stop_reason` -- instead of writing a parser per CLI. File writes and shell commands flow through agi-cli, which means `--mode plan` becomes a real sandbox: the write RPC is denied, not just unused.
-
-ACP adapters are documented for claude, codex, cursor, opencode, openclaw, and grok. Other harnesses keep running on the direct-exec path.
 
 ---
 
@@ -764,7 +741,7 @@ email) and naming which harnesses use it — the fast way to see which accounts 
 and healthy across every machine. Scope either with `--agents <csv>` / `--device <csv>`, and
 add `--json` for the machine-readable per-host rows.
 
-**Devices** (`agents devices`) are your machines: Tailscale nodes ingested by `agents devices sync` plus any added by hand, in one registry that every `--device` flag resolves against. On `--device` runs every `agents run` option is either forwarded (`--effort --env --timeout --loop …`), rejected loud (`--secrets` never crosses SSH implicitly), or consumed locally — nothing silently drops. See [docs/concepts.md](cli/docs/concepts.md#devices-placement-and-projects).
+**Devices** (`agents devices`) are your machines: Tailscale nodes ingested by `agents devices sync` plus any added by hand, in one registry that every `--device` flag resolves against. On `--device` runs every `agents run` option is either forwarded (`--effort --env --timeout …`), rejected loud (`--secrets` never crosses SSH implicitly), or consumed locally — nothing silently drops. See [docs/concepts.md](cli/docs/concepts.md#devices-placement-and-projects).
 
 Every `--device` command rides the shared SSH transport so host resolution,
 identity checks, environment forwarding, reconnect behavior, and multiplexing cannot
@@ -839,8 +816,6 @@ Five managed backends behind one interface (`agents cloud providers`):
 Rush takes an API key: [sign up](https://cloud.getrush.ai/console/developers?utm_source=agents-cli) and create one on the console's Developers page, then `secrets add getrush.ai RUSH_API_KEY`, `secrets add getrush.ai RUSH_ORG --value <your-org>` and set `cloud.providers.rush.secretsBundle: getrush.ai` in `~/.agents/agents.yaml`.
 
 Auto-routes each `--agent` to its native cloud, or pin the backend with `--provider`. `--json` on every subcommand for scripting.
-
-The same dispatch is a placement on `agents run`: `agents run claude "fix the flaky e2e" --cloud --repo acme/api` routes through the identical provider registry and tracks in `agents cloud list/status/logs` alike. `--cloud` sits alongside `--device`/`--lease` as one of three placements (local, machine, cloud) and is mutually exclusive with them; `--where cloud[:provider]` is the one-door spelling. Agents without a native cloud fail loud unless `--provider` is given.
 
 ---
 

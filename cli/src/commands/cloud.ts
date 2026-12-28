@@ -140,8 +140,6 @@ Examples:
 
   # Default provider (set in ~/.agents/agents.yaml)
   agents cloud run "refactor auth module" --repo user/repo
-
-  # Same dispatch as a run placement: agents run <agent> "<task>" --cloud
 `)
     .action(async (positionalPrompt: string | undefined, options: Record<string, unknown>) => {
       const json = isJsonMode(options as { json?: boolean });
