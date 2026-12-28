@@ -48,5 +48,24 @@
       "sshUser": "builder",
       "role": "worker"
     }
+  },
+  {
+    "name": "cedar",
+    "platform": "windows",
+    "shell": "powershell",
+    "address": {
+      "via": "manual",
+      "dnsName": "cedar.example.test"
+    },
+    "auth": {
+      "method": "key"
+    },
+    "interactive": false,
+    "description": "測試機 with a description long enough to be cut at eighty columns",
+    "autoPool": false,
+    "autoSkip": "not-a-worker",
+    "config": {
+      "description": "測試機 with a description long enough to be cut at eighty columns"
+    }
   }
 ]

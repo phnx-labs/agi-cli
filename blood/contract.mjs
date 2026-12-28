@@ -1,7 +1,12 @@
 #!/usr/bin/env node
 // Runs the TypeScript CLI and the Blood binary on this HOME and compares stdout, stderr and exit code.
-// Usage: node blood/contract.mjs <typescript command> <blood binary>   e.g. "node cli/dist/index.js"
-import { spawnSync } from 'node:child_process';
+// Usage: node blood/contract.mjs <typescript command> <blood binary> [fleet.list result]
+//   e.g. node blood/contract.mjs "node $PWD/cli/dist/index.js" /tmp/agents-blood
+// The third argument is for a copy of testdata/home: a JSON file that a stand-in daemon on its socket answers with.
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
 
 const CASES = [
   ['--version'], ['-V'],
@@ -15,14 +20,28 @@ const CASES = [
 const ENVS = [{}, { FORCE_COLOR: '1', COLUMNS: '80' }];
 const TRIES = 6;
 
-const [ts, blood] = process.argv.slice(2);
-if (!ts || !blood) { console.error('usage: contract.mjs <typescript command> <blood binary>'); process.exit(2); }
+const [ts, blood, statsFile] = process.argv.slice(2);
+if (!ts || !blood) { console.error('usage: contract.mjs <typescript command> <blood binary> [fleet.list result]'); process.exit(2); }
 
-const run = (command, args, env) => {
+const run = (command, args, env) => new Promise((resolve) => {
   const [file, ...head] = command.split(' ');
-  const r = spawnSync(file, [...head, ...args], { encoding: 'utf8', env: { ...process.env, ...env }, maxBuffer: 1 << 28 });
-  return JSON.stringify([r.stdout, r.stderr, r.status ?? r.signal]);
-};
+  execFile(file, [...head, ...args], { env: { ...process.env, ...env }, maxBuffer: 1 << 28 }, (error, stdout, stderr) => {
+    resolve(JSON.stringify([stdout, stderr, error ? error.code ?? error.signal : 0]));
+  });
+});
+
+let standIn;
+if (statsFile) {
+  const result = JSON.parse(fs.readFileSync(statsFile, 'utf8'));
+  const socket = path.join(process.env.HOME, '.agents/.cache/helpers/feed/feed-stream.sock');
+  if (fs.existsSync(socket)) { console.error(`${socket} exists: this HOME has a daemon`); process.exit(2); }
+  fs.mkdirSync(path.dirname(socket), { recursive: true });
+  standIn = net.createServer((c) => {
+    c.on('error', () => {});
+    c.on('data', (line) => c.end(`${JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(line).id, result })}\n`));
+  });
+  await new Promise((ready) => standIn.listen(socket, ready));
+}
 
 let failed = 0;
 for (const env of ENVS) for (const args of CASES) {
@@ -31,9 +50,9 @@ for (const env of ENVS) for (const args of CASES) {
   let verdict = 'UNSTABLE';
   let tries = 0;
   while (verdict === 'UNSTABLE' && tries++ < TRIES) {
-    const before = run(ts, args, env);
-    const ours = run(blood, args, env);
-    if (run(ts, args, env) !== before) continue;
+    const before = await run(ts, args, env);
+    const ours = await run(blood, args, env);
+    if (await run(ts, args, env) !== before) continue;
     const [a, b] = [JSON.parse(before), JSON.parse(ours)];
     const parts = ['stdout', 'stderr', 'exit'].filter((_, i) => a[i] !== b[i]);
     verdict = parts.length ? `DIFFERS (${parts.join(', ')})` : `same (${Buffer.byteLength(a[0])} bytes)`;
@@ -41,5 +60,6 @@ for (const env of ENVS) for (const args of CASES) {
   if (!verdict.startsWith('same')) failed++;
   console.log(`${verdict.padEnd(32)} ${label}${tries > 1 ? `  [try ${tries}]` : ''}`);
 }
+standIn?.close();
 console.log(failed ? `${failed} case(s) do not match` : 'every case matches');
 process.exit(failed ? 1 : 0);

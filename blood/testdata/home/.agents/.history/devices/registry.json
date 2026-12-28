@@ -1,4 +1,5 @@
 {
   "birch": { "name": "birch", "platform": "linux", "shell": "posix", "user": "someone", "address": { "via": "tailscale", "dnsName": "birch.example.test" }, "auth": { "method": "key" }, "tailscale": { "online": true, "direct": false } },
+  "cedar": { "name": "cedar", "platform": "windows", "shell": "powershell", "address": { "via": "manual", "dnsName": "cedar.example.test" }, "auth": { "method": "key" } },
   "alder": { "name": "alder", "platform": "macos", "shell": "posix", "address": { "via": "manual", "ip": "192.0.2.10" }, "auth": { "method": "key" }, "reachability": { "reachable": false } }
 }
