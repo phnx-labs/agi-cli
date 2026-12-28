@@ -6,6 +6,7 @@ source "$_scripts_dir/lib/common.sh"
 
 TAG="${RELEASE_ATTEST_TAG:-main-attestations}"
 PRODUCER=".github/workflows/blood-main.yml"
+KEEP_DAYS=30
 USAGE="usage: release-blood.sh tree <repo-root> <commit>
        release-blood.sh published <owner/repo> <blood-tree>
        release-blood.sh publish <owner/repo> <blood-tree> <commit> <dir-with-agents-TARGET>
@@ -100,6 +101,8 @@ case "${1:-}" in
     KEEP="$(git -C "$ROOT" rev-parse refs/remotes/origin/main:blood)" \
       || die "could not resolve origin/main:blood in $ROOT; refusing to prune"
     for tree in "$@"; do require_tree "$tree"; KEEP+=$'\n'"$tree"; done
+    KEEP+=$'\n'"$(git -C "$ROOT" log --since="$KEEP_DAYS days ago" --format='%H:blood' refs/remotes/origin/main \
+      | git -C "$ROOT" cat-file --batch-check='%(objectname)' | grep -E '^[0-9a-f]{40}$' || true)"
     while read -r ref; do
       [[ -n "$ref" ]] || continue
       tree="$(git -C "$ROOT" rev-parse "$ref:blood" 2>/dev/null)" && KEEP+=$'\n'"$tree"

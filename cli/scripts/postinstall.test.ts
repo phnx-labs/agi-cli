@@ -287,6 +287,43 @@ describe('postinstall Blood binary', () => {
       expect(fs.readlinkSync(path.join(localBin, 'agents'))).toBe(path.join(prefixBin, 'agents'));
     },
   );
+
+  it.runIf(Boolean(HOST_TARGET)).each([
+    ['is ~/.local', false],
+    ['is reached through a symlinked ~/.local', true],
+  ])('never links agents or ag to itself when the npm prefix %s', (_name, symlinked) => {
+    const home = makeTempHome();
+    const prefix = path.join(home, '.local');
+    if (symlinked) {
+      const realPrefix = makeTempDir('agents-postinstall-real-prefix-');
+      fs.symlinkSync(realPrefix, prefix);
+    }
+    const root = path.join(prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli');
+    fs.mkdirSync(path.dirname(root), { recursive: true });
+    fs.renameSync(stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' }), root);
+    const bin = path.join(prefix, 'bin');
+    const agentsBin = fs.realpathSync(path.join(root, 'dist', 'bin', 'agents'));
+    const npmLinks = () => {
+      fs.mkdirSync(bin, { recursive: true });
+      for (const name of ['agents', 'ag']) {
+        fs.rmSync(path.join(bin, name), { force: true });
+        fs.symlinkSync('../lib/node_modules/@phnx-labs/agents-cli/dist/index.js', path.join(bin, name));
+      }
+    };
+    const env = { CI: undefined, AGENTS_NO_HEAL: '1' };
+
+    for (const step of ['first install', 'reinstall']) {
+      npmLinks();
+      const result = runPostinstall(root, home, env);
+      expect(result.status, `${step}: ${result.stderr}`).toBe(0);
+      for (const name of ['agents', 'ag']) {
+        expect(fs.realpathSync(path.join(bin, name)), `${step}: ${name}`).toBe(agentsBin);
+      }
+      const shim = shimTarget(home);
+      expect(fs.realpathSync(shim), `${step}: teams shim`).toBe(agentsBin);
+      fs.accessSync(shim, fs.constants.X_OK);
+    }
+  });
 });
 
 function stageDaemonHealStubs(

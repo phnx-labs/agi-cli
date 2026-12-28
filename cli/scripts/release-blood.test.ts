@@ -175,18 +175,22 @@ describeUnix('release-blood.sh', () => {
     expect(fs.readFileSync(path.join(fx.assets, `blood-${fx.tree}-agents-linux-x64`))).toEqual(before);
   });
 
-  it('prunes only trees that neither main, a release tag, a release branch nor the caller keeps, manifest first', () => {
+  it('prunes only trees that neither recent main, a release tag, a release branch nor the caller keeps, manifest first', () => {
     const fx = setup();
     const repo = path.join(fx.root, 'repo');
     fs.mkdirSync(path.join(repo, 'blood'), { recursive: true });
+    let date = '';
     const git = (...args: string[]) => {
-      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf-8' });
+      const env = { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date };
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: repo, encoding: 'utf-8', env });
       expect(r.status, r.stderr).toBe(0);
       return r.stdout.trim();
     };
     git('init', '-q');
     const trees: Record<string, string> = {};
-    for (const name of ['tagged', 'releasing', 'kept', 'stale', 'main']) {
+    const daysAgo = { tagged: 90, releasing: 80, kept: 70, stale: 60, recent: 10, main: 0 };
+    for (const [name, days] of Object.entries(daysAgo)) {
+      date = new Date(Date.now() - days * 86_400_000).toISOString();
       fs.writeFileSync(path.join(repo, 'blood/main.blood'), `${name}\n`);
       git('add', '-A');
       git('commit', '-qm', name);
@@ -205,7 +209,7 @@ describeUnix('release-blood.sh', () => {
     expect(pruned.status, pruned.out).toBe(0);
     expect(pruned.out.trim()).toBe(`Pruned the Blood binaries for blood/ tree ${trees.stale} from main-attestations`);
     const left = fs.readdirSync(fx.assets);
-    for (const name of ['tagged', 'releasing', 'kept', 'main']) expect(left).toContain(`blood-${trees[name]}.json`);
+    for (const name of ['tagged', 'releasing', 'kept', 'recent', 'main']) expect(left).toContain(`blood-${trees[name]}.json`);
     expect(left.filter((asset) => asset.includes(trees.stale))).toEqual([]);
     const deletes = fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8').trim().split('\n')
       .filter((line) => line.startsWith('release delete-asset'));

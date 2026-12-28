@@ -293,7 +293,9 @@ async function ensureAgentsResolvablePosix() {
     if (loginShellResolves('agents')) return;
 
     const binDir = localBinDir();
-    const results = ['agents', 'ag'].map((name) => ensureLocalBinSymlink(name, managerLink(), binDir));
+    const results = ['agents', 'ag']
+      .filter((name) => !sameEntry(path.join(binDir, name), managerLink()))
+      .map((name) => ensureLocalBinSymlink(name, managerLink(), binDir));
     if (!results.some((r) => r.created)) return;
 
     if (dirOnLoginPath(binDir)) {
@@ -322,9 +324,14 @@ function realpathOr(p) {
   try { return fs.realpathSync(p); } catch { return p; }
 }
 
+function sameEntry(a, b) {
+  const real = (p) => path.join(realpathOr(path.dirname(p)), path.basename(p));
+  return real(a) === real(b);
+}
+
 function pointLaunchersAtAgentsBin() {
   const repoint = (linkPath, target) => {
-    if (fs.readlinkSync(linkPath) === target) return;
+    if (sameEntry(linkPath, target) || fs.readlinkSync(linkPath) === target) return;
     const staged = `${linkPath}.${process.pid}`;
     try {
       fs.symlinkSync(target, staged);

@@ -77,7 +77,10 @@ links:
 - `~/.local/bin/{agents,ag}` and the `teams` alias shim at the package manager's link
   (`<prefix>/bin/agents`), never into the package, so they follow whatever the package manager
   installs next, 1.24.0 included. With no package manager link (pnpm writes shell shims, not
-  links), they name `dist/index.js`, which every version ships.
+  links), they name `dist/index.js`, which every version ships. When the prefix is `~/.local`
+  (or `~/.local` is a symlink to it), `~/.local/bin/agents` is the package manager's link itself:
+  postinstall compares real directories and never points a link at itself, so that link keeps
+  naming `dist/bin/agents`.
 
 The daemon's systemd unit or launchd plist names `node dist/index.js __daemon-run`, and harness
 shims name `dist/index.js`, because those commands are TypeScript either way. A postinstall
@@ -122,8 +125,9 @@ a missing manifest or binary, or a sha256 mismatch, stops the release with a mes
 `blood-main.yml` from the Actions tab on `main` (`workflow_dispatch`) and retry the release.
 A tree that is already published is never overwritten, and a `gh` error stops the run rather
 than reading as "not published". After publishing, `release-blood.sh prune` deletes the binaries
-of every other tree except those of current `main`, every `v*` tag and every open `release/*`
-branch, manifest first.
+of every other tree except those of every `main` commit from the last 30 days, every `v*` tag
+and every open `release/*` branch, manifest first, so a release cut from a recent older `main`
+commit still finds its binaries.
 
 The build sets `BLOOD_CPU=generic`, so the binary needs no AVX2 or newer Arm features, and
 `MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood accepts. The check fails unless the binary prints
