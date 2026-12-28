@@ -347,6 +347,54 @@ describe('claims reconciled against real receipts', () => {
     expect(latestMessageReceipt(block.blockId, feedRoot)?.status).toBe('dropped');
   });
 
+  it('preserves a newer generation when releasing the previous claim', () => {
+    const root = dir('feed');
+    const block = questionBlock('replacement');
+    publishBlock(block, root);
+    const claim = recordAnswer(block.blockId, { answeredFrom: 'feed' }, root, { pending: true });
+    if (!claim.ok) throw new Error('expected claim');
+    const next = { ...block, generation: 'second' };
+    publishBlock(next, root);
+    expect(rollbackAnswerClaim(block.blockId, claim.record.answeredAt, block, undefined, root)).toBe(false);
+    expect(readBlock(block.blockId, root)).toEqual(next);
+    expect(getAnswerRecord(block.blockId, root)).toBeUndefined();
+  });
+
+  it('reuses an automatic delivery after the writer exits without confirming it', async () => {
+    const feedRoot = dir('feed');
+    const mailboxRoot = dir('mail');
+    const session = parkedSession('auto');
+    const block = questionBlock('auto', { generation: 'first' });
+    publishBlock(block, feedRoot);
+    publishBlock(questionBlock('next'), feedRoot);
+    const key = reconcileAttention({ block, session, nowMs: Date.now() })!.key;
+    const obstacle = path.join(feedRoot, 'resolutions', block.blockId + '.json');
+    fs.mkdirSync(obstacle, { recursive: true });
+    const child = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', `
+      import { listBlocks } from './feed.ts';
+      import { filterBlocksForFeed } from '../ask-classifier.ts';
+      const [root, mailboxRoot] = process.argv.slice(-2);
+      filterBlocksForFeed(listBlocks(root), { root, mailboxRoot, apply: true });
+    `, feedRoot, mailboxRoot], { cwd: import.meta.dirname, encoding: 'utf8' });
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(child.stderr)).toEqual({ event: 'feed.stall.confirm.failed', blockId: block.blockId });
+    expect(readBox(mailboxDir('next', mailboxRoot))).toHaveLength(1);
+    fs.rmdirSync(obstacle);
+    const marker = getAnswerRecord(block.blockId, feedRoot)!;
+    const box = mailboxDir(block.mailboxId, mailboxRoot);
+    const messages = readBox(box);
+    expect(messages).toMatchObject([{ generation: block.generation, attempt: marker.answeredAt }]);
+    expect(readResolution(block.blockId, feedRoot)).toBeUndefined();
+    const answeredAt = new Date(Date.now() - STRANDED_CLAIM_MS - 1000).toISOString();
+    fs.writeFileSync(path.join(feedRoot, 'answered', block.blockId + '.json'), JSON.stringify({ ...marker, answeredAt }));
+    const result = await claimAndRouteAttentionAnswer({
+      attentionKey: key, text: 'continue', operator: { verified: false }, feedRoot, mailboxRoot, sessions: [session],
+    });
+    expect(result.status).toBe('delivered');
+    expect(result.receipt?.msgId).toBe(messages[0].msgId);
+    expect(readBox(box)).toEqual(messages);
+  });
+
   it('adopts a claim a kill stranded, completes it once, and does not double-enqueue', async () => {
     const feedRoot = dir('feed');
     const mailboxRoot = dir('mail');

@@ -499,7 +499,7 @@ describe('feed lifecycle emission (real store, no mocking)', () => {
     expect(deriveBlockState(readBlock(blockId, dir)!)).toBe('open');
 
     const res = recordAnswer(blockId, { answeredFrom: 'feed', answeredBy: 'operator' }, dir);
-    expect(res).toEqual({ ok: true });
+    expect(res).toEqual({ ok: true, record: readBlock(blockId, dir)!.answer });
 
     const answered = readBlock(blockId, dir)!;
     expect(deriveBlockState(answered)).toBe('answered');

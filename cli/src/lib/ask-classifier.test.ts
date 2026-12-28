@@ -80,9 +80,13 @@ describe('filterBlocksForFeed', () => {
     try {
       fs.writeFileSync(box, '');
       publishBlock(block, dir);
+      const file = path.join(dir, block.blockId + '.json');
+      fs.linkSync(file, path.join(dir, "original"));
+      const original = fs.statSync(file).ino;
       for (let i = 0; i < 2; i++) {
         const result = filterBlocksForFeed(listBlocks(dir), { apply: true, root: dir, mailboxRoot: box });
         expect(result.surfaced).toEqual([block]);
+        expect(fs.statSync(file).ino).toBe(original);
         expect(getAnswerRecord(block.blockId, dir)).toBeUndefined();
         expect(readResolution(block.blockId, dir)).toBeUndefined();
       }
@@ -93,13 +97,37 @@ describe('filterBlocksForFeed', () => {
     }
   });
 
+  it.skipIf(process.platform === 'win32')('continues when the rollback token exceeds the filename limit', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    try {
+      const bad = makeBlock('blocked', 'Should I continue?', { blockId: 'x'.repeat(225) });
+      const good = makeBlock('next', 'Should I continue?');
+      fs.writeFileSync(path.join(dir, bad.blockId + '.json'), JSON.stringify(bad));
+      publishBlock(good, dir);
+      const box = path.join(dir, 'mailbox');
+      fs.mkdirSync(box);
+      fs.writeFileSync(path.join(box, bad.mailboxId), '');
+      const result = filterBlocksForFeed([bad, good], { apply: true, root: dir, mailboxRoot: box });
+      expect(result.surfaced).toEqual([bad]);
+      expect(getAnswerRecord(bad.blockId, dir)).toBeDefined();
+      expect(readBox(mailboxDir(good.mailboxId, box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('keeps delivery final when the receipt exceeds the filesystem size limit', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
     const box = path.join(dir, 'mailbox');
     const block = makeBlock('full', 'Should I continue?');
     try {
-      const size = JSON.stringify(block, null, 2).length;
-      block.questions[0].text += ' '.repeat(8192 - size - 240);
+      const calibration = path.join(dir, 'calibration');
+      publishBlock(block, calibration);
+      recordAnswer(block.blockId, {
+        answeredFrom: 'policy', answeredBy: 'stall-suppression', operatorId: 'policy', verified: true,
+      }, calibration);
+      const size = fs.statSync(path.join(calibration, block.blockId + '.json')).size;
+      block.questions[0].text += ' '.repeat(8192 - size);
       publishBlock(block, dir);
       const run = spawnSync('bash', ['-c', 'trap "" XFSZ; ulimit -f 8; exec "$@"', 'receipt', process.execPath, '--import', 'tsx', '--input-type=module', '-e', `
         import { listBlocks } from './feed/feed.ts';

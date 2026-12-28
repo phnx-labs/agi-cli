@@ -113,25 +113,39 @@ export function deliverAutomaticAnswer(
   const resolution = readResolution(blockId, root);
   const claim = recordAnswer(blockId, {
     answeredFrom: 'policy', answeredBy: source, operatorId: 'policy', verified: true,
-  }, root, { pending: true, expectedGeneration: generation });
-  if (!claim.ok || !claim.record) return false;
+  }, root, { pending: 'marker', expectedGeneration: generation });
+  if (!claim.ok) return false;
 
   const stall = source === 'stall-suppression';
   const from = stall ? source : 'policy';
   const prefix = stall ? 'feed.stall' : 'feed.default';
+  const origin = { generation, attempt: claim.record.answeredAt };
+  const warn = (step: string) => console.warn(JSON.stringify({ event: `${prefix}.${step}.failed`, blockId }));
   let msgId: string;
   try {
-    msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), { to: block.mailboxId, text, from, blockId });
+    msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), { to: block.mailboxId, text, from, blockId, ...origin });
   } catch {
-    console.warn(JSON.stringify({ event: `${prefix}.enqueue.failed`, blockId }));
-    rollbackAnswerClaim(blockId, claim.record.answeredAt, previous, resolution, root);
+    warn('enqueue');
+    try {
+      if (!rollbackAnswerClaim(blockId, origin.attempt, previous, resolution, root)) warn('rollback');
+    } catch {
+      warn('rollback');
+    }
     return false;
   }
-  if (!confirmAnswerResolution(blockId, root, { generation, answeredAt: claim.record.answeredAt })) return false;
   try {
-    recordMessageReceipt(blockId, { msgId, status: 'queued', at: now.toISOString(), from }, root);
+    if (!confirmAnswerResolution(blockId, root, { generation, answeredAt: origin.attempt })) {
+      warn('confirm');
+      return false;
+    }
   } catch {
-    console.warn(JSON.stringify({ event: `${prefix}.receipt.failed`, blockId }));
+    warn('confirm');
+    return false;
+  }
+  try {
+    recordMessageReceipt(blockId, { msgId, status: 'queued', at: now.toISOString(), from, ...origin }, root);
+  } catch {
+    warn('receipt');
   }
   return true;
 }
