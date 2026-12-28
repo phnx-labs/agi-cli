@@ -41,15 +41,15 @@ flowchart LR
 
 `agents ps` lists the sessions running right now on this machine and every reachable
 device. It is the home of the verbs that act on a session: `ps stop`, `ps focus`,
-`ps detach`, `ps migrate`, `ps topic` (file a live session under a topic you choose; the
-title job never changes it back), `ps migrations` (the migration ledger), `ps preview <id>`
-(the detail card), and `ps watch --json` (the session-only NDJSON stream; the operator
+`ps detach`, `ps topic` (file a live session under a topic you choose; the
+title job never changes it back), and `ps watch --json` (the session-only NDJSON stream; the operator
 stream is `agents feed watch --json`). Typing into a running agent is
 `agents send --channel session --to <id> --text <text>` (or `--pane <%id> [--socket <path>]`
 for a known tmux pane, with `--no-enter` and `--combined`). Resuming an ended one is
 `agents run auto --resume <id>` (auto resumes in the session's own harness), or
 `agents run <agent> --resume` with no id for the picker. Forking a session into a new
-sibling is `agents fork <session>`.
+sibling is `agents fork <session>`. One session's detail card without the picker is the
+standalone `sessions preview <id>` (`--host <device>` for another machine).
 
 | Flag | Effect |
 |---|---|
@@ -225,7 +225,8 @@ over SSH with `--local`, so the peer answers from its own state without fanning 
 |---|---|
 | Live roster | `agents ps --local --json` |
 | Live session stream | `agents ps watch --json --local` |
-| Detail card | `agents ps preview <id> --local --json` |
+| Detail card (picker, `agents fork`) | the peer's standalone `sessions preview <id> --local --json` |
+| Session row (`agents fork`) | the peer's standalone `sessions <id> --json --local` |
 | Stop or detach a session | `agents ps stop <id> --local`, `agents ps detach <id> --local` |
 | Selector resolution (hidden) | `agents ps resolve <selector> --json --local` |
 | Launch-id lookup (hidden) | `agents ps resolve --launch-id <id> --json --local` |

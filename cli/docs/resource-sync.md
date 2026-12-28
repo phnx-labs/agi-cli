@@ -298,12 +298,12 @@ than `$?`.
 <agent>@<version>` (per-agent) the moment the writer returned — without
 re-reading the home. When the drift detector and the writer disagreed about what
 a version should hold, the writer silently wrote nothing while
-`agents sync status` kept reporting drift, so re-running sync forever printed
+`agents sync --status` kept reporting drift, so re-running sync forever printed
 success while the drift stayed put (PHNX-3186).
 
 Every full reconcile now **verifies convergence**: after writing, it re-reads
 each version it touched (`verifyVersionConverged`, the same
-`diffVersionResources` engine behind `agents sync status`, resolved against the
+`diffVersionResources` engine behind `agents sync --status`, resolved against the
 non-project layers) and confirms the home now matches source.
 
 - **Residual drift is named, not hidden.** Any `drifted`/`missing` resource that

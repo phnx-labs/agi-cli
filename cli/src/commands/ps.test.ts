@@ -48,39 +48,6 @@ describeLive('agents ps — real CLI against a live process', () => {
     return { tempHome, cwd, liveId, crashedId, sleeper };
   }
 
-  it('ps preview renders one card whatever the id form or flag order', () => {
-    const { tempHome, cwd, liveId, sleeper } = fixture();
-    try {
-      const first = runAgents(['ps', 'preview', liveId, '--local', '--json'], cwd, tempHome);
-      expect(first.status, first.stderr).toBe(0);
-      const card = JSON.parse(first.stdout);
-      expect(card).toMatchObject({ schemaVersion: 1, session: { id: liveId }, active: { pid: sleeper.pid } });
-      expect(card).not.toHaveProperty('cache');
-      for (const args of [
-        ['ps', '--json', '--local', 'preview', liveId],
-        ['ps', 'preview', liveId.slice(0, 8), '--local', '--json'],
-      ]) {
-        const ps = runAgents(args, cwd, tempHome);
-        expect(ps.status, `${args.join(' ')}: ${ps.stderr}`).toBe(0);
-        expect(JSON.parse(ps.stdout)).toEqual(card);
-      }
-
-      const text = runAgents(['ps', 'preview', liveId, '--local'], cwd, tempHome);
-      expect(text.status, text.stderr).toBe(0);
-      expect(text.stdout).toContain('Refactor the roster');
-
-      const missing = 'feed9999-9999-4999-8999-999999999999';
-      const gone = runAgents(['ps', 'preview', missing, '--local', '--json'], cwd, tempHome);
-      expect(gone.status).toBe(1);
-      expect(gone.stdout).toBe('');
-      expect(gone.stderr).toContain(missing);
-      expect(runAgents(['ps', 'preview', '--help'], cwd, tempHome).stdout).toContain('agents ps preview 407b8dd5');
-    } finally {
-      sleeper.kill('SIGTERM');
-      fs.rmSync(tempHome, { recursive: true, force: true });
-    }
-  }, 180_000);
-
   it('lists the live roster and filters by --status', () => {
     const { tempHome, cwd, liveId, crashedId, sleeper } = fixture(11 * 60_000);
     try {
@@ -177,7 +144,7 @@ describeLive('agents ps — real CLI against a live process', () => {
 
       const help = runAgents(['ps', 'stop', '--help'], cwd, tempHome);
       expect(help.stdout).toContain('agents ps stop 4b2f1a9c');
-      for (const verb of ['focus', 'detach', 'migrate']) {
+      for (const verb of ['focus', 'detach']) {
         const verbHelp = runAgents(['ps', verb, '--help'], cwd, tempHome);
         expect(verbHelp.status, verbHelp.stderr).toBe(0);
         expect(verbHelp.stdout).toContain(`agents ps ${verb}`);
@@ -255,47 +222,4 @@ describeLive('agents ps — roster filters and the migration ledger', () => {
     }
   }, 180_000);
 
-  it('ps migrations reads the ledger, with --session and text output', () => {
-    const tempHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-ps-migrations-'));
-    const cwd = path.join(tempHome, 'work');
-    fs.mkdirSync(cwd, { recursive: true });
-    writeUpdateCache(tempHome);
-    try {
-      const empty = runAgents(['ps', 'migrations'], cwd, tempHome);
-      expect(empty.status, empty.stderr).toBe(0);
-      expect(empty.stdout).toContain('No migrations recorded yet. Move one: agents ps migrate --auto');
-
-      const ledger = path.join(tempHome, '.agents', '.history', 'migrations.jsonl');
-      fs.mkdirSync(path.dirname(ledger), { recursive: true });
-      const record = (sessionId: string, shortId: string, to: string, at: string, status: 'completed' | 'failed') => ({
-        sessionId, shortId, agent: 'claude', mode: 'rehydrate', move: true,
-        from: { host: 'src-box', cwd: '/w' }, to: { host: to }, at, status,
-      });
-      fs.writeFileSync(ledger, [
-        record('aaaa1111-0000-4000-8000-000000000001', 'aaaa1111', 'box-one', '2026-10-06T01:00:00.000Z', 'completed'),
-        record('bbbb2222-0000-4000-8000-000000000002', 'bbbb2222', 'box-two', '2026-10-06T02:00:00.000Z', 'failed'),
-      ].map((r) => JSON.stringify(r)).join('\n') + '\n');
-
-      expect((JSON.parse(runAgents(['ps', 'migrations', '--session', 'aaaa1111-0000', '--json'], cwd, tempHome).stdout) as Array<{ shortId: string }>)
-        .map((r) => r.shortId)).toEqual(['aaaa1111']);
-      expect((JSON.parse(runAgents(['ps', 'migrations', '--json'], cwd, tempHome).stdout) as unknown[]).length).toBe(2);
-      expect((JSON.parse(runAgents(['ps', 'migrations', '--json', '--session', 'bbbb'], cwd, tempHome).stdout) as Array<{ shortId: string }>)
-        .map((r) => r.shortId)).toEqual(['bbbb2222']);
-
-      const inherited = runAgents(['ps', '--json', 'migrations'], cwd, tempHome);
-      expect(inherited.status, inherited.stderr).toBe(0);
-      expect((JSON.parse(inherited.stdout) as unknown[]).length).toBe(2);
-
-      const text = runAgents(['ps', 'migrations'], cwd, tempHome);
-      expect(text.status, text.stderr).toBe(0);
-      expect(text.stdout).toContain('WHEN');
-      expect(text.stdout.indexOf('bbbb2222')).toBeLessThan(text.stdout.indexOf('aaaa1111'));
-      expect(text.stdout).toContain('src-box → box-two');
-
-      const migrateHelp = runAgents(['ps', 'migrate', '--help'], cwd, tempHome);
-      expect(migrateHelp.stdout).toContain("'agents ps migrations'");
-    } finally {
-      fs.rmSync(tempHome, { recursive: true, force: true });
-    }
-  }, 120_000);
 });

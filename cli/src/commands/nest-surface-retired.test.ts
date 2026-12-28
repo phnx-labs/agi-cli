@@ -72,9 +72,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(RETIRED_TOP_LEVEL_COMMANDS.has('auth')).toBe(false);
 
     const authCmd = program.commands.find((c) => c.name() === 'auth');
-    expect(authCmd?.commands.map((c) => c.name())).toEqual(
-      expect.arrayContaining(['login', 'whoami', 'logout', 'space']),
-    );
+    expect(authCmd?.commands.map((c) => c.name())).toEqual(['login', 'whoami', 'logout']);
   });
 
   it('`agents org list` is an unknown command after the Prix-layer removal (RUSH-2581)', () => {

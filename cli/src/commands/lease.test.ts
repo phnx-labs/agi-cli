@@ -7,7 +7,6 @@ import {
   fmtExpiresShort,
   boxAddress,
   boxStatus,
-  reusableBoxes,
   formatBoxRow,
   registerLeaseCommand,
 } from './lease.js';
@@ -117,18 +116,6 @@ describe('boxStatus', () => {
   it('is "ready" when usable, else the raw bootstrap state', () => {
     expect(boxStatus(box({ ready: true }))).toBe('ready');
     expect(boxStatus(box({ ready: false, state: 'provisioning' }))).toBe('provisioning');
-  });
-});
-
-describe('reusableBoxes', () => {
-  it('keeps only ready + unexpired boxes, most-recently-touched first', () => {
-    const ready1 = box({ slug: 'a', ready: true, lastTouchedAt: NOW - 500 });
-    const readyFresh = box({ slug: 'b', ready: true, lastTouchedAt: NOW - 10 });
-    const notReady = box({ slug: 'c', ready: false, state: 'provisioning' });
-    const expired = box({ slug: 'd', ready: true, expiresAt: NOW - 1 });
-    const neverExpires = box({ slug: 'e', ready: true, expiresAt: null, lastTouchedAt: NOW - 9999 });
-    const out = reusableBoxes([ready1, readyFresh, notReady, expired, neverExpires], NOW);
-    expect(out.map((b) => b.slug)).toEqual(['b', 'a', 'e']);
   });
 });
 

@@ -509,16 +509,16 @@ export async function focusResolvedSession(
     process.exitCode = 1;
     return;
   }
+  const remote = sessionProcessHost(meta, self);
   if (reconnectReattach) {
     console.error(chalk.yellow(
       `\nWarning: ${meta.shortId}'s pane is gone (reboot, tmux crash, or agent exited).`
     ));
     console.error(chalk.gray(
       `  Prior context is in the transcript — starting recovery.\n` +
-      `  To see what happened: agents ps preview ${meta.shortId}`
+      `  To see what happened: sessions preview ${meta.shortId}${remote ? ` --host ${remote}` : ''}`
     ));
   }
-  const remote = sessionProcessHost(meta, self);
   if (!(deps.interactive ?? isInteractiveTerminal())) {
     await resumeInTab(active ?? activeFromMeta(meta), remote, { ...deps, meta, interactive: false });
     return;

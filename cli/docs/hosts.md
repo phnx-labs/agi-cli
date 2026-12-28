@@ -882,7 +882,7 @@ mechanism that **already exists** — there is no new "sync engine":
 | **`~/.agents` config** (commands, skills, hooks, memory) | The DotAgents user repo is git-backed — the box runs `agents repos pull user` (or `git pull`). One-time/idempotent bootstrap, **not** a per-dispatch push. | `agents repos pull user` on the box (not run by `ensureHostReady`) |
 | **Working codebase** | Phase 1: committed branch → `git fetch` + checkout on the box (per-repo, caller's `--remote-cwd`/`--branch`). Phase 2: uncommitted working tree → `rsync` over SSH (the differentiator). | per-repo git; rsync (Phase 2) |
 | **Secrets** | Persistent boxes self-auth once via the standalone `secrets` CLI (keychain). Other boxes get the bundle pushed on demand into their own store. | `secrets export <bundle> --host <target>` (`--remote-backend file` for a headless box) |
-| **Sessions / `.history`** | **Not bulk-copied.** Recall is exposed as a *remote command*, not a file sync (below). | the standalone `sessions --host <box>`; `agents ps migrate` for the rare "make this transcript present" case |
+| **Sessions / `.history`** | **Not bulk-copied.** Recall is exposed as a *remote command*, not a file sync (below). | the standalone `sessions --host <box>`; `sessions import <id> --from-host <box>` for the rare "make this transcript present" case |
 
 ### `ensureHostReady(name)` — the Phase 1 readiness precondition
 
@@ -935,9 +935,8 @@ sessions --host <box> "<topic>"   # the standalone searches the session index ON
 The agent on box A searches box B's history without ever copying it — the same
 "run the command where the data lives" shape this design uses for dispatch. For the
 narrow case where a transcript must actually be *present* on the target (resume /
-handoff), `agents ps migrate` (shipped since this doc was written) ships
-**that one session** selectively over the direct SSH transport
-(`src/commands/sessions-migrate.ts`, `ssh-exec`) — never the whole tree, and no R2/CRDT
+handoff), the standalone `sessions import <id> --from-host <box>` pulls
+**that one session** selectively over SSH — never the whole tree, and no R2/CRDT
 substrate (that background-sync mechanism this doc originally cited has since
 been removed; see [sessions.md](sessions.md#cross-device-history)).
 
@@ -948,8 +947,8 @@ uncommitted work*, to another box and continue:
 
 1. **Code**: push/sync the git branch; **`rsync` the working tree** (uncommitted
    included) over SSH — the thing the cloud tools can't do.
-2. **Conversation**: ship the transcript. `agents ps migrate` already does
-   this over a direct SSH hop (`ssh-exec`) — the R2/CRDT
+2. **Conversation**: ship the transcript. `sessions import <id> --from-host <box>`
+   already does this over a direct SSH hop — the R2/CRDT
    background-sync substrate this section originally proposed reusing has since
    been removed; the direct-transport path is the one that shipped.
 3. **Resume**: `agents run <agent> --resume <session-id>` on the target.
@@ -1095,7 +1094,7 @@ Resolved decisions.
 | Transcript parse → events | `sessions-cli/src/lib/session/parse.ts` (`parseClaude`/`parseCodex`/…) |
 | Incremental offset read | `src/lib/hosts/progress.ts` (`followHostTask`) |
 | Per-agent transcript dirs | `src/lib/session/discover.ts:getAgentSessionDirs` |
-| Cross-machine transcript transport | `src/commands/sessions-migrate.ts` (direct SSH, shipped) — the CRDT G-Set / R2 background-sync substrate this row originally named has been removed |
+| Cross-machine transcript transport | the standalone `sessions export` / `sessions import --from-host` (direct SSH) — the CRDT G-Set / R2 background-sync substrate this row originally named has been removed |
 | Scheduling | the OS scheduler (cron, systemd timers, launchd) invoking `agents run` |
 | Task tracking store | `src/lib/hosts/tasks.ts` (local dispatch records behind `agents events logs` and `agents ps stop`) |
 | Config schema | `src/lib/types.ts` (`Meta`) + `src/lib/state.ts` (`readMeta`) |

@@ -9,7 +9,7 @@
 This directory owns everything about an "agent session": discovering transcripts on
 disk, parsing them per harness, detecting which are alive, indexing them for search,
 and feeding the session surfaces agents-cli still owns (`agents ps`, the resume
-picker, `agents ps preview`, the watch streams). Reading and rendering transcripts
+picker, `agents fork`, the watch streams). Reading and rendering transcripts
 for a person is the standalone `sessions` CLI (PHNX-4227). If code reasons about a session
 as a first-class object, it lives here or speaks the types defined here.
 
@@ -77,9 +77,8 @@ There are two distinct renders. Do not confuse them.
 
 - **Preview panel** — `buildPreview` (`sessions-picker.ts:114`) -> `formatHeader`
   (`sessions-picker.ts:167`) + `formatCompactPreview` (`sessions-picker.ts:310`).
-  This is what the interactive browser shows on `tab`. `agents ps preview <id>` uses
-  the same normalized preview digest after resolving full or displayed eight-character
-  IDs across the selected fleet. It takes a `SessionMeta` plus, when available, the
+  This is what the interactive browser shows on `tab`. The standalone `sessions preview <id>`
+  prints the same card (`agents ps preview` was removed, PHNX-4818). It takes a `SessionMeta` plus, when available, the
   parsed `SessionEvent[]`. Transcript-derived facts are cached durably by the actual
   transcript mtime and size; live status is joined separately from the bounded 15-second
   active-session snapshot so a durable preview can never keep a stale running state.

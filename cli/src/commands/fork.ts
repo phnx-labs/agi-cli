@@ -1,5 +1,6 @@
 import { spawnSync } from 'child_process';
 import type { Command } from 'commander';
+import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import chalk from 'chalk';
 
 import { setHelpSections } from '../lib/help.js';
@@ -7,6 +8,13 @@ import { getCliLaunch } from '../lib/cli-entry.js';
 import { buildForkRecap, forkLabelFor } from '../lib/session/fork.js';
 import { isSelfHost } from '../lib/devices/self-host.js';
 import { machineId } from '../lib/machine-id.js';
+import { discoverSessions } from '../lib/session/discover.js';
+import { loadSessionPreviewDigest } from '../lib/session/preview-digest.js';
+import { notFoundByIdMessage } from '../lib/session/presentation.js';
+import { fetchPeerPreviewDigest, fetchPeerSessionRow } from '../lib/session/remote/remote-list.js';
+import { metadataResolveOutcome, resolveSessionMetadataValue, resolveSessionQuery, selectorAllowsEarlyExit } from '../lib/session/selection.js';
+import { sanitizeRemoteDigest, transcriptOnPeerOf } from './sessions-picker.js';
+import { sanitizeForTerminal } from '@phnx-labs/sessions-cli/reader';
 
 interface ForkOptions {
   name?: string;
@@ -14,24 +22,89 @@ interface ForkOptions {
   terminal?: string | boolean;
 }
 
+export interface ForkSource {
+  session: Pick<SessionMeta, 'id' | 'shortId' | 'agent' | 'cwd' | 'ticketId' | 'label' | 'topic'> & { machine: string };
+  digest?: { lastAssistant?: string; changes?: { created: number; modified: number; deleted: number } };
+}
+
 export interface ForkDeps {
-  runPreview: (sub: string[]) => { status: number | null; stdout: string };
-  launch: (sub: string[]) => { status: number | null };
+  resolveSource: (query: string) => Promise<ForkSource | { errorLines: string[] }>;
+  launch: (sub: string[]) => { status: number | null; error?: string };
+}
+
+async function resolveForkSession(query: string): Promise<{ session: SessionMeta } | { errorLines: string[] }> {
+  let outcome = await resolveSessionMetadataValue(query, {});
+  if (outcome.kind !== 'resolved') {
+    const discovered = await discoverSessions({ all: true, cwd: process.cwd(), limit: 5000, waitForScan: true });
+    const localMatches = resolveSessionQuery(discovered, query, { indexFallback: false }).matches
+      .map(session => ({ ...session, machine: session.machine || machineId() }));
+    const exact = localMatches.find(session => selectorAllowsEarlyExit(query)
+      && session.id.toLowerCase() === query.trim().toLowerCase());
+    if (exact) outcome = { kind: 'resolved', session: exact };
+    else if (outcome.kind === 'not-found' && localMatches.length > 0) {
+      outcome = metadataResolveOutcome(localMatches, { sessions: [], unreachable: [] }, query);
+    }
+  }
+  if (outcome.kind === 'partial') {
+    const offline = outcome.failedPeers;
+    return { errorLines: [
+      chalk.yellow(`Warning: ${offline.length} device(s) unreachable, not checked: ${offline.join(', ')}`),
+      chalk.red(`No session matching "${query}" on any reachable device (${offline.length} unreachable, not checked).`),
+      chalk.gray('  If it lives on an offline box, wake it (agents devices) or run there: agents ssh <device>'),
+    ] };
+  }
+  if (outcome.kind === 'not-found') return { errorLines: notFoundByIdMessage(query) };
+  if (outcome.kind === 'ambiguous') {
+    return { errorLines: [
+      chalk.red(`Multiple sessions match "${query}" across the fleet:`),
+      ...outcome.candidates.map((candidate) => {
+        const match = candidate.hits[0].session;
+        const machines = candidate.hits.map(hit => hit.machine).join(', ');
+        return chalk.cyan(`  ${match.shortId}  ${match.id}`) + chalk.gray(`  ${machines}  ${match.agent}${match.version ? ` ${match.version}` : ''}`);
+      }),
+      chalk.gray('Pass the full session ID to narrow it down.'),
+    ] };
+  }
+  return { session: outcome.session };
+}
+
+
+export async function resolveForkSource(query: string): Promise<ForkSource | { errorLines: string[] }> {
+  const resolved = await resolveForkSession(query);
+  if ('errorLines' in resolved) return resolved;
+  const { session } = resolved;
+  const peer = transcriptOnPeerOf(session);
+  if (!peer) return { session: { ...session, machine: session.machine ?? machineId() }, digest: loadSessionPreviewDigest(session).digest };
+  const [row, digest] = await Promise.all([fetchPeerSessionRow(session.id, peer), fetchPeerPreviewDigest(session.id, peer)]);
+  if (!row || !digest) {
+    return { errorLines: [
+      chalk.red(`Session ${session.shortId} is on ${peer}, but its standalone sessions CLI did not answer.`),
+      chalk.gray(`  Check it there: agents ssh ${peer} sessions preview ${session.id} --local`),
+      chalk.gray('  Missing or too old? Install it: agents setup tools --tool sessions'),
+    ] };
+  }
+  const card = sanitizeRemoteDigest(digest);
+  if (!card) {
+    return { errorLines: [
+      chalk.red(`Session ${session.shortId} is on ${peer}, but its sessions CLI answered with a preview this agents-cli cannot read.`),
+      chalk.gray(`  Update the sessions CLI on both machines: agents setup tools --tool sessions`),
+    ] };
+  }
+  const text = (key: string) => (typeof row[key] === 'string' ? sanitizeForTerminal(row[key] as string) : undefined);
+  return {
+    session: { ...session, machine: peer, cwd: text('cwd') ?? session.cwd, ticketId: text('ticketId') ?? session.ticketId, label: text('label') ?? session.label },
+    digest: { lastAssistant: card.lastAssistant, changes: card.changes },
+  };
+}
+
+export function launchForkSibling(sub: string[]): { status: number | null; error?: string } {
+  const l = getCliLaunch(sub);
+  const r = spawnSync(l.command, l.args, { stdio: 'inherit' });
+  return { status: r.status, error: r.error?.message };
 }
 
 function defaultDeps(): ForkDeps {
-  return {
-    runPreview: (sub) => {
-      const p = getCliLaunch(['ps', 'preview', ...sub]);
-      const r = spawnSync(p.command, p.args, { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'inherit'] });
-      return { status: r.status, stdout: r.stdout ?? '' };
-    },
-    launch: (sub) => {
-      const l = getCliLaunch(sub);
-      const r = spawnSync(l.command, l.args, { stdio: 'inherit' });
-      return { status: r.status };
-    },
-  };
+  return { resolveSource: resolveForkSource, launch: launchForkSibling };
 }
 
 const FORK_HELP = {
@@ -73,30 +146,15 @@ export async function runFork(
     return;
   }
 
-  const res = deps.runPreview([sessionArg, '--json']);
-  if (res.status !== 0) {
-    process.exitCode = res.status ?? 1;
-    return;
-  }
-
-  let data: any;
-  try {
-    data = JSON.parse(res.stdout);
-  } catch {
-    console.error(chalk.red(`Could not read the source session for "${sessionArg}".`));
+  const resolved = await deps.resolveSource(sessionArg);
+  if ('errorLines' in resolved) {
+    resolved.errorLines.forEach((line) => console.error(line));
     process.exitCode = 1;
     return;
   }
+  const { session: source, digest } = resolved;
 
-  const source = data?.session;
-  if (!source?.id || !source?.agent) {
-    console.error(chalk.red(`Could not resolve a forkable source for "${sessionArg}".`));
-    process.exitCode = 1;
-    return;
-  }
-  const digest = data?.preview ?? undefined;
-
-  const sourceIsHere = !source.machine || isSelfHost(source.machine);
+  const sourceIsHere = isSelfHost(source.machine);
   const landsOnSource = !options.device
     ? sourceIsHere
     : sourceIsHere
@@ -131,7 +189,12 @@ export async function runFork(
   console.error(chalk.gray(`Forking ${source.shortId} → new ${source.agent} session${where}, seeded with a recap…`));
 
   const child = deps.launch(runArgs);
-  process.exitCode = child.status ?? 0;
+  if (child.status === null) {
+    console.error(chalk.red(`Could not start the fork${child.error ? `: ${child.error}` : ''}.`));
+    process.exitCode = 1;
+    return;
+  }
+  process.exitCode = child.status;
 }
 
 export function registerForkCommand(program: Command): void {

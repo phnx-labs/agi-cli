@@ -5,7 +5,7 @@ import { fileURLToPath } from 'url';
 import { sshExec, shellQuote } from '../ssh-exec.js';
 import type { Host } from './types.js';
 import { hostIdentityArgs, sshTargetFor } from './types.js';
-import { remoteShellFor, buildWindowsAgentsCommand, encodePowershell, powershellQuote, POWERSHELL_PROGRESS_SILENCE } from './remote-cmd.js';
+import { remoteShellFor, buildWindowsAgentsCommand, encodePowershell, POWERSHELL_PROGRESS_SILENCE } from './remote-cmd.js';
 import { resolveRemoteOsSync } from './remote-os.js';
 import { AUTH_PROBE_MAX_AGE_MS, isDeadVerdict, type AuthVerdict } from '../auth-health.js';
 import { USAGE_STALE_REFUSAL_MAX_AGE_MS } from '../accounting/rotate.js';
@@ -38,28 +38,6 @@ export function buildRemoteVersionCommand(os?: string): string {
   return remoteShellFor(os) === 'powershell'
     ? buildWindowsAgentsCommand({ args: ['--version'] })
     : 'bash -lc "agents --version 2>/dev/null"';
-}
-
-export function buildBootstrapCommand(spec: string, os?: string): string {
-  if (remoteShellFor(os) === 'powershell') {
-    const script =
-      `${POWERSHELL_PROGRESS_SILENCE}; ` +
-      `npm install -g ${powershellQuote(spec)} 2>&1 | Select-Object -Last 3; ` +
-      `if (-not (Test-Path "$HOME/.agents/.system")) { agents setup 2>&1 | Select-Object -Last 3 }; ` +
-      `agents --version`;
-    return `powershell -NoProfile -EncodedCommand ${encodePowershell(script)}`;
-  }
-  const script =
-    `npm install -g ${shellQuote(spec)} 2>&1 | tail -3; ` +
-    `if [ ! -d ~/.agents/.system ]; then agents setup 2>&1 | tail -3 || true; fi; ` +
-    `agents --version`;
-  return `bash -lc ${shellQuote(script)}`;
-}
-
-export function bootstrapAgentsCli(target: string, version: string | null, os?: string, extraSshArgs?: string[]): { ok: boolean; output: string } {
-  const spec = version ? `@phnx-labs/agents-cli@${version}` : '@phnx-labs/agents-cli';
-  const r = sshExec(target, buildBootstrapCommand(spec, os), { timeoutMs: 300000, extraSshArgs });
-  return { ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
 }
 
 const READY_MARKER = '@@AGENTS_READY@@';

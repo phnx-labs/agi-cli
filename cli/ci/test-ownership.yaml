@@ -115,7 +115,7 @@ groups:
       - cli/bench/sessions-active-perf.ts
     tests:
       - cli/src/commands/ps-resolve.test.ts
-      - cli/src/commands/ps-preview.test.ts
+      - cli/src/lib/session/remote/peer-sessions.test.ts
       - cli/src/commands/ps-lifecycle.test.ts
     checks: [typecheck, sessions-bench]
     budget_sec: 240

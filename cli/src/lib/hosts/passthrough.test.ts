@@ -1,5 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { flagValue, maybeRunOnHost, summarizeViewInventory, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs, renderForwardDecision, OWN_HOST_COMMANDS } from './passthrough.js';
+import { flagValue, maybeRunOnHost, summarizeViewInventory, passthroughSshOptions, runFleetPassthrough, buildPassthroughForwardedArgs,
+  olderPeerHint, renderForwardDecision, retiredForwardMessage, OWN_HOST_COMMANDS } from './passthrough.js';
 import { machineId } from '../session/sync/config.js';
 import type { DeviceProfile, DeviceRegistry } from '../devices/registry.js';
 
@@ -29,25 +30,37 @@ it('pins the configured identity for --device passthrough streams', () => {
   });
 });
 
-describe('buildPassthroughForwardedArgs — sync status does not inherit --yes', () => {
+describe('buildPassthroughForwardedArgs — sync --status does not inherit --yes', () => {
   it('appends --yes to umbrella sync when non-interactive', () => {
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer'], false)).toEqual(['sync', '--yes']);
   });
 
-  it('does not append --yes to sync status when non-interactive (RUSH-2864)', () => {
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--device', 'peer'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--no-tty', '--device', 'peer'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer', 'status'], false)).toEqual(['sync', 'status']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', '-D', 'peer', 'status'], false)).toEqual(['sync', 'status']);
+  it('does not append --yes to sync --status when non-interactive (RUSH-2864)', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--device', 'peer'], false)).toEqual(['sync', '--status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--no-tty', '--device', 'peer'], false)).toEqual(['sync', '--status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '-D', 'peer', '--status'], false)).toEqual(['sync', '--status']);
   });
 
-  it('keeps an explicit --yes on sync status', () => {
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--yes', '--device', 'peer'], false)).toEqual(['sync', 'status', '--yes']);
+  it('never hands an older peer a flag-first `sync status` with an inherited --yes', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--json', '--device', 'peer', 'status'], false)).toEqual(['sync', '--json', 'status']);
+  });
+
+  it('keeps an explicit --yes on sync --status', () => {
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--yes', '--device', 'peer'], false)).toEqual(['sync', '--status', '--yes']);
   });
 
   it('does not append --yes when interactive', () => {
     expect(buildPassthroughForwardedArgs('sync', ['sync', '--device', 'peer'], true)).toEqual(['sync']);
-    expect(buildPassthroughForwardedArgs('sync', ['sync', 'status', '--device', 'peer'], true)).toEqual(['sync', 'status']);
+    expect(buildPassthroughForwardedArgs('sync', ['sync', '--status', '--device', 'peer'], true)).toEqual(['sync', '--status']);
+  });
+});
+
+describe('olderPeerHint', () => {
+  it('turns a peer refusing a newer spelling into a row that names agents upgrade', () => {
+    expect(olderPeerHint("error: unknown option '--status'\n")).toBe(
+      "error: unknown option '--status' (if this device runs an older agents-cli, run 'agents upgrade' there)",
+    );
+    expect(olderPeerHint('ssh: connect to host peer port 22: Connection refused')).toBeUndefined();
   });
 });
 
@@ -129,6 +142,18 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
 
   it('falls through for OWN_HOST commands (ps owns its --device)', async () => {
     expect(await maybeRunOnHost('ps', ['ps', '--device', 'mac'])).toBe(false);
+  });
+
+  it('refuses a removed spelling before it reaches a peer, and never reads an option value as one', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await maybeRunOnHost('sync', ['sync', '--device', 'peer', 'status', '--no-tty'])).toBe(true);
+      expect(process.exitCode).toBe(1);
+      expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+    } finally {
+      err.mockRestore();
+    }
+    expect(retiredForwardMessage(['sync', '--device', 'peer', '--repo', 'status', 'claude'])).toBeUndefined();
   });
 
   it('leaves feed host lists to the command-level fleet aggregator', async () => {

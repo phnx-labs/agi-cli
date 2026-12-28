@@ -23,14 +23,7 @@ describe('session lifecycle verbs are grouped under `ps`', () => {
   });
 
   it('keeps them alongside the sibling lifecycle verbs', () => {
-    expect(names).toEqual(expect.arrayContaining(['stop', 'focus', 'migrate', 'migrations', 'preview', 'watch']));
+    expect(names).toEqual(expect.arrayContaining(['stop', 'focus', 'detach', 'topic', 'watch']));
     expect(names).not.toContain('resume');
-  });
-
-  it("renames migrate's old `detach` alias to `relocate` so it can't collide with the new verb", () => {
-    const migrate = ps.commands.find((c) => c.name() === 'migrate');
-    expect(migrate).toBeDefined();
-    expect(migrate!.aliases()).toContain('relocate');
-    expect(migrate!.aliases()).not.toContain('detach');
   });
 });

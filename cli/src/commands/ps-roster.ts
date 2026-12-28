@@ -71,14 +71,6 @@ function activityLabel(s: ActiveSession): string {
   return s.status === 'input_required' ? 'waiting' : s.status;
 }
 
-export function indexActiveBySessionId(active: ActiveSession[]): Map<string, ActiveSession> {
-  const byId = new Map<string, ActiveSession>();
-  for (const a of active) {
-    if (a.sessionId) byId.set(a.sessionId, a);
-  }
-  return byId;
-}
-
 function locatorBadge(s: ActiveSession): string {
   const p = s.provenance;
   const parts: string[] = [];

@@ -31,6 +31,7 @@ import {
 } from '../devices/fleet.js';
 import { platformGroupLabel } from '../devices/health-report.js';
 import { isKnownTopLevelCommand } from '../startup/command-registry.js';
+import { removedCommandMessage } from '../startup/removed-commands.js';
 
 export { flagValue, hasHostRoutingFlag } from './routing-flag.js';
 
@@ -90,9 +91,13 @@ export const OWN_HOST_COMMANDS = new Set([
 
 const STRIP_SPECS: StripSpec[] = ROUTING_OPTION_SPECS;
 
-function firstSubcommand(allArgs: string[], group: string): string | undefined {
-  const idx = allArgs.indexOf(group);
-  return idx >= 0 ? allArgs.slice(idx + 1).find((a) => !a.startsWith('-')) : undefined;
+export function olderPeerHint(stderr: string): string | undefined {
+  const refused = stderr.split('\n').find((line) => /^error: (unknown option|unknown command|too many arguments)/.test(line.trim()));
+  return refused ? `${refused.trim()} (if this device runs an older agents-cli, run 'agents upgrade' there)` : undefined;
+}
+
+export function retiredForwardMessage(allArgs: string[]): string | undefined {
+  return removedCommandMessage(stripRoutingFlags(allArgs, STRIP_SPECS));
 }
 
 export function buildPassthroughForwardedArgs(
@@ -102,7 +107,8 @@ export function buildPassthroughForwardedArgs(
 ): string[] {
   const spec = REMOTE_PASSTHROUGH[command];
   let forwarded = stripRoutingFlags(allArgs, STRIP_SPECS);
-  const skipInheritedYes = command === 'sync' && firstSubcommand(forwarded, 'sync') === 'status';
+  const skipInheritedYes = command === 'sync'
+    && (forwarded.includes('--status') || forwarded.slice(1).find((a) => !a.startsWith('-')) === 'status');
   if (!interactive && spec?.nonInteractive && !skipInheritedYes) {
     forwarded = [...forwarded, ...spec.nonInteractive];
   }
@@ -351,7 +357,7 @@ function renderFleetRoster(
         text = chalk.gray(String(r.reason ?? 'skipped'));
       } else if (r.status === 'failed') {
         glyph = chalk.red('✕');
-        text = chalk.red(String(r.error ?? 'unreachable').split('\n')[0].slice(0, 80));
+        text = chalk.red(String(r.error ?? 'unreachable').split('\n')[0].slice(0, 120));
       } else {
         glyph = chalk.green('●');
         text = summarizeResult(command, forwarded, r.value);
@@ -400,7 +406,7 @@ export async function runFleetPassthrough(
       const res = isSelf ? localRunner(cmd, { timeoutMs: 120_000 }) : runner(target.device, cmd, { timeoutMs: 120_000 });
       if (res.code !== 0) {
         const detail = (res.stderr || res.stdout || 'unreachable').trim().slice(0, 200);
-        throw new Error(detail || 'unreachable');
+        throw new Error(olderPeerHint(detail) ?? (detail || 'unreachable'));
       }
       return installationTextOutput(forwarded) ? { output: res.stdout.trim() } : safeJsonParse(res.stdout);
     },
@@ -456,6 +462,13 @@ export async function maybeRunOnHost(
   if (allArgs.includes('--devices') && devicesFlag?.toLowerCase() !== 'all') return false;
 
   if (!isKnownTopLevelCommand(command)) return false;
+
+  const retired = retiredForwardMessage(allArgs);
+  if (retired) {
+    console.error(chalk.red(retired));
+    process.exitCode = 1;
+    return true;
+  }
 
   const spec = REMOTE_PASSTHROUGH[command];
   if (!spec) {

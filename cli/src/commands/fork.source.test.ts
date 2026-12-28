@@ -9,8 +9,7 @@ process.env.AGENTS_REAL_HOME = TEST_HOME;
 process.env.USERPROFILE = TEST_HOME;
 
 const { upsertSession, closeDB } = await import('../lib/session/db.js');
-const { renderSessionPreview } = await import('./ps.js');
-const { buildForkRecap, forkLabelFor } = await import('../lib/session/fork.js');
+const { resolveForkSource, runFork } = await import('./fork.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
 
 afterAll(() => {
@@ -36,40 +35,24 @@ function seedUnnamed(id: string): SessionMeta {
   return meta;
 }
 
-function captureLog() {
-  const lines: string[] = [];
-  const spy = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => { lines.push(a.map(String).join(' ')); });
-  return { get text() { return lines.join('\n'); }, restore: () => spy.mockRestore() };
-}
-
-describe('fork ↔ preview --json contract (real path)', () => {
-  it('preview --json carries `topic`, and the recap it feeds shows the topic (not the raw short id)', async () => {
+describe('fork resolves its source in process (real path)', () => {
+  it('reads the topic and last reply from the index, and the recap shows the topic, not the raw short id', async () => {
     const src = seedUnnamed('c0ffee00-1111-2222-3333-444444444444');
 
-    const out = captureLog();
-    await renderSessionPreview(src.id, { json: true, local: true });
-    out.restore();
+    const source = await resolveForkSource(src.id.slice(0, 8));
+    if ('errorLines' in source) throw new Error(source.errorLines.join('\n'));
+    expect(source.session.topic).toBe('wire up the evals console');
+    expect(source.session.label ?? '').toBe('');
+    expect(source.digest?.lastAssistant).toContain('insight widgets need gaps');
 
-    const data = JSON.parse(out.text);
-    expect(data.session.topic).toBe('wire up the evals console');
-    expect(data.session.label ?? '').toBe('');
-    expect(data.preview.lastAssistant).toContain('insight widgets need gaps');
-
-    const label = forkLabelFor({ label: data.session.label, topic: data.session.topic, shortId: data.session.shortId });
-    const recap = buildForkRecap({
-      agent: data.session.agent,
-      label,
-      cwd: data.session.cwd,
-      ticketId: data.session.ticketId,
-      machine: data.session.machine,
-      shortId: data.session.shortId,
-      id: data.session.id,
-      lastAssistant: data.preview.lastAssistant,
-      changes: data.preview.changes,
-    });
-
+    const launched: string[][] = [];
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await runFork(src.id, {}, { resolveSource: resolveForkSource, launch: (sub) => { launched.push(sub); return { status: 0 }; } });
+    err.mockRestore();
+    const recap = launched[0][2];
     expect(recap).toContain('Catch up on a prior claude session ("wire up the evals console")');
     expect(recap).not.toContain('("c0ffee00")');
     expect(recap).toContain('insight widgets need gaps 1 and 2 closed');
+    expect(launched[0]).toEqual(expect.arrayContaining(['--cwd', '/tmp/fork']));
   });
 });

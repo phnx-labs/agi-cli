@@ -70,7 +70,7 @@ A shell alias such as `alias browser="agents browser"` routes the bare name back
 so the message also names the rc file and line that defines it when a read-only scan
 finds one (`findShadowingDefinition`, [`src/lib/startup/shadowing-alias.ts`](src/lib/startup/shadowing-alias.ts), PHNX-4641).
 The agents-owned verbs moved: live roster and lifecycle to `agents ps`
-(`stop`/`focus`/`detach`/`migrate`/`preview`/`watch`), resume to `agents run auto
+(`stop`/`focus`/`detach`/`watch`; `migrate` and `preview` were removed later, PHNX-4818), resume to `agents run auto
 --resume <id>`, inject to `agents send --channel session`, fork to `agents fork`,
 index maintenance to `agents daemon index`, usage stats to `agents insights
 resources`, and the operator backup provisioning to `bun cli/scripts/provision-session-backup.ts`.
@@ -1785,7 +1785,7 @@ src/
   index.ts             # CLI entry (commander.js)
   commands/            # User-facing subcommands (one file — or a `<cmd>-*.ts` family, e.g. the `sessions*.ts` family — per `agents <cmd>`)
                        #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/active.ts gatherActiveSessions)
-                       #   and the stop/focus/detach/migrate/preview/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
+                       #   and the stop/focus/detach/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
   lib/
     state.ts           # Path constants; agents.yaml read/write (serializeCentral preserves comments)
     manifest.ts        # Project/user agents.yaml Manifest read/write (comment-preserving Document round-trip; used by mcp add, etc.)
@@ -1801,7 +1801,7 @@ src/
                        #   directly; `agents browser` was removed (PHNX-4227). The feed reads `browser sessions --json`.
     projects.ts        # named multi-repo definitions and status projection; domain model in docs/concepts.md
     project-pull.ts    # fleet pull with fast-forward, clean-tree, branch, and repository-identity guards
-    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); also `migrate-targets.ts` (the `agents ps migrate` target scorer); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + `agents daemon index backfill resources` (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
+    session/           # session discovery, index writer and live identity (the parse/render reader is `@phnx-labs/sessions-cli/reader`, see the note below); `db.ts` `queryResourceUsageStats`/`backfillResourceUsage` back `agents insights resources` + `agents daemon index backfill resources` (skill/command usage rollup, session_resource_usage + resource_scan_ledger); `claude-accounts.ts` attributes each Claude transcript to the account that produced it (account_key). The cached multi-harness friction/correction/automation facets behind `agents insights` come from the reader's `insights` module (`@phnx-labs/sessions-cli/reader`), including a shell-command-by-binary breakdown (`bashCommands`/`bashCommandFailures`, keyed by its `bash-command` module's `bucketKey`) that splits the flat `Bash` tool count into `git commit`/`gh pr`/`agents ssh`/… so the tool mix and failed-tool loops name the actual command, not just the harness tool
     terminal/          # Terminal launch engine — tab/split in iTerm/Ghostty/tmux/Terminal.app, local or --device;
                        #   preferred.ts resolves WHICH terminal for a GUI caller (from live sessions' host app)
     cloud/             # Provider registry (Rush / Codex / Factory / Antigravity / Cursor / host)
@@ -1827,7 +1827,7 @@ tool-call index; searching it is the standalone `sessions --include tools`, PHNX
 `tool-store.ts`, `timeline-pass.ts`, `title.ts`), lifecycle/live-identity (`active.ts`,
 `discover.ts`, `pid-registry.ts`, `recovery.ts`, `mirror.ts`, `presence.ts`, `watch.ts`,
 `remote*`, `projection.ts`, `session-cache.ts`), CLI/fleet selector resolution
-(`selection.ts`), and `migrate-targets.ts`. `sync/` keeps only the provisioning of
+(`selection.ts`). `sync/` keeps only the provisioning of
 the managed session-backup Worker (`bun cli/scripts/provision-session-backup.ts`); the Worker script
 and its `DEFAULT_SESSIONS_*` names come from `@phnx-labs/sessions-cli/backup`, and
 the backup client itself is the standalone `sessions export --to-r2` / `import --from-r2`.
@@ -1879,13 +1879,16 @@ rides the existing streams — the watch row spread and the PHNX-3792 session
 mirror — so remote rows show the same title with no per-row SSH and no client
 generates one itself.
 
-`agents ps preview <uuid-or-prefix>` uses the same card without the picker; the
-renderer and its registration live in `commands/ps.ts` and the detail block in
-`lib/session/presentation.ts`. A peer is asked with `agents ps preview <id> --local
---json`; a peer older than the PHNX-4227 release answers with an unknown-command
-error, which reads as unreachable.
-ID-shaped selectors go through the indexed fleet resolver, remote cards render on
-their owning peer, and the normalized digest is cached in SQLite against the
+The standalone `sessions preview <id>` prints the same card without the picker
+(`agents ps preview` was removed, PHNX-4818). A peer's card, for a never-synced remote
+picker row or an `agents fork` source, is read through that peer's standalone CLI,
+`sessions preview <id> --local --json` (and `sessions <id> --json --local` for the
+fork's cwd and ticket; `fetchPeerPreviewDigest` / `fetchPeerSessionRow` in
+`lib/session/remote/remote-list.ts`). That read does not depend on the peer's
+agents-cli version; for `agents fork`, a peer without the standalone CLI is reported
+as "did not answer" with `agents setup tools --tool sessions` as the fix. `agents fork` resolves its source in
+process (`resolveForkSource`, `commands/fork.ts`) through the indexed fleet resolver.
+The normalized digest is cached in SQLite against the
 transcript's actual mtime + size. The digest builder and its cache read live in
 `lib/session/preview-digest.ts`, not in the picker, because the watch stream
 reuses them: a previous-session row takes its card text (`lastAgentLine`, `todos`,
@@ -1896,12 +1899,12 @@ digest and expires after 15 seconds through `session-cache.ts`. A remote-host ro
 whose lightweight digest was fleet-synced (a `mirrorSyncedAt` row — see §10 the
 session mirror, PHNX-3792) renders its topic + first-user preview INLINE from that
 local mirror with no per-row SSH; only a never-synced remote row still triggers the
-live `agents ps preview <id> --local --json` fetch over SSH.
+live `sessions preview <id> --local --json` fetch over SSH.
 
 Indexing is lazy — only `discoverSessions` writes the index — so a session THIS
 box just started is "running" in `agents ps` before it is indexed. The id resolver
 (`computeLocalMetadataMatches` in `lib/session/selection.ts`) therefore unions the indexed
-rows with the LIVE registry on a cold id miss, so `preview`/`resume`/`focus`
+rows with the LIVE registry on a cold id miss, so `fork`/`resume`/`focus`
 resolve a running session with no transcript row yet (the fan-out peer answers
 from the same union through the hidden `agents ps resolve <selector> --json --local`
 peer protocol, so it works cross-device too — SES-9b). The daemon keeps the

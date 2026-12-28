@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_29 command groups · 174 commands._
+_29 command groups · 163 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -38,20 +38,13 @@ agents accounts view <name>               Show safe account metadata, custody, a
 agents add [specs...]  Install, import, or update agent CLI installations.
 ```
 
-## auth: Sign in to Phoenix ID — the account layer behind team spaces
+## auth: Sign in to Phoenix ID, the account owner notifications go through
 
 ```
-agents auth                            Sign in to Phoenix ID — the account layer behind team spaces
-agents auth login                      Sign in with the device-code flow
-agents auth logout                     Clear this machine's session and revoke the worker owner-notify tokens it minted
-agents auth space                      Spaces — share work with teammates
-agents auth space create <name>        Create a space
-agents auth space invite <email>       Invite someone to a space
-agents auth space list                 Spaces you belong to
-agents auth space members [space]      Who is in a space
-agents auth space remove <email>       Remove a member (or yourself) from a space
-agents auth space role <email> <role>  Change a member's role (owner only for admin)
-agents auth whoami                     Show the signed-in account
+agents auth         Sign in to Phoenix ID, the account owner notifications go through
+agents auth login   Sign in with the device-code flow
+agents auth logout  Clear this machine's session and revoke the worker owner-notify tokens it minted
+agents auth whoami  Show the signed-in account
 ```
 
 ## config: Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
@@ -223,18 +216,15 @@ agents projects todo list             Your open quick to-dos and anything assign
 agents projects todo undo <id>        Undo the last to-do action: reopen a Done issue, or cancel a quick to-do created moments ago.
 ```
 
-## ps: List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
+## ps: List running agents on this machine and across the fleet; stop, focus, or detach one
 
 ```
-agents ps                       List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
-agents ps detach <id>           Send a live agent to the background — stop its terminal, keep it working headless
-agents ps focus [selector]      Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
-agents ps migrate [session-id]  Relocate a running session onto another machine (fleet worker, device, or ephemeral box), then stop the source here.
-agents ps migrations            Show the migration ledger — sessions handed off to/from other machines.
-agents ps preview <id...>       Show rich session cards without rendering the full transcripts
-agents ps stop <id>             Stop a live agent outright — end its process and tear down its tmux/mux session
-agents ps topic <id> <topic>    File a live session under a topic you choose; the daemon never changes it back
-agents ps watch                 Stream canonical live and recoverable session row changes as NDJSON
+agents ps                     List running agents on this machine and across the fleet; stop, focus, or detach one
+agents ps detach <id>         Send a live agent to the background — stop its terminal, keep it working headless
+agents ps focus [selector]    Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
+agents ps stop <id>           Stop a live agent outright — end its process and tear down its tmux/mux session
+agents ps topic <id> <topic>  File a live session under a topic you choose; the daemon never changes it back
+agents ps watch               Stream canonical live and recoverable session row changes as NDJSON
 ```
 
 ## remove: Remove agent versions, or list and restore soft-deleted versions.
@@ -289,7 +279,6 @@ agents ssh [name] [cmd...]  Connect to a registered device, or run a command on 
 
 ```
 agents sync [agentSpec] [repo]  Make this machine current, or sync resources into one agent
-agents sync status              Unified sync status across the fleet — what is drifted, missing, or behind, with an option to sync it.
 ```
 
 ## teams: Organize AI coding agents into teams that work in parallel on a shared task.
