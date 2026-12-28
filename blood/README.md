@@ -38,10 +38,12 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   over before printing. Terminal discovery belongs to the caller because the service PATH and macOS
   Automation grants can differ. The picker, callers with terminal hyperlinks and a different
   HOME still hand over. The projection uses plain labels even if the daemon has a terminal.
-  Both renderers break equal-count ties with US English collation and show calendar dates
-  in UTC, so a launchd daemon without LANG can serve callers in any locale or time zone.
-  The request sends only `home`. Older daemons require the old environment array and
-  safely hand over. New daemons accept its first field for older callers.
+  Both renderers break equal-count ties with US English collation, so a launchd daemon
+  without LANG can serve callers in any locale. Calendar dates stay local. Blood sends
+  `home` and `tz` and hands over if either differs, including an explicit TZ on just one
+  side. When both omit TZ they share the system time zone. Older daemons require the old
+  environment array and safely hand over. New daemons read HOME and TZ from that array
+  for older callers.
 - When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
   `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
   for the current process so neither roster nor device reads spend another deadline on the socket.

@@ -152,6 +152,7 @@ pub fn list(args: Vec<str>) -> u8
     }
     let paint = term.Paint.detect()
     opts.set("home", js.text_or_null(std.sys.Env.var("HOME")))
+    opts.set("tz", js.text_or_null(std.sys.Env.var("TZ")))
     opts.set("projection", js.text("list-v1"))
     opts.set("color", js.bool(paint.on))
     opts.set("json", js.bool(json))

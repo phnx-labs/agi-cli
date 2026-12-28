@@ -130,8 +130,10 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
       try {
         const { value } = await read.refresh();
         if (params.projection !== 'list-v1') return value;
-        const home = Array.isArray(params.environment) ? params.environment[0] : params.home;
-        return projectPsRoster(value, options.json, params.color === true, home);
+        const [home, tz] = Array.isArray(params.environment)
+          ? [params.environment[0], params.environment[6]]
+          : [params.home, params.tz];
+        return projectPsRoster(value, options.json, params.color === true, home, tz);
       } finally {
         if (pending.get(key) === read) pending.delete(key);
       }

@@ -83,7 +83,7 @@ export async function comparePs(ts, blood, mode) {
       { ...row, sessionId: '1000000' + i, cwd: '/srv/unit-' + name, startedAtMs: Date.UTC(2001, 0, 1, 0, 30) },
       { ...row, sessionId: '2000000' + i, machine: 'peer-' + name },
     ]);
-    const callers = [{ LANG: 'en_US.UTF-8' }, { LANG: 'C.UTF-8' }, {}, { LC_ALL: 'sv_SE.UTF-8', TZ: 'America/Los_Angeles' }];
+    const callers = [{ LANG: 'en_US.UTF-8' }, { LANG: 'C.UTF-8' }, {}, { LC_ALL: 'sv_SE.UTF-8' }];
     for (const caller of mode === '--quick' ? callers.slice(0, 1) : callers) {
       for (const args of [[], ['--json']]) {
         const extra = { COLUMNS: '160', FORCE_COLOR: '0', ...caller };
@@ -97,9 +97,29 @@ export async function comparePs(ts, blood, mode) {
           for (const prefix of ['/srv/unit-', '▸ peer-']) {
             assert.deepEqual(got[0].split('\n').filter(line => line.includes(prefix)).map(line => line.split(prefix)[1].split(' ')[0]), order);
           }
-          assert.match(got[0], /created Jan 1 '01/);
+          const day = new Date(ties[0].startedAtMs).getDate();
+          assert.ok(got[0].includes(day === 1 ? "created Jan 1 '01" : "created Dec 31 '00"));
         }
         console.log('same', caller.LANG ?? caller.LC_ALL ?? 'unset', 'ps', ...args, 'exit', got[2]);
+      }
+    }
+    const pacific = { TZ: 'America/Los_Angeles', COLUMNS: '160' };
+    for (const args of [[], ['--json']]) {
+      assert.deepEqual(await run(bin, args, pacific), ['', '', 3]);
+    }
+    console.log('unset daemon TZ, Pacific caller: text and JSON hand over');
+    if (mode !== '--quick') {
+      process.env.TZ = pacific.TZ;
+      try {
+        seed(ties);
+        assert.deepEqual(await run(bin, [], {}), ['', '', 3]);
+        assert.deepEqual(await run(bin, [], { TZ: 'UTC' }), ['', '', 3]);
+        const local = await run(bin, [], pacific);
+        assert.deepEqual(local, await run(ts, [], pacific));
+        assert.match(local[0], /created Dec 31 '00/);
+        console.log('same Pacific TZ, created Dec 31 \'00');
+      } finally {
+        delete process.env.TZ;
       }
     }
     seed([{ ...row, host: 'ghostty' }]);
