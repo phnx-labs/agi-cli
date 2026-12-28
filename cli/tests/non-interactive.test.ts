@@ -100,7 +100,7 @@ function devicePinsPath(home: string): string {
 }
 
 function runAgents(home: string, args: string[], extraEnv: Record<string, string> = {}) {
-  return spawnSync('node', ['--import', 'tsx', 'src/index.ts', ...args], {
+  return spawnSync('bun', ['src/index.ts', ...args], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
@@ -118,7 +118,7 @@ function runAgents(home: string, args: string[], extraEnv: Record<string, string
 }
 
 function runSessionDbScript(home: string, body: string): string {
-  const result = spawnSync('node', ['--import', 'tsx', '--input-type=module', '--eval', body], {
+  const result = spawnSync('bun', ['--eval', body], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,

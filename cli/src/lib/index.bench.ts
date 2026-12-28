@@ -110,8 +110,8 @@ describe('registerEagerForRequest / COMMAND_LOADERS — real cold `node dist/ind
     runCli(['doctor', '--help']);
   }, { time: 4000, iterations: 15 });
 
-  bench('`agents remove --help` — 2 loaders in sequence (loadVersions, loadPrune — command-registry.ts:177, ordering comment at 148-149)', () => {
-    runCli(['prune', '--help']);
+  bench('`agents remove --help` — installation removal help', () => {
+    runCli(['remove', '--help']);
   }, { time: 4000, iterations: 15 });
 
   bench('`agents ps --help` — one command loader, the live-session roster module', () => {

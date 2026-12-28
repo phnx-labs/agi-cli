@@ -546,7 +546,7 @@ Pre-v2 layouts installed a full release per connected account (`acct-*` homes
 and leftover version dirs). Account model v2 keeps **one managed installation
 per harness** and a HOME-shaped **slot** per identity.
 
-The existing startup state migration applies this conversion once after upgrade. It retries on a later invocation when a home is busy or conversion fails; no completion sentinel is written until conversion finishes. `agents add --update --check` remains read-only and skips migration. The planner:
+Startup only reports the plan. Run `agents doctor --fix accounts --dry-run` to preview it, then `agents doctor --fix accounts --yes` to confirm (or confirm interactively without `--yes`). The conversion takes an exclusive lock and rechecks launch activity immediately before each move. Its write-ahead manifest lets the next confirmed invocation finish an interrupted conversion, including a home renamed before its slot record was written. A crashed process leaves the lock until its stale interval expires; a live conversion is never run concurrently. The planner:
 
 1. Inventories every installation dir per harness (label, release, credential
    presence, identity, sessions under it, busy-ness).
@@ -595,3 +595,9 @@ stay inside the moved home on this device and are never copied onto a worker.
 | `switchConfigSymlink()` | installations/shims.ts | Replace ~/.{agent} with symlink |
 | `createShim()` | installations/shims.ts | Generate version-resolving wrapper |
 | `setGlobalDefault()` | installations/versions.ts | Set default in agents.yaml |
+
+Remote updates and removal use the same commands with `--device <name>` (or
+`all`). Before forwarding a new install mode, the router probes the peer's help
+with a bounded timeout. An older peer gets a per-device `agents upgrade` hint;
+the action is not invoked. `doctor --fix` retains its interactive confirmation
+on a terminal, and unattended cleanup still requires `--yes`.

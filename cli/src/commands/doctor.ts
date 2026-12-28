@@ -1202,7 +1202,7 @@ async function runDevicesCheck(opts: DoctorOptions, cwd: string): Promise<void> 
 export function registerDoctorCommand(program: Command): void {
   const doctorCmd = addHostOption(program.command('doctor [target]'))
     .description('Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).')
-    .option('--fix', 'Preview and remove orphan resources or duplicate versions, with confirmation')
+    .option('--fix', 'Preview cleanup or account conversion, then confirm it')
     .option('--all', 'With --fix, sweep every installed version')
     .option('--dry-run', 'With --fix, preview without deleting')
     .option('-y, --yes', 'With --fix, confirm cleanup without prompting')
@@ -1221,6 +1221,8 @@ export function registerDoctorCommand(program: Command): void {
     examples: `
       agents doctor --fix --dry-run
       agents doctor --fix versions --yes
+      agents doctor --fix accounts --dry-run
+      agents doctor --fix accounts --yes
 
       # Overview: CLI availability + sync status + orphans across all defaults
       agents doctor

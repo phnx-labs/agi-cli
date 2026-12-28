@@ -1592,8 +1592,11 @@ export async function runMigration(): Promise<void> {
   } catch {
   }
 
-  const { migrateAccountSlotsOnUpgrade } = await import('../accounts/migrate.js');
-  await migrateAccountSlotsOnUpgrade();
+  try {
+    const { reportAccountSlotMigrationOnUpgrade } = await import('../accounts/migrate.js');
+    await reportAccountSlotMigrationOnUpgrade();
+  } catch {
+  }
 
   const { rekeyAntigravitySlotIdentities } = await import('../accounts/migrate.js');
   rekeyAntigravitySlotIdentities();

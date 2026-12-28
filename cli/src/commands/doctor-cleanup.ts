@@ -1,4 +1,5 @@
 import chalk from 'chalk';
+import { applyAccountMigration, previewAccountMigration, formatMigrationPlan } from '../lib/accounts/migrate.js';
 import { confirm } from '@inquirer/prompts';
 import type { AgentId } from '../lib/types.js';
 import {
@@ -153,7 +154,7 @@ function parseTarget(arg: string | undefined): ParsedTarget {
     return { resourceTypes: [], includeVersions: true, versionAgent: agentId };
   }
   console.log(chalk.red(`Unknown prune target: ${arg}`));
-  console.log(chalk.gray(`Available types: ${ALL_TYPES.join(', ')}`));
+  console.log(chalk.gray(`Available types: accounts, ${ALL_TYPES.join(', ')}`));
   console.log(chalk.gray(formatAgentError(arg)));
   process.exit(1);
 }
@@ -234,6 +235,19 @@ async function runOrphanPrune(
 }
 
 export async function cleanupInstallations(target: string | undefined, options: PruneOptions): Promise<void> {
+  if (target === 'accounts') {
+    const plan = await previewAccountMigration();
+    console.log(formatMigrationPlan(plan));
+    if (options.dryRun || plan.totals.slots + plan.totals.trash + plan.totals.deferred === 0) return;
+    if (!options.yes) {
+      if (!isInteractiveTerminal()) throw new Error('Pass --yes to confirm account conversion, or --dry-run to preview.');
+      if (!await confirm({ message: 'Convert these account homes into slots?', default: false })) return;
+    }
+    const result = await applyAccountMigration(undefined, {}, plan);
+    console.log(`Account conversion complete. Recovery manifest: ${result.manifestPath}`);
+    if (result.plan.totals.deferred) console.log('Busy homes were left in place. Run agents doctor --fix accounts again after they stop.');
+    return;
+  }
   const parsed = parseTarget(target);
 
   if (parsed.stateType) {

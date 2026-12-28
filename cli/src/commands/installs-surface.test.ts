@@ -87,7 +87,7 @@ describe('consolidated installation commands', () => {
     expect(fs.existsSync(path.join(root, '1.0.0/home'))).toBe(true);
   });
 
-  it('startup converts legacy accounts once and keeps the adopted native config reachable', () => {
+  it('startup only reports account conversion; doctor previews and confirms it while preserving native config', () => {
     const version = path.join(home, '.agents/.history/versions/claude/2.0.1');
     const native = path.join(version, 'home/.claude');
     fs.mkdirSync(native, { recursive: true });
@@ -101,13 +101,20 @@ describe('consolidated installation commands', () => {
     });
     const migrated = invoke();
     expect(migrated.status, migrated.stderr).toBe(0);
+    expect(migrated.stderr).toContain('agents doctor --fix accounts');
+    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(native);
+    expect(run('doctor', '--fix', 'accounts', '--dry-run').status).toBe(0);
+    expect(run('doctor', '--fix', 'accounts').status).toBe(1);
+    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(native);
+    const applied = run('doctor', '--fix', 'accounts', '--yes');
+    expect(applied.status, applied.stderr).toBe(0);
     const adopted = fs.realpathSync(path.join(home, '.claude'));
     expect(adopted).toContain(path.join('.history', 'accounts', 'claude'));
     expect(fs.readFileSync(path.join(adopted, '.credentials.json'), 'utf8')).toContain('fixture');
     const accountDir = path.join(home, '.agents/.history/accounts');
-    const manifests = () => fs.readdirSync(accountDir).filter((file) => file.startsWith('migration-'));
+    const manifests = () => fs.readdirSync(accountDir).filter((file) => /^migration-.*\.json$/.test(file));
     expect(manifests()).toHaveLength(1);
-    const retried = invoke();
+    const retried = run('doctor', '--fix', 'accounts', '--yes');
     expect(retried.status, retried.stderr).toBe(0);
     expect(manifests()).toHaveLength(1);
     expect(fs.realpathSync(path.join(home, '.claude'))).toBe(adopted);

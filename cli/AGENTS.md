@@ -1658,7 +1658,7 @@ intentionally not a per-device key. Read it with
 
 Model and mode defaults and tier overrides are configured only through `agents config set|unset|list`. `agents models [agent]` is read-only and includes the tier map. Budget keys use `budget.<cap>` in the same config commands; `config list` includes caps and current spend.
 
-Installation commands use `add --import <agent>`, `add --update [target]`, and visible `remove`. Bare `add --update` runs the daemon's eligible-update pass; `--check` is read-only even during startup. `remove --restore` lists trash (`--json` supported) or restores its target. `doctor --fix [target]` previews orphan/duplicate cleanup, requires confirmation or `--yes`, and supports `--dry-run` and `--all`. Startup migration converts legacy account homes into slots with busy-home deferral and a recovery manifest.
+Installation commands use `add --import <agent>`, `add --update [target]`, and visible `remove`. Bare `add --update` runs the daemon's eligible-update pass; `--check` is read-only even during startup. `remove --restore` lists trash (`--json` supported) or restores its target. `doctor --fix [target]` previews orphan/duplicate cleanup, requires confirmation or `--yes`, and supports `--dry-run` and `--all`. Startup only reports legacy account conversion. `doctor --fix accounts` previews it and requires confirmation or `--yes`; conversion holds an exclusive lock, rechecks active homes before each rename and resumes an interrupted move journal.
 
 `agents devices set-interactive` and `agents devices configure` are gone:
 `agents config set interactive.host <name>` and `agents config set

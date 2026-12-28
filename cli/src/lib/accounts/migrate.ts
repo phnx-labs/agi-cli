@@ -22,11 +22,10 @@ import {
   listInstalledVersionDirs,
   readInstallation,
   setGlobalDefault,
-  softDeleteVersionDir,
 } from '../installations/versions.js';
 import { getAgentConfigPath, removeVersionedAlias, repointAdoptedConfigToHome } from '../installations/shims.js';
 import { countSessionsWithFilePrefix, reindexMovedSessionPaths } from '../session/db.js';
-import { atomicWriteFileSync } from '../fs-atomic.js';
+import { atomicWriteFileSync, ensureLockTarget, withFileLockAsync } from '../fs-atomic.js';
 import { getHistoryDir, readMeta, updateMeta } from '../state.js';
 import type { AgentId, DeviceAccountSlot } from '../types.js';
 import { readSlots, recordSlot, slotDir } from './slots.js';
@@ -98,6 +97,7 @@ interface AccountMigrationManifest {
     deferred: Array<{ label: string; reason: string }>;
   }>;
   map: Record<string, string>;
+  moves?: Array<{ agent: AgentId; label: string; from: string; to: string; done: boolean }>;
 }
 
 interface AccountMigrateDeps {
@@ -267,18 +267,6 @@ function plannedHomeTrashPath(agent: AgentId, label: string): string {
   return path.join(homeTrashDir(agent, label), '<stamp>');
 }
 
-function trashHome(agent: AgentId, item: InstallationInventory): string {
-  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const dest = path.join(homeTrashDir(agent, item.label), stamp);
-  fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(item.home)) {
-    throw new Error(`Home ${item.home} is missing; cannot trash it.`);
-  }
-  fs.renameSync(item.home, dest);
-  fs.mkdirSync(item.home, { recursive: true, mode: 0o700 });
-  return dest;
-}
-
 function emptyDir(dir: string): boolean {
   if (!fs.existsSync(dir)) return true;
   try {
@@ -286,14 +274,6 @@ function emptyDir(dir: string): boolean {
   } catch {
     return false;
   }
-}
-
-function assertSlotAbsent(agent: AgentId, accountId: string): string {
-  const dest = slotDir(agent, accountId);
-  if (fs.existsSync(dest) && !emptyDir(dest)) {
-    throw new Error(`Slot already exists for ${agent} account ${accountId} at ${dest}.`);
-  }
-  return dest;
 }
 
 /**
@@ -507,6 +487,39 @@ export async function planAccountMigration(
   return { at: (deps.now ?? (() => new Date()))().toISOString(), harnesses, totals };
 }
 
+function canonicalBusy(h: HarnessMigrationPlan): boolean {
+  return !!h.canonical && h.actions.some((a) => a.kind === 'defer' && a.label === h.canonical);
+}
+
+export function formatMigrationPlan(plan: AccountMigrationPlan): string {
+  const lines: string[] = [];
+  if (plan.harnesses.length === 0 || plan.totals.installations === 0) {
+    return 'No per-account installations to fold.';
+  }
+  for (const h of plan.harnesses) {
+    if (h.counts.installations === 0) continue;
+    lines.push(
+      `${h.agent}: ${h.counts.installations} installation${h.counts.installations === 1 ? '' : 's'}`
+      + ` → ${h.counts.keep} install + ${h.counts.slots} slot${h.counts.slots === 1 ? '' : 's'}`
+      + ` + ${h.counts.trash} trashed`
+      + (h.counts.deferred ? ` + ${h.counts.deferred} deferred` : '')
+      + (h.canonical ? ` (canonical ${h.agent}@${h.canonical}${canonicalBusy(h) ? ' busy' : ''})` : ''),
+    );
+    if (h.defaultBefore && h.defaultBefore !== h.canonical) {
+      lines.push(`  default ${h.agent}@${h.defaultBefore} is not launchable → repoint to ${h.canonical ?? '(none)'}`);
+    }
+    for (const a of h.actions) {
+      const who = a.email ? ` ${a.email}` : '';
+      lines.push(`  ${a.kind.padEnd(9)} ${h.agent}@${a.label}${who}  ${a.reason}`);
+    }
+  }
+  lines.push(
+    `totals: ${plan.totals.installations} installations → ${plan.totals.keep} install + ${plan.totals.slots} slots + ${plan.totals.trash} trashed`
+    + (plan.totals.deferred ? ` + ${plan.totals.deferred} deferred` : ''),
+  );
+  return lines.join('\n');
+}
+
 function rewriteBindings(
   agent: AgentId,
   labelToAccount: Map<string, string>,
@@ -543,18 +556,6 @@ function clearHomes(accountIds: string[]): void {
     for (const id of accountIds) delete homes[id];
     return { ...current, deviceAccounts: { ...current.deviceAccounts, homes } };
   });
-}
-
-function moveHomeToSlot(item: InstallationInventory, dest: string): void {
-  if (fs.existsSync(dest) && !emptyDir(dest)) {
-    throw new Error(`Slot already exists for ${item.agent} account at ${dest}.`);
-  }
-  if (fs.existsSync(dest)) fs.rmdirSync(dest);
-  fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
-  if (!fs.existsSync(item.home)) {
-    throw new Error(`Home ${item.home} is missing; cannot move it into a slot.`);
-  }
-  fs.renameSync(item.home, dest);
 }
 
 function recordMovedSlot(agent: AgentId, account: NativeAccount, dest: string): void {
@@ -596,30 +597,81 @@ interface ApplyMigrationResult {
   sessionsReindexed: number;
 }
 
+function pendingMigration(): { manifestPath: string; manifest: AccountMigrationManifest } | undefined {
+  const dir = path.join(getHistoryDir(), 'accounts');
+  if (!fs.existsSync(dir)) return;
+  const pending = fs.readdirSync(dir).filter((name) => /^migration-.*\.json$/.test(name)).flatMap((name) => {
+    const manifestPath = path.join(dir, name);
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as AccountMigrationManifest;
+    return manifest.status === 'planned' ? [{ manifestPath, manifest }] : [];
+  });
+  if (pending.length > 1) throw new Error(`Multiple unfinished account migrations in ${dir}; inspect their manifests before proceeding.`);
+  const unfinished = pending[0];
+  if (unfinished && !unfinished.manifest.moves) throw new Error(`Unfinished legacy migration ${unfinished.manifestPath} has no move journal. Restore its recorded paths before retrying.`);
+  return unfinished;
+}
+
+export async function previewAccountMigration(): Promise<AccountMigrationPlan> {
+  return pendingMigration()?.manifest.plan ?? planAccountMigration();
+}
+
 export async function applyAccountMigration(
   agents: AgentId[] = [...ALL_AGENT_IDS],
   deps: AccountMigrateDeps = {},
+  confirmedPlan?: AccountMigrationPlan,
 ): Promise<ApplyMigrationResult> {
-  // Apply only an explicit plan; transcript-bearing homes must retain one owner.
-  const plan = await planAccountMigration(agents, deps);
-  const now = deps.now ?? (() => new Date());
-  const at = now();
-  const stamp = at.toISOString();
-  const manifestPath = path.join(
-    getHistoryDir(),
-    'accounts',
-    `migration-${stamp.replace(/[:.]/g, '-')}.json`,
-  );
-  const manifest: AccountMigrationManifest = {
-    schema: ACCOUNT_MIGRATION_SCHEMA,
-    at: stamp,
-    dryRun: false,
-    status: 'planned',
-    plan,
-    harnesses: {},
-    map: {},
+  const target = path.join(getHistoryDir(), 'accounts', 'migration-lock');
+  ensureLockTarget(target, '', 0o700);
+  return withFileLockAsync(target, (heartbeat) => applyLockedAccountMigration(agents, deps, heartbeat, confirmedPlan), {
+    staleMs: 10 * 60_000, acquireTimeoutMs: 0,
+  });
+}
+
+async function applyLockedAccountMigration(
+  agents: AgentId[], deps: AccountMigrateDeps, heartbeat: () => void, confirmedPlan?: AccountMigrationPlan,
+): Promise<ApplyMigrationResult> {
+  const pending = pendingMigration();
+  const plan = pending?.manifest.plan ?? await planAccountMigration(agents, deps);
+  if (confirmedPlan && JSON.stringify(plan.harnesses) !== JSON.stringify(confirmedPlan.harnesses)) {
+    throw new Error('Account migration plan changed. Run agents doctor --fix accounts again to review it.');
+  }
+  const stamp = (deps.now ?? (() => new Date()))().toISOString();
+  const manifestPath = pending?.manifestPath ?? path.join(getHistoryDir(), 'accounts', `migration-${stamp.replace(/[:.]/g, '-')}.json`);
+  const manifest: AccountMigrationManifest = pending?.manifest ?? {
+    schema: ACCOUNT_MIGRATION_SCHEMA, at: stamp, dryRun: false, status: 'planned', plan, harnesses: {}, map: {}, moves: [],
   };
+  manifest.harnesses = {};
+  manifest.map = {};
   persistManifest(manifestPath, manifest);
+
+  async function move(item: InstallationInventory, from: string, destination: string): Promise<string> {
+    let step = manifest.moves!.find((entry) => entry.from === from);
+    if (!step) {
+      step = { agent: item.agent, label: item.label, from, to: destination, done: false };
+      manifest.moves!.push(step);
+      persistManifest(manifestPath, manifest);
+    }
+    if (step.done) {
+      if (!fs.existsSync(step.to)) throw new Error(`Migration destination is missing: ${step.to}. Inspect ${manifestPath}.`);
+      return step.to;
+    }
+    if (!fs.existsSync(step.from)) {
+      if (!fs.existsSync(step.to)) throw new Error(`Both migration paths are missing. Inspect ${manifestPath}.`);
+    } else {
+      if (fs.existsSync(step.to) && !emptyDir(step.to)) throw new Error(`Slot already exists or migration destination is occupied: ${step.to}`);
+      if (await (deps.isActive ?? defaultIsActive)(item)) {
+        throw new Error(`${item.agent}@${item.label} is in use. Nothing more was moved; run agents doctor --fix accounts after it stops to resume ${manifestPath}.`);
+      }
+      heartbeat();
+      if (fs.existsSync(step.to)) fs.rmdirSync(step.to);
+      fs.mkdirSync(path.dirname(step.to), { recursive: true, mode: 0o700 });
+      fs.renameSync(step.from, step.to);
+    }
+    step.done = true;
+    persistManifest(manifestPath, manifest);
+    return step.to;
+  }
+  const trashDestination = (item: InstallationInventory) => path.join(getHistoryDir(), 'trash', 'versions', item.agent, item.label, manifest.at.replace(/[:.]/g, '-'));
 
   const remaps: Array<{ from: string; to: string }> = [];
   const taken = takenNames(readMeta());
@@ -644,8 +696,7 @@ export async function applyAccountMigration(
       const item = byLabel.get(action.label);
       if (!item) throw new Error(`Plan named ${h.agent}@${action.label} but inventory has no such install.`);
       const account = resolveOrRegisterAccount(item, taken);
-      const dest = assertSlotAbsent(h.agent, account.id);
-      moveHomeToSlot(item, dest);
+      const dest = await move(item, item.home, slotDir(h.agent, account.id));
       recordMovedSlot(h.agent, account, dest);
       remaps.push({ from: item.home, to: dest });
       labelToAccount.set(item.label, account.id);
@@ -658,8 +709,7 @@ export async function applyAccountMigration(
       if (item.label === h.canonical) {
         fs.mkdirSync(item.home, { recursive: true, mode: 0o700 });
       } else {
-        const trashPath = softDeleteVersionDir(h.agent, item.label);
-        if (!trashPath) throw new Error(`Failed to trash binary leftover ${h.agent}@${item.label}.`);
+        const trashPath = await move(item, item.dir, trashDestination(item));
         removeVersionedAlias(h.agent, item.label);
         remaps.push({ from: item.dir, to: trashPath });
         stillPresent.delete(item.label);
@@ -678,7 +728,8 @@ export async function applyAccountMigration(
     for (const action of h.actions.filter((a) => a.kind === 'canonical' && a.accountId)) {
       const item = byLabel.get(action.label);
       if (!item) throw new Error(`Plan named ${h.agent}@${action.label} but inventory has no such install.`);
-      const trashPath = trashHome(h.agent, item);
+      const trashPath = await move(item, item.home, path.join(homeTrashDir(h.agent, item.label), manifest.at.replace(/[:.]/g, '-')));
+      fs.mkdirSync(item.home, { recursive: true, mode: 0o700 });
       remaps.push({ from: item.home, to: trashPath });
       labelToAccount.set(item.label, action.accountId!);
       movedAccountIds.push(action.accountId!);
@@ -690,8 +741,7 @@ export async function applyAccountMigration(
     for (const action of trashActions) {
       const item = byLabel.get(action.label);
       if (!item) throw new Error(`Plan named ${h.agent}@${action.label} but inventory has no such install.`);
-      const trashPath = softDeleteVersionDir(h.agent, item.label);
-      if (!trashPath) throw new Error(`Failed to trash ${h.agent}@${item.label}.`);
+      const trashPath = await move(item, item.dir, trashDestination(item));
       removeVersionedAlias(h.agent, item.label);
       remaps.push({ from: item.dir, to: trashPath });
       stillPresent.delete(item.label);
@@ -740,16 +790,16 @@ export async function applyAccountMigration(
   return { plan, manifest, manifestPath, sessionsReindexed };
 }
 
-export async function migrateAccountSlotsOnUpgrade(): Promise<void> {
+export async function reportAccountSlotMigrationOnUpgrade(): Promise<void> {
   const plan = await planAccountMigration();
-  if (plan.totals.slots + plan.totals.trash + plan.totals.deferred === 0) return;
-  const result = await applyAccountMigration();
-  process.stderr.write(`[agents] Account migration: ${result.manifestPath}\n`);
-  if (result.plan.totals.deferred > 0) {
-    const message = 'Account migration deferred busy installations; it will retry on the next invocation.';
-    process.stderr.write(`[agents] ${message}\n`);
-    throw new Error(message);
-  }
+  const work = plan.totals.slots + plan.totals.trash + plan.totals.deferred;
+  if (work === 0) return;
+  const summary = formatMigrationPlan(plan);
+  process.stderr.write(
+    `[agents] Account model v2: ${plan.totals.installations} leftover per-account installation(s) can fold into slots.\n`
+    + `${summary}\n`
+    + `Dry-run (this upgrade does not move anything). Apply with: agents doctor --fix accounts\n`,
+  );
 }
 
 export function rekeyAntigravitySlotIdentities(): number {

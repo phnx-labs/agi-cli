@@ -54,7 +54,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | `agents prune trash empty`, `trash empty` | none; trash is retained | owner decision 2026-12-28, PHNX-4818 |
 | `agents models set`, `models tier`, `config budget` | `agents config set`, `unset`, `list` with `run.<agent@version>.model`, `.mode`, `.tier.<tier>` and `budget.<cap>`; read-only `models` includes tiers | owner decision 2026-12-28, PHNX-4818 |
 | `agents harness edit`, `view`, `show`, `fork`, `rename`, `harnesses` | `harness add <existing>` edits; `harness list <name>` inspects; `harness add <name> --to-host <native> --model <id>` creates a custom harness; rename is dropped | owner decision 2026-12-28, PHNX-4818 |
-| `agents accounts migrate` | startup state migration applies the same recoverable conversion, deferring busy homes for retry | owner decision 2026-12-28, PHNX-4818 |
+| `agents accounts migrate` | `agents doctor --fix accounts` previews and confirms the locked, resumable conversion; startup remains plan-only | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 

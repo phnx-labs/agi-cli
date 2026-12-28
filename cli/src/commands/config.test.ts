@@ -5,10 +5,12 @@ import * as os from 'os';
 import * as path from 'path';
 
 const repoRoot = process.cwd();
-const entrypoint = path.join(repoRoot, 'src/index.ts');
 
 function runAgents(home: string, args: string[], extraEnv: Record<string, string> = {}): string {
-  return execFileSync('bun', [entrypoint, ...args], {
+  const commandModule = path.join(repoRoot, 'src/commands/config.ts');
+  const commander = path.join(repoRoot, 'node_modules/commander/index.js');
+  const script = `import { Command } from ${JSON.stringify(commander)}; import { registerConfigCommand } from ${JSON.stringify(commandModule)}; const program = new Command(); registerConfigCommand(program); await program.parseAsync(${JSON.stringify(args)}, {from:'user'});`;
+  return execFileSync('bun', ['-e', script], {
     cwd: home,
     env: {
       ...process.env,

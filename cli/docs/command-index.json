@@ -4154,7 +4154,7 @@
         },
         {
           "flags": "--fix",
-          "description": "Preview and remove orphan resources or duplicate versions, with confirmation",
+          "description": "Preview cleanup or account conversion, then confirm it",
           "long": "--fix",
           "required": false,
           "optional": false,
@@ -4291,7 +4291,7 @@
           "negate": false
         }
       ],
-      "examples": "agents doctor --fix --dry-run\nagents doctor --fix versions --yes\n\n# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
+      "examples": "agents doctor --fix --dry-run\nagents doctor --fix versions --yes\nagents doctor --fix accounts --dry-run\nagents doctor --fix accounts --yes\n\n# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
       "subcommands": []
     },
     {

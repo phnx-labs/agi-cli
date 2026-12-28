@@ -80,7 +80,7 @@ export function hasLiveLaunchLease(agent: AgentId, label: string): boolean {
 
 type ConflictStrategy = 'keep-dest' | 'overwrite' | 'ask-per-file';
 
-export const SHIM_SCHEMA_VERSION = 33;
+export const SHIM_SCHEMA_VERSION = 34;
 
 const SHIM_VERSION_MARKER = 'agents-shim-version:';
 

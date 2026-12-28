@@ -1,5 +1,5 @@
 export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
-  'accounts migrate': 'agents upgrade',
+  'accounts migrate': 'agents doctor --fix accounts',
   'config budget': 'agents config list',
   'config budget set': 'agents config set budget.<cap> <amount>',
   'events audit': 'agents events --include runs',
