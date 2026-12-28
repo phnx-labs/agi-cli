@@ -350,6 +350,28 @@ describe('Lead host over a fake stream-json harness', () => {
     }
   });
 
+  it('starts fresh from the brief in the same turn when the resumed session cannot sign in', async () => {
+    const old = readSessionState(paths)!.sessionId;
+    await ask('CRASH to go cold');
+    childEnv.FAKE_LEAD_RESUME_SIGN_IN_FAILS = '1';
+    try {
+      const before = harnessLog().length;
+      const events = await ask('what needs me?');
+      const sessions = events.filter((e) => e.type === 'turn').map((e) => (e as { session: string }).session);
+      expect(sessions[0]).toBe(old);
+      expect(sessions.at(-1)).not.toBe(old);
+      expect(events.some((e) => e.type === 'error')).toBe(false);
+      expect(done(events).text).toContain('Turn 1.');
+      const launches = harnessLog().slice(before).filter((l) => l.argv);
+      expect(launches[0].argv).toEqual(expect.arrayContaining(['--resume', old]));
+      expect(launches.at(-1)!.argv).toEqual(expect.arrayContaining(['--session-id', sessions.at(-1)]));
+      expect(harnessLog().at(-1)!.input).toContain('# Lead brief: demo');
+      expect(readSessionState(paths)!.sessionId).toBe(sessions.at(-1));
+    } finally {
+      delete childEnv.FAKE_LEAD_RESUME_SIGN_IN_FAILS;
+    }
+  });
+
   it('rotates past 60% after closing the stream, then starts fresh with quoted memory', async () => {
     const old = readSessionState(paths)!.sessionId;
     done(await ask('BIG question'));
