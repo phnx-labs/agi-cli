@@ -2,6 +2,7 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 
 const CASES = [
@@ -13,7 +14,8 @@ const CASES = [
   ['devices', 'list', '--bogus'], ['devices', 'list', 'extra', '--json'],
   ['view', '--json'],
 ];
-const ENVS = [{}, { FORCE_COLOR: '1', COLUMNS: '80' }];
+const NO_DEVICES = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-no-devices-'));
+const ENVS = [{}, { FORCE_COLOR: '1', COLUMNS: '80' }, { AGENTS_DEVICES_DIR: NO_DEVICES }];
 const TRIES = 6;
 
 const [ts, blood, statsFile] = process.argv.slice(2);
@@ -56,5 +58,6 @@ for (const env of ENVS) for (const args of CASES) {
   console.log(`${verdict.padEnd(32)} ${label}${tries > 1 ? `  [try ${tries}]` : ''}`);
 }
 standIn?.close();
+fs.rmSync(NO_DEVICES, { recursive: true });
 console.log(failed ? `${failed} case(s) do not match` : 'every case matches');
 process.exit(failed ? 1 : 0);

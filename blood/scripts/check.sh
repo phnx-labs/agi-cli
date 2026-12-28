@@ -17,3 +17,6 @@ echo 'console.log(process.argv.slice(2).join("|")); process.exit(7)' > "$OUT/dis
 CODE=0
 GOT="$("$OUT/dist/bin/agents" run 'two words' '')" || CODE=$?
 [[ "$GOT" == 'run|two words|' && "$CODE" == 7 ]] || { echo "an unported command did not reach TypeScript: '$GOT', exit $CODE" >&2; exit 1; }
+mkdir -p "$OUT/home/.agents/.system/.git"
+HINT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)"
+[[ "$HINT" == 'No devices.'* ]] && grep -qF "\"$HINT\"" ../cli/src/commands/ssh.ts || { echo "the no-devices hint is not TypeScript's: '$HINT'" >&2; exit 1; }
