@@ -1,0 +1,1 @@
+- **Hints name `agents repos`, the group's real name (PHNX-4818).** The `agents setup` footer now suggests `agents repos init`; the `devices role`, `devices describe` and `devices ignore` help notes and the line `agents devices role` prints after a mark now say `agents repos push/pull` instead of the `repo` alias. Source: `cli/src/commands/setup.ts`, `cli/src/commands/ssh.ts`.

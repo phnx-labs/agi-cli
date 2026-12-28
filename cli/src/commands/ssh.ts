@@ -1111,7 +1111,7 @@ function registerDevicesCommands(program: Command): void {
     `,
     notes: `
       Dismissals live in each box's tracked device doc
-      (devices/<host>/agents.yaml fleet.ignored) and sync with 'agents repo
+      (devices/<host>/agents.yaml fleet.ignored) and sync with 'agents repos
       push/pull'; the effective list is their cross-box union, so a node
       dismissed on one box stays dismissed everywhere without the boxes ever
       rewriting one shared file. An ignored node is not a device — it never
@@ -1331,7 +1331,7 @@ function registerDevicesCommands(program: Command): void {
     } else {
       console.log(chalk.gray('No device is marked worker, so `--device auto` still considers every online device.'));
     }
-    console.log(chalk.gray('Sync it to the fleet with `agents repo push`.'));
+    console.log(chalk.gray('Sync it to the fleet with `agents repos push`.'));
   };
 
   const runDevicesConfigMenu = async (name: string): Promise<void> => {
@@ -1454,7 +1454,7 @@ function registerDevicesCommands(program: Command): void {
       Three layers, read in order — built-in default < fleet default
       (--fleet, central fleet.defaults.config) < per-device value
       (devices/<name>/agents.yaml config:). Both files are tracked and sync
-      with 'agents repo push/pull'; per-device files are conflict-free because
+      with 'agents repos push/pull'; per-device files are conflict-free because
       each machine writes only its own folder. --unset removes the value at
       the targeted layer, so a device key falls back to the fleet default.
 
@@ -1504,7 +1504,7 @@ function registerDevicesCommands(program: Command): void {
     notes: `
       Roles live in that device's tracked per-device doc
       (devices/<name>/agents.yaml config.role) and travel with
-      'agents repo push/pull', so a mark set on one box is the whole fleet's
+      'agents repos push/pull', so a mark set on one box is the whole fleet's
       answer.
 
       Effect on '--device auto' (agents run, teams, agents ssh auto, and the AGI
@@ -1546,7 +1546,7 @@ function registerDevicesCommands(program: Command): void {
     notes: `
       The description is the device-scope 'description' config key: stored in
       the tracked per-device doc (devices/<name>/agents.yaml config: block),
-      synced fleet-wide with 'agents repo push/pull', and rendered as the tail
+      synced fleet-wide with 'agents repos push/pull', and rendered as the tail
       column of 'agents devices list'. It replaces on each set — for appended
       long-form scratch use 'agents devices config <name> notes "…"'.
     `,
