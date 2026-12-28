@@ -14,7 +14,6 @@ priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why"
 
 pub fn is_dir(path: str) -> bool needs { std.sys.Fs } { if proc.stat(path) is .Some(s) { s.kind is .Dir } else { false } }
 
-pub fn present(path: str) -> bool needs { std.sys.Fs } { proc.stat(path) is .Some(_) }
 
 pub fn truthy(v: std.json.Value) -> bool {
     match v {
@@ -39,10 +38,10 @@ pub fn project_dir() -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { st
     while true {
         let candidate = if dir == "/" { "/.agents" } else { "$dir/.agents" }
         if is_dir(candidate) && !same_path(candidate, user) && !same_path(candidate, system) {
-            if present("$candidate/.git") { fail bad("project .agents with its own Git origin") }
+            if installs.exists("$candidate/.git") { fail bad("project .agents with its own Git origin") }
             return .Some(candidate)
         }
-        let boundary = present("$dir/.git") || present("$dir/agents.yaml")
+        let boundary = installs.exists("$dir/.git") || installs.exists("$dir/agents.yaml")
         if dir == "/" || boundary { break }
         let cut: u64 = 0
         for i in 0..dir.len() { if dir.byte(i) == '/' { cut = i } }
@@ -71,7 +70,7 @@ priv fn markets(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std
             }
             dir = p.clone()
         }
-        if !present(dir) { continue }
+        if !installs.exists(dir) { continue }
         if is_dir("$dir/plugins") { out.push(("agents-${e.0}", "$dir/plugins")) }
     }
     if project_dir()? is .Some(project) {
@@ -108,7 +107,7 @@ priv fn discover(meta: std.json.Value, mut warnings: Vec<str>) -> Vec<Plugin> ne
                 continue
             }
             for sub in ["skills", "scripts", "commands", "agents", "bin"] {
-                if present("$root/$sub") && !is_dir("$root/$sub") { fail bad("$root/$sub is not a directory") }
+                if installs.exists("$root/$sub") && !is_dir("$root/$sub") { fail bad("$root/$sub is not a directory") }
             }
             let agents = js.member(v, "agents")
             if agents.is_object() { fail bad("plugin agents field is a map") }
@@ -132,18 +131,18 @@ priv fn synced(p: Plugin, agent: str, config: str, vh: str) -> bool needs { std.
     let name = p.name
     if agent == "opencode" {
         let dir = "$vh/.config/opencode/plugins"
-        if !present(dir) { return false }
-        for ext in [".ts", ".js", ".mjs", ".cjs", ""] { if present("$dir/$name$ext") { return true } }
+        if !installs.exists(dir) { return false }
+        for ext in [".ts", ".js", ".mjs", ".cjs", ""] { if installs.exists("$dir/$name$ext") { return true } }
         return false
     }
-    if agent == "goose" { return present("$vh/.agents/plugins/$name") }
-    if agent == "antigravity" { return present("$vh/.gemini/config/plugins/$name/.agents-cli-managed") }
-    if agent == "hermes" { return present("$vh/.hermes/plugins/$name/plugin.yaml") }
+    if agent == "goose" { return installs.exists("$vh/.agents/plugins/$name") }
+    if agent == "antigravity" { return installs.exists("$vh/.gemini/config/plugins/$name/.agents-cli-managed") }
+    if agent == "hermes" { return installs.exists("$vh/.hermes/plugins/$name/plugin.yaml") }
     let root = if agent == "muse" { "$vh/.local/share/muse/plugins" } else { "$vh/$config/plugins" }
-    if !present("$root/marketplaces/${p.market}/plugins/$name/.claude-plugin/plugin.json") { return false }
+    if !installs.exists("$root/marketplaces/${p.market}/plugins/$name/.claude-plugin/plugin.json") { return false }
     if agent != "droid" { return true }
     let path = "$root/installed_plugins.json"
-    if !present(path) { return false }
+    if !installs.exists(path) { return false }
     let text = (try store.read_optional(path)).ok() ?? .None
     let Option.Some(parsed) = js.parse(text ?? "") else { return false }
     let registry = js.member(parsed, "plugins")

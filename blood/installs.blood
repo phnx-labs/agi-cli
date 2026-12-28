@@ -6,7 +6,7 @@ pub fn dir(id: str, label: str) -> str needs { std.sys.Env } { store.agents_path
 
 pub fn home(id: str, label: str) -> str needs { std.sys.Env } { "${dir(id, label)}/home" }
 
-pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { proc.stat(path) is .Some(_) }
 
 pub fn list(path: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
     let out: Vec<(str, bool)> = []

@@ -21,7 +21,7 @@ const PACKAGES = {
   claude: ['@anthropic-ai/claude-code', 'claude'], codex: ['@openai/codex', 'codex'], opencode: ['@opencode/cli', 'opencode'],
   openclaw: ['openclaw', 'openclaw'], copilot: ['@github/copilot', 'copilot'], amp: ['@sourcegraph/amp', 'amp'],
   kimi: ['@moonshot-ai/kimi-code', 'kimi'], cursor: [null, 'cursor-agent'], goose: [null, 'goose'],
-  antigravity: [null, 'agy'], hermes: [null, 'hermes'],
+  antigravity: [null, 'agy'], hermes: [null, 'hermes'], droid: [null, 'droid'],
 };
 
 function install(agent, label, release, linked = true) {
@@ -38,10 +38,8 @@ function install(agent, label, release, linked = true) {
     put(`${root}/node_modules/.bin/${command}`, '', 0o755);
   }
   mkdirSync(join(home, root, 'home'), { recursive: true });
-  if (release) {
-    put(`${root}/installation.json`, { schema: 1, id: `${agent}-${label}`, agent, label, releaseVersion: release,
-      createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', history: [{ at: '2026-01-01T00:00:00.000Z' }] });
-  }
+  put(`${root}/installation.json`, { schema: 1, id: `${agent}-${label}`, agent, label, releaseVersion: release ?? label,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', history: [{ at: '2026-01-01T00:00:00.000Z' }] });
 }
 
 function build() {
@@ -57,9 +55,11 @@ function build() {
   chmodSync(join(home, '.agents/.system'), 0o700);
   put('.agents/agents.yaml', [
     'agents:', '  claude: 2.1.100', '  codex: 0.130.0', '  goose: 1.40.0', '  copilot: 0.0.300', '  hermes: 0.12.0', '  opencode: 1.2.0',
-    'isolatedAgents:', '  kimi: 0.30.0',
+    '  cursor: 2026.1.1', '  antigravity: 1.0.10', '  droid: 0.30.0',
+    'isolatedAgents:', '  kimi: 0.30.0', '  hermes: 0.10.0',
     'run:', '  claude:', '    strategy: balanced', '  amp:', '    strategy: "two\\nlines"',
     '  defaults:', '    "claude:*":', '      model: example-model', '      mode: auto', '    "codex:*":', '      mode: FULL',
+    '    "goose:*":', '      effort: auto',
     '    "opencode:1.2.0":', '      mode: plan', '      effort: high',
     '',
   ].join('\n'));
@@ -71,19 +71,30 @@ function build() {
   install('opencode', '1.2.0');
   install('opencode', '0.3.0');
   install('openclaw', '2026.1.5');
+  install('openclaw', '2026.2.1');
   install('copilot', '0.0.300');
+  install('copilot', '0.0.400');
+  rmSync(join(home, '.agents/.history/versions/copilot/0.0.300/node_modules/.bin/copilot'));
+  symlinkSync('../@github/copilot/missing.js', join(home, '.agents/.history/versions/copilot/0.0.300/node_modules/.bin/copilot'));
   install('amp', '0.1.0');
   install('amp', '0.2.0', undefined, false);
   install('kimi', '0.28.0');
   install('kimi', '0.30.0');
   put('.agents/.history/versions/kimi/0.30.0/.isolated', '2026-01-01T00:00:00.000Z\n');
   install('cursor', '2026.1.1');
+  install('cursor', '2026.2.0');
   install('goose', '1.40.0');
   install('goose', '1.20.0');
   install('antigravity', '1.0.10');
+  install('antigravity', '1.0.20');
+  install('droid', '0.30.0');
   install('hermes', '0.12.0');
   install('hermes', '0.10.0');
+  install('hermes', '0.9.0');
+  rmSync(join(home, '.agents/.history/versions/hermes/0.9.0/node_modules/.bin/hermes'));
+  symlinkSync('missing', join(home, '.agents/.history/versions/hermes/0.9.0/node_modules/.bin/hermes'));
   put('.agents/.cache/shims/claude', '#!/bin/sh\n', 0o755);
+  symlinkSync(join(home, '.agents/.cache/shims/missing'), join(home, '.agents/.cache/shims/codex'));
   symlinkSync(join(home, '.agents/.history/versions/claude/2.1.100/home'), join(home, '.claude'));
   symlinkSync('/srv/elsewhere\nsecond line', join(home, '.codex'));
   put('work/app/agents.yaml', 'agents:\n  opencode: 0.3.0\n');
@@ -142,7 +153,7 @@ async function pool(jobs, size) {
 
 build();
 const TARGETS = ['claude', 'claude@2.1.99', 'claude@oldest', 'claude@default', 'codex', 'codex@0.115.0', 'codex@work',
-  'opencode@0.3.0', 'openclaw', 'copilot', 'amp@0.1.0', 'amp@latest', 'kimi', 'kimi@0.28.0', 'kimi@pinned', 'cursor',
+  'opencode@0.3.0', 'copilot', 'copilot@0.0.300', 'copilot@0.0.400', 'cursor@2026.2.0', 'antigravity@1.0.20', 'amp@0.1.0', 'amp@latest', 'kimi', 'kimi@0.28.0', 'kimi@pinned', 'cursor',
   'goose@1.20.0', 'goose', 'antigravity', 'hermes', 'hermes@0.10.0'];
 const CASES = [];
 for (const target of TARGETS) {
@@ -154,10 +165,13 @@ CASES.push({ args: ['inspect', 'opencode', '--brief', '--json'], dir: 'work/app/
 CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
 for (const target of ['claude', 'codex', 'kimi']) CASES.push({ args: ['inspect', target, '--brief'], terminal: true });
+CASES.push({ args: ['view', '--json'] }, { args: ['view', 'copilot', '--json'] }, { args: ['view', 'codex', '--json'] }, { args: ['view', 'hermes', '--json'] });
 const HANDOVER = [
   { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },
   { args: ['inspect', 'claude,codex', '--brief'] }, { args: ['inspect', 'claude@9.9.9', '--brief'] }, { args: ['inspect', 'amp', '--brief'] },
-  { args: ['inspect', 'user', '--brief'] }, { args: ['inspect', 'claude', '--brief', '--device', 'alder'] },
+  { args: ['inspect', 'user', '--brief'] }, { args: ['inspect', 'droid', '--brief', '--json'] },
+  { args: ['inspect', 'openclaw@2026.1.5', '--brief'] }, { args: ['view', 'copilot@0.0.300', '--json'] },
+  { args: ['inspect', 'hermes@0.9.0', '--brief'] }, { args: ['inspect', 'hermes@0.9.0', '--brief', '--json'] }, { args: ['inspect', 'claude', '--brief', '--device', 'alder'] },
   { args: ['inspect', 'opencode', '--brief'], extra: { PATH: `${join(home, 'bin')}:${bin}:/usr/bin:/bin` } },
 ];
 
