@@ -21,6 +21,12 @@ areas:
     checks: [workflow-policy]
 
 groups:
+  - id: lib-layering
+    when:
+      - cli/src/lib/**
+    tests:
+      - cli/src/lib/session/import-closure.test.ts
+
   - id: shared-config-state
     when:
       - cli/src/lib/state.ts
