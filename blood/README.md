@@ -7,10 +7,10 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
 `repos list` for local repos, noninteractive `ps` lists with a compatible daemon, and `view --json`.
 
-The npm package does not include this binary yet.
-
-Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
-check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+The npm package carries this binary for macOS arm64, Linux x86_64 and Linux arm64, and `agents` runs it on those
+machines (`cli/docs/distribution.md`, "The Blood binary"). It must not be released before something does what every
+TypeScript command does on the side and Blood skips: the update check, the system repo sync, the multiple-installs
+notice, usage events and the performance log.
 
 ## Rules for moving a command
 
@@ -67,6 +67,23 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `proc.find` skips the CLI's own shims, so `view` reports the real program.
 - An installation without a record goes to TypeScript, which writes one.
 
+## How it ships
+
+- `.github/workflows/blood-main.yml` builds the binary on `main`, once per git tree of this directory, on a runner of
+  each platform. It runs the full `scripts/check.sh` there first, then builds with `scripts/build.sh` and checks the
+  binary with `scripts/verify.sh <binary>`. A failure on any platform stops every target before anything is published. Linux has no Apple
+  linker or SDK, so a Mac build cannot be cross-linked, and building each on its own platform also runs it there.
+- It uploads the binaries and a sha256 manifest, named by that tree hash, to the `main-attestations` release. A CLI
+  release fetches the set for its own `blood/` tree and never builds one (`cli/scripts/release-blood.sh`).
+- Everything that decides the output is inside this directory, so the tree hash names it: the build flags in
+  `scripts/build.sh`, the compiler version and checksums in `scripts/toolchain.sh`, and dependencies in
+  `package.lock`. Only the runner image (its linker and libc) is outside it.
+- `BLOOD_CPU=generic`: Blood's default needs AVX2 on x86-64 and a Graviton2-class Arm CPU.
+- `MACOSX_DEPLOYMENT_TARGET=14.4`: the default floor is macOS 15; 14.4 is the lowest Blood accepts.
+- Linux builds need glibc 2.34 or newer because the runners link against Ubuntu 24.04's glibc.
+- The Mac binary carries only the ad hoc signature Apple's linker adds. That is enough: npm and Bun do not set the
+  quarantine attribute, so Gatekeeper never checks the file.
+
 ## Working here
 
 ```sh
@@ -92,6 +109,6 @@ The required `Tests / test` check runs `scripts/parity.sh` on every pull request
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,
 `devices list`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
 only Bun and `cli/node_modules` (`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
-`check.sh`, which starts with the same parity run, and runs it again on an arm64 Mac after the change reaches `main`
-(`.github/workflows/blood-macos.yml`). The compiler and the locked package are cached by `scripts/toolchain.sh` and
+`check.sh`, which starts with the same parity run, and `blood-main.yml` runs it again on macOS arm64, Linux x86_64
+and Linux arm64 before it publishes that tree's binaries. The compiler and the locked package are cached by `scripts/toolchain.sh` and
 `package.lock`. `view --json` has no parity case: its output depends on the harnesses installed on the machine.

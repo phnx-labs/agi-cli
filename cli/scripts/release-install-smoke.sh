@@ -12,6 +12,14 @@ EXPECT_VER="${2:-}"
 command -v npm >/dev/null || die "npm not on PATH"
 command -v node >/dev/null || die "node not on PATH"
 
+LISTING="$(tar -tzf "$TGZ")" || die "could not list $TGZ"
+grep -qx "package/dist/bin/agents" <<<"$LISTING" \
+  || die "$TGZ carries no launcher at package/dist/bin/agents"
+for target in "${BLOOD_TARGETS[@]}"; do
+  grep -qx "package/dist/bin/agents-$target" <<<"$LISTING" \
+    || die "$TGZ carries no Blood binary for $target (package/dist/bin/agents-$target)"
+done
+
 PREFIX="$(mktemp -d "${TMPDIR:-/tmp}/agents-cli-install-smoke.XXXXXX")"
 cleanup() { rm -rf "$PREFIX"; }
 trap cleanup EXIT
@@ -41,3 +49,31 @@ if [[ -n "$EXPECT_VER" ]]; then
     || die "installed --version did not contain $EXPECT_VER (got: $OUT)"
 fi
 printf '%s\n' "$OUT"
+
+LAUNCHED="$(HOME="$PREFIX" AGENTS_CLI_DISABLE_AUTO_UPDATE=1 "$PKG_DIR/dist/bin/agents" --version 2>&1)" \
+  || die "the launcher at $PKG_DIR/dist/bin/agents failed before postinstall: $LAUNCHED"
+[[ -z "$EXPECT_VER" || "$LAUNCHED" == *"$EXPECT_VER"* ]] \
+  || die "the launcher printed '$LAUNCHED' for --version, not $EXPECT_VER"
+
+case "$(uname -s)-$(uname -m)" in
+  Darwin-arm64) HOST_TARGET=macos-arm64 ;;
+  Linux-x86_64) HOST_TARGET=linux-x64 ;;
+  Linux-aarch64) HOST_TARGET=linux-arm64 ;;
+  *) HOST_TARGET="" ;;
+esac
+[[ -n "$HOST_TARGET" ]] || exit 0
+SMOKE_HOME="$PREFIX/home"
+mkdir -p "$SMOKE_HOME"
+HOME="$SMOKE_HOME" AGENTS_POSTINSTALL_SHIMS_ONLY=1 node "$PKG_DIR/scripts/postinstall.js" \
+  || die "postinstall failed in $PKG_DIR"
+NATIVE="$PKG_DIR/dist/bin/agents"
+cmp -s "$NATIVE" "$PKG_DIR/dist/bin/agents-$HOST_TARGET" || die "$NATIVE is not the $HOST_TARGET Blood binary"
+NATIVE_VER="$(HOME="$SMOKE_HOME" "$NATIVE" --version 2>&1)" || die "the Blood binary --version failed: $NATIVE_VER"
+[[ -z "$EXPECT_VER" || "$NATIVE_VER" == "$EXPECT_VER" ]] \
+  || die "the Blood binary printed '$NATIVE_VER' for --version, not $EXPECT_VER"
+WANT="$(HOME="$SMOKE_HOME" AGENTS_CLI_DISABLE_AUTO_UPDATE=1 node "$PKG_DIR/dist/index.js" --help 2>&1)" \
+  || die "TypeScript --help failed: $WANT"
+GOT="$(HOME="$SMOKE_HOME" AGENTS_CLI_DISABLE_AUTO_UPDATE=1 "$NATIVE" --help 2>&1)" \
+  || die "the Blood binary did not hand --help to TypeScript: $GOT"
+[[ "$GOT" == "$WANT" ]] || die "the Blood binary's --help differs from TypeScript's"
+printf 'Blood %s: --version %s, --help handed to TypeScript\n' "$HOST_TARGET" "$NATIVE_VER"

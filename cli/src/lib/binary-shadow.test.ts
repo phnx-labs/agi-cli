@@ -70,4 +70,22 @@ describe('detectAgentsBinaryShadows', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it.runIf(process.platform !== 'win32')('treats the package\'s own Blood binary on PATH as the running install', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-blood-'));
+    const entry = path.join(tmpDir, 'pkg', 'dist', 'index.js');
+    const native = path.join(tmpDir, 'pkg', 'dist', 'bin', 'agents');
+    const binDir = path.join(tmpDir, 'prefix-bin');
+    fs.mkdirSync(path.dirname(native), { recursive: true });
+    fs.mkdirSync(binDir);
+    writeBinary(entry, 'typescript');
+    writeBinary(native, 'blood');
+    fs.symlinkSync(native, path.join(binDir, 'agents'));
+    process.env.PATH = withSystemPath(binDir);
+    try {
+      expect(detectAgentsBinaryShadows(entry, [binDir])).toEqual([]);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
 });

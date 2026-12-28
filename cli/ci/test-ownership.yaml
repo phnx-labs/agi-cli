@@ -55,6 +55,13 @@ groups:
     checks: [typecheck, binary-smoke]
     budget_sec: 120
 
+  - id: agents-launcher
+    when:
+      - cli/scripts/agents-launcher.sh
+    tests:
+      - cli/scripts/postinstall.test.ts
+      - cli/scripts/release-install-smoke.test.ts
+
   - id: script-common
     when:
       - cli/scripts/lib/common.sh

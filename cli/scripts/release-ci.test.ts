@@ -9,6 +9,21 @@ const SOURCE_DIR = __dirname;
 const roots: string[] = [];
 const describeUnix = process.platform === 'win32' ? describe.skip : describe;
 
+
+function stageBlood(cli: string): void {
+  fs.mkdirSync(path.join(cli, 'dist/bin'), { recursive: true });
+  for (const target of ['macos-arm64', 'linux-x64', 'linux-arm64']) {
+    fs.writeFileSync(
+      path.join(cli, `dist/bin/agents-${target}`),
+      '#!/bin/sh\nexec node "$(dirname "$0")/../index.js" "$@"\n',
+      { mode: 0o755 },
+    );
+  }
+  fs.copyFileSync(path.join(SOURCE_DIR, 'postinstall.js'), path.join(cli, 'scripts/postinstall.js'));
+  fs.copyFileSync(path.join(SOURCE_DIR, 'agents-launcher.sh'), path.join(cli, 'scripts/agents-launcher.sh'));
+  fs.copyFileSync(path.join(SOURCE_DIR, 'agents-launcher.sh'), path.join(cli, 'dist/bin/agents'));
+}
+
 function git(cwd: string, ...args: string[]): string {
   const result = spawnSync('git', args, { cwd, encoding: 'utf-8' });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout);
@@ -43,7 +58,7 @@ function fixture(version: string) {
     name: '@phnx-labs/agents-cli',
     version,
     bin: { agents: 'dist/index.js' },
-    files: ['dist'],
+    files: ['dist', 'scripts/postinstall.js'],
   }, null, 2));
   fs.writeFileSync(path.join(cli, 'bun.lock'), 'lock-v1\n');
   fs.writeFileSync(path.join(cli, 'vitest.config.ts'), 'export default {}\n');
@@ -51,9 +66,10 @@ function fixture(version: string) {
   fs.writeFileSync(path.join(root, 'scripts/ci-scope.ts'), '// release policy fixture\n');
   fs.writeFileSync(
     path.join(cli, 'dist/index.js'),
-    `#!/usr/bin/env node\nconsole.log(${JSON.stringify(version)});\n`,
+    `#!/usr/bin/env node\nconsole.log(process.argv[2] === '--help' ? 'Usage: agents' : ${JSON.stringify(version)});\n`,
     { mode: 0o755 },
   );
+  stageBlood(cli);
 
   git(root, 'init', '-q', '-b', 'main');
   git(root, 'config', 'user.name', 'Release Test');
@@ -127,6 +143,7 @@ function ciModeFixture(version: string, changeMainAfterProof?: (root: string) =>
     'release-ensure-tag.sh',
     'release-tarball-integrity.sh',
     'create-annotated-release-tag.sh',
+    'release-blood.sh',
   ]) {
     fs.copyFileSync(path.join(SOURCE_DIR, name), path.join(scripts, name));
     fs.chmodSync(path.join(scripts, name), 0o755);
@@ -136,13 +153,16 @@ function ciModeFixture(version: string, changeMainAfterProof?: (root: string) =>
     name: '@phnx-labs/agents-cli',
     version: '9.9.8',
     bin: { agents: 'dist/index.js' },
-    files: ['dist'],
+    files: ['dist', 'scripts/postinstall.js'],
   }, null, 2));
   fs.writeFileSync(path.join(cli, 'bun.lock'), 'lock-v1\n');
   fs.writeFileSync(path.join(cli, 'vitest.config.ts'), 'export default {}\n');
   fs.writeFileSync(path.join(cli, 'ci/test-ownership.yaml'), 'policy_version: test\nareas: []\n');
   fs.writeFileSync(path.join(root, 'scripts/ci-scope.ts'), '// release policy fixture\n');
-  fs.writeFileSync(path.join(cli, 'dist/index.js'), '#!/usr/bin/env node\nconsole.log(require("../package.json").version);\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(cli, 'dist/index.js'), '#!/usr/bin/env node\nconsole.log(process.argv[2] === "--help" ? "Usage: agents" : require("../package.json").version);\n', { mode: 0o755 });
+  stageBlood(cli);
+  fs.mkdirSync(path.join(root, 'blood'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'blood/main.blood'), 'fixture\n');
   fs.writeFileSync(path.join(scripts, 'release-ci-produce.sh'), `#!/usr/bin/env bash
 set -euo pipefail
 head="$1"; store="$2"
@@ -208,6 +228,9 @@ if [[ "$1" == api && "$2" == -i ]]; then
   if [[ "$(cat "$CI_TEST_STATE/release-state")" == present ]]; then exit 0; fi
   echo 'HTTP/2 404 Not Found' >&2; exit 1
 fi
+if [[ "$1" == release && "$2" == view && "$3" == main-attestations ]]; then
+  ls "$CI_TEST_STATE/blood-assets"; exit 0
+fi
 if [[ "$1" == release && "$2" == download ]]; then
   tag="$3"; dir=""; pattern=""
   shift 3
@@ -215,6 +238,10 @@ if [[ "$1" == release && "$2" == download ]]; then
     case "$1" in --dir) dir="$2"; shift 2;; --pattern) pattern="$2"; shift 2;; *) shift;; esac
   done
   mkdir -p "$dir"
+  if [[ "$tag" == main-attestations && "$pattern" == blood-* ]]; then
+    [[ -f "$CI_TEST_STATE/blood-assets/$pattern" ]] || exit 1
+    cp "$CI_TEST_STATE/blood-assets/$pattern" "$dir/"; exit 0
+  fi
   if [[ "$tag" == main-attestations ]]; then cp "$CI_TEST_BASE_ATTEST" "$dir/$pattern"; exit 0; fi
   cp "$CI_TEST_STATE/release-assets/"* "$dir/" 2>/dev/null || exit 1
   exit 0
@@ -278,7 +305,19 @@ exit 1
     CI_TEST_VERSION: version,
   };
   fs.mkdirSync(env.RUNNER_TEMP, { recursive: true });
-  return { root, cli, scripts, state, remote, baseSha, baseTree, tgz, integrity, env };
+  const bloodTree = git(root, 'rev-parse', 'HEAD:blood');
+  const bloodAssets = path.join(state, 'blood-assets');
+  fs.mkdirSync(bloodAssets);
+  const binaries = ['macos-arm64', 'linux-x64', 'linux-arm64'].map((target) => {
+    const asset = `blood-${bloodTree}-agents-${target}`;
+    fs.copyFileSync(path.join(cli, `dist/bin/agents-${target}`), path.join(bloodAssets, asset));
+    const sha256 = createHash('sha256').update(fs.readFileSync(path.join(bloodAssets, asset))).digest('hex');
+    return { target, asset, sha256 };
+  });
+  fs.writeFileSync(path.join(bloodAssets, `blood-${bloodTree}.json`), JSON.stringify({
+    schemaVersion: 1, bloodTree, commit: baseSha, binaries,
+  }));
+  return { root, cli, scripts, state, remote, baseSha, baseTree, tgz, integrity, env, bloodTree };
 }
 
 function runCiMode(fx: ReturnType<typeof ciModeFixture>) {
@@ -376,6 +415,18 @@ describeUnix('release branch push path', () => {
     expect(invalid.out).toContain('npm already exposes the immutable version');
     const after = fs.readFileSync(path.join(fx.state, 'npm.log'), 'utf-8').match(/^publish /gm)?.length ?? 0;
     expect(after).toBe(before);
+  }, 60_000);
+
+  it('refuses before tagging or publishing when main has no Blood binaries for the release tree', () => {
+    const fx = ciModeFixture('9.9.9');
+    fs.rmSync(path.join(fx.state, 'blood-assets', `blood-${fx.bloodTree}.json`));
+    const result = runCiMode(fx);
+    expect(result.status).not.toBe(0);
+    expect(result.out).toContain(`no Blood binaries for blood/ tree ${fx.bloodTree}`);
+    expect(result.out).toContain('.github/workflows/blood-main.yml');
+    expect(git(fx.root, 'ls-remote', '--tags', 'origin', 'refs/tags/v9.9.9')).toBe('');
+    expect(fs.readFileSync(path.join(fx.state, 'gh.log'), 'utf-8')).not.toContain('release create');
+    expect(fs.readFileSync(path.join(fx.state, 'npm.log'), 'utf-8')).not.toMatch(/^publish /m);
   }, 60_000);
 
   it('keeps polling until a published version becomes registry-visible', () => {

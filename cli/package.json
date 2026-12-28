@@ -23,8 +23,11 @@
     "dist/**/*.d.ts",
     "dist/**/*.json",
     "dist/**/*.sh",
+    "dist/bin/agents",
+    "dist/bin/agents-*",
     "!dist/**/testdata/**",
     "scripts/postinstall.js",
+    "scripts/agents-launcher.sh",
     "scripts/install-helper.js",
     "CHANGELOG.md",
     "README.md",
@@ -42,7 +45,7 @@
     "url": "https://github.com/phnx-labs/agi-cli/issues"
   },
   "scripts": {
-    "build": "tsc && rm -rf 'dist/lib/menubar/MenubarHelper.app' && ([ -f 'bin/agents-macos' ] && mkdir -p dist/bin && cp -f 'bin/agents-macos' 'dist/bin/agents' && chmod 755 'dist/bin/agents' || true)",
+    "build": "tsc && rm -rf 'dist/lib/menubar/MenubarHelper.app'",
     "build:bin": "scripts/build-bin.sh",
     "prepare": "npm run build",
     "prepack": "cp ../README.md README.md",

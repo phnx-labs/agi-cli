@@ -27,7 +27,7 @@ while read -r sha tree; do
     exit 0
   fi
   if git -C "$REPO_ROOT" diff --quiet "$sha" "$TARGET_SHA" -- \
-      cli apps/cli packages/session-tracker scripts/ci-scope.ts; then
+      cli apps/cli blood packages/session-tracker scripts/ci-scope.ts; then
     printf '%s\n' "$sha"
     exit 0
   fi
