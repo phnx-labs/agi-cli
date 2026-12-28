@@ -4,7 +4,7 @@ import { loadDevices } from './registry.js';
 import { planFleetTargets, runFleet, skipLabel, upgradeCommand, type FleetRunResult } from './fleet.js';
 import { isRolloutSuccess, verifyFleetRollout, type RolloutVerification } from './rollout-verify.js';
 
-export async function runOnEveryDevice(cmd: string[], opts: { upgradeTo?: string | null } = {}): Promise<void> {
+export async function runOnEveryDevice(cmd: string[], opts: { upgradeTo?: string | null; argv?: boolean } = {}): Promise<void> {
   const reg = await loadDevices();
   const targets = planFleetTargets(reg);
   if (targets.length === 0) {
@@ -13,7 +13,7 @@ export async function runOnEveryDevice(cmd: string[], opts: { upgradeTo?: string
   }
   console.log(chalk.gray(`Running \`${cmd.join(' ')}\` on ${targets.filter((t) => !t.skip).length} online device(s)…`));
   const self = machineId();
-  const results = runFleet(targets, cmd, { self });
+  const results = runFleet(targets, cmd, { self, argv: opts.argv });
   const verifications = opts.upgradeTo === undefined
     ? undefined
     : verifyFleetRollout(targets, results, opts.upgradeTo ?? undefined, { self });

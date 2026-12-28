@@ -77,11 +77,11 @@ export function skipLabel(reason: FleetSkipReason): string {
 export function runOnDevice(
   device: DeviceProfile,
   cmd: string[],
-  opts: { timeoutMs?: number } = {},
+  opts: { timeoutMs?: number; argv?: boolean } = {},
 ): { code: number | null; stdout: string; stderr: string } {
   try {
     const shim = writeAskpassShim();
-    const { args, env } = buildSshInvocation(device, cmd, shim);
+    const { args, env } = buildSshInvocation(device, cmd, shim, {}, opts.argv ? { argv: true } : {});
     const res = spawnSync('ssh', args, {
       encoding: 'utf-8',
       env: { ...process.env, ...env },
@@ -103,14 +103,12 @@ export function runOnDevice(
 
 export function runLocalCommand(
   cmd: string[],
-  opts: { timeoutMs?: number } = {},
+  opts: { timeoutMs?: number; argv?: boolean } = {},
 ): { code: number | null; stdout: string; stderr: string } {
   try {
-    const res = spawnSync(cmd.join(' '), {
-      shell: true,
-      encoding: 'utf-8',
-      timeout: opts.timeoutMs ?? 600_000,
-    });
+    const res = opts.argv
+      ? spawnSync(cmd[0], cmd.slice(1), { encoding: 'utf-8', timeout: opts.timeoutMs ?? 600_000 })
+      : spawnSync(cmd.join(' '), { shell: true, encoding: 'utf-8', timeout: opts.timeoutMs ?? 600_000 });
     return {
       code: res.status,
       stdout: res.stdout?.toString() ?? '',
@@ -141,6 +139,7 @@ interface RunFleetOptions {
   self?: string;
   runner?: typeof runOnDevice;
   localRunner?: typeof runLocalCommand;
+  argv?: boolean;
 }
 
 export function runFleet(
@@ -163,7 +162,8 @@ export function runFleet(
     }
     try {
       const isSelf = (opts.self !== undefined && t.device.name === opts.self) || isSelfHost(t.device.name);
-      const res = isSelf ? localRunner(cmd) : runner(t.device, cmd);
+      const mode = opts.argv ? { argv: true } : {};
+      const res = isSelf ? localRunner(cmd, mode) : runner(t.device, cmd, mode);
       const ok = res.code === 0;
       const detail = (res.stderr || res.stdout).trim().slice(0, 200);
       results.push({

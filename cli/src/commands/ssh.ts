@@ -574,6 +574,7 @@ async function runFleetStatus(opts: { json?: boolean; strict?: boolean; stats?: 
     }
   }
 
+  const probeErrors: Record<string, string> = {};
   try {
     const { publishLocalFleetStatus, readFleetStatus, writeFleetStatusRows } = await import('../lib/fleet-status.js');
     const selfRow = await publishLocalFleetStatus(self);
@@ -591,7 +592,10 @@ async function runFleetStatus(opts: { json?: boolean; strict?: boolean; stats?: 
       const updates: Record<string, import('../lib/fleet-status.js').FleetStatusRow> = {};
       for (const g of gathered) {
         if (g.status === 'ok' && g.value) updates[g.name] = { ...g.value, host: g.name };
-        else if (!opts.json && g.error?.startsWith('older agents-cli')) console.error(chalk.yellow(`${g.name}: ${g.error}`));
+        else {
+          probeErrors[g.name] = g.error ?? g.status;
+          if (!opts.json && g.error?.startsWith('older agents-cli')) console.error(chalk.yellow(`${g.name}: ${g.error}`));
+        }
       }
       if (Object.keys(updates).length > 0) writeFleetStatusRows(updates);
     }
@@ -613,6 +617,7 @@ async function runFleetStatus(opts: { json?: boolean; strict?: boolean; stats?: 
         const config = deviceConfigJson(row.name);
         return {
           ...row,
+          ...(probeErrors[row.name] ? { agentsProbeError: probeErrors[row.name] } : {}),
           profile: registered ? resolveDeviceProfile(registered) : { name: row.name },
           interactive: row.name === interactiveHost,
           ...(config ? { config } : {}),
@@ -1406,7 +1411,7 @@ shell parses it — so the two are mutually exclusive rather than interchangeabl
           process.exit(1);
         }
         const { runOnEveryDevice } = await import('../lib/devices/fleet-rollout.js');
-        await runOnEveryDevice(tokens);
+        await runOnEveryDevice(tokens, { argv: opts.argv !== undefined });
         return;
       }
       if (name === undefined) {

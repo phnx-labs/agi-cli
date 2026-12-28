@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -760,5 +760,26 @@ describe('renderAuthMatrix — `doctor --devices --refresh` live sign-in (was `d
     expect(lines.find((l) => l.includes('box-a'))).toMatch(/box-a\s+1\/2\s+1 revoked — re-login/);
     expect(lines.find((l) => l.includes('box-b'))).toContain("run 'agents upgrade' there");
     expect(lines.find((l) => l.includes('box-c'))).toContain('unreachable — line one line two');
+  });
+});
+
+describe('liveFleetAuth — classifying a peer without sign-in rows', () => {
+  it('names an old CLI only when the peer answered without authRows, and keeps a real probe failure', async () => {
+    const results = [
+      { name: 'old-box', online: true, agents: {} },
+      { name: 'broken-box', online: true, agents: {} },
+      { name: 'gone-box', online: false, error: 'ssh: connect timed out', agents: {} },
+    ];
+    const payloads = new Map([
+      ['old-box', { inventory: null, secretFindings: [] }],
+      ['broken-box', null],
+    ]);
+    const errors = new Map([['broken-box', "invalid JSON from 'agents doctor --json' (Unexpected token)"]]);
+    const out = await liveFleetAuth(null, results, payloads, errors);
+    expect(out.map((r) => r.error)).toEqual([
+      "older agents-cli on old-box; run 'agents upgrade' there (or 'agents upgrade --all')",
+      "sign-in probe failed — invalid JSON from 'agents doctor --json' (Unexpected token)",
+      'unreachable — ssh: connect timed out',
+    ]);
   });
 });

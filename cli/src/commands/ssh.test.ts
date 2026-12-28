@@ -593,6 +593,19 @@ describe('fleet-wide commands (was `devices run` / `devices update`)', () => {
     expect(r.status).toBe(1);
   }, 60_000);
 
+  it('`agents devices list --health --json` reports a device whose agent probe failed', () => {
+    unreachable();
+    const cacheDir = path.join(testHome, '.agents', '.cache');
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(path.join(cacheDir, '.fleet-stats.json'), JSON.stringify({
+      version: 1,
+      entries: { lab: { host: 'lab', reachable: true, fetchedAt: Date.now() } },
+    }));
+    const r = run(['devices', 'list', '--health', '--json']);
+    const lab = (JSON.parse(r.stdout).devices as Array<{ name: string; agentsProbeError?: string }>).find((d) => d.name === 'lab');
+    expect(lab?.agentsProbeError).toBeTruthy();
+  }, 90_000);
+
   it('`agents ssh` with neither a device nor --all names both forms', () => {
     guardedHome();
     const r = run(['ssh']);

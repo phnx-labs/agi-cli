@@ -4,7 +4,7 @@ import { explainIsolationBoundary } from '../lib/isolation-boundary-report.js';
 import { addHostOption } from '../lib/hosts/option.js';
 import { buildRemoteAgentsInvocation } from '../lib/hosts/remote-cmd.js';
 import { loadDevices } from '../lib/devices/registry.js';
-import { fanOutDevices, planFleetTargets, remoteFleetTargets, type FanOutDeviceTarget } from '../lib/devices/fleet.js';
+import { fanOutDevices, peerCommandError, planFleetTargets, remoteFleetTargets, type FanOutDeviceTarget } from '../lib/devices/fleet.js';
 import { enterDoctorOverviewGate, writeDoctorOverviewCache } from '../lib/devices/doctor-overview-cache.js';
 import { fleetDialTarget } from '../lib/devices/connect.js';
 import { compareFleetInventories, FLEET_HOOK_RUNTIME_STATES, type FleetInventory, type FleetVersionSignIn } from '../lib/devices/fleet-divergence.js';
@@ -306,7 +306,7 @@ async function probeFleetTarget(target: FleetTarget): Promise<DeviceDoctorResult
 
 export const FLEET_INVENTORY_TIMEOUT_MS = 180_000;
 
-async function probeFleetInventory(target: FleetTarget, refresh = false): Promise<RemoteDoctorPayload | null> {
+async function probeFleetInventory(target: FleetTarget, refresh = false): Promise<RemoteDoctorPayload> {
   const isWin = /^win/i.test((target.os ?? '').trim());
   const remoteCmd = buildRemoteAgentsInvocation(
     refresh ? ['doctor', '--json', '--refresh'] : ['doctor', '--json'],
@@ -319,17 +319,18 @@ async function probeFleetInventory(target: FleetTarget, refresh = false): Promis
     multiplex: true,
     extraSshArgs: target.extraSshArgs,
   });
-  if (res.code !== 0) return null;
+  if (res.code !== 0) throw new Error(peerCommandError(target.name, res.stderr, res.code));
+  let parsed: { fleet?: unknown; findings?: unknown; authRows?: unknown };
   try {
-    const parsed = JSON.parse(res.stdout) as { fleet?: unknown; findings?: unknown; authRows?: unknown };
-    return {
-      inventory: asFleetInventory(parsed.fleet),
-      secretFindings: asRemoteSecretFindings(parsed.findings, target.name),
-      ...(Array.isArray(parsed.authRows) ? { authRows: parsed.authRows as AuthProbeRow[] } : {}),
-    };
-  } catch {
-    return null;
+    parsed = JSON.parse(res.stdout);
+  } catch (err) {
+    throw new Error(`invalid JSON from 'agents doctor --json' (${err instanceof Error ? err.message : 'parse error'})`);
   }
+  return {
+    inventory: asFleetInventory(parsed.fleet),
+    secretFindings: asRemoteSecretFindings(parsed.findings, target.name),
+    ...(Array.isArray(parsed.authRows) ? { authRows: parsed.authRows as AuthProbeRow[] } : {}),
+  };
 }
 
 export function asFleetInventory(value: unknown): FleetInventory | null {
@@ -404,7 +405,11 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
     fanOutDevices(targets, (t) => probeFleetInventory(t, !!opts.refresh)),
   ]);
   const payloadByName = new Map<string, RemoteDoctorPayload | null>();
-  for (const r of inventoryResults) payloadByName.set(r.name, r.status === 'ok' ? (r.value ?? null) : null);
+  const inventoryErrors = new Map<string, string>();
+  for (const r of inventoryResults) {
+    payloadByName.set(r.name, r.status === 'ok' ? (r.value ?? null) : null);
+    if (r.status === 'failed' && r.error) inventoryErrors.set(r.name, r.error);
+  }
   results.push(...remoteResults.map((r): DeviceDoctorResult => {
     const payload = payloadByName.get(r.name) ?? null;
     const inventory = payload?.inventory ?? undefined;
@@ -508,7 +513,7 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
     findings.push(...fleetDivergenceToFindings(divergence.divergences, divergence.baseline));
   }
 
-  const auth = opts.refresh ? await liveFleetAuth(singleName ? null : localName, results, payloadByName) : undefined;
+  const auth = opts.refresh ? await liveFleetAuth(singleName ? null : localName, results, payloadByName, inventoryErrors) : undefined;
 
   if (opts.json) {
     console.log(JSON.stringify({ devices: results, fleet: divergence, findings, ...(auth ? { auth } : {}) }, null, 2));
@@ -1496,10 +1501,11 @@ interface FleetAuthHostResult {
   error?: string;
 }
 
-async function liveFleetAuth(
+export async function liveFleetAuth(
   localName: string | null,
   results: DeviceDoctorResult[],
   payloads: Map<string, RemoteDoctorPayload | null>,
+  probeErrors: Map<string, string> = new Map(),
 ): Promise<FleetAuthHostResult[]> {
   const out: FleetAuthHostResult[] = [];
   if (localName) {
@@ -1508,14 +1514,17 @@ async function liveFleetAuth(
   }
   for (const r of results) {
     if (r.name === localName) continue;
-    const rows = payloads.get(r.name)?.authRows;
-    if (rows) {
-      writeFleetAuthRows(r.name, rows);
-      out.push({ host: r.name, rows });
+    const payload = payloads.get(r.name);
+    const probeError = probeErrors.get(r.name);
+    if (payload?.authRows) {
+      writeFleetAuthRows(r.name, payload.authRows);
+      out.push({ host: r.name, rows: payload.authRows });
     } else if (!r.online) {
       out.push({ host: r.name, rows: [], error: r.error ? `unreachable — ${r.error}` : 'unreachable' });
-    } else {
+    } else if (payload) {
       out.push({ host: r.name, rows: [], error: `older agents-cli on ${r.name}; run 'agents upgrade' there (or 'agents upgrade --all')` });
+    } else {
+      out.push({ host: r.name, rows: [], error: probeError?.startsWith('older agents-cli') ? probeError : `sign-in probe failed — ${probeError ?? 'no answer'}` });
     }
   }
   return out;

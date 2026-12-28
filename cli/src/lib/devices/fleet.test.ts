@@ -6,6 +6,7 @@ import {
   fleetHealthSkip,
   peerCommandError,
   runFleet,
+  runLocalCommand,
   skipLabel,
   upgradeCommand,
   type FanOutDeviceTarget,
@@ -107,7 +108,27 @@ describe('fleetHealthSkip (gate version+doctor dials on the reachability verdict
   });
 });
 
+describe('runLocalCommand argv mode', () => {
+  it('passes each token as one argument, so spaces and shell metacharacters stay literal', () => {
+    const res = runLocalCommand(['printf', '%s', 'safe; printf UNEXPECTED'], { argv: true });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe('safe; printf UNEXPECTED');
+  });
+});
+
 describe('runFleet', () => {
+  it('hands argv mode to both the ssh runner and the local runner', () => {
+    const targets: FleetTarget[] = [{ device: device({ name: 'self-box' }) }, { device: device({ name: 'peer' }) }];
+    const seen: Array<{ argv?: boolean } | undefined> = [];
+    runFleet(targets, ['printf', 'a b'], {
+      self: 'self-box',
+      argv: true,
+      runner: (_d, _c, o) => { seen.push(o); return { code: 0, stdout: '', stderr: '' }; },
+      localRunner: (_c, o) => { seen.push(o); return { code: 0, stdout: '', stderr: '' }; },
+    });
+    expect(seen).toEqual([{ argv: true }, { argv: true }]);
+  });
+
   it('skips offline targets and reports per-device ok/failed', () => {
     const targets: FleetTarget[] = [
       { device: device({ name: 'a' }) },
