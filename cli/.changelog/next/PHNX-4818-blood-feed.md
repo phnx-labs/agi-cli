@@ -1,0 +1,1 @@
+- **Feed reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary renders inbox blocks and local updates in text or JSON. Views that need peer status posts still run through TypeScript. The Blood binary is not yet shipped. Source: `blood/feed.blood`, `blood/feed.test.mjs`.

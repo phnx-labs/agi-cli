@@ -1,0 +1,348 @@
+namespace feed
+
+priv fn field(v: std.json.Value, key: str) -> str { js.get_text(v, key) ?? "" }
+priv fn count(v: std.json.Value, key: str) -> str { js.number_text(js.get_number(v, key) ?? 0.0) }
+priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> { js.items(js.member(v, key)) }
+priv fn plural(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
+
+priv fn age(v: std.json.Value, key: str, now: i64) -> str {
+    let at = js.date(js.member(v, key)) ?? return "NaNd ago"
+    let secs = (now - at) / 1000
+    if secs < 10 { return "just now" }
+    if secs < 60 { return "${secs}s ago" }
+    if secs < 3600 { return "${secs / 60}m ago" }
+    if secs < 86400 { return "${secs / 3600}h ago" }
+    "${secs / 86400}d ago"
+}
+
+priv fn masthead(title: str, host: str, right: str, updates: bool, width: u64, p: term.Paint) -> str {
+    let icon = if updates { p.cyan("⌁") } else { p.yellow("⌁") }
+    let name = if updates { p.cyan(title) } else { p.yellow(title) }
+    let left = "$icon ${p.bold(name)}${p.dim(" · $host")}"
+    let used = term.width(left) + term.width(right)
+    let gap = std.text.repeat(" ", if width > used { width - used } else { 1 })
+    "$left$gap${p.dim(right)}\n\n"
+}
+
+priv fn runtime(name: str) -> str {
+    let key = std.text.lower(name)
+    if key == "ghostty" { return "Ghostty" }
+    if key == "iterm" { return "iTerm" }
+    if key == "terminal" { return key }
+    if key == "kitty" { return "Kitty" }
+    if key == "codium" { return "VSCodium" }
+    if key == "code" { return "VS Code" }
+    if key == "cursor" { return "Cursor" }
+    name.clone()
+}
+
+priv fn pending(b: std.json.Value) -> bool {
+    if js.get_text(b, "state") is .Some(state) { return state == "open" }
+    field(b, "continuedAt") == "" && js.get_present(b, "answer") is .None
+}
+
+priv fn block(mut out: str, b: std.json.Value, here: str, indent: str, now: i64, p: term.Paint) {
+    let box = field(b, "mailboxId")
+    let sid = field(b, "sessionId")
+    let host = field(b, "host")
+    let control = field(b, "kind") == "control"
+    let parked = field(b, "parkedAt") != ""
+    let mark = if !pending(b) { p.green("✓") } else if control { p.red("!") } else if parked { " " } else { p.yellow("▲") }
+    let line = "$indent$mark ${p.cyan(box)}"
+    if host != here { line.push(p.yellow(" [$host]")) }
+    line.push("  ${p.gray(runtime(field(b, "runtime")))}  ${p.gray(age(b, "ts", now))}  ")
+    let cls = field(b, "blockClass")
+    if cls != "" { line.push(p.gray("($cls)")) }
+    line.push(" ")
+    let risk = field(b, "consequence")
+    if risk != "" && risk != "normal" { line.push(p.red("[$risk]")) }
+    line.push(" ")
+    let cost = field(b, "costOfDelay")
+    if cost != "" { line.push(p.gray("cost:$cost")) }
+    if js.get_present(b, "delayRank") is .Some(rank) {
+        let score = std.f64.floor((js.get_number(rank, "score") ?? 0.0) + 0.5)
+        line.push(" ${p.gray("rank:${js.number_text(score)}")}")
+    }
+    out.push("${line.trim_end()}\n")
+    for q in items(b, "questions") {
+        let header = field(q, "header")
+        out.push("$indent  ")
+        if header != "" { out.push(p.gray_lines("[$header] ")) }
+        out.push("${field(q, "text")}\n")
+        let n: u64 = 0
+        for opt in items(q, "options") {
+            n += 1
+            out.push("$indent    ${p.dim("$n.")} ${field(opt, "label")}")
+            let desc = field(opt, "description")
+            if desc != "" { out.push(p.gray_lines(" -- $desc")) }
+            out.push("\n")
+        }
+    }
+    let meta: Vec<str> = []
+    for key in ["ticket", "pr", "worktreeSlug"] {
+        let value = field(b, key)
+        if value != "" { meta.push(value) }
+        else if js.get_number(b, key) is .Some(n) { if n != 0.0 { meta.push(js.number_text(n)) } }
+    }
+    if meta.len() > 0 { out.push("$indent  ${p.gray_lines(std.text.join(meta, "  "))}\n") }
+    if js.get_present(b, "answer") is .Some(answer) {
+        let who = field(answer, "answeredFrom")
+        let by = field(answer, "answeredBy")
+        if by != "" { who.push(" ($by)") }
+        let label = if pending(b) { p.yellow("claimed (delivery unconfirmed)") } else { p.green("answered") }
+        let verified = if js.is_bool(answer, "verified", true) { p.green("✓") } else { p.yellow("?") }
+        out.push("$indent  $label by $who $verified\n")
+    }
+    if parked { out.push("$indent  ${p.red("hard-parked")} ${age(b, "parkedAt", now)}\n") }
+    if field(b, "defaultedAt") != "" { out.push("$indent  ${p.yellow("defaulted")} ${age(b, "defaultedAt", now)}\n") }
+    let receipts = items(b, "receipts")
+    if receipts.len() > 0 { out.push("$indent  ${p.dim("delivery:")} ${field(receipts[receipts.len() - 1], "status")}\n") }
+    if field(b, "continuedAt") != "" { out.push("$indent  ${p.green("continued")} ${age(b, "continuedAt", now)}\n") }
+    if field(b, "notifiedAt") != "" { out.push("$indent  ${p.dim("notified")} ${age(b, "notifiedAt", now)}\n") }
+    if js.get_present(b, "runaway") is .Some(run) {
+        out.push("$indent  ${p.red("runaway:")} ${field(run, "reason")}\n")
+        out.push("$indent  ${p.dim("control: ag feed --pause $box  ·  ag feed --kill $box")}\n")
+    }
+    if js.get_present(b, "needy") is .Some(needy) {
+        out.push("$indent  ${p.yellow("needy:")} ${count(needy, "askCountLastHour")}/${count(needy, "threshold")} asks in the last hour\n")
+        out.push("$indent  ${p.dim("inspect: sessions $sid")}\n")
+    }
+    if !parked && !control && js.get_present(b, "answer") is .None {
+        let generation = js.get_text(b, "generation") ?? field(b, "ts")
+        let hint = "↳ ag feed answer $host/$sid/$generation --text \"…\""
+        out.push("$indent  ${p.dim(hint)}\n")
+    }
+    out.push("\n")
+}
+
+priv fn heading(g: std.json.Value, p: term.Paint) -> str {
+    let counts = js.member(g, "counts")
+    let n = count(counts, "agents")
+    let title = "${field(js.member(g, "outcome"), "label")} · $n agent"
+    if n != "1" { title.push("s") }
+    for key in ["open", "answered", "parked"] {
+        let num = count(counts, key)
+        if num != "0" { title.push(" · $num ${if key == "open" { "needs you" } else { key.clone() }}") }
+    }
+    let out = "${p.bold(title)}\n"
+    let ids: Vec<str> = []
+    let first = ""
+    for b in items(g, "blocks") {
+        if !pending(b) || field(b, "parkedAt") != "" || field(b, "continuedAt") != "" || field(b, "defaultedAt") != "" { continue }
+        let parts: Vec<str> = []
+        for q in items(b, "questions") { parts.push("${field(q, "header")}\x00${field(q, "text")}") }
+        let question = std.text.join(parts, "\n")
+        if ids.len() > 0 && question != first { return out }
+        first = question
+        ids.push(field(b, "mailboxId"))
+    }
+    if ids.len() > 1 {
+        let text = "  same question on ${ids.len()} agents — fan-out safe: ${std.text.join(ids, ", ")}"
+        out.push("${p.dim(text)}\n")
+    }
+    out
+}
+
+priv fn label(event: str, p: term.Paint) -> str {
+    if event == "plan.created" { return p.cyan("◆ plan created") }
+    if event == "pr.opened" { return p.green("⇡ PR opened") }
+    if event == "pr.merged" { return p.green("✔ PR merged") }
+    if event == "worktree.removed" { return p.gray("⌦ worktree removed") }
+    if event == "commit.created" { return p.yellow("● commit") }
+    if event == "pushed" { return p.yellow("↥ pushed") }
+    if event == "subagent.spawned" { return p.magenta("⑂ sub-agent spawned") }
+    if event == "artifact.created" { return p.cyan("▤ artifact") }
+    if event == "task.completed" { return p.green("✓ task completed") }
+    if event == "checklist.created" { return p.cyan("☐ checklist created") }
+    if event == "file.edited" { return p.gray("· file edited") }
+    if event == "factory.launch" { return p.cyan("⌁ factory launch") }
+    if event == "bash.executed" { return p.gray("\x24 command run") }
+    if event == "worktree.created" { return if p.on { "\x1b[34m⌥ worktree created\x1b[39m" } else { "⌥ worktree created" } }
+    p.white("• $event")
+}
+
+priv fn attachment(a: std.json.Value, p: term.Paint) -> str {
+    let kind = field(a, "kind")
+    let icon = if kind == "image" { "🖼" } else if kind == "audio" { "♪" } else if kind == "video" { "▶" } else if kind == "link" { "↗" } else { "📎" }
+    let name = field(a, "name").trim().clone()
+    if name == "" {
+        for part in field(a, "href").split("/") {
+            for piece in part.split("\\") { if piece != "" { name = piece.clone() } }
+        }
+    }
+    if name == "" { name = field(a, "href") }
+    "$icon ${p.cyan(name)}"
+}
+
+priv fn short_id(id: str) -> str {
+    let value = id.clone()
+    for prefix in ["session_", "ses_"] {
+        if id.starts_with(prefix) && id.len() > prefix.len() { value = id[prefix.len()..id.len()].clone() }
+    }
+    let out = ""
+    for c in value.chars() {
+        if term.js_len(out) >= 8 { break }
+        out.push_scalar(c)
+    }
+    out
+}
+
+priv fn event_line(e: std.json.Value, now: i64, p: term.Paint) -> str {
+    let host = field(e, "host")
+    let detail = field(e, "detail")
+    let when = age(e, "ts", now)
+    let event = field(e, "event")
+    if event != "status.posted" {
+        let out = "  ${p.gray(term.pad_start(when, 7))}  "
+        if host != "" && host != "unknown" { out.push(p.gray("[$host] ")) }
+        out.push(label(event, p))
+        if detail != "" { out.push(" ${term.js_truncate(detail, 60)}") }
+        let url = field(e, "url")
+        if url != "" { out.push(p.gray(" $url")) }
+        return "$out\n"
+    }
+    let id = short_id(field(e, "sessionId"))
+    let chips: Vec<str> = []
+    for part in [field(e, "agent"), id.clone(), if host == "unknown" { "" } else { host.clone() }, field(e, "project")] {
+        if part != "" { chips.push(part.clone()) }
+    }
+    let out = "  ${p.white("▸ update")} ${p.gray("· $when")}\n"
+    if chips.len() > 0 { out.push("    ${p.gray_lines(std.text.join(chips, " · "))}\n") }
+    let title = field(e, "title")
+    if title != "" { out.push("    ${p.white(p.bold(title))}\n") }
+    if detail != "" {
+        let lines: Vec<str> = []
+        for line in "\"$detail\"".split("\n") {
+            lines.push(if line == "" { std.text.join(p.white(" ").split(" "), "") } else { p.white(line) })
+        }
+        out.push("    ${std.text.join(lines, "\n")}\n")
+    }
+    let parts: Vec<str> = []
+    for a in items(e, "attachments") { parts.push(attachment(a, p)) }
+    if parts.len() > 0 { out.push("    ${std.text.join(parts, "   ")}\n") }
+    out.push("    ${p.dim("↳ ag focus $id · sessions $id")}\n")
+    out
+}
+
+priv fn render(data: std.json.Value, project: str, now: i64, p: term.Paint, width: u64, machine: str) -> str {
+    let out = ""
+    if field(data, "view") == "text" {
+        let digest = field(data, "digest")
+        if digest != "" { out.push("${p.dim(digest)}\n") }
+        let here = field(data, "self")
+        let rows = ""
+        let ids: Vec<str> = []
+        let total: u64 = 0
+        let flat = js.get_present(data, "flat") is .Some(_)
+        let groups = items(data, "groups")
+        if flat {
+            let group = js.Object.new()
+            group.set("blocks", js.member(data, "flat"))
+            groups.push(group.finish())
+        }
+        for g in groups {
+            if !flat { rows.push(heading(g, p)) }
+            for b in items(g, "blocks") {
+                total += 1
+                let id = field(b, "mailboxId")
+                if !ids.contains(id) { ids.push(id) }
+                block(mut rows, b, here, if flat { "" } else { "  " }, now, p)
+            }
+        }
+        if total == 0 {
+            out.push(p.gray(if digest == "" { "No open blocks." } else { "No open blocks after stall suppression." }))
+            out.push("\n")
+        } else {
+            let title = if project == "" { "they need you" } else { "$project needs you" }
+            out.push(masthead(title, here, "${plural(total, "block")} · ${plural(ids.len(), "agent")}", false, width, p))
+            out.push(rows)
+            if flat { return out }
+        }
+        if js.get_present(data, "updates") is .None {
+            let events = items(data, "activity")
+            if events.len() > 0 {
+                let suffix = if project == "" { "" } else { " · $project" }
+                out.push("${std.text.join(p.bold(" ").split(" "), "")}\n${p.bold("  recent activity$suffix")}\n")
+                for e in events { out.push(event_line(e, now, p)) }
+                let name = if project == "" { "<project>" } else { project.clone() }
+                out.push("${p.gray("  → agents feed --project $name  for the full stream")}\n")
+            }
+            return out
+        }
+        out.push("\n")
+    }
+    let updates = items(data, "updates")
+    let hosts: Vec<str> = []
+    for e in updates {
+        let host = field(e, "host")
+        if host != "" && !hosts.contains(host) { hosts.push(host) }
+    }
+    let title = if project == "" { "updates" } else { "$project updates" }
+    let host = if hosts.len() > 1 { "${hosts.len()} machines" } else if updates.len() == 0 { machine.clone() } else { js.get_text(updates[0], "host") ?? machine.clone() }
+    out.push(masthead(title, host, plural(updates.len(), "post"), true, width, p))
+    if updates.len() == 0 {
+        let hint = "  No progress updates yet. Agents post them with \x60agents feed post --title \"…\" \"…\"\x60."
+        out.push("${p.gray(hint)}\n")
+    }
+    for e in updates { out.push("${event_line(e, now, p)}\n") }
+    out
+}
+
+pub fn list(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { daemon.Error, std.sys.IoError }
+{
+    for key in ["AGENTS_SESSIONS_DB", "AGENTS_PROJECTS_DIR", "AGENTS_SYNC_MACHINE_ID", "AGENTS_DEVICES_DIR", "AGENTS_SESSIONS_LOCAL", "AGENTS_SESSIONS_FORCE_REFRESH", "AGENTS_MAILBOX_TTL"] {
+        if std.sys.Env.var(key) is .Some(_) { return 3 }
+    }
+    let opts = js.Object.new()
+    let filter = "needs"
+    let project = ""
+    let i: u64 = 1
+    while i < args.len() {
+        let flag = args[i].clone()
+        i += 1
+        if flag == "--project" || flag == "--filter" {
+            if i == args.len() || args[i].starts_with("-") || args[i] == "" { return 3 }
+            if flag == "--project" { project = args[i].clone() } else { filter = args[i].clone() }
+            i += 1
+        } else if !js.one_of(flag, ["--json", "--local", "--flat", "--all"]) { return 3 }
+    }
+    if !js.one_of(filter, ["needs", "all", "updates"]) { return 3 }
+    let json = args.contains("--json")
+    let local = args.contains("--local") || (std.sys.Env.var("AGENTS_FEED_LOCAL") ?? "") == "1"
+    if !local && (filter == "updates" || (filter == "all" && !json && !args.contains("--flat"))) { return 3 }
+    if !json && std.sys.Env.var("COLUMNS") is .Some(cols) {
+        if cols != "" { let _ = std.num.parse_u64(cols) ?? return 3 }
+    }
+    opts.set("home", js.text_or_null(std.sys.Env.var("HOME")))
+    opts.set("tz", js.text_or_null(std.sys.Env.var("TZ")))
+    opts.set("local", js.bool(local))
+    opts.set("json", js.bool(json))
+    opts.set("flat", js.bool(args.contains("--flat")))
+    opts.set("all", js.bool(args.contains("--all")))
+    opts.set("filter", js.text(filter))
+    if project != "" { opts.set("project", js.text(project)) }
+    let data = daemon.call("feed.list", opts.finish())?
+    if js.is_bool(data, "peerUpdates", true) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
+    let view = field(data, "view")
+    if view != (if filter == "updates" { "updates" } else if json { "json" } else { "text" }) { return 3 }
+    if view == "text" {
+        if !(js.member(data, "activity") is .List { .. }) || js.get_text(data, "self") is .None { return 3 }
+        if args.contains("--flat") && !(js.member(data, "flat") is .List { .. }) { return 3 }
+    }
+    let key = if view == "json" { "rows" } else if view == "text" { "groups" } else { "updates" }
+    if !(js.member(data, key) is .List { .. }) { return 3 }
+    let p = term.Paint.detect()
+    let err = ""
+    for warning in items(data, "warnings") {
+        let message = js.get_text(warning, "message") ?? return 3
+        if field(warning, "kind") == "peer" { err.push(p.gray_lines(message)) }
+        else { err.push("${p.yellow(message)}\n") }
+    }
+    let body = if json { "${js.stringify_pretty(js.member(data, key))}\n" }
+        else { render(data, project, std.sys.Clock.wall().ns / 1000000, p, term.terminal_width(), store.machine_id()) }
+    if err != "" { std.sys.Stdio.write_err_bytes(err)? }
+    std.sys.Stdio.write_out(body)?
+    0
+}

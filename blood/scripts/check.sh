@@ -25,4 +25,5 @@ env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE
   node contract.mjs --fleet-fixture "$OUT/dist/bin/agents" testdata/fleet-list.json
 node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick
+env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
