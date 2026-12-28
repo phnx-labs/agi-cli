@@ -25,6 +25,7 @@ priv fn cell(text: str, width: u64) -> str {
     if have >= width { text.clone() } else { "$text${std.text.repeat(" ", width - have)}" }
 }
 
+@derive(std.Copy)
 pub struct Display { json: bool, mcp: bool }
 
 pub fn show(mut rows: Vec<std.json.Value>, opts: Display) -> bool

@@ -4,7 +4,8 @@
 This package builds one binary, `agents`. It runs the commands below itself and becomes the TypeScript CLI
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
-Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings, `repos list` for clean repos, `plugins list` without installed versions, and `view --json`.
+Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
+`repos list` for clean repos, `plugins list` and `mcp list` without installed versions, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -26,12 +27,15 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `plugins` and `view` are the commands. `accounts`, `identity`, `usage`, `installs`, `models` and
+- `projects`, `devices`, `config`, `repos`, `plugins`, `mcp` and `view` are the commands.
+  `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
-  Config listing and device settings stay in TypeScript because they can migrate device files. Listing also resolves project budgets and reads the spend ledger.
+  Config listing and device settings stay in TypeScript because they can migrate device files.
+  Listing also resolves project budgets and reads the spend ledger.
   TypeScript computes resource changes for dirty and diverged repos and renders the wide table.
-  TypeScript handles project marketplaces, version sync status and interactive selection.
+  TypeScript handles project resources, version sync status and interactive selection.
+  The two resource lists share the table and card renderer in `plugins`.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
 
