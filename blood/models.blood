@@ -11,12 +11,11 @@ pub fn configured(meta: std.json.Value, h: harness.Harness, label: str, home: st
     if h.id == "opencode" { if opencode_recent(installs.home(h.id, label)) is .Some(model) { return answer(js.text(model), "cli-default") } }
     let Option.Some(source) = catalog_source(h, label)? else { return .Null }
     let Option.Some(at) = proc.stat(source) else { return .Null }
-    let mtime = (at.modified.ns / 1000000000).to_f64() * 1000.0 + (at.modified.ns % 1000000000).to_f64() / 1000000.0
     let cache = js.parse((store.read_optional(store.agents_path(".cache/.models-cache.json")) ?? .None) ?? "") ?? std.json.Value.Null
     let entry = if (js.get_number(cache, "schema") ?? 0.0) == 5.0 { js.member(js.member(cache, "entries"), "${h.id}@$label") } else { std.json.Value.Null }
     let listed = js.items(js.member(js.member(entry, "catalog"), "models"))
     let tried = js.get_number(entry, "attemptedAt") ?? 0.0
-    let known = (js.get_text(entry, "sourcePath") ?? "") == source && (js.get_number(entry, "mtime") ?? 0.0) == mtime &&
+    let known = (js.get_text(entry, "sourcePath") ?? "") == source && (js.get_number(entry, "mtime") ?? 0.0) == proc.mtime(at) &&
         (listed.len() > 0 || now.to_f64() - tried < 86400000.0)
     if !known {
         if h.id == "muse" { return answer(js.text("muse-spark-1.2"), "cli-default") }

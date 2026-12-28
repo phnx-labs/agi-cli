@@ -169,6 +169,7 @@ priv fn readiness(mut w: accounts.World, h: harness.Harness) -> Option<std.json.
             let ok = identity.launchable(mut w.look, h, home, a)? && (slot.is_null() || verdict == "live" || verdict == "unverified")
             let reason = why_not(w, h, a, ok, verdict, checked, "account:$id", label, home)?
             let name = js.get_text(account, "name") ?? ""
+            if name.len() == 0 && identity.launchable(mut w.look, h, home, a)? { name = a.label() }
             add(mut rows, mut reasons, mut first_ready, if name.len() > 0 { name } else { label }, reason)
             let _ = taken.insert(proc.resolve(home) ?? home)
         }
@@ -246,7 +247,11 @@ priv fn why_not(w: accounts.World, h: harness.Harness, a: identity.Account, sign
         if model.len() > 0 && usage.model_refused(w.usage, key, model, w.now) { return "model_limited" }
     }
     let seen = w.usage_of(a)
-    if usage.status(seen.snapshot, w.now) is .Some(state) { return if state == "rate_limited" { "rate_limited" } else { "ready" } }
     let state = a.status.clone() ?? ""
+    if usage.status(seen.snapshot, w.now) is .Some(measured) {
+        if measured != "rate_limited" { return "ready" }
+        let windows = if seen.snapshot is .Some(s) { s.windows.len() } else { 0 }
+        return if windows == 0 && state == "out_of_credits" { state } else { "rate_limited" }
+    }
     if state == "out_of_credits" || state == "rate_limited" { state } else { "ready" }
 }

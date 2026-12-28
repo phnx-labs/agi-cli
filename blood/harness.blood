@@ -62,6 +62,12 @@ priv fn api_key_hint(name: str, id: str) -> str {
 /// Whether one binary serves every installation, so only one is listed.
 pub fn Harness.shares_binary(h: Harness) -> bool { h.id == "droid" || h.id == "muse" || h.id == "warp" }
 
+/// How a worker device gets a login for this harness.
+pub fn Harness.provisioning(h: Harness) -> str {
+    if h.worker_hint.len() > 0 { return h.worker_hint.clone() }
+    "${h.id} has no portable credential — it logs in per box (run `agents run ${h.id} --device <box>` on the worker and complete its native login)"
+}
+
 /// The command that signs this harness in by hand.
 pub fn Harness.login_hint(h: Harness) -> str {
     if h.id == "claude" { return "claude, then /login" }

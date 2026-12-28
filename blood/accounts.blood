@@ -164,7 +164,7 @@ pub fn native(mut w: World) -> Vec<(str, std.json.Value)>
     out
 }
 
-priv fn native_row(mut w: World, r: Row, fleet: Vec<Verdict>) -> std.json.Value
+priv fn native_row(mut w: World, r: Row, fleet: Fleet) -> std.json.Value
     needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
     fails { store.Fatal }
 {
@@ -190,9 +190,9 @@ priv fn native_row(mut w: World, r: Row, fleet: Vec<Verdict>) -> std.json.Value
     if checked.is_null() { if label is .Some(l) { checked = w.health(r.h.id, l) } }
     checked = proven(checked, w.now)
     let mine = observe(w, r, provisioning, slot, checked, signed_in)
-    let owner = if id is .Some(i) { "${r.h.id}:$i" } else { "label:${r.h.id}:${r.shown()}" }
+    let owner = if id is .Some(i) { "${r.h.id}:$i" } else { fleet.labels.lookup("${r.h.id}:${r.shown()}") ?? "" }
     let devices: Vec<Verdict> = []
-    for v in fleet { if v.owner == owner && v.device != mine.device {
+    for v in fleet.seen { if v.owner == owner && v.device != mine.device {
         devices = without(devices, v.device)
         devices.push(v.clone())
     } }
@@ -203,7 +203,11 @@ priv fn native_row(mut w: World, r: Row, fleet: Vec<Verdict>) -> std.json.Value
     let seen = usage.Usage { snapshot: .None, missing: false }
     if label is .Some(l) {
         let a = identity.read(mut w.look, r.h, installs.home(r.h.id, l))?
-        if a.signed_in { seen = w.usage_of(a) }
+        // Usage is looked up for signed-in homes, and any home with the same key then shows it.
+        for other in w.versions(r.h.id) {
+            let b = identity.read(mut w.look, r.h, installs.home(r.h.id, other))?
+            if b.signed_in && b.lookup_key() == a.lookup_key() { seen = w.usage_of(a) }
+        }
         quota = .Some(usage.quota(seen, a.status, w.now))
     }
     if seen.snapshot is .None && !slot.is_null() && account.signed_in {
@@ -253,6 +257,9 @@ priv fn native_row(mut w: World, r: Row, fleet: Vec<Verdict>) -> std.json.Value
 /// What one device last saw of one login.
 priv struct Verdict { owner: str, device: str, mode: str, verdict: str, checked: Option<str> }
 
+/// What the devices report, and which account each address was last reported for.
+priv struct Fleet { seen: Vec<Verdict>, labels: Map<str, str> }
+
 priv fn without(all: Vec<Verdict>, device: str) -> Vec<Verdict> {
     let out: Vec<Verdict> = []
     for v in all { if v.device != device { out.push(v.clone()) } }
@@ -296,8 +303,8 @@ priv fn overall(devices: Vec<Verdict>, provisioning: str, quota: Option<usage.Qu
 }
 
 /// What every device reports about the logins it holds, from `devices/<name>/daemon-state.json`.
-priv fn fleet_verdicts(w: World) -> Vec<Verdict> needs { std.sys.Fs, std.sys.Env } {
-    let out: Vec<Verdict> = []
+priv fn fleet_verdicts(w: World) -> Fleet needs { std.sys.Fs, std.sys.Env } {
+    let out = Fleet { seen: [], labels: Map.new() }
     let names = installs.list(store.agents_path("devices"))
     names.sort_by { (a: (str, bool), b: (str, bool)) -> std.Ordering => js.compare_names(a.0, b.0) }
     for entry in names {
@@ -312,13 +319,10 @@ priv fn fleet_verdicts(w: World) -> Vec<Verdict> needs { std.sys.Fs, std.sys.Env
             if !(w.harnesses.any { h => h.id == id }) || !js.one_of(mode, ["native", "durable", "per-device"]) { continue }
             if !js.one_of(verdict, ["live", "expired", "revoked", "rate_limited", "unverified", "no_evidence", "missing"]) { continue }
             let checked = js.get_text(row, "checkedAt")
-            let v = Verdict { owner: "$id:${js.get_text(row, "accountId") ?? ""}", device: entry.0.clone(), mode: mode, verdict: verdict, checked: checked }
-            out.push(v.clone())
+            let owner = "$id:${js.get_text(row, "accountId") ?? ""}"
             let label = js.get_text(row, "identityLabel") ?? ""
-            if label.len() > 0 {
-                v.owner = "label:$id:$label"
-                out.push(v)
-            }
+            if label.len() > 0 { let _ = out.labels.insert("$id:$label", owner.clone()) }
+            out.seen.push(Verdict { owner: owner, device: entry.0.clone(), mode: mode, verdict: verdict, checked: checked })
         }
     }
     out
@@ -396,7 +400,7 @@ priv fn fix(w: World, r: Row, verdict: str, label: Option<str>, provisioning: st
     if name.len() > 0 {
         if !headed(w) {
             let role = if w.role.len() > 0 { w.role } else { "unmarked" }
-            return .Some("$id#$name: this device is a worker (role $role) and never runs an interactive login. Add the account on your personal device with `agents accounts add $id $name`; workers are provisioned from the durable credential automatically ($id: ${r.h.worker_hint}). To mark this box as your interactive seat: agents devices role ${w.machine} personal.")
+            return .Some("$id#$name: this device is a worker (role $role) and never runs an interactive login. Add the account on your personal device with `agents accounts add $id $name`; workers are provisioned from the durable credential automatically ($id: ${r.h.provisioning()}). To mark this box as your interactive seat: agents devices role ${w.machine} personal.")
         }
         return .Some(if slot.is_null() { "agents accounts add $id $name" } else { "agents accounts login $id#$name" })
     }

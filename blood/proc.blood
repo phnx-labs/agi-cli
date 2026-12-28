@@ -26,6 +26,11 @@ pub fn stat(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
     (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))).ok()
 }
 
+/// When `s` last changed, in milliseconds as Node's `mtimeMs` rounds them.
+pub fn mtime(s: std.sys.Stat) -> f64 {
+    (s.modified.ns / 1000000000).to_f64() * 1000.0 + (s.modified.ns % 1000000000).to_f64() / 1000000.0
+}
+
 /// Whether `path` is a file somebody may run.
 pub fn executable(path: str) -> bool needs { std.sys.Fs } {
     if proc.stat(path) is .Some(s) { s.kind is .File && (s.mode & 0o111u16) != 0 } else { false }
