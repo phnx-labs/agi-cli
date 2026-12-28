@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [binary, home] = process.argv.slice(2);
+const [binary, home, mode] = process.argv.slice(2);
 const user = join(home, '.agents');
 const system = join(user, '.system');
 const env = { PATH: process.env.PATH, HOME: home, COLUMNS: '80', FORCE_COLOR: '00', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
@@ -55,6 +55,8 @@ function handoff(overrides) {
   assert.equal(child.status, 7);
   assert.equal(child.stdout, 'repos|list\n');
 }
-handoff({ NO_COLOR: '1' });
-git(user, 'remote', 'add', 'origin', '../space here');
-handoff({});
+if (mode !== 'typescript') {
+  handoff({ NO_COLOR: '1' });
+  git(user, 'remote', 'add', 'origin', '../space here');
+  handoff({});
+}
