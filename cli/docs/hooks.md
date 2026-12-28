@@ -25,7 +25,7 @@ Central storage (user > system):
   Merge rule: user wins on key collision.
               enabled: false in user layer disables a system hook without forking it.
 
-                         agents hooks add / agents use
+                         agents sync / agents use
                                     │
                                     ▼
   <version-home>/
@@ -57,27 +57,18 @@ Central storage (user > system):
   cache, or filter by tool.
 ```
 
-## Command Reference
+## How to see, install, and remove a hook
 
-| Command | Description |
-|---------|-------------|
-| `agents hooks list [agent]` | Show registered hooks per agent version and which events they respond to |
-| `agents hooks add [source]` | Install from GitHub, local path, or pick interactively from `~/.agents/hooks/` |
-| `agents hooks remove [name]` | Delete a hook from agent version homes |
-| `agents hooks view [name]` | Print the shell script source for a hook |
-| `agents hooks profile` | Per-hook timing + cache stats from recent invocations |
+There is no `agents hooks` command. Edit the files, sync them, and inspect the result.
 
-### Options
-
-| Command | Flag | Effect |
-|---------|------|--------|
-| `list` | `-a, --agent <agent>` | Filter to a specific agent; supports `agent@version` syntax |
-| `list` | `-s, --scope <scope>` | `user` (global), `project` (repo), or `all` (default) |
-| `add` | `-a, --agents <list>` | Target specific agents/versions: `claude`, `codex@0.116.0`, `antigravity@default` |
-| `add` | `--names <list>` | Install specific hooks by name from `~/.agents/hooks/` (comma-separated) |
-| `add` | `-y, --yes` | Skip all prompts |
-| `remove` | `-a, --agents <list>` | Limit removal to specific agents |
-| `profile` | `--days <n>` / `--warn-ms <n>` / `--project <key>` / `--json` | Window (default 7), slow-hook threshold (default 2000), one project's samples, raw JSON rows |
+| You want | Do this |
+|---------|---------|
+| List hooks for an agent or a repo | `agents inspect <target> --hooks` |
+| Read one hook | `agents inspect <target> --hooks <name>` |
+| Add a shared source | `agents repos add <source>` or `agents plugins add <source>`, then `agents sync <agent> --yes` |
+| Add one script | Put it in `~/.agents/hooks/` and declare it under `hooks:` in `agents.yaml`, then `agents sync <agent> --yes` |
+| Remove a hook a repo deleted | Delete it from that repo, then `agents sync <agent> <repo> --delete --yes` |
+| Timing | `agents insights perf hooks` (`--days`, `--warn-ms`, `--project`, `--json`) |
 
 ## Hook Manifest Schema
 
@@ -177,7 +168,7 @@ script. The shim:
 3. Appends one JSONL line per fire to `~/.agents/.cache/logs/events-YYYY-MM-DD.jsonl`.
 4. Appends one NDJSON line to the disposable perf spool
    (`~/.agents/.cache/perf/spool.jsonl`), drained into `perf.db` on the next
-   `agents insights perf` / `agents hooks profile` open. This line carries `cwd` and
+   `agents insights perf` / `agents insights perf hooks` open. This line carries `cwd` and
    `session_id` when the hook's own stdin JSON has them — that's what lets
    `agents insights perf hooks --project <key>` scope a hook's rollup to one repo.
 
@@ -203,14 +194,13 @@ events keeps its fail-open path. Removing a version re-points the shims at the
 surviving canonical home immediately, without waiting for the daemon's
 self-heal pass.
 
-### `agents hooks profile` / `agents insights perf hooks`
+### `agents insights perf hooks`
 
 ```
-agents hooks profile              # last 7 days, table form
-agents hooks profile --days 30
-agents hooks profile --json | jq
-agents hooks profile --warn-ms 500
-agents insights perf hooks        # same rollup under the perf surface
+agents insights perf hooks              # last 7 days, table form
+agents insights perf hooks --days 30
+agents insights perf hooks --json | jq
+agents insights perf hooks --warn-ms 500
 ```
 
 Aggregates hook timings into per-hook p50/p95/p99/mean/max + cache hit rate +
@@ -349,27 +339,28 @@ hooks:
 
 ## Recipes
 
-**1. List all registered hooks**
+**1. List registered hooks**
 
 ```bash
-agents hooks list
-agents hooks list claude
-agents hooks list claude@2.1.112
-agents hooks list --scope user
+agents inspect claude --hooks
+agents inspect claude@2.1.112 --hooks
+agents inspect user --hooks
 ```
 
-**2. Install hooks from GitHub**
+**2. Install hooks from a shared repo**
 
 ```bash
-agents hooks add gh:team/hooks --agents claude,codex
-agents hooks add gh:team/hooks --agents claude@2.1.112
+agents repos add gh:team/hooks
+agents sync claude --yes
+agents sync claude@2.1.112 --yes
 ```
 
-**3. Install a specific hook by name**
+**3. Install one script you wrote**
+
+Put `post-edit.sh` in `~/.agents/hooks/`, declare it under `hooks:` in `~/.agents/agents.yaml`, then:
 
 ```bash
-agents hooks add --names post-edit --agents claude
-agents hooks add --names post-edit,session-start --agents claude@default
+agents sync claude --yes
 ```
 
 **4. Gate a hook to fire only on Edit tool calls**
@@ -423,20 +414,21 @@ hooks:
       git_dirty: true
 ```
 
-**8. View a hook's script source**
+**8. View a hook**
 
 ```bash
-agents hooks view post-edit
-agents hooks view       # interactive picker
+agents inspect claude --hooks post-edit
 ```
 
 **9. Remove a hook**
 
+Delete the script and its `hooks:` entry. If the hook came from a repo and that repo no longer has it:
+
 ```bash
-agents hooks remove post-edit
-agents hooks remove     # interactive picker
-agents hooks remove post-edit --agents claude
+agents sync claude user --delete --yes
 ```
+
+A hook you added by hand, with no recorded repo source, is kept. Rules and the hook script on disk follow the next ordinary `agents sync` once the files are gone.
 
 ## See Also
 

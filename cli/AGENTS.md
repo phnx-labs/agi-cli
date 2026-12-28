@@ -823,7 +823,7 @@ editing a symlink target directly gets stomped on the next sync. The sync writes
 the right file name per supported agent (`OPENCODE.md`, `.cursorrules`, etc.).
 
 **"Memory" names three distinct, unrelated mechanisms — don't conflate them.**
-Besides the rules file above, `agents memory` ([`src/lib/memory.ts`](src/lib/memory.ts))
+Besides the rules file above, the memory resource ([`src/lib/memory.ts`](src/lib/memory.ts))
 is a layered resource — `~/.agents/memory/*.md` facts fanned out into each
 capable version home (`.claude/memory/`, `.codex/memories/`, …) by
 `syncMemoryToVersionHome`. Separately, Claude Code's own **native** per-project
@@ -1085,7 +1085,7 @@ testable without a shell, PowerShell, or an installed CLI):
 exists.** Three separate rounds of review here found remediations naming a command
 form that does not do what the row claims — `agents sync <agent>` (default version
 only), `agents repos pull` (skips the system repo), `agents prune cleanup` (default
-versions only), `agents clis install <a> <b>` (takes one name), and
+versions only), `agents setup tools --tool <name>` (one declared CLI; the old `agents clis install <a> <b>` form is removed), and
 `agents run <agent>@<v>, then <cli> login` (the second command resolves through the
 shim to the *default* version, not the one that is logged out). **A named account
 logs back in with `agents accounts login <harness>#<name>` on a headed device**
