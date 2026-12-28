@@ -1431,7 +1431,7 @@ export function registerDoctorCommand(program: Command): void {
           console.log(line);
         }
         if (syncRows.some((r) => r.status !== 'fresh' || (r.unwiredHooks ?? 0) > 0) || repoBehindMarkers.some((m) => m.behind > 0)) {
-          console.log(chalk.gray('\nRun `agents sync status` to review and sync what has drifted.'));
+          console.log(chalk.gray('\nRun `agents sync --status` to review and sync what has drifted.'));
         }
         return;
       }

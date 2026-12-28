@@ -56,7 +56,7 @@ agents setup tools                     # install/upgrade the standalone sessions
 agents run claude "explain this repo"  # run any agent on your existing subscription
 ```
 
-Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` unlocks the hosted surfaces — [team spaces](#sign-in) and owner notifications. `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, fleet, and device preferences; each choice delegates to the same wizard available under `agents setup <capability>`. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
+Everything here — and every other command in this README — is free and needs no account; the optional `agents auth login` turns on [owner notifications](#sign-in). `agents setup` is interactive and idempotent -- safe to re-run on any machine. Once core setup exists, it opens a status-aware menu for browser, computer, secrets, term, fleet, and device preferences; each choice delegates to the same wizard available under `agents setup <capability>`. In CI or another non-TTY, bare setup prints the checklist without prompting. The `agi-cli.sh` one-liner installs this same canonical `@phnx-labs/agents-cli` package. Prefer bun? `bun install -g @phnx-labs/agents-cli` works too.
 
 The command surface teaches setup through `agents setup` and group-level `--help`.
 The durable system model starts at [`cli/docs/README.md`](cli/docs/README.md).
@@ -356,9 +356,9 @@ agents ps --json --local            # this machine only, machine-readable
 agents ps --json -D box-a           # one peer, over SSH
 agents ps --status waiting          # only agents waiting on you (exit 1 if any)
 agents ps --bookmarks               # only bookmarked sessions
-agents ps stop|focus|detach|migrate <id>   # act on one running agent
+agents ps stop|focus|detach <id>    # act on one running agent
 agents ps topic <id> "Rush Cloud"   # file a session under a topic you choose
-agents ps migrations                # where migrated sessions went
+sessions preview <id>               # one session's card, no picker (standalone sessions CLI)
 agents ps --status working          # actively producing work (fleet-wide)
 agents ps --status idle             # stopped between turns
 agents ps --status orphaned         # agent outlived its terminal client
@@ -680,6 +680,7 @@ agents events logs <id> --full          # the full raw transcript / stdout (toke
 agents events logs <id> -f              # re-attach to a running one and follow
 agents view claude --device gpu-box       # inspect the remote install
 agents sync --device gpu-box              # make the remote machine current
+agents sync --status --device gpu-box     # what is drifted, missing, or behind there
 agents doctor claude                    # diagnose every installed claude version
 agents doctor claude@latest             # diagnose only the newest installed version
 agents doctor claude@oldest             # diagnose only the oldest installed version
@@ -1064,22 +1065,15 @@ browser profiles create cloud \
 
 ## Sign in
 
-Signing in is **optional**. Every local feature — `agents run`, sessions, teams, fleet dispatch, secrets, browser, computer — works with no account. Signing in unlocks the hosted surfaces: **team spaces** (`agents auth space`) and **owner notifications** (`agents send --to owner`). `agents auth` signs this machine in to **Phoenix ID**, the Phoenix Labs account layer behind these hosted surfaces. Sign-in is Google-only and runs a device-code flow: the CLI shows a code, your browser confirms it, and the CLI picks the session up.
+Signing in is **optional**. Every local feature — `agents run`, sessions, teams, fleet dispatch, secrets, browser, computer — works with no account. Signing in turns on **owner notifications** (`agents send --to owner`, important and blocked feed posts). `agents auth` signs this machine in to **Phoenix ID**, the Phoenix Labs account those notifications go through. Sign-in is Google-only and runs a device-code flow: the CLI shows a code, your browser confirms it, and the CLI picks the session up.
 
 ```bash
 agents auth login                        # shows a code, opens a Phoenix-branded page
 agents auth whoami                       # who this machine is signed in as (--json)
 agents auth logout                       # clears THIS machine; no other device is touched
-
-agents auth space create "Design Team"   # spaces are the team primitive
-agents auth space list                   # spaces you belong to
-agents auth space invite ada@example.com --role member
-agents auth space members                # who is in it
-agents auth space role ada@example.com admin
-agents auth space remove ada@example.com # or remove yourself to leave
 ```
 
-The session lives in this machine's agents state dir, so `logout` here signs out nothing else. `whoami` and every `space` subcommand take `--json`. `PHOENIX_ID_BASE` points the CLI at a different account service (a local one, for instance); it defaults to the deployed Phoenix ID service.
+The session lives in this machine's agents state dir, so `logout` here signs out nothing else. `whoami` takes `--json`. `PHOENIX_ID_BASE` points the CLI at a different account service (a local one, for instance); it defaults to the deployed Phoenix ID service.
 
 Distinct from **Accounts** below: this is *your human identity*; those are the *harness credentials* an agent runs under.
 
@@ -1559,7 +1553,7 @@ Claude Code, Codex CLI, Antigravity, Grok Build, and others each have their own 
 
 ### Is it free?
 
-Yes — every feature, with no account and no signup. `agents run`, sessions, teams, fleet dispatch, secrets, browser, and computer automation all work the moment you install. The optional `agents auth login` unlocks the hosted surfaces — team spaces (`agents auth space`) and owner notifications (`agents send --to owner`); there are no paid tiers. This developer tool is entirely free because we believe developers should have the best tools — fast and robust — so they can create the best products for their users.
+Yes — every feature, with no account and no signup. `agents run`, sessions, teams, fleet dispatch, secrets, browser, and computer automation all work the moment you install. The optional `agents auth login` turns on owner notifications (`agents send --to owner`); there are no paid tiers. This developer tool is entirely free because we believe developers should have the best tools — fast and robust — so they can create the best products for their users.
 
 ### Is this like `nvm` / `mise` / `asdf` for AI agents?
 

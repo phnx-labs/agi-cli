@@ -23,6 +23,11 @@ describe('removedCommandMessage', () => {
     expect(removedCommandMessage(['events', 'audit', 'verify', '--json'])).toBe(expected);
   });
 
+  it('points a removed agents verb at the standalone tool, or says nothing replaces it', () => {
+    expect(removedCommandMessage(['ps', 'preview', '4b2f1a9c', '--json'])).toBe("error: 'agents ps preview' was removed; use 'sessions preview <id>'.");
+    expect(removedCommandMessage(['auth', 'space', 'list'])).toBe("error: 'agents auth space' was removed; nothing replaces it.");
+  });
+
   it('leaves live commands and flag values alone', () => {
     expect(removedCommandMessage(['events'])).toBeUndefined();
     expect(removedCommandMessage(['events', 'logs', 'stats'])).toBeUndefined();

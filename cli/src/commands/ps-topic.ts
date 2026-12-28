@@ -45,9 +45,7 @@ export function registerPsTopicCommand(program: Command): void {
 
       The topic is stored on the machine that owns the session, so a session
       running on another machine is updated THERE over SSH; your other machines
-      pick it up with the next session sync. It stays with that machine: a
-      session moved with \`agents ps migrate\` gets its topic from the title job
-      again until you set one there.
+      pick it up with the next session sync. It stays with that machine.
     `,
   });
 }

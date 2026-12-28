@@ -59,7 +59,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(names).toContain('auth');
 
     const events = program.commands.find((c) => c.name() === 'events');
-    expect(events?.commands.map((c) => c.name())).toContain('audit');
+    expect(events?.commands.map((c) => c.name())).not.toContain('audit');
     const insights = program.commands.find((c) => c.name() === 'insights');
     expect(insights?.commands.map((c) => c.name())).not.toContain('trends');
     expect(insights?.commands.map((c) => c.name())).toContain('mix');
@@ -74,9 +74,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(RETIRED_TOP_LEVEL_COMMANDS.has('auth')).toBe(false);
 
     const authCmd = program.commands.find((c) => c.name() === 'auth');
-    expect(authCmd?.commands.map((c) => c.name())).toEqual(
-      expect.arrayContaining(['login', 'whoami', 'logout', 'space']),
-    );
+    expect(authCmd?.commands.map((c) => c.name())).toEqual(['login', 'whoami', 'logout']);
   });
 
   it('`agents org list` is an unknown command after the Prix-layer removal (RUSH-2581)', () => {

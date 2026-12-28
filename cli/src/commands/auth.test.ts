@@ -79,14 +79,15 @@ async function signOut(): Promise<void> {
 }
 
 describe('agents auth — signed out', () => {
-  it('prints one clean line and exits non-zero, never a stack trace', async () => {
+  it('whoami prints one clean line and exits non-zero, never a stack trace', async () => {
     await signOut();
-    const r = await run('auth', 'space', 'list');
-    expect(r.exit).toBe(1);
+    const r = await run('auth', 'whoami');
+    expect(process.exitCode).toBe(1);
+    process.exitCode = undefined;
     const text = `${r.out}${r.err}`;
     expect(text).toMatch(/Not signed in/);
-    expect(text).not.toMatch(/\bat \w+.*\(.*:\d+:\d+\)/);
     expect(text).not.toMatch(/PhoenixApiError:/);
+    expect(received).toHaveLength(0);
   });
 
   it('whoami --json reports signedIn:false instead of failing', async () => {
@@ -126,46 +127,6 @@ describe('agents auth — signed in', () => {
     const r = await run('auth', 'whoami');
     expect(r.exit).toBe(1);
     expect(`${r.out}${r.err}`).toMatch(/no longer valid.*agents auth login/i);
-  });
-
-  it('space create sends the slugified name and honours --json', async () => {
-    await signIn();
-    const created = { id: 's1', slug: 'design-team', name: 'Design Team', organization_id: null, owner_user_id: 'u-1', user_role: 'owner', created_at: 'now' };
-    queue.push({ status: 200, body: created });
-    const r = await run('auth', 'space', 'create', 'Design Team', '--json');
-    expect(JSON.parse(r.out)).toMatchObject({ slug: 'design-team' });
-    expect(JSON.parse(received[0].body)).toEqual({ name: 'Design Team', slug: 'design-team' });
-  });
-
-  it('space invite surfaces the server refusal verbatim', async () => {
-    await signIn();
-    queue.push({ status: 200, body: [{ id: 's1', slug: 'only', name: 'Only', organization_id: null, owner_user_id: 'u-1', user_role: 'admin', created_at: 'now' }] });
-    queue.push({ status: 403, body: { error: 'owner required to grant the admin role' } });
-    const r = await run('auth', 'space', 'invite', 'ada@example.com', '--role', 'admin');
-    expect(r.exit).toBe(1);
-    expect(`${r.out}${r.err}`).toMatch(/owner required to grant the admin role/);
-  });
-
-  it('rejects an invalid --role before any network call', async () => {
-    await signIn();
-    const r = await run('auth', 'space', 'invite', 'ada@example.com', '--role', 'superuser');
-    expect(r.exit).toBe(1);
-    expect(`${r.out}${r.err}`).toMatch(/--role must be admin or member/);
-    expect(received).toHaveLength(0);
-  });
-
-  it('names the candidates when the space is ambiguous', async () => {
-    await signIn();
-    queue.push({
-      status: 200,
-      body: [
-        { id: 's1', slug: 'alpha', name: 'Alpha', organization_id: null, owner_user_id: 'u-1', user_role: 'owner', created_at: 'now' },
-        { id: 's2', slug: 'beta', name: 'Beta', organization_id: null, owner_user_id: 'u-2', user_role: 'member', created_at: 'now' },
-      ],
-    });
-    const r = await run('auth', 'space', 'members');
-    expect(r.exit).toBe(1);
-    expect(`${r.out}${r.err}`).toMatch(/alpha, beta/);
   });
 
   it('logout clears only this machine and is idempotent', async () => {

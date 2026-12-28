@@ -1701,7 +1701,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             const handle = task.name ?? task.id;
             console.log(
               chalk.green(`Dispatched to ${host.name}${task.name ? ` as "${task.name}"` : ''}.`) + '\n' +
-              chalk.gray(`  Status:  agents ps preview ${handle}`) + chalk.gray('   (compact digest — use this)') + '\n' +
+              chalk.gray(`  Status:  agents ps --device ${host.name}`) + chalk.gray('   (live roster there — use this)') + '\n' +
               chalk.gray(`  Raw log: agents events logs ${handle} -f`) + chalk.gray('   (heavy, only if needed)'),
             );
             process.exit(0);

@@ -109,7 +109,7 @@ function rmTempHomeWithRetries(tempHome: string): void {
   }
 }
 
-describe('agents ps preview resolves through a real ssh peer', () => {
+describe('agents ps focus resolves through a real ssh peer', () => {
   it.skipIf(process.platform === 'win32')('reports the device as not checked when an old peer has no ps resolve verb', async () => {
     const tempHome = fs.mkdtempSync(path.join(sshPeerTmpBase, 'sr-'));
     let peer: SessionResolverSshPeer | undefined;
@@ -119,7 +119,7 @@ describe('agents ps preview resolves through a real ssh peer', () => {
       fs.mkdirSync(repoDir, { recursive: true });
       peer = await startSessionResolverSshPeer('old-peer', tempHome);
 
-      const result = runAgents(['ps', 'preview', 'abcd7777', '--json', '--device', peer.target], repoDir, tempHome);
+      const result = runAgents(['ps', 'focus', 'abcd7777', '--attach-only', '--device', peer.target], repoDir, tempHome);
       expect(result.status).toBe(1);
       expect(result.stdout).toBe('');
       expect(result.stderr).toContain(peer.target);
@@ -140,7 +140,7 @@ describe('agents ps preview resolves through a real ssh peer', () => {
       fs.mkdirSync(repoDir, { recursive: true });
       peer = await startSessionResolverSshPeer('malformed', tempHome);
 
-      const result = runAgents(['ps', 'preview', 'abcd7777', '--json', '--device', peer.target], repoDir, tempHome);
+      const result = runAgents(['ps', 'focus', 'abcd7777', '--attach-only', '--device', peer.target], repoDir, tempHome);
       expect(result.status).toBe(1);
       expect(result.stdout).toBe('');
       expect(result.stderr).toContain(peer.target);
@@ -151,7 +151,7 @@ describe('agents ps preview resolves through a real ssh peer', () => {
     }
   });
 
-  it.skipIf(process.platform === 'win32')('answers from the owning peer with safe metadata only, and keeps the local copy when this box is in scope', async () => {
+  it.skipIf(process.platform === 'win32')('answers from the owning peer with safe metadata only', async () => {
     const tempHome = fs.mkdtempSync(path.join(sshPeerTmpBase, 'sr-'));
     let peer: SessionResolverSshPeer | undefined;
     const id = 'abcd7777-1111-4222-8333-444455556666';
@@ -159,18 +159,13 @@ describe('agents ps preview resolves through a real ssh peer', () => {
       writeUpdateCache(tempHome);
       const repoDir = path.join(tempHome, 'work');
       fs.mkdirSync(repoDir, { recursive: true });
-      writeClaudeSession(tempHome, 'local-proj', id, path.join(tempHome, 'local-cwd'), 'local copy of the conversation', '2026-09-01T10:00:00.000Z');
       peer = await startSessionResolverSshPeer('current', tempHome, 'abcd7777');
       const peerHome = path.join(tempHome, 'peer-home');
       writeClaudeSession(peerHome, 'peer-proj', id, path.join(peerHome, 'peer-private-cwd'), 'peer copy of the conversation', '2026-09-02T10:00:00.000Z');
       const env = { AGENTS_SYNC_MACHINE_ID: 'this-box' };
 
-      const withLocal = runAgents(['ps', 'preview', id, '--json', '--device', 'this-box', '--device', peer.target], repoDir, tempHome, env);
-      expect(withLocal.status, withLocal.stderr).toBe(0);
-      expect(JSON.parse(withLocal.stdout).session).toMatchObject({ id, machine: 'this-box' });
-
-      const onPeer = runAgents(['ps', 'preview', 'abcd7777', '--json', '--device', peer.target], repoDir, tempHome, env);
-      expect(onPeer.stdout).not.toContain(tempHome);
+      const onPeer = runAgents(['ps', 'focus', 'abcd7777', '--attach-only', '--device', peer.target], repoDir, tempHome, env);
+      expect(`${onPeer.stdout}${onPeer.stderr}`).not.toContain(tempHome);
       const [row] = JSON.parse(fs.readFileSync(peer.proofFile, 'utf-8')) as Array<Record<string, unknown>>;
       expect(row).toMatchObject({ id, topic: 'peer copy of the conversation' });
       expect(row.machine).not.toBe('this-box');

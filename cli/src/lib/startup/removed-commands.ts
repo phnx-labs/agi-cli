@@ -1,7 +1,13 @@
 export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
+  'auth space': '',
   'events audit': 'agents events --include runs',
   'events rotate': '',
   'events stats': 'agents events --limit 0 --json',
+  'ps migrate': '',
+  'ps migrations': '',
+  'ps preview': 'sessions preview <id>',
+  'ps relocate': '',
+  'sync status': 'agents sync --status',
 };
 
 export function removedCommandMessage(tokens: readonly string[]): string | undefined {

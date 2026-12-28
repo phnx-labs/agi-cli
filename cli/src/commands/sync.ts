@@ -44,7 +44,7 @@ import { verifyVersionConverged, formatResidualDrift, type ResidualDrift } from 
 import { addHostOption } from '../lib/hosts/option.js';
 import { syncRepoGit, adoptUserRepoIfNeeded, recordUserRepoRemote, resolveUserRepoRemoteUrl } from '../lib/git.js';
 import { getSystemAgentsDir, getUserAgentsDir, getEnabledExtraRepos } from '../lib/state.js';
-import { registerStatusCommand } from './status.js';
+import { runSyncStatus } from './status.js';
 import { setHelpSections } from '../lib/help.js';
 import { pruneRepoRemovals, type RepoRemovalReport } from '../lib/sync-delete.js';
 
@@ -68,6 +68,7 @@ interface SyncOpts {
   local?: boolean;
   pruneClis?: boolean;
   delete?: boolean;
+  status?: boolean;
   plugin?: string[] | true;
   plugins?: string[] | true;
   command?: string[] | true;
@@ -188,7 +189,7 @@ export function addSelectorOptions(cmd: Command): Command {
 export function registerSyncCommand(program: Command): void {
   const cmd = addHostOption(program.command('sync [agentSpec] [repo]'))
     .summary('Make this machine current, or sync resources into one agent')
-    .description('With an [agentSpec], syncs resources (commands, skills, hooks, rules, MCPs, plugins, etc.) into that installed agent version — previews changes and lets you pick. e.g. "claude", "claude@2.1.142", a selector: @latest / @oldest / @pinned (= @default), or @all for every installed version.\n\nAppend a [repo] (or pass --repo) to scope the sync to a single DotAgent repo — system / user / project / <alias>. e.g. "agents sync claude@all system" reconciles only the system repo\'s resources into every installed Claude.\n\nGive a DotAgent repo name ALONE — "agents sync system" / "agents sync user" / "agents sync <alias>" — to git-sync that one repo: git pull --rebase against origin when the tree is clean; when it is dirty, fast-forward anyway if no incoming path is uncommitted, else refuse and name what collided. The user repo and extra aliases also push local commits up; the system repo is a pull-only mirror.\n\nWith NO agent, runs the umbrella verb: fetch the config repos then reconcile them into every installed agent. Secrets are opt-in — add --secrets to pull secret bundles. Session transcripts are queryable live via "sessions --device <machine>", or moved with "sessions export/import". Also: --cloud (fetch only), --local (reconcile only).\n\n`agents sync status` reports fleet drift (what is drifted, missing, or behind) and can reconcile it — the former top-level `agents status`.')
+    .description('With an [agentSpec], syncs resources (commands, skills, hooks, rules, MCPs, plugins, etc.) into that installed agent version — previews changes and lets you pick. e.g. "claude", "claude@2.1.142", a selector: @latest / @oldest / @pinned (= @default), or @all for every installed version.\n\nAppend a [repo] (or pass --repo) to scope the sync to a single DotAgent repo — system / user / project / <alias>. e.g. "agents sync claude@all system" reconciles only the system repo\'s resources into every installed Claude.\n\nGive a DotAgent repo name ALONE — "agents sync system" / "agents sync user" / "agents sync <alias>" — to git-sync that one repo: git pull --rebase against origin when the tree is clean; when it is dirty, fast-forward anyway if no incoming path is uncommitted, else refuse and name what collided. The user repo and extra aliases also push local commits up; the system repo is a pull-only mirror.\n\nWith NO agent, runs the umbrella verb: fetch the config repos then reconcile them into every installed agent. Secrets are opt-in — add --secrets to pull secret bundles. Session transcripts are queryable live via "sessions --device <machine>", or moved with "sessions export/import". Also: --cloud (fetch only), --local (reconcile only).\n\n--status reports drift instead (what is drifted, missing, or behind) and offers to reconcile it; --status --yes reconciles without asking.')
     .option('--agent <agent>', 'Agent identifier (legacy form; prefer the positional spec)')
     .option('--agent-version <version>', 'Version to sync into (legacy form; prefer "agent@version" or --version)')
     .option('--repo <name>', 'Scope the sync to a single DotAgent repo: system / user / project / <alias> (also accepted as a positional)')
@@ -206,6 +207,7 @@ export function registerSyncCommand(program: Command): void {
     .option('--cloud', 'Umbrella: fetch all remote state but skip the local reconcile', false)
     .option('--local', "Umbrella: reconcile resources into installed agents only (no fetch)", false)
     .option('--prune-clis', 'Umbrella: also purge stale/legacy agents-cli installs (npx-cache, pre-1.22.30, unsafe helper) when a fixed peer exists. DESTRUCTIVE and off by default — the purge never runs on an ordinary sync.', false)
+    .option('--status', 'Report what is drifted, missing, or behind instead of syncing, then offer to reconcile it (--yes reconciles without asking; --json prints the UnifiedSyncStatus contract)', false)
     .option('--delete', 'Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept', false)
     .action(async (agentSpec: string | undefined, repo: string | undefined, opts: SyncOpts) => {
       await runSync(agentSpec, repo, opts);
@@ -226,6 +228,11 @@ export function registerSyncCommand(program: Command): void {
       # Preview, then remove what the user repo deleted (plugins, commands, skills)
       agents sync claude user --delete --dry-run
       agents sync claude user --delete --yes
+
+      # What is drifted, missing, or behind (offers to fix it in a terminal)
+      agents sync --status
+      agents sync --status --json
+      agents sync --status --yes
     `,
     notes: `
       - --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as "kept".
@@ -233,7 +240,6 @@ export function registerSyncCommand(program: Command): void {
       - Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.
     `,
   });
-  registerStatusCommand(cmd);
 }
 
 function resolveRepoGitTarget(repo: string): { dir: string; push: boolean } | null {
@@ -606,7 +612,15 @@ function runDeletePass(
 }
 
 async function runSync(agentSpec: string | undefined, repoArg: string | undefined, opts: SyncOpts): Promise<void> {
-
+  if (opts.status) {
+    if (agentSpec || repoArg || opts.repo) {
+      console.error(chalk.red('--status reports every installed agent and repo; it takes no agent or repo.'));
+      process.exitCode = 1;
+      return;
+    }
+    await runSyncStatus({ json: opts.json, yes: opts.yes, cwd: opts.cwd });
+    return;
+  }
 
   const json = !!opts.json;
   const quiet = !!opts.quiet || json;

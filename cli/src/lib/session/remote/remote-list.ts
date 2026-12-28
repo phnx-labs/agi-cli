@@ -19,7 +19,7 @@ import { sshTargetFor } from '../../devices/connect.js';
 import { resolveDeviceProfile } from '../../devices/resolve-profile.js';
 import { loadDevices, type DeviceProfile } from '../../devices/registry.js';
 import { remoteShellFor, buildWindowsAgentsCommand, stripClixml } from '../../hosts/remote-cmd.js';
-import { gatherRemoteAgentsJson, type RemoteAgentsJsonParseResult } from '../../remote-agents-json.js';
+import { gatherRemoteAgentsJson, remoteAgentsJsonCommand, type RemoteAgentsJsonParseResult } from '../../remote-agents-json.js';
 import type { RemoteToolBin } from '../../hosts/remote-cmd.js';
 import { normalizeHost } from '../sync/config.js';
 import { NO_FANOUT_ENV } from '../remote-active.js';
@@ -176,42 +176,43 @@ export async function resolvePeerTarget(machine: string): Promise<{ target: stri
 
 const PEER_PREVIEW_TIMEOUT_MS = 15_000;
 
-export async function fetchPeerPreviewDigest(
-  sessionId: string,
-  machine: string,
-  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
-): Promise<unknown | undefined> {
-  const envelope = await fetchPeerPreviewEnvelope(sessionId, machine, timeoutMs);
-  if (!envelope.ok) return undefined;
-  return parsePeerPreviewDigest(envelope.envelope);
-}
+export type PeerSessionsJson =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: 'no-target' | 'no-answer' | 'invalid-json' };
 
-export type PeerPreviewEnvelopeResult =
-  | { ok: true; envelope: unknown }
-  | { ok: false; reason: 'no-target' | 'unreachable' | 'invalid-json' };
-
-export async function fetchPeerPreviewEnvelope(
-  sessionId: string,
-  machine: string,
-  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
-): Promise<PeerPreviewEnvelopeResult> {
+async function peerSessionsJson(args: string[], machine: string, timeoutMs: number): Promise<PeerSessionsJson> {
   const peer = await resolvePeerTarget(machine);
   if (!peer) return { ok: false, reason: 'no-target' };
-  const cmd = remoteListCommand(['ps', 'preview', sessionId, '--local', '--json'], peer.os);
-  const capture = await sshCapture(peer.target, cmd, timeoutMs);
-  if (capture.code !== 0) return { ok: false, reason: 'unreachable' };
+  const capture = await sshCapture(peer.target, remoteAgentsJsonCommand(args, NO_FANOUT_ENV, peer.os, 'sessions'), timeoutMs);
+  if (capture.code !== 0) return { ok: false, reason: 'no-answer' };
   try {
-    return { ok: true, envelope: JSON.parse(stripClixml(capture.stdout)) };
+    return { ok: true, value: JSON.parse(stripClixml(capture.stdout)) };
   } catch {
     return { ok: false, reason: 'invalid-json' };
   }
 }
 
-export function parsePeerPreviewDigest(parsed: unknown): unknown | undefined {
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
-  const preview = (parsed as { preview?: unknown }).preview;
-  if (!preview || typeof preview !== 'object' || Array.isArray(preview)) return undefined;
-  return preview;
+function plainObject(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+export async function fetchPeerPreviewDigest(
+  sessionId: string,
+  machine: string,
+  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
+): Promise<Record<string, unknown> | undefined> {
+  const read = await peerSessionsJson(['preview', sessionId, '--local', '--json'], machine, timeoutMs);
+  return read.ok ? plainObject(read.value) : undefined;
+}
+
+export async function fetchPeerSessionRow(
+  sessionId: string,
+  machine: string,
+  timeoutMs = PEER_PREVIEW_TIMEOUT_MS,
+): Promise<Record<string, unknown> | undefined> {
+  const read = await peerSessionsJson([sessionId, '--json', '--local'], machine, timeoutMs);
+  if (!read.ok || !Array.isArray(read.value)) return undefined;
+  return read.value.map(plainObject).find((row) => row?.id === sessionId);
 }
 
 const PEER_PROBE_TIMEOUT_MS = 15_000;

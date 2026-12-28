@@ -128,7 +128,7 @@ export async function promptDriftSync(opts: DriftSyncOptions = {}): Promise<Drif
 
   if (opts.yes || !isInteractiveTerminal()) {
     if (!opts.yes) {
-      console.log(chalk.gray('\nRun `agents sync status --yes` to sync, or `agents sync status` in a terminal to choose.'));
+      console.log(chalk.gray('\nRun `agents sync --status --yes` to sync, or `agents sync --status` in a terminal to choose.'));
       return base;
     }
     const systemPulled = await pullSystem(status);

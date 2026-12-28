@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 42,
-  "commands": 295,
+  "commands": 284,
   "root": {
     "name": "agents",
     "path": "",
@@ -825,7 +825,7 @@
       "name": "auth",
       "path": "auth",
       "aliases": [],
-      "description": "Sign in to Phoenix ID — the account layer behind team spaces",
+      "description": "Sign in to Phoenix ID, the account owner notifications go through",
       "args": [],
       "options": [
         {
@@ -839,8 +839,8 @@
           "negate": false
         }
       ],
-      "examples": "agents auth login                         # device-code sign-in via your browser\nagents auth whoami                        # who this machine is signed in as\nagents auth space create \"Design Team\"    # start a space\nagents auth space invite ada@example.com  # add a teammate\nagents auth logout                        # sign this machine out; revokes the worker tokens it minted",
-      "notes": "Signing in is optional — every local feature works with no account; team spaces are what it unlocks.\nSign-in is Google-only and opens a Phoenix-branded page; the CLI never sees a password.\nThe session lives in this machine's agents state dir, so logging out here signs out no other device. It does revoke the owner-notify device tokens this machine minted for workers; the next signed-in personal device mints replacements.\nPoint at a different backend with PHOENIX_ID_BASE (defaults to the production service).\nHarness worker credentials are minted by `agents accounts add <harness> [name]` / `agents accounts login <harness>#<name>`, not by this command.",
+      "examples": "agents auth login                         # device-code sign-in via your browser\nagents auth whoami                        # who this machine is signed in as\nagents auth logout                        # sign this machine out; revokes the worker tokens it minted",
+      "notes": "Signing in is optional: every local feature works with no account. Owner notifications (agents send --to owner, important or blocked feed posts) need it.\nSign-in is Google-only and opens a Phoenix-branded page; the CLI never sees a password.\nThe session lives in this machine's agents state dir, so logging out here signs out no other device. It does revoke the owner-notify device tokens this machine minted for workers; the next signed-in personal device mints replacements.\nPoint at a different backend with PHOENIX_ID_BASE (defaults to the production service).\nHarness worker credentials are minted by `agents accounts add <harness> [name]` / `agents accounts login <harness>#<name>`, not by this command.",
       "subcommands": [
         {
           "name": "login",
@@ -881,288 +881,6 @@
             }
           ],
           "subcommands": []
-        },
-        {
-          "name": "space",
-          "path": "auth space",
-          "aliases": [],
-          "description": "Spaces — share work with teammates",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": [
-            {
-              "name": "create",
-              "path": "auth space create",
-              "aliases": [],
-              "description": "Create a space",
-              "args": [
-                {
-                  "name": "name",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--slug <slug>",
-                  "description": "URL-safe name (defaults to a slug of <name>)",
-                  "long": "--slug",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "invite",
-              "path": "auth space invite",
-              "aliases": [],
-              "description": "Invite someone to a space",
-              "args": [
-                {
-                  "name": "email",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--space <space>",
-                  "description": "Which space (defaults to your only one)",
-                  "long": "--space",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "--role <role>",
-                  "description": "admin or member",
-                  "long": "--role",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": "member"
-                },
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "list",
-              "path": "auth space list",
-              "aliases": [],
-              "description": "Spaces you belong to",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "members",
-              "path": "auth space members",
-              "aliases": [],
-              "description": "Who is in a space",
-              "args": [
-                {
-                  "name": "space",
-                  "required": false,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "remove",
-              "path": "auth space remove",
-              "aliases": [],
-              "description": "Remove a member (or yourself) from a space",
-              "args": [
-                {
-                  "name": "email",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--space <space>",
-                  "description": "Which space (defaults to your only one)",
-                  "long": "--space",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "role",
-              "path": "auth space role",
-              "aliases": [],
-              "description": "Change a member's role (owner only for admin)",
-              "args": [
-                {
-                  "name": "email",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                },
-                {
-                  "name": "role",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--space <space>",
-                  "description": "Which space (defaults to your only one)",
-                  "long": "--space",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "--json",
-                  "description": "Machine-readable output",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
         },
         {
           "name": "whoami",
@@ -3780,7 +3498,7 @@
           "name": "snapshot",
           "path": "devices snapshot",
           "aliases": [],
-          "description": "One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync status` for drift.",
+          "description": "One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync --status` for drift.",
           "args": [],
           "options": [
             {
@@ -3849,7 +3567,7 @@
             },
             {
               "flags": "--with-sync",
-              "description": "Include UnifiedSyncStatus (same engine as `agents sync status`; opt-in)",
+              "description": "Include UnifiedSyncStatus (same engine as `agents sync --status`; opt-in)",
               "long": "--with-sync",
               "required": false,
               "optional": false,
@@ -9845,7 +9563,7 @@
       "name": "ps",
       "path": "ps",
       "aliases": [],
-      "description": "List running agents on this machine and across the fleet; stop, focus, detach, or migrate one",
+      "description": "List running agents on this machine and across the fleet; stop, focus, or detach one",
       "args": [],
       "options": [
         {
@@ -9932,7 +9650,7 @@
           "negate": false
         }
       ],
-      "examples": "# What is running right now, here and on every reachable device\nagents ps\n\n# Machine-readable roster for this box only\nagents ps --json --local\n\n# One peer's running agents, over SSH\nagents ps --json -D yosemite-s0\n\n# Only agents waiting on you (exits 1 when any are waiting)\nagents ps --status waiting\n\n# Only bookmarked sessions\nagents ps --bookmarks\n\n# Act on one row by its 8-character id\nagents ps focus 4b2f1a9c\nagents ps detach 4b2f1a9c\nagents ps stop 4b2f1a9c\nagents ps migrate 4b2f1a9c --auto\n\n# Where migrated sessions went\nagents ps migrations\n\n# Stream live and recoverable session rows for a long-lived UI\nagents ps watch --json",
+      "examples": "# What is running right now, here and on every reachable device\nagents ps\n\n# Machine-readable roster for this box only\nagents ps --json --local\n\n# One peer's running agents, over SSH\nagents ps --json -D yosemite-s0\n\n# Only agents waiting on you (exits 1 when any are waiting)\nagents ps --status waiting\n\n# Only bookmarked sessions\nagents ps --bookmarks\n\n# Act on one row by its 8-character id\nagents ps focus 4b2f1a9c\nagents ps detach 4b2f1a9c\nagents ps stop 4b2f1a9c\n\n# One session's card without the picker (the standalone sessions CLI)\nsessions preview 4b2f1a9c\n\n# Stream live and recoverable session rows for a long-lived UI\nagents ps watch --json",
       "notes": "- On a TTY with no --status, ps opens the session picker filtered to running\n  sessions: r toggles that filter, f focuses, enter resumes, y copies the command.\n- Type into a running agent with: agents send --channel session --to <id> --text \"continue\"\n- Resume an ended session with: agents run auto --resume <id>\n- A session on another device is stopped, detached, or focused there over SSH.\n- Put -D and --status after the verb or after the roster flags, never before a\n  verb: they take several values, so 'ps -D box stop <id>' reads 'stop' as a device.",
       "subcommands": [
         {
@@ -10324,225 +10042,6 @@
           "subcommands": []
         },
         {
-          "name": "migrate",
-          "path": "ps migrate",
-          "aliases": [
-            "relocate"
-          ],
-          "description": "Relocate a running session onto another machine (fleet worker, device, or ephemeral box), then stop the source here.",
-          "args": [
-            {
-              "name": "session-id",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--auto",
-              "description": "Pick the best target host automatically (idle fleet worker preferred)",
-              "long": "--auto",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <name>",
-              "description": "Explicit target: an enrolled host, device, or a warm ephemeral box slug",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--lease",
-              "description": "Provision a fresh ephemeral crabbox box as the target",
-              "long": "--lease",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--mode <mode>",
-              "description": "rehydrate (default: the target agent reads the transported transcript) or resume (best-effort native --resume)",
-              "long": "--mode",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "rehydrate"
-            },
-            {
-              "flags": "--keep",
-              "description": "Copy, not move — do NOT stop the source after resuming on the target",
-              "long": "--keep",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--agent-wrapup",
-              "description": "Delegate the dirty-tree wrap-up to the running agent instead of a mechanical WIP-PR",
-              "long": "--agent-wrapup",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# Move the session in THIS pane onto the least-busy fleet worker\nagents ps migrate --auto\n\n# Move a specific session onto a named host\nagents ps migrate a1b2c3d4 --device yosemite-s1\n\n# Spin up a fresh ephemeral box and move onto it\nagents ps migrate --lease\n\n# Copy (don't stop the source), letting the agent wrap up its own dirty tree\nagents ps migrate --device box-a --keep --agent-wrapup",
-          "notes": "- Without a [session-id], migrate resolves the session running in THIS tmux pane ($TMUX_PANE).\n- Default --mode rehydrate: the transcript is shipped to the target and the agent reads it there\n  with 'sessions <id>' (its own judgment on --last/--include so long tool output can't\n  blow context), then continues. Robust across every harness.\n- --mode resume attempts a native '<agent> --resume' on the target — faithful, but best-effort:\n  the target agent must have the session registered, so migrate falls back to rehydrate when it can't.\n- The source is stopped only AFTER the target's session is confirmed live; --keep skips the stop (copy).\n- Every migrate appends to the ledger — see 'agents ps migrations' for where each session went.",
-          "subcommands": []
-        },
-        {
-          "name": "migrations",
-          "path": "ps migrations",
-          "aliases": [],
-          "description": "Show the migration ledger — sessions handed off to/from other machines.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Output the raw ledger as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--session <id>",
-              "description": "Only rows whose session id starts with this fragment",
-              "long": "--session",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "preview",
-          "path": "ps preview",
-          "aliases": [],
-          "description": "Show rich session cards without rendering the full transcripts",
-          "args": [
-            {
-              "name": "id",
-              "required": true,
-              "variadic": true,
-              "description": "Full session IDs or displayed 8-character short IDs"
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Narrow the ID to one agent type/version",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-p, --project <name>",
-              "description": "Narrow the ID to one project",
-              "short": "-p",
-              "long": "--project",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--local",
-              "description": "Only this machine; do not resolve the ID across the fleet",
-              "long": "--local",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-D, --device <target...>",
-              "description": "Resolve only on the named device(s)",
-              "short": "-D",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": true,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Output the session preview as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--refresh",
-              "description": "Bypass the durable remote-preview cache and negative backoff for one bounded fetch (full ID + single --device only)",
-              "long": "--refresh",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--revision <cursor>",
-              "description": "Opaque caller-owned activity cursor (any stable value YOU track, e.g. your own feed's lastActivityMs) -- passing the SAME value as your last call confirms nothing changed and serves the cache with zero SSH indefinitely; a different value fetches once, still subject to backoff unless --refresh is also set (full ID + single --device only)",
-              "long": "--revision",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# Preview by the 8-character ID shown in agents ps\nagents ps preview 407b8dd5\n\n# A full UUID resolves on the first device that owns it\nagents ps preview c70ecdea-6210-4039-9845-246a3a7a9942\n\n# Stay on this machine or restrict the authoritative lookup to one peer\nagents ps preview 407b8dd5 --local\nagents ps preview 407b8dd5 --device zion\n\n# Full ID + one --device: durable-cached fast path (PHNX-3999); force a fresh fetch\nagents ps preview c70ecdea-6210-4039-9845-246a3a7a9942 --device zion --json --refresh\n\n# Several cards in one call: a JSON array in argument order\nagents ps preview 407b8dd5 c70ecdea --json",
-          "notes": "- Full UUIDs are globally unique and may stop the fleet lookup at the first exact hit.\n- Short IDs wait for every selected device so ambiguity is never hidden.\n- Active status is refreshed through the bounded live-state TTL; transcript-derived details use the durable session index.\n- A full UUID with exactly one --device and --json is served from a local durable cache (~45s fresh window); the JSON envelope's \"cache\" field reports fresh/stale/offline state. --refresh forces one bounded re-fetch.\n- With several IDs, --json prints one array in argument order; each element is the single-ID envelope plus \"query\", and an ID that does not resolve is an element with \"error\" set. The exit code is 1 only when no ID resolved.\n- Put -D after the verb: 'ps -D box preview <id>' reads 'preview' as a device.",
-          "subcommands": []
-        },
-        {
           "name": "stop",
           "path": "ps stop",
           "aliases": [],
@@ -10630,7 +10129,7 @@
             }
           ],
           "examples": "# Move a session to another topic (AGI EXT does this when you drag its card)\nagents ps topic 4b2f1a9c \"Rush Cloud\"\n\n# Machine-readable, for a UI\nagents ps topic 4b2f1a9c \"Rush Cloud\" --json",
-          "notes": "A topic is the session's workstream: the name sessions are grouped by in\n`agents ps watch` and AGI EXT. The daemon's title job names one for every\nsession; a topic set here is yours and the job never overwrites it.\n\nOnly a live session takes a topic: topics group the sessions running now,\nand a session that ended groups by where it ran.\n\nThe topic is stored on the machine that owns the session, so a session\nrunning on another machine is updated THERE over SSH; your other machines\npick it up with the next session sync. It stays with that machine: a\nsession moved with `agents ps migrate` gets its topic from the title job\nagain until you set one there.",
+          "notes": "A topic is the session's workstream: the name sessions are grouped by in\n`agents ps watch` and AGI EXT. The daemon's title job names one for every\nsession; a topic set here is yours and the job never overwrites it.\n\nOnly a live session takes a topic: topics group the sessions running now,\nand a session that ended groups by where it ran.\n\nThe topic is stored on the machine that owns the session, so a session\nrunning on another machine is updated THERE over SSH; your other machines\npick it up with the next session sync. It stays with that machine.",
           "subcommands": []
         },
         {
@@ -13725,6 +13224,16 @@
           "defaultValue": false
         },
         {
+          "flags": "--status",
+          "description": "Report what is drifted, missing, or behind instead of syncing, then offer to reconcile it (--yes reconciles without asking; --json prints the UnifiedSyncStatus contract)",
+          "long": "--status",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false,
+          "defaultValue": false
+        },
+        {
           "flags": "--delete",
           "description": "Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept",
           "long": "--delete",
@@ -13835,95 +13344,9 @@
           "negate": false
         }
       ],
-      "examples": "# Make this machine current (fetch repos, reconcile every installed agent)\nagents sync\n\n# Sync one agent, without prompts\nagents sync claude --yes\n\n# Only the system repo's resources, into every installed Claude\nagents sync claude@all system\n\n# Preview, then remove what the user repo deleted (plugins, commands, skills)\nagents sync claude user --delete --dry-run\nagents sync claude user --delete --yes",
+      "examples": "# Make this machine current (fetch repos, reconcile every installed agent)\nagents sync\n\n# Sync one agent, without prompts\nagents sync claude --yes\n\n# Only the system repo's resources, into every installed Claude\nagents sync claude@all system\n\n# Preview, then remove what the user repo deleted (plugins, commands, skills)\nagents sync claude user --delete --dry-run\nagents sync claude user --delete --yes\n\n# What is drifted, missing, or behind (offers to fix it in a terminal)\nagents sync --status\nagents sync --status --json\nagents sync --status --yes",
       "notes": "- --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as \"kept\".\n- Removed items go to ~/.agents/.history/trash/, so they can be restored.\n- Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.",
-      "subcommands": [
-        {
-          "name": "status",
-          "path": "sync status",
-          "aliases": [],
-          "description": "Unified sync status across the fleet — what is drifted, missing, or behind, with an option to sync it.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-D, --device <name>",
-              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
-              "short": "-D",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--remote-cwd <dir>",
-              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
-              "long": "--remote-cwd",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-tty",
-              "description": "Force non-interactive output for --device runs even from a terminal.",
-              "long": "--no-tty",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--any",
-              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
-              "long": "--any",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Output the machine-readable UnifiedSyncStatus contract",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--yes",
-              "description": "Reconcile everything detected (pull .system if behind + sync drifted/missing resources) without prompting",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--cwd <path>",
-              "description": "Resolution cwd for project layer detection (default: process.cwd())",
-              "long": "--cwd",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# Show what's out of sync; offer to fix it (interactive)\nagents sync status\n\n# Machine-readable status for the menu-bar / Agency\nagents sync status --json\n\n# Reconcile everything with no prompts (CI / scripts / the \"kick it\" path)\nagents sync status --yes",
-          "subcommands": []
-        }
-      ]
+      "subcommands": []
     },
     {
       "name": "teams",

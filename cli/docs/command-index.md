@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 295 commands._
+_42 command groups · 284 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -39,20 +39,13 @@ agents accounts view <name>               Show safe account metadata, custody, a
 agents add <specs...>  Download and install agent CLI versions. Enables subsidized API usage through managed binaries.
 ```
 
-## auth: Sign in to Phoenix ID — the account layer behind team spaces
+## auth: Sign in to Phoenix ID, the account owner notifications go through
 
 ```
-agents auth                            Sign in to Phoenix ID — the account layer behind team spaces
-agents auth login                      Sign in with the device-code flow
-agents auth logout                     Clear this machine's session and revoke the worker owner-notify tokens it minted
-agents auth space                      Spaces — share work with teammates
-agents auth space create <name>        Create a space
-agents auth space invite <email>       Invite someone to a space
-agents auth space list                 Spaces you belong to
-agents auth space members [space]      Who is in a space
-agents auth space remove <email>       Remove a member (or yourself) from a space
-agents auth space role <email> <role>  Change a member's role (owner only for admin)
-agents auth whoami                     Show the signed-in account
+agents auth         Sign in to Phoenix ID, the account owner notifications go through
+agents auth login   Sign in with the device-code flow
+agents auth logout  Clear this machine's session and revoke the worker owner-notify tokens it minted
+agents auth whoami  Show the signed-in account
 ```
 
 ## clis: Declare and install host CLI binaries (gh, higgsfield, glab, ...)
@@ -146,7 +139,7 @@ agents devices render                          Render the registry to ssh_config
 agents devices role [name] [role]              Show or set what a device is for: worker (agents run here), personal (you sit here), or desktop (a headed always-on box — the release/credential home). Personal and desktop are never picked automatically. Marking any device worker makes `--device auto` an allowlist over the marked workers.
 agents devices run <cmd...>                    Run a command on every online registered device. Offline devices are skipped. Alias surface: agents fleet run …
 agents devices show <name>                     Show the full profile for one device.
-agents devices snapshot                        One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync status` for drift.
+agents devices snapshot                        One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync --status` for drift.
 agents devices status                          Fleet health at a glance: online/offline rollup, a NEEDS ATTENTION list (each with its fix command), and quiet per-device rows grouped by OS. Use --verbose for the full auth/CLI/sync grid.
 agents devices sync                            Ingest `tailscale status --json` into device profiles. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.
 agents devices unignore <name>                 Undo `ignore`: allow a node to be discovered and registered again.
@@ -344,18 +337,15 @@ agents prune trash list [agent]      List soft-deleted version directories (opti
 agents prune trash restore <target>  Restore the newest soft-deleted copy of an agent version (e.g. "codex@0.141.0")
 ```
 
-## ps: List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
+## ps: List running agents on this machine and across the fleet; stop, focus, or detach one
 
 ```
-agents ps                       List running agents on this machine and across the fleet; stop, focus, detach, or migrate one
-agents ps detach <id>           Send a live agent to the background — stop its terminal, keep it working headless
-agents ps focus [selector]      Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
-agents ps migrate [session-id]  Relocate a running session onto another machine (fleet worker, device, or ephemeral box), then stop the source here.
-agents ps migrations            Show the migration ledger — sessions handed off to/from other machines.
-agents ps preview <id...>       Show rich session cards without rendering the full transcripts
-agents ps stop <id>             Stop a live agent outright — end its process and tear down its tmux/mux session
-agents ps topic <id> <topic>    File a live session under a topic you choose; the daemon never changes it back
-agents ps watch                 Stream canonical live and recoverable session row changes as NDJSON
+agents ps                     List running agents on this machine and across the fleet; stop, focus, or detach one
+agents ps detach <id>         Send a live agent to the background — stop its terminal, keep it working headless
+agents ps focus [selector]    Focus sessions by id, harness/version, topic, device, or live state; attach living panes and recover ended ones
+agents ps stop <id>           Stop a live agent outright — end its process and tear down its tmux/mux session
+agents ps topic <id> <topic>  File a live session under a topic you choose; the daemon never changes it back
+agents ps watch               Stream canonical live and recoverable session row changes as NDJSON
 ```
 
 ## repos: Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
@@ -460,7 +450,6 @@ agents subagents view [name]    Show details for a specific subagent (use "list"
 
 ```
 agents sync [agentSpec] [repo]  Make this machine current, or sync resources into one agent
-agents sync status              Unified sync status across the fleet — what is drifted, missing, or behind, with an option to sync it.
 ```
 
 ## teams: Organize AI coding agents into teams that work in parallel on a shared task.
