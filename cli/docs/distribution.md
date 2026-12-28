@@ -13,9 +13,11 @@ An ordinary agents-cli release starts with one branch push. `scripts/release.sh
 its PR. The accepted forms are `release/x.y.z` and `release/x.y.z-pre.n`; the branch
 name is the package version.
 
-`.github/workflows/release.yml` is the only publisher. Three `blood` jobs build the Blood binary
-on macOS arm64, Linux x86_64 and Linux arm64 runners and check it on that machine (see [The Blood
-binary](#the-blood-binary)). Its single publishing job then:
+`.github/workflows/release.yml` is the only publisher. Its single GitHub-hosted job:
+
+0. downloads the Blood binaries built on `main` for the release commit's `blood/` tree
+   and checks each sha256 (see [The Blood binary](#the-blood-binary)), refusing before
+   any tag or publish when the set is missing or does not match;
 
 1. searches the full `main` ancestry for the newest retained attestation. When CLI
    executable inputs, packaged session-tracker, and impact policy are byte-identical,
@@ -47,7 +49,7 @@ The job verifies that remote `release/<version>` still names the event commit be
 tag/release creation and immediately before npm publication. A later push of the same
 version branch therefore cannot publish the superseded workflow checkout.
 
-The ordinary path builds only the CLI, which now includes the Blood binary. Native helpers
+The ordinary path builds only the CLI and packs the Blood binaries `main` already built. Native helpers
 remain content-addressed, independently released assets; no helper build, Apple signing,
 persistent host, or second publisher participates.
 
@@ -83,14 +85,27 @@ To go back to TypeScript only, create `~/.agents/.cache/typescript-only` and rei
 every launcher back at `dist/index.js`, and later upgrades keep it that way. Delete the file and
 reinstall to return.
 
-In the release, each `blood` job runs `blood/scripts/build.sh` and `blood/scripts/verify.sh`.
+The release does not build the binary. `.github/workflows/blood-main.yml` runs when a change to
+`blood/` reaches `main` and does nothing when binaries for that `blood/` tree (`git rev-parse
+HEAD:blood`) already exist. Otherwise it builds each target on a runner of that platform with
+`blood/scripts/build.sh`, checks it there with `blood/scripts/verify.sh`, and its publish job
+(the only one with `contents: write`) runs `cli/scripts/release-blood.sh publish`. That uploads
+`blood-<tree>-agents-<target>` for all three targets to the rolling `main-attestations` release,
+then `blood-<tree>.json`, which records each target's asset and sha256. The manifest goes last,
+so a partial upload never counts as published. The binary reads its version from `package.json`
+when it runs, so one build serves every release with the same `blood/` source.
+`scripts/release-ci.sh` runs `release-blood.sh fetch` for the release commit's own `blood/` tree:
+a missing manifest or binary, or a sha256 mismatch, stops the release with a message naming
+`blood-main.yml`. It never builds and never takes another tree's binaries. If it stops, run
+`blood-main.yml` from the Actions tab on `main` (`workflow_dispatch`) and retry the release.
+
 The build sets `BLOOD_CPU=generic`, so the binary needs no AVX2 or newer Arm features, and
 `MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood accepts. The check fails unless the binary prints
 the package version and hands an unported command to TypeScript with its arguments and exit
 code. macOS is built on a Mac because Linux has no Apple linker or SDK. Apple's linker signs the
 output ad hoc, which is enough to run a file npm or Bun wrote, since neither sets the quarantine
-attribute that sends a file to Gatekeeper. `scripts/build.sh` copies the three binaries from
-`AGENTS_BLOOD_DIR` and fails if one is missing. `scripts/release-install-smoke.sh` refuses a
+attribute that sends a file to Gatekeeper. The release's `scripts/build.sh` copies the three fetched
+binaries from `AGENTS_BLOOD_DIR` and fails if one is missing. `scripts/release-install-smoke.sh` refuses a
 tarball that lacks any of them, then, on the release runner, runs postinstall and requires the
 promoted binary to print the version and to answer `--help` exactly as TypeScript does. A change
 under `blood/` is a release input and cannot inherit a suite result from an older proof.

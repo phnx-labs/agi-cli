@@ -2025,7 +2025,7 @@ downloads, verifies, and manages its own signed helper release now, off
 | Helper | Source | Ships in tarball? | Resolver |
 |---|---|---|---|
 | Menu-bar helper (AGI Menu) | [phnx-labs/agi-menu](https://github.com/phnx-labs/agi-menu) (own repo, PHNX-4036) — never built here; `scripts/stage-menubar-helper.sh` stages the published build at `bin/MenubarHelper.app` | **No** (RUSH-3100) — signed + notarized `MenubarHelper.app.zip` GitHub **release asset** on the helper's own `menubar/v<x.y.z>` tag, downloaded on demand | `src/lib/menubar/install-menubar.ts`, `src/lib/menubar/download-menubar.ts` (shared machinery in `src/lib/helper-download.ts`) |
-| The CLI as a Blood binary | `blood/` → `blood/scripts/build.sh` on each platform's release runner → `dist/bin/agents-<os>-<arch>` | **Yes** (PHNX-4818) — macOS arm64, Linux x86_64, Linux arm64; postinstall promotes the one that starts and reports the package version to `dist/bin/agents` | `scripts/postinstall.js`, `ensureGlobalBinLinks` in `src/lib/self-update.ts` |
+| The CLI as a Blood binary | `blood/` → `blood/scripts/build.sh` on each platform's runner in `.github/workflows/blood-main.yml`, once per `blood/` tree, published to `main-attestations`; the release fetches that tree's set with `scripts/release-blood.sh` and checks every sha256 → `dist/bin/agents-<os>-<arch>` | **Yes** (PHNX-4818) — macOS arm64, Linux x86_64, Linux arm64; postinstall promotes the one that starts and reports the package version to `dist/bin/agents` | `scripts/postinstall.js`, `ensureGlobalBinLinks` in `src/lib/self-update.ts` |
 
 The computer helpers (computer-mac, computer-win) are **no longer helpers of this
 CLI**. They left with the standalone `computer` engine (PHNX-4075), which resolves,
@@ -2123,7 +2123,7 @@ group with cancellation disabled.
 | Work | Owner | Proof |
 |---|---|---|
 | Prepare version/changelog/PR | `scripts/release.sh` in a release-owned worktree | the caller checkout stays untouched; only release metadata enters the synthesized commit |
-| Re-bind tests and build | `scripts/release-ci.sh` on GitHub Actions | the newest compatible proof in the `main` parent's ancestry is inherited only when CLI executable inputs, the packaged session-tracker, and impact policy are unchanged before the metadata-only release diff; the producer still builds and packs the exact release tree |
+| Re-bind tests and build | `scripts/release-ci.sh` on GitHub Actions | the newest compatible proof in the `main` parent's ancestry is inherited only when CLI executable inputs, the packaged session-tracker, and impact policy are unchanged before the metadata-only release diff; the producer still builds and packs the exact release tree, with the Blood binaries `blood-main.yml` built on `main` for that tree's `blood/` (`scripts/release-blood.sh fetch` refuses a missing set or sha256 mismatch before any tag) |
 | Tag, GitHub release, install smoke, npm publish | the same Actions job | `v<version>` points at the pushed branch head; the release holds `release-attestation.json` plus the bound tarball; `release.sh --ci-publish` downloads, digest-verifies, installs, executes, and publishes those same bytes |
 
 **npm authentication is OIDC only.** Only the job protected by GitHub environment

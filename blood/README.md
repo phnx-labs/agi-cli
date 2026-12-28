@@ -45,9 +45,14 @@ notice, usage events and the performance log.
 
 ## How it ships
 
-- The release builds the binary on a runner of each platform with `scripts/build.sh` and checks it there with
-  `scripts/verify.sh <binary> <version>`. Linux has no Apple linker or SDK, so a Mac build cannot be cross-linked, and
-  building each on its own platform also runs it there.
+- `.github/workflows/blood-main.yml` builds the binary on `main`, once per git tree of this directory, on a runner of
+  each platform with `scripts/build.sh`, and checks it there with `scripts/verify.sh <binary>`. Linux has no Apple
+  linker or SDK, so a Mac build cannot be cross-linked, and building each on its own platform also runs it there.
+- It uploads the binaries and a sha256 manifest, named by that tree hash, to the `main-attestations` release. A CLI
+  release fetches the set for its own `blood/` tree and never builds one (`cli/scripts/release-blood.sh`).
+- Everything that decides the output is inside this directory, so the tree hash names it: the build flags in
+  `scripts/build.sh`, the compiler version and checksums in `scripts/toolchain.sh`, and dependencies in
+  `package.lock`. Only the runner image (its linker and libc) is outside it.
 - `BLOOD_CPU=generic`: Blood's default needs AVX2 on x86-64 and a Graviton2-class Arm CPU.
 - `MACOSX_DEPLOYMENT_TARGET=14.4`: the default floor is macOS 15; 14.4 is the lowest Blood accepts.
 - Linux builds need glibc 2.34 or newer because the runners link against Ubuntu 24.04's glibc.

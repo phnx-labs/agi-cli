@@ -5,4 +5,4 @@
   hands every other command to the TypeScript CLI. Windows, Intel Macs, older Linux (glibc before
   2.34) and any machine where the binary does not start keep the TypeScript CLI. To use only
   TypeScript, create `~/.agents/.cache/typescript-only` and reinstall. Source:
-  `cli/scripts/postinstall.js`, `.github/workflows/release.yml`.
+  `cli/scripts/postinstall.js`, `cli/scripts/release-blood.sh`, `.github/workflows/blood-main.yml`.
