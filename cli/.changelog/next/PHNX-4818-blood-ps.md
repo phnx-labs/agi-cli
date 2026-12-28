@@ -1,1 +1,1 @@
-- **Faster `agents ps` lists with Blood (PHNX-4818).** Blood can display text and JSON rosters from a compatible daemon, including status, bookmark, local and lead filters. The picker and lists needing local terminal lookup continue to use TypeScript. Source: `blood/ps.blood`, `cli/src/commands/ps-roster.ts`.
+- **Preview of Blood session lists (PHNX-4818).** The experimental Blood build can display text and JSON rosters from a compatible daemon. This binary is not yet shipped in the npm package. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.

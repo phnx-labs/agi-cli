@@ -1,0 +1,68 @@
+[
+  {
+    "input": "\u001b7aaaaaaaaaa",
+    "width": 12,
+    "short": "\u001b7a…",
+    "long": "\u001b7aaaaaaaaaa"
+  },
+  {
+    "input": "\u001b[31m雪AB\u001b[0m",
+    "width": 4,
+    "short": "雪AB",
+    "long": "雪AB"
+  },
+  {
+    "input": "a\u001b[2Kbcdef",
+    "width": 10,
+    "short": "a\u001b[…",
+    "long": "a\u001b[2Kbcdef"
+  },
+  {
+    "input": "\u001b[?25lm",
+    "width": 7,
+    "short": "\u001b[?…",
+    "long": "\u001b[?25lm"
+  },
+  {
+    "input": "\u001b[12;34",
+    "width": 7,
+    "short": "\u001b[1…",
+    "long": "\u001b[12;34"
+  },
+  {
+    "input": "\u0007bell",
+    "width": 5,
+    "short": "\u0007be…",
+    "long": "\u0007bell"
+  },
+  {
+    "input": "31mred0m",
+    "width": 10,
+    "short": "31…",
+    "long": "31mred0m"
+  },
+  {
+    "input": "\u001b]8;;url\u0007雪abc\u001b]8;;\u0007",
+    "width": 5,
+    "short": "雪a…",
+    "long": "雪abc"
+  },
+  {
+    "input": "\u001b]8;id=1;url\u001b\\wide雪\u001b]8;;\u001b\\",
+    "width": 6,
+    "short": "wid…",
+    "long": "wide雪"
+  },
+  {
+    "input": "\u001b]8;;unterminated",
+    "width": 17,
+    "short": "\u001b]8…",
+    "long": "\u001b]8;;unterminated"
+  },
+  {
+    "input": "\u001b]0;title\u0007xyz",
+    "width": 13,
+    "short": "\u001b]0…",
+    "long": "\u001b]0;title\u0007xyz"
+  }
+]

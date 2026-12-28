@@ -16,9 +16,11 @@ priv fn rows(mut out: str, entries: Vec<std.json.Value>, indent: str, width: u64
         let badges = fit(field(row, "badges"), field(row, "plainBadges"), remaining)
         let used = term.width(badges)
         let time = term.truncate(field(row, "time"), if used > 0 { free(remaining, used + 2) } else { remaining })
-        out.push("$indent${field(row, "fixed")}${p.gray(time)}")
-        if badges != "" && term.width(time) > 0 { out.push("  ") }
-        out.push("$badges\n")
+        let line = "$indent${field(row, "fixed")}${p.gray(time)}"
+        if badges != "" && term.width(time) > 0 { line.push("  ") }
+        line.push(badges)
+        out.push(if term.width(line) > width { term.truncate(line, width) } else { line.clone() })
+        out.push("\n")
         let desc = field(row, "description")
         let loc = field(row, "locator")
         if desc != "" || loc != "" {
@@ -149,6 +151,11 @@ pub fn list(args: Vec<str>) -> u8
         if cols != "" { let _ = std.num.parse_u64(cols) ?? return 3 }
     }
     let paint = term.Paint.detect()
+    let environment: Vec<std.json.Value> = []
+    for key in ["HOME", "LANG", "LC_ALL", "LC_COLLATE", "LC_MESSAGES", "LC_CTYPE", "TZ"] {
+        environment.push(js.text_or_null(std.sys.Env.var(key)))
+    }
+    opts.set("environment", js.list(environment))
     opts.set("projection", js.text("list-v1"))
     opts.set("color", js.bool(paint.on))
     opts.set("json", js.bool(json))

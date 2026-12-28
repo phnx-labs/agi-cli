@@ -4,7 +4,7 @@ import * as path from 'path';
 
 const srcRoot = path.resolve(import.meta.dirname, '..', '..');
 const commandsDir = path.join(srcRoot, 'commands') + path.sep;
-const extracted = ['presentation', 'selection', 'resume-command'].map((name) => path.join(srcRoot, 'lib', 'session', `${name}.ts`));
+const extracted = ['roster', 'presentation', 'selection', 'resume-command'].map((name) => path.join(srcRoot, 'lib', 'session', `${name}.ts`));
 
 function runtimeImports(file: string): { dep: string; dynamic: boolean }[] {
   const text = fs.readFileSync(file, 'utf-8').replace(/^import type [^;]+;/gm, '');

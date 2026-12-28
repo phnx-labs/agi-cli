@@ -373,7 +373,10 @@ export function groupTally(sessions: ActiveSession[]): string {
   return parts.join(' · ');
 }
 
-export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean) {
+export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean, environment: unknown) {
+  const keys = ['HOME', 'LANG', 'LC_ALL', 'LC_COLLATE', 'LC_MESSAGES', 'LC_CTYPE', 'TZ'];
+  if (!Array.isArray(environment) || keys.some((key, i) => environment[i] !== (process.env[key] ?? null))
+    || (!json && linkUrl('https://example.org', 'link') !== 'link')) return { needsCaller: true };
   const { sessions, ...info } = roster;
   const self = machineId();
   if (sessions.some(s => sessionProcessIsLocal(s, self) && (
