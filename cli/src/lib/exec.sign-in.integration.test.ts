@@ -64,6 +64,17 @@ describe.skipIf(process.platform === 'win32')('a headless Claude run records wha
     expect(health).toBeUndefined();
   });
 
+  it('an exported ANTHROPIC_API_KEY the run inherits is not the native login\'s verdict', async () => {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-api-inherited';
+    try {
+      const { exitCode, health } = await run('fails');
+      expect(exitCode).toBe(1);
+      expect(health).toBeUndefined();
+    } finally {
+      delete process.env.ANTHROPIC_API_KEY;
+    }
+  });
+
   it('an env credential on a named native account (claude#work --env …) is not that account\'s verdict either', async () => {
     const { updateMeta } = await import('./state.js');
     updateMeta((meta) => ({

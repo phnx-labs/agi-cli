@@ -565,6 +565,20 @@ describe('Lead host pinned to an account by lead.account', () => {
     }
   });
 
+  it('keeps the old session and reports the refusal when the fresh session cannot reach the keychain either', async () => {
+    const old = readSessionState(pinnedPaths)!.sessionId;
+    await pinnedAsk('CRASH and stay');
+    const refusal = "Claude cannot open the login keychain on 'zion' from this session (an SSH login keeps it locked).";
+    Object.assign(pinnedEnv, { FAKE_LEAD_RESUME_ERROR: refusal, FAKE_LEAD_FRESH_ERROR: refusal });
+    try {
+      expect((await pinnedAsk('back?')).at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('cannot open the login keychain') });
+      expect(readSessionState(pinnedPaths)!.sessionId).toBe(old);
+    } finally {
+      delete pinnedEnv.FAKE_LEAD_RESUME_ERROR;
+      delete pinnedEnv.FAKE_LEAD_FRESH_ERROR;
+    }
+  });
+
   it('starts fresh in the same turn when the resume cannot run on this account', async () => {
     const old = readSessionState(pinnedPaths)!.sessionId;
     await pinnedAsk('CRASH again');

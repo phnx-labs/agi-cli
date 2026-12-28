@@ -622,14 +622,10 @@ credential that never touches the keychain reaches the child (`CLAUDE_CODE_OAUTH
 `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`/`_VERTEX`, or an
 `apiKeyHelper` in the config dir's `settings.json`: `claudeCredentialBypassesKeychain`).
 It names the fixes: run from the desktop session, `security unlock-keychain` in that
-shell, or pin a `--auth setup-token` provider account. In that session rotation also
-counts the box's native accounts as not signed in (`collectRunCandidates`), so a balanced
-run lands on a registered provider account when one exists and otherwise stops with the
-no-healthy-account error. Neither path swaps a native account for its own setup-token
-(invariant 7): a provider account is a separate credential the owner registered, which
-rotation already offers on every box, and the native login it passes over cannot sign in
-from that session anyway. A Lead whose resume is refused this way starts a fresh session
-in the same turn.
+shell, or pin a `--auth setup-token` provider account (`claude#<that account>`). Rotation
+is unchanged: choosing a token on a headed box stays the owner's explicit choice
+(invariant 7). A Lead whose resume is refused this way starts a fresh session in the same
+turn; if that one is refused too, it keeps the old session and reports the error.
 
 **A run's sign-in result is the account's verdict on this box.** `spawnAgent` reads a
 headless run's own output (`claudeRunSignInFailed`): the final `result` event with

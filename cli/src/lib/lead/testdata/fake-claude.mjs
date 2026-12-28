@@ -9,6 +9,10 @@ const flag = (name) => { const i = argv.indexOf(name); return i === -1 ? undefin
 const resume = flag('--resume');
 const sessionId = resume ?? flag('--session-id') ?? 'no-session';
 record({ argv, cwd: process.cwd(), envKeys: Object.keys(process.env).sort() });
+if (!resume && process.env.FAKE_LEAD_FRESH_ERROR) {
+  process.stderr.write(`${process.env.FAKE_LEAD_FRESH_ERROR}\n`);
+  process.exit(1);
+}
 if (resume && process.env.FAKE_LEAD_RESUME_ERROR) {
   await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LEAD_RESUME_DELAY_MS ?? 0)));
   process.stderr.write(`${process.env.FAKE_LEAD_RESUME_ERROR}\n`);
