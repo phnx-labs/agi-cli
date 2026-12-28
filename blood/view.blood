@@ -13,7 +13,8 @@ pub fn json(only: Option<str>)
     let named: Vec<std.json.Value> = if only is .None { models.profiles()? } else { [] }
     let native = accounts.native(mut w)?
     let providers = accounts.providers() catch {
-        secrets.Unavailable { code } => {
+        secrets.Unavailable { code, refusal } => {
+            if refusal.len() > 0 { fail store.Fatal { message: refusal } }
             let note = "secrets unavailable ($code) — provider accounts not shown; native logins and the rest are current."
             std.sys.Stdio.eprintln(term.Paint.detect().yellow(note))
             []

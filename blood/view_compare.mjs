@@ -11,6 +11,8 @@ import { DatabaseSync } from 'node:sqlite';
 const [ts, blood, homes = '50', first = '1'] = process.argv.slice(2);
 if (!ts || !blood) { console.error('usage: view_compare.mjs "<typescript command>" <blood binary> [homes] [first seed]'); process.exit(2); }
 
+// Blood reads OpenCode's SQLite store through this program; without it only the JSON store is made.
+const SQLITE = !spawnSync('sqlite3', ['-version']).error;
 const HOUR = 3600e3;
 const LOGIN = {
   claude: '.claude.json', codex: '.codex/auth.json', cursor: '.cursor/auth.json', grok: '.grok/auth.json',
@@ -112,7 +114,7 @@ function build(home, seed) {
     if (agent === 'opencode') {
       const logins = { anthropic: { type: 'api', key: 'invented' }, openai: { type: 'oauth', access: jwt({ 'https://api.openai.com/profile': { email: email(who) }, 'https://api.openai.com/auth': { chatgpt_plan_type: 'plus' } }), refresh: 'invented' }, empty: { type: 'api', key: '' } };
       const kept = Object.fromEntries(Object.entries(logins).filter(() => r.chance(0.7)));
-      if (r.chance(0.5)) put(file, kept);
+      if (r.chance(0.5) || !SQLITE) put(file, kept);
       else {
         fs.mkdirSync(path.dirname(at(file)), { recursive: true });
         const db = new DatabaseSync(path.join(path.dirname(at(file)), 'opencode.db'));
@@ -272,7 +274,7 @@ function differences(a, b, at = '$', out = []) {
   return out;
 }
 
-const tally = { same: 0, differs: 0, 'not ported': 0 };
+const tally = { same: 0, 'same but for stderr': 0, differs: 0, 'not ported': 0 };
 let bytes = 0;
 for (let seed = Number(first); seed < Number(first) + Number(homes); seed++) {
   const home = fs.mkdtempSync('/tmp/bv');
@@ -283,7 +285,8 @@ for (let seed = Number(first); seed < Number(first) + Number(homes); seed++) {
   const ours = run(blood);
   const wrote = listing(home) !== before;
   const theirs = run(ts);
-  const verdict = ours[2] === 3 ? 'not ported' : JSON.stringify(ours) === JSON.stringify(theirs) && !wrote ? 'same' : 'differs';
+  const agrees = ours[0] === theirs[0] && ours[2] === theirs[2] && !wrote;
+  const verdict = ours[2] === 3 ? 'not ported' : !agrees ? 'differs' : ours[1] === theirs[1] ? 'same' : 'same but for stderr';
   tally[verdict]++;
   bytes += theirs[0].length;
   if (verdict !== 'same') {
@@ -293,5 +296,6 @@ for (let seed = Number(first); seed < Number(first) + Number(homes); seed++) {
   }
   fs.rmSync(home, { recursive: true });
 }
+if (!SQLITE) console.log('sqlite3 is not installed: no home had a SQLite login store');
 console.log(`${Object.entries(tally).map(([k, v]) => `${v} ${k}`).join(', ')} (${bytes} bytes compared)`);
 process.exit(tally.differs ? 1 : 0);

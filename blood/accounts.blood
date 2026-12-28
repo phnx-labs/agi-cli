@@ -422,7 +422,8 @@ pub fn providers() -> Vec<Provider>
         fail store.Fatal { message: "agents (blood trial): not ported: moving accounts.yaml into the secrets store", code: 3 }
     }
     let out: Vec<Provider> = []
-    let listed = js.items(secrets.receive(secrets.send("bundles.listBundles", .None)?)?)
+    let items: Vec<str> = []
+    let listed = js.items(secrets.ask("bundles.listBundles", .None)?)
     for bundle in listed {
         let vars = js.member(bundle, "vars")
         let id = literal(vars, "ACCOUNT_ID")
@@ -434,9 +435,11 @@ pub fn providers() -> Vec<Provider>
             fail store.Fatal { message: "Provider '$provider' does not support $auth accounts." }
         }
         let item = "agents-cli.secrets.$name.${if auth == "api-key" { "API_KEY" } else { "TOKEN" }}"
-        let present = secrets.receive(secrets.send("index.hasKeychainToken", .Some(item))?)?.as_bool() ?? false
-        out.push(Provider { id: id, name: name, provider: provider, serves: serves, present: present })
+        items.push(item)
+        out.push(Provider { id: id, name: name, provider: provider, serves: serves, present: false })
     }
+    let present = secrets.ask_each("index.hasKeychainToken", items)?
+    for i in 0..out.len() { out[i].present = present[i].as_bool() ?? false }
     out.sort_by { (a: Provider, b: Provider) -> std.Ordering => js.compare_names(a.name, b.name) }
     out
 }
