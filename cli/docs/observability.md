@@ -21,7 +21,7 @@ increments.
 
 ## Daemon log
 
-The daemon writes one JSON line per event to its log (`agents daemon status`
+The daemon writes one JSON line per event to its log (`agents daemon`
 prints the path) and `agents daemon logs` reads it, filtered with `--level
 debug|info|warn|error` and `--since`. At the default `info` level the daemon
 records a `vitals` line every minute (event-loop delay, CPU, memory, load, the
@@ -206,7 +206,7 @@ drift.
 `never-synced`, `stale`, `repo-behind`, `repo-drift`, `fleet-resource-gap`,
 `version-skew`, `orphan`, `duplicate-hook`, `duplicate-hook-drift`, `host-cli-missing`,
 `host-cli-invalid`, `rc-secret-export`, `env-secret-export`, `auth-bundle-wrong-backend`, `exec-policy`, `stale-cli`,
-`binary-shadow`, `leaked-daemon`, `menubar`, `url-scheme`.
+`binary-shadow`, `leaked-daemon`, `daemon`, `menubar`, `url-scheme`.
 
 The split is provability and blast radius: a critical is something the operator can act
 on right now with a known fix, while a warning is drift that one sweep resolves.

@@ -284,7 +284,7 @@ describe('daemon auto-start circuit breaker (RUSH-2418)', () => {
       } finally {
         process.stderr.write = realWrite;
       }
-      expect(warnings.join('')).toMatch(/agents daemon doctor/);
+      expect(warnings.join('')).toMatch(/agents doctor/);
 
       expect(() => startDaemon(BAD_BIN)).toThrow(/no PID/i);
 

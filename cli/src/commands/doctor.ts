@@ -31,6 +31,7 @@ import { deviceIdentityArgs } from '../lib/devices/connect.js';
 import { resolveDeviceProfile } from '../lib/devices/resolve-profile.js';
 import { machineId, normalizeHost } from '../lib/session/sync/config.js';
 import { findLeakedDaemons } from '../lib/daemon/leaked-daemons.js';
+import { collectDaemonProblems } from '../lib/daemon/inspect.js';
 import chalk from 'chalk';
 import { checkAllClis, collectTeamsDoctorData, type TeamsDoctorEntry } from '../lib/teams/agents.js';
 import { AGENTS, ALL_AGENT_IDS, resolveAgentName, formatAgentError, getAccountInfo, type AccountInfo } from '../lib/agents.js';
@@ -490,6 +491,7 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
         ownerSignedIn: resolveOwnerCredential() !== null,
         binaryShadows: detectAgentsBinaryShadows(),
         leakedDaemons: findLeakedDaemons(),
+        daemonProblems: await collectDaemonProblems(),
         urlSchemeMissing: urlSchemeGap(),
       }));
       accounts[localName] = r.inventory?.signIn ?? {};
@@ -1469,6 +1471,7 @@ export function registerDoctorCommand(program: Command): void {
           isolatedVersions,
           ownerSignedIn: resolveOwnerCredential() !== null,
           leakedDaemons: findLeakedDaemons(),
+          daemonProblems: await collectDaemonProblems(),
           menubar,
           urlSchemeMissing: urlSchemeGap(),
         });

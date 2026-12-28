@@ -12,12 +12,12 @@ async function attachToHub(signal: AbortSignal, emit: (event: FeedWatchEnvelope)
     ensureDaemonStarted();
     if (!await waitForHub()) {
       throw new Error(`the shared feed stream did not come up: ${(first as Error).message}\n`
-        + 'Next: agents daemon status, then agents daemon services enable feed-stream');
+        + 'Next: agents daemon, then agents config set daemon.services.feed-stream on');
     }
     try { await streamFeedFromHub({ signal, emit, scope }); }
     catch (second) {
       throw new Error(`the shared feed stream is unavailable: ${(second as Error).message}\n`
-        + 'Next: agents daemon status, then agents daemon services enable feed-stream');
+        + 'Next: agents daemon, then agents config set daemon.services.feed-stream on');
     }
   }
 }

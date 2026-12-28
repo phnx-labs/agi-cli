@@ -6,43 +6,11 @@ import * as path from 'path';
 const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-optimize-'));
 process.env.HOME = TEST_HOME;
 
-const { closeDB, getDB, maintainSessionSearchIndex, optimizeSessionSearchIndex } = await import('./db.js');
+const { closeDB, getDB, maintainSessionSearchIndex } = await import('./db.js');
 
 afterAll(() => {
   closeDB();
   fs.rmSync(TEST_HOME, { recursive: true, force: true });
-});
-
-describe('optimizeSessionSearchIndex', () => {
-  it('merges accumulated FTS5 segments and purges tombstones without losing content', () => {
-    const db = getDB();
-    const insert = db.prepare(
-      `INSERT INTO tool_call_text(call_key, tool, input, output, error) VALUES (?, 'exec', ?, ?, '')`,
-    );
-    const del = db.prepare(`DELETE FROM tool_call_text WHERE call_key = ?`);
-
-    for (let i = 0; i < 200; i++) {
-      insert.run(`k${i}`, `input ${i}`, `searchable body number ${i}`);
-    }
-    for (let i = 0; i < 100; i++) {
-      del.run(`k${i}`);
-    }
-
-    const before = (db.prepare(`SELECT count(DISTINCT segid) AS n FROM tool_call_text_idx`).get() as { n: number }).n;
-    const results = optimizeSessionSearchIndex();
-    const tool = results.find((r) => r.table === 'tool_call_text');
-
-    expect(tool).toBeDefined();
-    expect(tool!.segmentsBefore).toBe(before);
-    expect(tool!.segmentsAfter).toBeLessThan(tool!.segmentsBefore);
-
-    const hit = db.prepare(
-      `SELECT count(*) AS n FROM tool_call_text WHERE tool_call_text MATCH 'searchable'`,
-    ).get() as { n: number };
-    expect(hit.n).toBeGreaterThan(0);
-
-    expect(results.some((r) => r.table === 'session_text')).toBe(true);
-  });
 });
 
 describe('maintainSessionSearchIndex', () => {
@@ -91,8 +59,7 @@ describe('the FTS segment count', () => {
     expect(dataRows).toBeGreaterThan(10 * segments);
 
     expect(maintainSessionSearchIndex(db, { segmentThreshold: segments + 1 })).toEqual([]);
-    const tool = optimizeSessionSearchIndex().find((r) => r.table === 'tool_call_text');
+    const tool = maintainSessionSearchIndex(db, { segmentThreshold: segments }).find((r) => r.table === 'tool_call_text');
     expect(tool!.segmentsBefore).toBe(segments);
-    expect(tool!.segmentsAfter).toBe(1);
   });
 });

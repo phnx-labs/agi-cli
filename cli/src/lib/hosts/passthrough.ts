@@ -186,8 +186,9 @@ function installModeRequirement(args: string[]): { probe: string[]; token: strin
     : group === 'remove' && args.includes('--restore') ? '--restore'
     : group === 'doctor' && args.includes('--fix') ? '--fix' : undefined;
   if (flag) return { probe: [group, '--help'], token: flag, label: `${group} ${flag}` };
-  if (group === 'config' && args.some((arg) => arg.startsWith('budget.'))) {
-    return { probe: ['config', '--help'], token: 'budget.', label: 'config budget keys' };
+  if (group === 'config') {
+    const scope = ['budget', 'daemon'].find((s) => args.some((arg) => arg.startsWith(`${s}.`)));
+    if (scope) return { probe: ['config', '--help'], token: `${scope}.`, label: `config ${scope} keys` };
   }
   return undefined;
 }

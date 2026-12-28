@@ -13,7 +13,7 @@ beforeEach(() => {
 printf '%s\\n' "$*" >> "$HOME/calls"
 case "$*" in
   *--help*)
-    if [ "$FIXTURE_OLD_PEER" = 1 ]; then printf 'Usage: agents\\n'; else printf '%s\\n' '--update --import --restore --fix budget.'; fi ;;
+    if [ "$FIXTURE_OLD_PEER" = 1 ]; then printf 'Usage: agents\\n'; else printf '%s\\n' '--update --import --restore --fix budget. daemon.'; fi ;;
   *) printf '{}\\n' ;;
 esac
 `, { mode: 0o755 });
@@ -37,13 +37,13 @@ function run(args: string[], old: boolean, fleet = false) {
 }
 
 it('checks old peers before new installation modes and reports an upgrade without invoking the action', () => {
-  for (const args of [['add', '--update'], ['add', '--import', 'codex'], ['remove', '--restore'], ['doctor', '--fix'], ['config', 'set', 'budget.per_day', '3']]) {
+  for (const args of [['add', '--update'], ['add', '--import', 'codex'], ['remove', '--restore'], ['doctor', '--fix'], ['config', 'set', 'budget.per_day', '3'], ['config', 'set', 'daemon.enabled', 'off']]) {
     const result = run(args, true);
     expect(result.status, result.stderr).toBe(1);
     expect(result.stderr).toContain('peer: Run agents upgrade');
   }
   const calls = fs.readFileSync(path.join(home, 'calls'), 'utf8').trim().split('\n');
-  expect(calls).toHaveLength(5);
+  expect(calls).toHaveLength(6);
   expect(calls.every((line) => line.includes('--help'))).toBe(true);
 });
 
@@ -67,4 +67,15 @@ it('returns an upgrade error in the failed fleet row for an older peer', () => {
   expect(result.status, result.stderr).toBe(1);
   expect(JSON.parse(result.stdout)).toMatchObject({ peer: { error: expect.stringContaining('Run agents upgrade') } });
   expect(fs.readFileSync(path.join(home, 'calls'), 'utf8').trim().split('\n')).toHaveLength(1);
+});
+
+it('probes a peer before forwarding a daemon config key, on one device and across the fleet', () => {
+  const fleetOld = run(['config', 'set', 'daemon.services.device-probe', 'off'], true, true);
+  expect(fleetOld.status, fleetOld.stderr).toBe(1);
+  expect(JSON.parse(fleetOld.stdout)).toMatchObject({ peer: { error: expect.stringContaining('config daemon keys') } });
+  const current = run(['config', 'set', 'daemon.logLevel', 'debug'], false);
+  expect(current.status, current.stderr).toBe(0);
+  const calls = fs.readFileSync(path.join(home, 'calls'), 'utf8').trim().split('\n');
+  expect(calls).toHaveLength(3);
+  expect(calls[2]).toContain('daemon.logLevel');
 });

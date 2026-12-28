@@ -149,6 +149,9 @@ agents config set menubar.menu.taborder home,goals,sessions,inbox
 agents config set menubar.menu.pinnedprojects &#39;[&quot;rush&quot;,&quot;agi menu&quot;]&#39;
 agents config set menubar.menu.homegoals company,myday
 agents config set menubar.statusbar.goalcountdown on
+agents config set daemon.enabled off
+agents config set daemon.services.device-probe off
+agents config set daemon.loglevel debug
 agents config get run.claude@*.model
 agents config unset run.claude@*.tier.best
 agents config list
@@ -170,6 +173,9 @@ agents config set menubar.menu.tabOrder home,goals,sessions,inbox
 agents config set menubar.menu.pinnedProjects &#39;[&quot;Rush&quot;,&quot;AGI Menu&quot;]&#39;
 agents config set menubar.menu.homeGoals company,myDay
 agents config set menubar.statusbar.goalCountdown on
+agents config set daemon.enabled off
+agents config set daemon.services.device-probe off
+agents config set daemon.logLevel debug
 agents config get run.claude@*.model
 agents config unset run.claude@*.tier.best
 agents config list

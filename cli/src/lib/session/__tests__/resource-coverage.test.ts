@@ -57,7 +57,7 @@ describe('resourceUsageCoverage — scan coverage is distinct from with-usage co
   });
 
   it('after backfill: scan coverage reaches 100% while with-usage stays sparse — the exact 1.2% illusion', () => {
-    const result = backfillResourceUsage({});
+    const result = backfillResourceUsage(100);
     expect(result.scanned).toBe(5);
     expect(result.updated).toBe(5);
     expect(result.failed).toBe(0);
@@ -74,6 +74,7 @@ describe('resourceUsageCoverage — scan coverage is distinct from with-usage co
   it('a stale-extractor-version ledger row does NOT count as scanned (re-derived next backfill)', () => {
     getDB().prepare(`UPDATE resource_scan_ledger SET extractor_version = 0 WHERE session_id = 'inv1'`).run();
     expect(resourceUsageCoverage().scanned).toBe(4);
+    expect(backfillResourceUsage(100)).toMatchObject({ scanned: 1, updated: 1 });
     getDB().prepare(`UPDATE resource_scan_ledger SET extractor_version = 2 WHERE session_id = 'inv1'`).run();
     expect(resourceUsageCoverage().scanned).toBe(5);
   });

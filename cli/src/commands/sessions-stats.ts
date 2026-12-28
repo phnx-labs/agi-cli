@@ -109,14 +109,11 @@ function configureStatsCommand(stats: Command, spelling: string): void {
 
       # One plugin's resources, least-used first
       ${spelling} --plugin rush --bottom
-
-      # Backfill historical sessions first if coverage is low
-      agents daemon index backfill resources
     `,
     notes: `
       - The signal captures EXPLICIT invocations only: slash commands and \`Skill\` tool calls. An auto-triggered skill (loaded by description match) emits no event, so it reads as 0 — that means "never explicitly invoked", not "never loaded".
       - Skill invocations are recorded for Claude and Kimi; slash-commands for Claude only. Other harnesses contribute nothing to these counts.
-      - Counts come from the SQLite index. New/changed sessions are recorded on their normal scan; run \`agents daemon index backfill resources\` once to fold in historical sessions (a low coverage line means it hasn't run).
+      - Counts come from the SQLite index. New/changed sessions are recorded on their normal scan, and the agents daemon folds in historical sessions a batch at a time (a low coverage line means it is still catching up).
       - --plugin filters the resource rows (this plugin's skills/commands), distinct from \`sessions --plugin\`, which filters SESSIONS.
       - The window is all time unless --since narrows it. --json emits \`kind: "sessions-stats"\`.
     `,
@@ -283,7 +280,7 @@ function renderHuman(args: {
   out.push(
     chalk.gray(`  coverage: ${coverage.scanned}/${coverage.total} sessions scanned · ${coverage.covered} carry an explicit invocation`) +
       (coverage.total > 0 && coverage.scanned / coverage.total < 0.5
-        ? chalk.yellow('  — run `agents daemon index backfill resources` to fold in history')
+        ? chalk.yellow('  — the agents daemon is still folding in history (check: agents daemon)')
         : ''),
   );
   out.push(chalk.gray('  signal: explicit invocations only (slash commands + Skill tool); auto-triggered skills read as 0; skills from Claude+Kimi, slash-commands Claude-only'));

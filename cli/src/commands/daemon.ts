@@ -2,8 +2,6 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import { execFileSync } from 'child_process';
-import * as fs from 'fs';
-import * as path from 'path';
 import { setHelpSections } from '../lib/help.js';
 import {
   getDaemonStatus,
@@ -12,33 +10,31 @@ import {
   startDaemon,
   stopDaemon,
   signalDaemonReload,
+  readRunningDaemonServices,
   findSurvivingStateDirDaemons,
   getDaemonLogPath,
-  isDaemonAutostartCircuitOpen,
   RedirectedHomeDaemonError,
 } from '../lib/daemon/daemon.js';
-import { listDaemonRunProcesses } from '../lib/daemon/leaked-daemons.js';
-import { setConfigValue, isDaemonEnabled } from '../lib/device-config.js';
 import {
-  readSubsystemHealth,
-  readAllSubsystemHealth,
-  SUBSYSTEM_DAEMON_START,
-  type SubsystemHealth,
-} from '../lib/daemon-health.js';
+  entryIsGone,
+  probeSecretsBroker,
+  registryScopedDuplicates,
+  scanDaemonProcesses,
+  staleDaemons,
+  type SecretsBrokerHealth,
+} from '../lib/daemon/inspect.js';
+import { isDaemonEnabled } from '../lib/device-config.js';
+import { readAllSubsystemHealth, type SubsystemHealth } from '../lib/daemon-health.js';
 import {
   DAEMON_SERVICE_IDS,
   type DaemonServiceId,
+  cancelDaemonServiceRestart,
   listDaemonServiceStates,
-  setDaemonServiceEnabled,
-  getDaemonServicesConfigPath,
   queueDaemonServiceRestart,
-  readDaemonLogLevel,
-  writeDaemonLogLevel,
 } from '../lib/daemon-services.js';
 import { LOG_LEVELS, levelRank, parseLogLevel } from '../lib/daemon/diagnostics.js';
 import { followFile } from '../lib/log-follow.js';
 import { parseSince } from '../lib/hooks/cache.js';
-import { registerDaemonIndexCommand } from './daemon-index.js';
 
 
 function startDaemonClean(): { pid: number | null; method: string } {
@@ -51,92 +47,6 @@ function startDaemonClean(): { pid: number | null; method: string } {
     }
     throw err;
   }
-}
-
-interface DaemonProcess {
-  pid: number;
-  entry: string | null;
-  version: string | null;
-  entryMissing: boolean | null;
-  uid: number | null;
-}
-
-function entryAbsent(p: string): boolean | null {
-
-
-  try {
-    return fs.statSync(p, { throwIfNoEntry: false }) === undefined;
-  } catch {
-    return null;
-  }
-}
-
-function entryIsGone(p: DaemonProcess): boolean {
-  return p.entry !== null && path.isAbsolute(p.entry) && p.entryMissing === true;
-}
-
-function staleDaemons(
-  processes: DaemonProcess[],
-  ownerPid: number | null,
-  registered: Set<number>,
-): { actionable: DaemonProcess[]; visible: DaemonProcess[] } {
-
-
-  const isOurs = (p: DaemonProcess) => p.pid === ownerPid || registered.has(p.pid);
-  const myUid = typeof process.getuid === 'function' ? process.getuid() : null;
-  const gone = processes.filter(entryIsGone);
-  return {
-    actionable: gone.filter(isOurs),
-    visible: gone.filter((p) => isOurs(p) || (myUid !== null && p.uid === myUid)),
-  };
-}
-
-function processCwd(pid: number): string | null {
-  try { return fs.realpathSync(`/proc/${pid}/cwd`); } catch { return null; }
-}
-
-function resolveVersionNear(entryPath: string, pid: number): string | null {
-  let resolved = entryPath;
-  if (!path.isAbsolute(resolved)) {
-    const cwd = processCwd(pid);
-    if (!cwd) return null;
-    resolved = path.join(cwd, resolved);
-  }
-  try { resolved = fs.realpathSync(resolved); } catch {  }
-  let dir = path.dirname(resolved);
-  for (let i = 0; i < 6; i++) {
-    const candidate = path.join(dir, 'package.json');
-    try {
-      const pkg = JSON.parse(fs.readFileSync(candidate, 'utf-8'));
-      if (typeof pkg.version === 'string') return pkg.version;
-    } catch {  }
-    const parent = path.dirname(dir);
-    if (parent === dir) break;
-    dir = parent;
-  }
-  return null;
-}
-
-function entryFromTokens(tokens: string[]): string | null {
-  return tokens.length >= 2 ? tokens[tokens.length - 2] : null;
-}
-
-function scanDaemonProcesses(): DaemonProcess[] {
-  const found: DaemonProcess[] = [];
-  for (const p of listDaemonRunProcesses()) {
-    const entry = entryFromTokens(p.tokens);
-    const version = entry ? resolveVersionNear(entry, p.pid) : null;
-    const entryMissing = entry ? entryAbsent(entry) : false;
-    found.push({ pid: p.pid, entry, version, entryMissing, uid: p.uid });
-  }
-  return found;
-}
-
-function registryScopedDuplicates(processes: DaemonProcess[], ownerPid: number | null): DaemonProcess[] {
-  const exclude = new Set<number>();
-  if (ownerPid) exclude.add(ownerPid);
-  const registered = new Set(findSurvivingStateDirDaemons(exclude));
-  return processes.filter((p) => registered.has(p.pid));
 }
 
 function parseEtimeToSeconds(raw: string): number | null {
@@ -168,29 +78,6 @@ function humanDuration(seconds: number): string {
 }
 
 
-interface SecretsBrokerHealth {
-  reachable: boolean;
-  fileBacked: boolean;
-  socketPath: string | null;
-  heldBundles: number | null;
-  record: SubsystemHealth | null;
-}
-
-async function probeSecretsBroker(): Promise<SecretsBrokerHealth> {
-  const { agentPing, agentStatus, keychainUsesFileFallback } = await import('../lib/secrets-client.js');
-  try {
-    const ping = await agentPing();
-    if (ping.reachable) {
-      const entries = await agentStatus();
-      return { reachable: true, fileBacked: false, socketPath: null, heldBundles: entries.length, record: null };
-    }
-  } catch {  }
-  let fileBacked = false;
-  try { fileBacked = await keychainUsesFileFallback(); } catch {  }
-  return { reachable: false, fileBacked, socketPath: null, heldBundles: null, record: null };
-}
-
-
 function healthLine(label: string, live: boolean, record: SubsystemHealth | null): string {
   if (live) {
     const ok = record?.lastOkAt ? chalk.gray(`(last ok ${record.lastOkAt})`) : '';
@@ -213,112 +100,6 @@ export function secretsBrokerHealthLine(secrets: SecretsBrokerHealth): string {
   }
   return healthLine('secrets broker  (unreachable)', false, secrets.record);
 }
-
-async function runStatus(opts: { json?: boolean }): Promise<void> {
-  const status = getDaemonStatus();
-  const enabled = isDaemonEnabled();
-  const state: 'running' | 'stopped' | 'disabled' =
-    !status.running && !enabled ? 'disabled' : status.state;
-  const pid = status.pid;
-  const uptime = pid ? uptimeSeconds(pid) : null;
-  const heartbeatAgeMs = status.heartbeat ? Date.now() - Date.parse(status.heartbeat.lastTick) : null;
-
-  const processes = scanDaemonProcesses();
-  const owner = pid ? processes.find((p) => p.pid === pid) : undefined;
-  const duplicates = registryScopedDuplicates(processes, pid ?? null);
-  const registeredPids = new Set(findSurvivingStateDirDaemons(new Set()));
-  const staleTiers = staleDaemons(processes, pid ?? null, registeredPids);
-  const stale = staleTiers.visible;
-  const ownerEntryGone = owner ? entryIsGone(owner) : false;
-
-  const secrets = await probeSecretsBroker();
-
-  if (opts.json) {
-    console.log(JSON.stringify({
-      state,
-      pid,
-      uptimeSeconds: uptime,
-      heartbeatAgeMs,
-      restarts24h: status.restarts24h,
-      lastRestartCause: status.lastRestartCause,
-      lastRestartAt: status.lastRestartAt,
-      logPath: status.logPath,
-      binaryPath: owner?.entry ?? status.binaryPath,
-      binaryVersion: owner?.version ?? null,
-      binaryMissing: ownerEntryGone,
-      duplicates: duplicates.map((d) => ({ pid: d.pid, entry: d.entry, version: d.version })),
-      staleBinaries: stale.map((d) => ({
-        pid: d.pid,
-        entry: d.entry,
-        version: d.version,
-        actionable: staleTiers.actionable.some((a) => a.pid === d.pid),
-      })),
-      daemonEnabled: enabled,
-      services: {
-        secretsBroker: {
-          reachable: secrets.reachable,
-          socketPath: secrets.socketPath,
-          heldBundles: secrets.heldBundles,
-          health: secrets.record,
-        },
-      },
-    }, null, 2));
-    return;
-  }
-
-  const stateLabel =
-    state === 'running' ? chalk.green('running')
-    : state === 'disabled' ? chalk.yellow('disabled')
-    : chalk.gray('stopped');
-
-  console.log(chalk.bold('Identity\n'));
-  console.log(`  State:      ${stateLabel}`);
-  if (pid) console.log(`  PID:        ${pid}`);
-  if (uptime !== null) console.log(`  Uptime:     ${humanDuration(uptime)}`);
-  if (heartbeatAgeMs !== null) console.log(`  Heartbeat:  ${Math.round(heartbeatAgeMs / 1000)}s ago`);
-  if (status.restarts24h > 0) {
-    const when = status.lastRestartAt ? ` (last ${new Date(status.lastRestartAt).toLocaleString()})` : '';
-    console.log(`  Restarts:   ${status.restarts24h} in the last 24h${when}`);
-    if (status.lastRestartCause) console.log(`  Last cause: ${chalk.gray(status.lastRestartCause)}`);
-  }
-  const binaryLabel = owner?.entry ?? status.binaryPath ?? 'unknown';
-  console.log(`  Binary:     ${ownerEntryGone ? chalk.red(`${binaryLabel}  (MISSING from disk)`) : chalk.gray(binaryLabel)}`);
-  console.log(`  Version:    ${chalk.gray(owner?.version ?? 'unknown')}`);
-  console.log(`  Log:        ${chalk.gray(status.logPath)}`);
-  if (!enabled) console.log(chalk.yellow(`  daemon.enabled is false — nothing auto-starts it. Explicit start: agents daemon start`));
-
-  if (stale.length > 0) {
-    console.log(chalk.red(`\nStale code (${stale.length})\n`));
-    const actionablePids = new Set(staleTiers.actionable.map((d) => d.pid));
-    for (const d of stale) {
-      const mine = pid !== null && d.pid === pid ? ' — this is the daemon above' : '';
-      const note = mine || (actionablePids.has(d.pid) ? '' : ' — not this install; shown for visibility');
-      console.log(`  PID ${d.pid}  ${chalk.gray(d.entry ?? 'unknown entry')}${chalk.red('  (deleted)')}${chalk.gray(note)}`);
-    }
-    const advice = [
-      '\n  These run code that no longer exists on disk, so a restart fails and their',
-      '  behaviour is whatever was loaded when the file was deleted.',
-    ];
-    if (staleTiers.actionable.length > 0) {
-      advice.push(`  Yours: ${chalk.white('agents daemon restart')}   A stray this install owns: ${chalk.white('kill <pid>')}`);
-    } else {
-      advice.push('  None belong to this install — nothing for you to stop here.');
-    }
-    console.log(chalk.gray(advice.join('\n')));
-  }
-
-  if (duplicates.length > 0) {
-    console.log(chalk.red(`\nDuplicates (${duplicates.length})\n`));
-    for (const d of duplicates) {
-      console.log(`  PID ${d.pid}  ${chalk.gray(d.entry ?? 'unknown entry')} ${d.version ? chalk.gray(`(v${d.version})`) : ''}`);
-    }
-    console.log(chalk.gray('\n  Only one install should own the daemon. Stop the stray(s): kill <pid>'));
-  }
-
-  console.log(chalk.bold('\nHealth\n'));
-  console.log(secretsBrokerHealthLine(secrets));
-}
-
 
 interface DaemonServiceRow {
   id: DaemonServiceId;
@@ -362,28 +143,122 @@ function serviceStateLabel(state: string): string {
   return chalk.yellow(state);
 }
 
-async function runServices(opts: { json?: boolean }): Promise<void> {
+async function runStatus(opts: { json?: boolean }): Promise<void> {
+  const status = getDaemonStatus();
+  const enabled = isDaemonEnabled();
+  const state: 'running' | 'stopped' | 'disabled' =
+    !status.running && !enabled ? 'disabled' : status.state;
+  const pid = status.pid;
+  const uptime = pid ? uptimeSeconds(pid) : null;
+  const heartbeatAgeMs = status.heartbeat ? Date.now() - Date.parse(status.heartbeat.lastTick) : null;
+
+  const processes = scanDaemonProcesses();
+  const owner = pid ? processes.find((p) => p.pid === pid) : undefined;
+  const duplicates = registryScopedDuplicates(processes, pid ?? null);
+  const registeredPids = new Set(findSurvivingStateDirDaemons(new Set()));
+  const staleTiers = staleDaemons(processes, pid ?? null, registeredPids);
+  const stale = staleTiers.visible;
+  const ownerEntryGone = owner ? entryIsGone(owner) : false;
+
   const secrets = await probeSecretsBroker();
-  const rows = buildServiceRows(isDaemonRunning());
+  const serviceRows = buildServiceRows(status.running);
+
   if (opts.json) {
     console.log(JSON.stringify({
-      secretsBroker: { reachable: secrets.reachable, socketPath: secrets.socketPath, heldBundles: secrets.heldBundles, health: secrets.record },
-      services: rows,
+      state,
+      pid,
+      uptimeSeconds: uptime,
+      heartbeatAgeMs,
+      restarts24h: status.restarts24h,
+      lastRestartCause: status.lastRestartCause,
+      lastRestartAt: status.lastRestartAt,
+      logPath: status.logPath,
+      binaryPath: owner?.entry ?? status.binaryPath,
+      binaryVersion: owner?.version ?? null,
+      binaryMissing: ownerEntryGone,
+      duplicates: duplicates.map((d) => ({ pid: d.pid, entry: d.entry, version: d.version })),
+      staleBinaries: stale.map((d) => ({
+        pid: d.pid,
+        entry: d.entry,
+        version: d.version,
+        actionable: staleTiers.actionable.some((a) => a.pid === d.pid),
+      })),
+      daemonEnabled: enabled,
+      services: {
+        secretsBroker: {
+          reachable: secrets.reachable,
+          socketPath: secrets.socketPath,
+          heldBundles: secrets.heldBundles,
+          health: secrets.record,
+        },
+      },
+      serviceRows,
     }, null, 2));
     return;
   }
-  console.log(chalk.bold('Daemon services\n'));
-  for (const row of rows) {
+
+  const stateLabel =
+    state === 'running' ? chalk.green('running')
+    : state === 'disabled' ? chalk.yellow('disabled')
+    : chalk.gray('stopped');
+
+  console.log(chalk.bold('Identity\n'));
+  console.log(`  State:      ${stateLabel}`);
+  if (pid) console.log(`  PID:        ${pid}`);
+  if (uptime !== null) console.log(`  Uptime:     ${humanDuration(uptime)}`);
+  if (heartbeatAgeMs !== null) console.log(`  Heartbeat:  ${Math.round(heartbeatAgeMs / 1000)}s ago`);
+  if (status.restarts24h > 0) {
+    const when = status.lastRestartAt ? ` (last ${new Date(status.lastRestartAt).toLocaleString()})` : '';
+    console.log(`  Restarts:   ${status.restarts24h} in the last 24h${when}`);
+    if (status.lastRestartCause) console.log(`  Last cause: ${chalk.gray(status.lastRestartCause)}`);
+  }
+  const binaryLabel = owner?.entry ?? status.binaryPath ?? 'unknown';
+  console.log(`  Binary:     ${ownerEntryGone ? chalk.red(`${binaryLabel}  (MISSING from disk)`) : chalk.gray(binaryLabel)}`);
+  console.log(`  Version:    ${chalk.gray(owner?.version ?? 'unknown')}`);
+  console.log(`  Log:        ${chalk.gray(status.logPath)}`);
+  if (!enabled) console.log(chalk.yellow(`  daemon.enabled is false — nothing auto-starts it. Explicit start: agents daemon start; turn it back on: agents config set daemon.enabled true`));
+
+  if (stale.length > 0) {
+    console.log(chalk.red(`\nStale code (${stale.length})\n`));
+    const actionablePids = new Set(staleTiers.actionable.map((d) => d.pid));
+    for (const d of stale) {
+      const mine = pid !== null && d.pid === pid ? ' — this is the daemon above' : '';
+      const note = mine || (actionablePids.has(d.pid) ? '' : ' — not this install; shown for visibility');
+      console.log(`  PID ${d.pid}  ${chalk.gray(d.entry ?? 'unknown entry')}${chalk.red('  (deleted)')}${chalk.gray(note)}`);
+    }
+    const advice = [
+      '\n  These run code that no longer exists on disk, so a restart fails and their',
+      '  behaviour is whatever was loaded when the file was deleted.',
+    ];
+    if (staleTiers.actionable.length > 0) {
+      advice.push(`  Yours: ${chalk.white('agents daemon restart')}   A stray this install owns: ${chalk.white('kill <pid>')}`);
+    } else {
+      advice.push('  None belong to this install — nothing for you to stop here.');
+    }
+    console.log(chalk.gray(advice.join('\n')));
+  }
+
+  if (duplicates.length > 0) {
+    console.log(chalk.red(`\nDuplicates (${duplicates.length})\n`));
+    for (const d of duplicates) {
+      console.log(`  PID ${d.pid}  ${chalk.gray(d.entry ?? 'unknown entry')} ${d.version ? chalk.gray(`(v${d.version})`) : ''}`);
+    }
+    console.log(chalk.gray('\n  Only one install should own the daemon. Stop the stray(s): kill <pid>'));
+  }
+
+  console.log(chalk.bold('\nServices\n'));
+  for (const row of serviceRows) {
     const lastRun = row.lastRunMs ? new Date(row.lastRunMs).toLocaleString() : '-';
     console.log(
-      `  ${row.id.padEnd(16)} ${serviceStateLabel(row.state).padEnd(20)} `
+      `  ${row.id.padEnd(18)} ${serviceStateLabel(row.state).padEnd(20)} `
       + `enabled=${row.enabled ? 'yes' : 'no '}  fails=${row.consecutiveFailures}  last-run=${lastRun}`,
     );
     if (row.lastError) console.log(chalk.gray(`    last-error: ${row.lastError}`));
   }
+  console.log(chalk.gray(`\n  Toggle one live: agents config set daemon.services.<id> on|off   Restart one: agents daemon restart <id>`));
+
   console.log(chalk.bold('\nHosted sockets\n'));
   console.log(secretsBrokerHealthLine(secrets));
-  console.log(chalk.gray('\nagents daemon services enable|disable|restart <id> apply live for supervised services.'));
 }
 
 
@@ -424,26 +299,6 @@ function assertLogLevelOption(level: string | undefined): void {
   }
 }
 
-function runLogLevel(level: string | undefined, opts: { json?: boolean }): void {
-  if (level === undefined) {
-    const current = readDaemonLogLevel().toLowerCase();
-    if (opts.json) console.log(JSON.stringify({ level: current }));
-    else console.log(current);
-    return;
-  }
-  const parsed = parseLogLevel(level);
-  if (!parsed) throw new Error(`log level must be one of ${LOG_LEVELS.join(', ').toLowerCase()} (got '${level}')`);
-  writeDaemonLogLevel(parsed);
-  const applied = signalDaemonReload();
-  if (opts.json) {
-    console.log(JSON.stringify({ level: parsed.toLowerCase(), applied }));
-    return;
-  }
-  console.log(applied
-    ? chalk.green(`Daemon log level set to ${parsed.toLowerCase()}.`) + chalk.gray(' Applied live. Follow it: agents daemon logs -f')
-    : chalk.yellow(`Daemon log level set to ${parsed.toLowerCase()} in ${getDaemonServicesConfigPath()}, but the reload signal was not delivered; it applies on the next daemon start.`));
-}
-
 async function runLogs(opts: { lines?: string; follow?: boolean; level?: string; since?: string; json?: boolean }): Promise<void> {
   assertLogLevelOption(opts.level);
   const sinceMs = opts.since ? parseSince(opts.since).getTime() : undefined;
@@ -479,64 +334,34 @@ async function runLogs(opts: { lines?: string; follow?: boolean; level?: string;
 }
 
 
-async function runDoctor(opts: { json?: boolean }): Promise<void> {
-  const status = getDaemonStatus();
-  const enabled = isDaemonEnabled();
-  const problems: string[] = [];
-
-  if (!status.running && enabled) problems.push('Daemon is not running. Start it: agents daemon start');
-
-  const startHealth = readSubsystemHealth(SUBSYSTEM_DAEMON_START);
-  if (isDaemonAutostartCircuitOpen()) {
-    problems.push(
-      `Daemon auto-start is disabled after ${startHealth?.consecutiveFailures ?? 0} consecutive starts that never reported healthy: ` +
-      `${startHealth?.lastError ?? 'no reason recorded'}. Fix the cause, then retry with: agents daemon start`,
-    );
-  } else if (!status.running && startHealth && startHealth.consecutiveFailures > 0) {
-    problems.push(`Daemon start has ${startHealth.consecutiveFailures} consecutive failure(s): ${startHealth.lastError}`);
+function restartService(service: string): void {
+  if (!DAEMON_SERVICE_IDS.includes(service as DaemonServiceId)) {
+    console.error(chalk.red(`Unknown service '${service}'. Known: ${DAEMON_SERVICE_IDS.join(', ')}.`));
+    process.exit(1);
   }
-
-  const healthProcesses = scanDaemonProcesses();
-  const duplicates = registryScopedDuplicates(healthProcesses, status.pid);
-  if (duplicates.length > 0) {
-    problems.push(`${duplicates.length} duplicate daemon process(es) running: ${duplicates.map((d) => d.pid).join(', ')}. Stop the stray(s).`);
+  if (!isDaemonRunning()) {
+    console.log(chalk.yellow('Daemon is not running — nothing to restart. Start it: agents daemon start'));
+    process.exit(1);
   }
-
-  for (const p of staleDaemons(healthProcesses, status.pid, new Set(findSurvivingStateDirDaemons(new Set()))).actionable) {
-
-    const own = status.pid !== null && p.pid === status.pid;
-    problems.push(
-      `Daemon pid ${p.pid} runs code deleted from disk (${p.entry}). ` +
-      (own ? 'Restart it: agents daemon restart' : 'Stray from a removed install/worktree. Stop it: kill ' + p.pid),
-    );
+  const running = readRunningDaemonServices();
+  if (running && !running.includes(service as DaemonServiceId)) {
+    console.error(chalk.red(`'${service}' is not running in this daemon; it was off when the daemon started.`));
+    console.error(chalk.gray(`Turn it on and restart the daemon: agents config set daemon.services.${service} on, then agents daemon restart`));
+    process.exit(1);
   }
-
-  const secrets = await probeSecretsBroker();
-  if (!secrets.reachable) problems.push('Secrets broker is unreachable.');
-  if (secrets.record && secrets.record.consecutiveFailures > 0) {
-    problems.push(`Secrets broker has ${secrets.record.consecutiveFailures} consecutive failure(s): ${secrets.record.lastError}`);
+  queueDaemonServiceRestart(service as DaemonServiceId);
+  if (!signalDaemonReload()) {
+    cancelDaemonServiceRestart(service as DaemonServiceId);
+    console.error(chalk.red('Reload signal not delivered (unsupported on this platform, or the daemon just exited). Restart the daemon instead: agents daemon restart'));
+    process.exit(1);
   }
-
-  if (opts.json) {
-    console.log(JSON.stringify({ healthy: problems.length === 0, problems }));
-    if (problems.length > 0) process.exitCode = 1;
-    return;
-  }
-
-  if (problems.length === 0) {
-    console.log(chalk.green('daemon: healthy'));
-    return;
-  }
-  console.log(chalk.bold(`daemon: ${problems.length} problem(s)\n`));
-  for (const p of problems) console.log(`  ${chalk.red('✗')} ${p}`);
-  process.exitCode = 1;
+  console.log(chalk.green(`Restart requested for '${service}'.`) + chalk.gray(' Confirm: agents daemon'));
 }
-
 
 export function registerDaemonCommand(program: Command): void {
   const cmd = program
     .command('daemon', { hidden: true })
-    .description('The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.')
+    .description('The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows its identity and every service.')
     .option('--json', 'Emit as JSON')
     .action(async (opts, command) => {
       await runStatus({ json: command.optsWithGlobals().json === true });
@@ -544,52 +369,34 @@ export function registerDaemonCommand(program: Command): void {
 
   setHelpSections(cmd, {
     examples: `
-      # Identity, duplicates, and per-service health in one view
-      agents daemon status
+      # Identity, duplicates, stale code, and every service's health in one view
+      agents daemon
 
-      # Machine-readable status (for scripts / AGI EXT)
-      agents daemon status --json
+      # Machine-readable (status fields plus serviceRows)
+      agents daemon --json
 
       # Start / stop / restart the daemon process
       agents daemon start
       agents daemon stop
       agents daemon restart
 
-      # Persist the daemon off — nothing auto-starts it until re-enabled
-      agents daemon disable
-      agents daemon enable
-
-      # Reload config (SIGHUP) without restarting — picks up service toggles
-      agents daemon reload
-
-      # Every registered service — state, enabled, failures, last error
-      agents daemon services
-
-      # Toggle or restart a service live — applies without a daemon restart
-      # for supervisor-managed services (account-state, session-index,
-      # device-probe, self-heal, state-dir-check)
-      agents daemon services disable account-state
-      agents daemon services enable account-state
-      agents daemon services restart account-state
+      # Restart one supervised service live, without restarting the daemon
+      agents daemon restart account-state
 
       # Tail the daemon's own log, warnings and up, from the last hour
       agents daemon logs -f --level warn --since 1h
-
-      # Trace every service tick and slow section while diagnosing (applies live)
-      agents daemon logs level debug
-
-      # One-shot health check for scripts (non-zero exit on problems)
-      agents daemon doctor
-
-      # Session-index maintenance, in the foreground (never starts the daemon)
-      agents daemon index optimize
-      agents daemon index backfill tools --fleet
     `,
     notes: `
-      'disable' is a persisted kill switch: it stops feed watch
-      from auto-starting the daemon (daemon.enabled: false in ~/.agents/devices/<host>/agents.yaml).
-      'agents daemon start' still starts it explicitly, same as
-      'systemctl start' on a disabled unit.
+      Settings are config keys, applied live through a SIGHUP when the daemon runs:
+        agents config set daemon.enabled off           # persisted kill switch; nothing auto-starts it
+        agents config set daemon.services.<id> off     # stop one service (on brings it back)
+        agents config set daemon.logLevel debug        # trace every tick and span; info turns it off
+
+      'daemon.enabled off' stops feed watch from auto-starting the daemon. 'agents daemon start'
+      still starts it explicitly, same as 'systemctl start' on a disabled unit.
+
+      'agents doctor' reports daemon problems (not running, auto-start circuit open, duplicates,
+      daemons running deleted code, an unreachable secrets broker) with the fix for each.
 
       Under a redirected HOME (a test/e2e harness), 'agents daemon start'
       REFUSES to launch: a daemon started there keeps its own pid file under
@@ -597,23 +404,12 @@ export function registerDaemonCommand(program: Command): void {
       'daemon restart' inherits the same guard — it stops first, so run it
       with the same opt-in. A deliberate test launch sets
       AGENTS_ALLOW_TEST_DAEMON=1 — and the harness owns stopping what it
-      started. 'agents doctor' flags any leaked daemon that already exists,
-      with its HOME and start time.
+      started.
 
-      'agents daemon services enable|disable|restart <id>' applies live (no
-      daemon restart) for supervisor-managed services that were registered at
-      boot. Any other boot-disabled service still needs an operator
-      'agents daemon restart'. 'agents
-      daemon services' names which case you're in per row.
+      A service disabled at daemon boot is not registered on the supervisor, so
+      turning it on needs 'agents daemon restart'; 'supervised' in --json says which.
     `,
   });
-
-  cmd.command('status')
-    .description('Identity (state/pid/uptime/binary), duplicate daemons, daemons running deleted code, and per-service health.')
-    .option('--json', 'Emit as JSON')
-    .action(async (opts, command) => {
-      await runStatus({ json: command.optsWithGlobals().json === true });
-    });
 
   cmd.command('start')
     .description('Start the daemon. Bypasses daemon.enabled — this is the deliberate override.')
@@ -624,7 +420,7 @@ export function registerDaemonCommand(program: Command): void {
       } else if (result.pid) {
         console.log(chalk.green(`Daemon started (PID: ${result.pid}, ${result.method})`));
       } else {
-        console.log(chalk.yellow('Daemon start dispatched but no PID surfaced. Check: agents daemon status'));
+        console.log(chalk.yellow('Daemon start dispatched but no PID surfaced. Check: agents daemon'));
       }
     });
 
@@ -654,9 +450,13 @@ export function registerDaemonCommand(program: Command): void {
       if (!result.ok) process.exitCode = 1;
     });
 
-  cmd.command('restart')
-    .description('Stop then start the daemon.')
-    .action(() => {
+  cmd.command('restart [service]')
+    .description('Stop then start the daemon; with a service id, restart only that supervised service, live.')
+    .action((service: string | undefined) => {
+      if (service !== undefined) {
+        restartService(service);
+        return;
+      }
       if (isDaemonRunning()) {
         const stop = stopDaemon();
         console.log(stop.ok ? chalk.gray('Daemon stopped') : chalk.red('Daemon stop incomplete'));
@@ -664,149 +464,8 @@ export function registerDaemonCommand(program: Command): void {
       }
       const result = startDaemonClean();
       if (result.pid) console.log(chalk.green(`Daemon started (PID: ${result.pid}, ${result.method})`));
-      else console.log(chalk.yellow('Daemon start dispatched but no PID surfaced. Check: agents daemon status'));
+      else console.log(chalk.yellow('Daemon start dispatched but no PID surfaced. Check: agents daemon'));
     });
-
-  cmd.command('enable')
-    .description('Clear the daemon.enabled kill switch. Does not start the daemon by itself.')
-    .action(() => {
-      setConfigValue('daemon.enabled', true);
-      console.log(chalk.green('daemon.enabled: true') + chalk.gray(' — auto-start surfaces (feed watch) may bring the daemon up again'));
-    });
-
-  cmd.command('disable')
-    .description('Persist daemon.enabled: false — nothing auto-starts the daemon until re-enabled. Does not stop a running daemon.')
-    .action(() => {
-      setConfigValue('daemon.enabled', false);
-      console.log(chalk.yellow('daemon.enabled: false') + chalk.gray(' — auto-start is off. Explicit start still works: agents daemon start'));
-      if (isDaemonRunning()) console.log(chalk.gray('(the daemon is still running — stop it explicitly if you want it down: agents daemon stop)'));
-    });
-
-  cmd.command('reload')
-    .description('Send SIGHUP to reload service toggles and the log level, without a restart.')
-    .action(() => {
-      if (!isDaemonRunning()) {
-        console.log(chalk.yellow('Daemon is not running — nothing to reload. Start it: agents daemon start'));
-        return;
-      }
-      const ok = signalDaemonReload();
-      console.log(ok ? chalk.green('Daemon reloaded') : chalk.yellow('Reload signal not delivered (unsupported on this platform, or the daemon just exited)'));
-    });
-
-  const servicesCmd = cmd
-    .command('services')
-    .description('Every registered daemon service: live health, enabled state, and live enable/disable/restart.')
-    .option('--json', 'Emit as JSON')
-    .action(async (opts, command) => {
-      await runServices({ json: command.optsWithGlobals().json === true });
-    });
-
-  setHelpSections(servicesCmd, {
-    examples: `
-      # State, enabled, consecutive failures, last error for every service
-      agents daemon services
-
-      # Machine-readable — additive: also carries the pre-existing
-      # secretsBroker (reachability-only probe, PHNX-3989)/browserIpc
-      # hosted-socket fields
-      agents daemon services --json
-
-      # Just the enable/disable metadata, no health probe
-      agents daemon services list
-
-      # Toggle or restart live — no daemon restart for a supervisor-managed
-      # service (account-state, session-index)
-      agents daemon services disable account-state
-      agents daemon services enable account-state
-      agents daemon services restart account-state
-    `,
-    notes: `
-      A service disabled at daemon boot is normally not registered on the
-      supervisor, so enabling it needs an operator restart. Each row in
-      the plain-text view names which case it is; 'supervised: true/false' does
-      the same in --json.
-    `,
-  });
-
-  servicesCmd
-    .command('list')
-    .description('List every daemon service and whether it is enabled.')
-    .option('--json', 'Emit as JSON')
-    .action(async (opts, command) => {
-      const json = command.optsWithGlobals().json === true;
-      const states = listDaemonServiceStates();
-      if (json) {
-        console.log(JSON.stringify(states.map((s) => ({
-          id: s.id,
-          title: s.title,
-          enabled: s.enabled,
-          description: s.description,
-        })), null, 2));
-        return;
-      }
-      console.log(chalk.bold('Daemon services'));
-      for (const s of states) {
-        const state = s.enabled ? chalk.green('enabled') : chalk.gray('disabled');
-        console.log(`  ${s.id.padEnd(18)} ${state}`);
-        console.log(`    ${chalk.gray(s.description)}`);
-      }
-      console.log(chalk.gray(`\nConfig: ${getDaemonServicesConfigPath()}`));
-      console.log(chalk.gray('Changes take effect on the next daemon reload or restart.'));
-    });
-
-  function applyServiceToggleLive(service: string): void {
-    if (!isDaemonRunning()) return;
-    const ok = signalDaemonReload();
-    console.log(ok
-      ? chalk.gray('Signalled the daemon to apply live. Confirm: agents daemon services')
-      : chalk.yellow('Reload signal not delivered — restart the daemon to apply: agents daemon restart'));
-  }
-
-  servicesCmd
-    .command('enable <service>')
-    .description('Enable a daemon service. Applies live for supervised services; a legacy service needs a restart.')
-    .action((service: string) => {
-      if (!DAEMON_SERVICE_IDS.includes(service as DaemonServiceId)) {
-        console.error(chalk.red(`Unknown service '${service}'. Run 'agents daemon services list' for valid services.`));
-        process.exit(1);
-      }
-      setDaemonServiceEnabled(service as DaemonServiceId, true);
-      console.log(chalk.green(`Enabled '${service}'.`));
-      applyServiceToggleLive(service);
-    });
-
-  servicesCmd
-    .command('disable <service>')
-    .description('Disable a daemon service. Applies live for supervised services; a legacy service needs a restart.')
-    .action((service: string) => {
-      if (!DAEMON_SERVICE_IDS.includes(service as DaemonServiceId)) {
-        console.error(chalk.red(`Unknown service '${service}'. Run 'agents daemon services list' for valid services.`));
-        process.exit(1);
-      }
-      setDaemonServiceEnabled(service as DaemonServiceId, false);
-      console.log(chalk.green(`Disabled '${service}'.`));
-      applyServiceToggleLive(service);
-    });
-
-  servicesCmd
-    .command('restart <service>')
-    .description('Restart a supervised daemon service live, right now, outside its normal backoff schedule.')
-    .action((service: string) => {
-      if (!DAEMON_SERVICE_IDS.includes(service as DaemonServiceId)) {
-        console.error(chalk.red(`Unknown service '${service}'. Run 'agents daemon services list' for valid services.`));
-        process.exit(1);
-      }
-      if (!isDaemonRunning()) {
-        console.log(chalk.yellow('Daemon is not running — nothing to restart. Start it: agents daemon start'));
-        process.exit(1);
-      }
-      queueDaemonServiceRestart(service as DaemonServiceId);
-      const ok = signalDaemonReload();
-      console.log(ok
-        ? chalk.green(`Restart requested for '${service}'.`) + chalk.gray(' Confirm: agents daemon services')
-        : chalk.yellow('Reload signal not delivered (unsupported on this platform, or the daemon just exited).'));
-    });
-  registerDaemonIndexCommand(cmd);
 
   const logsCmd = cmd.command('logs')
     .description('Read the daemon\'s own log: lifecycle, every service tick, slow sections, event-loop stalls, and per-minute vitals.')
@@ -820,13 +479,6 @@ export function registerDaemonCommand(program: Command): void {
       await runLogs({ lines: opts.lines, follow: opts.follow, level: opts.level, since: opts.since, json: merged.json === true || opts.json === true });
     });
 
-  logsCmd.command('level [level]')
-    .description('Show or set what the daemon writes: debug (every tick and span) | info (default) | warn | error. Applies live.')
-    .option('--json', 'Emit as JSON')
-    .action((level: string | undefined, opts, command) => {
-      runLogLevel(level, { json: command.optsWithGlobals().json === true || opts.json === true });
-    });
-
   setHelpSections(logsCmd, {
     examples: `
       # Why did it restart? Errors carry a snapshot: in-flight ticks, slow sections, vitals
@@ -836,26 +488,20 @@ export function registerDaemonCommand(program: Command): void {
       agents daemon logs -f --level warn
 
       # Turn on per-tick and per-span tracing while you diagnose, then turn it back off
-      agents daemon logs level debug
+      agents config set daemon.logLevel debug
       agents daemon logs -f --level debug
-      agents daemon logs level info
+      agents config set daemon.logLevel info
 
       # Machine-readable, with each line's structured data
       agents daemon logs --since 10m --json
     `,
     notes: `
-      Every line is JSON in the daemon log file (agents daemon status shows the path), with
+      Every line is JSON in the daemon log file ('agents daemon' shows the path), with
       an optional data object. Event names: tick.slow, tick.failed, tick.breach, loop.stall,
       span.slow, vitals (once a minute), and at debug tick.start, tick.ok, span.
-      The level is stored as logLevel in the daemon's services.yaml. Debug writes a line per
-      tick and per section synchronously, so leave it on only while diagnosing.
+      What the daemon writes is daemon.logLevel (stored as logLevel in the daemon's
+      services.yaml). Debug writes a line per tick and per section synchronously, so leave
+      it on only while diagnosing.
     `,
   });
-
-  cmd.command('doctor')
-    .description('One-shot health check: identity, duplicates, hosted services. Non-zero exit on problems.')
-    .option('--json', 'Emit as JSON')
-    .action(async (opts, command) => {
-      await runDoctor({ json: command.optsWithGlobals().json === true });
-    });
 }

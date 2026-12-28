@@ -107,8 +107,8 @@ const MOVED_SESSIONS_VERBS: Readonly<Record<string, string>> = {
   watch: 'agents ps watch --json',
   inject: 'agents send --channel session --to <id> --text <text>',
   fork: 'agents fork',
-  backfill: 'agents daemon index backfill',
-  optimize: 'agents daemon index optimize',
+  backfill: '',
+  optimize: '',
   stats: 'agents insights resources',
   insights: 'agents insights',
   'backup-setup': 'bun cli/scripts/provision-session-backup.ts',
@@ -119,11 +119,15 @@ export const REMOVED_TOOL_GROUPS: ReadonlySet<string> = new Set(STANDALONE_TOOL_
 export function removedToolGroupMessage(group: string, rest: readonly string[]): string | undefined {
   if (!REMOVED_TOOL_GROUPS.has(group)) return undefined;
   const verb = group === 'sessions' ? rest.find((arg) => Object.hasOwn(MOVED_SESSIONS_VERBS, arg)) : undefined;
-  const moved = verb === undefined ? undefined : MOVED_SESSIONS_VERBS[verb];
-  if (moved) return `error: 'agents sessions ${verb}' was removed; use '${moved}'.`;
+  if (verb !== undefined) {
+    const moved = MOVED_SESSIONS_VERBS[verb];
+    return moved
+      ? `error: 'agents sessions ${verb}' was removed; use '${moved}'.`
+      : `error: 'agents sessions ${verb}' was removed; the agents daemon keeps the session index current.`;
+  }
   if (group === 'sessions' && rest.some((arg) => arg === '--active' || arg === '--roots')) {
     return rest.includes('--roots')
-      ? `error: 'agents sessions --roots' was removed; use 'agents daemon index roots'.`
+      ? `error: 'agents sessions --roots' was removed; nothing replaces it.`
       : `error: 'agents sessions --active' was removed; use 'agents ps'.`;
   }
   return standaloneGroupMessage(group);

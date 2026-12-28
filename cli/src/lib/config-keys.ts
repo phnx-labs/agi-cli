@@ -4,8 +4,9 @@ import { AGENTS } from './agents.js';
 import type { AgentId } from './types.js';
 import { MODEL_TIERS, type ModelTier } from './model-tiers.js';
 import { VERSION_RE } from './run-defaults.js';
+import { DAEMON_SERVICE_IDS, getDaemonServicesConfigPath, type DaemonServiceId } from './daemon-services.js';
 
-export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead' | 'rules';
+export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead' | 'rules' | 'daemon';
 
 export const MENUBAR_MENU_PROPERTIES = [
   'defaultProject',
@@ -124,6 +125,11 @@ export interface ParsedMenubarConfigKey {
   property: string;
 }
 
+export type ParsedDaemonConfigKey =
+  | { scope: 'daemon'; property: 'enabled' }
+  | { scope: 'daemon'; property: 'logLevel' }
+  | { scope: 'daemon'; property: 'service'; service: DaemonServiceId };
+
 export type ParsedConfigKey =
   | { scope: 'budget'; property: string }
   | ParsedRunConfigKey
@@ -136,7 +142,8 @@ export type ParsedConfigKey =
   | ParsedUpdatesConfigKey
   | ParsedMenubarConfigKey
   | ParsedLeadConfigKey
-  | ParsedRulesConfigKey;
+  | ParsedRulesConfigKey
+  | ParsedDaemonConfigKey;
 
 export type DeviceConfigProperty =
   | 'role'
@@ -248,6 +255,17 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     return { scope: 'updates', property: 'auto' };
   }
 
+  if (raw === 'daemon.enabled') return { scope: 'daemon', property: 'enabled' };
+  if (raw === 'daemon.logLevel') return { scope: 'daemon', property: 'logLevel' };
+  const daemonServiceMatch = raw.match(/^daemon\.services\.(.+)$/);
+  if (daemonServiceMatch) {
+    const service = daemonServiceMatch[1];
+    if (!DAEMON_SERVICE_IDS.includes(service as DaemonServiceId)) {
+      throw new Error(`Unknown daemon service '${service}'. Known: ${DAEMON_SERVICE_IDS.join(', ')}.`);
+    }
+    return { scope: 'daemon', property: 'service', service: service as DaemonServiceId };
+  }
+
   const updatesAgentMatch = raw.match(/^updates\.(.+)\.auto$/);
   if (updatesAgentMatch) {
     const agentPart = updatesAgentMatch[1].toLowerCase();
@@ -300,6 +318,9 @@ export function parseConfigKey(key: string): ParsedConfigKey {
   if (raw.startsWith('updates.')) {
     throw new Error(`Invalid updates config key '${key}'. Use updates.auto or updates.<agent>.auto.`);
   }
+  if (raw.startsWith('daemon.')) {
+    throw new Error(`Invalid daemon config key '${key}'. Use daemon.enabled, daemon.logLevel, or daemon.services.<id>.`);
+  }
   if (raw.startsWith('menubar.')) {
     throw new Error(
       `Invalid AGI Menu config key '${key}'. Use ${MENUBAR_CONFIG_KEYS.join(', ')}.`,
@@ -321,7 +342,7 @@ export function parseConfigKey(key: string): ParsedConfigKey {
   }
 
   throw new Error(
-    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead, rules.`,
+    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead, rules, daemon.`,
   );
 }
 
@@ -356,6 +377,8 @@ export function formatConfigKey(parsed: ParsedConfigKey): string {
       return `lead.${parsed.property}`;
     case 'rules':
       return `rules.${formatAgentVersion(parsed.agent, parsed.version)}.preset`;
+    case 'daemon':
+      return parsed.property === 'service' ? `daemon.services.${parsed.service}` : `daemon.${parsed.property}`;
   }
 }
 
@@ -385,6 +408,9 @@ export function listKnownConfigKeys(): string[] {
     'lead.model',
     'lead.account',
     'lead.voice.bundle',
+    'daemon.enabled',
+    'daemon.logLevel',
+    'daemon.services.<id>',
   );
   keys.push(...MENUBAR_CONFIG_KEYS);
   for (const prop of DEVICE_CONFIG_PROPERTIES) {
@@ -456,6 +482,11 @@ export function configKeyStorageHint(parsed: ParsedConfigKey): string {
         : 'config.updatesAuto (central agents.yaml; syncs fleet-wide)';
     case 'lead':
       return `config.${{ model: 'leadModel', account: 'leadAccount', 'voice.bundle': 'leadVoiceBundle' }[parsed.property]} (central agents.yaml; syncs fleet-wide)`;
+    case 'daemon':
+      if (parsed.property === 'enabled') return 'devices/<self>/agents.yaml config (daemon.enabled)';
+      return parsed.property === 'logLevel'
+        ? `${getDaemonServicesConfigPath()} logLevel (this machine)`
+        : `${getDaemonServicesConfigPath()} services.${parsed.service} (this machine)`;
     case 'menubar':
       if (parsed.property === 'enabled') return 'devices/<self>/agents.yaml config.menubarEnabled';
       return `config.menubar${parsed.section === 'menu' ? 'Menu' : parsed.section === 'statusbar' ? 'Statusbar' : ''}${parsed.property.charAt(0).toUpperCase()}${parsed.property.slice(1)} (central agents.yaml; syncs fleet-wide)`;

@@ -17,7 +17,7 @@ import { ServiceSupervisor } from './supervisor.js';
 import type { ServiceHealth } from './service.js';
 import { emitAsync } from '../feed/events.js';
 import { readDaemonServicesConfig, readDaemonLogLevel, isDaemonServiceEnabled, drainDaemonServiceRestartQueue, type DaemonServiceId } from '../daemon-services.js';
-import { sleepSync } from '../fs-atomic.js';
+import { atomicWriteFileSync, sleepSync } from '../fs-atomic.js';
 import { DaemonVitals, installSpanLog, levelEnabled, topSpansSinceReport, type LogFields, type LogLevel } from './diagnostics.js';
 
 let activeServiceSupervisor: ServiceSupervisor | null = null;
@@ -193,6 +193,20 @@ export function writeHeartbeat(pid: number = process.pid): void {
   try {
     fs.writeFileSync(getHeartbeatPath(), JSON.stringify(hb), 'utf-8');
   } catch {  }
+}
+
+function getRegisteredServicesPath(): string {
+  return path.join(ensureDaemonDir(), 'registered-services.json');
+}
+
+export function readRunningDaemonServices(): DaemonServiceId[] | null {
+  try {
+    const record = JSON.parse(fs.readFileSync(getRegisteredServicesPath(), 'utf-8')) as { pid?: number; services?: DaemonServiceId[] };
+    const pid = resolveLiveDaemonPid();
+    return pid !== null && record.pid === pid && Array.isArray(record.services) ? record.services : null;
+  } catch {
+    return null;
+  }
 }
 
 export function readHeartbeat(): DaemonHeartbeat | null {
@@ -699,6 +713,7 @@ export async function runDaemon(): Promise<void> {
   if (isEnabled('tmux-reap')) supervisor.register(new TmuxReapService());
   else log('INFO', 'Tmux reap service disabled');
 
+  atomicWriteFileSync(getRegisteredServicesPath(), JSON.stringify({ pid: process.pid, services: supervisor.registeredIds() }), 'utf-8');
   await supervisor.startAll({ log });
   activeServiceSupervisor = supervisor;
 
@@ -957,7 +972,7 @@ export function ensureDaemonStarted(): { pid: number | null; method: string } | 
   if (isDaemonAutostartCircuitOpen()) {
     process.stderr.write(
       `[agents] daemon auto-start disabled after ${DAEMON_AUTOSTART_FAILURE_LIMIT} consecutive failed starts. ` +
-      `Run 'agents daemon doctor' to diagnose, or 'agents daemon start' to retry anyway.\n`,
+      `Run 'agents doctor' to diagnose, or 'agents daemon start' to retry anyway.\n`,
     );
     return null;
   }

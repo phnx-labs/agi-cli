@@ -157,40 +157,58 @@ describe('diffZeroInvoked — the both-ends dead-weight set', () => {
   });
 });
 
-describe('backfillResourceUsage — historical one-shot, idempotent + fail-loud on a truncated read', () => {
+describe('backfillResourceUsage — the session-index tick folds history in bounded batches', () => {
   function rowsFor(id: string): Array<{ kind: string; name: string; count: number }> {
     return getDB()
       .prepare(`SELECT kind, name, count FROM session_resource_usage WHERE session_id = ? ORDER BY kind, name`)
       .all(id) as Array<{ kind: string; name: string; count: number }>;
   }
 
-  it('derives usage from a real transcript, PRESERVES rows behind empty/truncated files, and skips on rerun', () => {
-    const first = backfillResourceUsage({});
-    expect(first.scanned).toBe(4);
-    expect(first.updated).toBe(1);
-    expect(first.resourceRows).toBe(3);
-    expect(first.failed).toBe(3);
+  it('takes at most `limit` sessions per call', () => {
+    const one = backfillResourceUsage(1);
+    expect(one.scanned).toBe(1);
+    getDB().prepare(`DELETE FROM resource_scan_ledger`).run();
+  });
+
+  it('derives usage from a real transcript and retries an empty file a bounded number of times, keeping its rows', () => {
+    const first = backfillResourceUsage(100);
+    expect(first).toMatchObject({ scanned: 4, updated: 1, resourceRows: 3, retrying: 3, failed: 0, gone: 0, oversize: 0 });
 
     expect(rowsFor('sessD')).toEqual([
       { kind: 'command', name: 'code:commit', count: 1 },
       { kind: 'command', name: 'recap', count: 1 },
       { kind: 'skill', name: 'teams', count: 2 },
     ]);
+    expect(getDB().prepare(`SELECT resource_count FROM resource_scan_ledger WHERE session_id = 'sessD'`).get())
+      .toEqual({ resource_count: 3 });
 
+    let failed = 0;
+    let calls = 1;
+    for (let r = backfillResourceUsage(100); r.scanned > 0 && calls < 5; r = backfillResourceUsage(100)) {
+      failed += r.failed;
+      calls++;
+    }
+    expect(failed).toBe(3);
+    expect(calls).toBeLessThanOrEqual(3);
     expect(rowsFor('sessA')).toEqual([
       { kind: 'command', name: 'recap', count: 1 },
       { kind: 'skill', name: 'teams', count: 2 },
     ]);
-
-    expect(getDB().prepare(`SELECT resource_count FROM resource_scan_ledger WHERE session_id = 'sessD'`).get())
-      .toEqual({ resource_count: 3 });
     expect(getDB().prepare(`SELECT resource_count FROM resource_scan_ledger WHERE session_id = 'sessA'`).get())
-      .toBeUndefined();
+      .toEqual({ resource_count: 2 });
+    expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0, updated: 0, failed: 0 });
+  });
 
-    const second = backfillResourceUsage({});
-    expect(second.updated).toBe(0);
-    expect(second.skipped).toBe(1);
-    expect(second.failed).toBe(3);
+  it('stamps a vanished and an oversized transcript at once, counts them apart, and keeps their rows', () => {
+    seedSession('sessGone', { agent: 'claude', timestamp: '2026-07-01T00:00:00.000Z' });
+    seedUsage('sessGone', 'skill', 'teams', { source: 'user', count: 4 });
+    fs.rmSync(path.join(SEED_FILES_DIR, 'sessGone.jsonl'));
+    seedSession('sessBig', { agent: 'claude', timestamp: '2026-07-02T00:00:00.000Z' });
+    fs.truncateSync(path.join(SEED_FILES_DIR, 'sessBig.jsonl'), 16 * 1024 * 1024 + 1);
+
+    expect(backfillResourceUsage(100)).toMatchObject({ scanned: 2, gone: 1, oversize: 1, updated: 0, retrying: 0, failed: 0 });
+    expect(rowsFor('sessGone')).toEqual([{ kind: 'skill', name: 'teams', count: 4 }]);
+    expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0 });
   });
 });
 
