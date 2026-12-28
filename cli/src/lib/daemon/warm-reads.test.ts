@@ -166,11 +166,12 @@ describe('the fleet fan-out through the real daemon socket', () => {
       machine: 'unit-a', kind: 'codex', status: 'idle', context: 'headless', pid: process.pid, pidAlive: true,
     }]);
     const list = warmReadMethods(new WarmReads())['ps.list'];
-    const environment = ['HOME', 'LANG', 'LC_ALL', 'LC_COLLATE', 'LC_MESSAGES', 'LC_CTYPE', 'TZ'].map(k => process.env[k] ?? null);
-    const params = { projection: 'list-v1', environment };
+    const params = { projection: 'list-v1', home: process.env.HOME, tz: process.env.TZ ?? null };
     expect(await list(params)).toMatchObject({ machines: [{ machine: 'unit-a', total: 1 }] });
     expect(await list({ ...params, json: true })).toMatchObject({ sessions: [{ viewingIn: null, project: 'other' }] });
-    expect(await list({ ...params, environment: [] })).toEqual({ needsCaller: true });
+    expect(await list({ ...params, home: 'different' })).toEqual({ needsCaller: true });
+    expect(await list({ projection: 'list-v1', environment: [params.home, 'other', null, null, null, null, params.tz] })).toMatchObject({ projection: 'list-v1' });
+    expect(await list({ ...params, tz: params.tz === null ? 'UTC' : null })).toEqual({ needsCaller: true });
     await expect(list({ projection: 'future' })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
   });
 
