@@ -458,7 +458,7 @@ agents sync status              Unified sync status across the fleet — what is
 agents teams                                      Organize AI coding agents into teams that work in parallel on a shared task.
 agents teams add <team> <teammate> <task>         Add a teammate to work on a task. Runs in background; returns immediately. Use 'status' to check in.
 agents teams create <team>                        Start a new team. No teammates yet; add them with `teams add`.
-agents teams disband [team] [teammate]            Remove one stopped teammate, or stop and disband the whole team.
+agents teams disband [team] [teammate]            Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).
 agents teams list [query]                         List your teams, most recent activity first
 agents teams logs [teammate]                      Show a teammate's concise session summary. --full (or -n <lines>) for the raw stdout. Accepts positional name, --teammate <name>, UUID, or UUID prefix.
 agents teams message <team> <teammate> [message]  Steer a running teammate with a message, or resume a stopped one. Omit the message to continue its assignment.
