@@ -246,6 +246,8 @@ describe('historical tool backfill makes progress past transcripts it cannot rea
     };
     const archived = row('archived', path.join(TEST_HOME, 'archived.jsonl'), 9);
     getDB().prepare('UPDATE sessions SET archived_at = 1 WHERE id = ?').run(archived.id);
+    const remote = row('remote-host', path.join(TEST_HOME, 'remote-host.jsonl'), 10);
+    getDB().prepare(`UPDATE sessions SET file_path = '' WHERE id = ?`).run(remote.id);
     const missing = [8, 7, 6].map((m) => row(`gone-${m}`, path.join(TEST_HOME, `never-written-${m}.jsonl`), m));
     const unreadableDir = path.join(TEST_HOME, 'a-directory.jsonl');
     fs.mkdirSync(unreadableDir);

@@ -210,6 +210,23 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(rowsFor('sessGone')).toEqual([{ kind: 'skill', name: 'teams', count: 4 }]);
     expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0 });
   });
+
+  it('leaves rows with no transcript path out of the batch, and sizes a Grok session by the transcript it parses', () => {
+    for (const n of [1, 2, 3]) {
+      seedSession(`sessRemote${n}`, { timestamp: `2026-08-0${n}T00:00:00.000Z` });
+      getDB().prepare(`UPDATE sessions SET file_path = '' WHERE id = ?`).run(`sessRemote${n}`);
+    }
+    const grokDir = path.join(SEED_FILES_DIR, 'grok-session');
+    fs.mkdirSync(grokDir, { recursive: true });
+    fs.writeFileSync(path.join(grokDir, 'summary.json'), '{}');
+    fs.writeFileSync(path.join(grokDir, 'chat_history.jsonl'), '');
+    fs.truncateSync(path.join(grokDir, 'chat_history.jsonl'), 16 * 1024 * 1024 + 1);
+    seedSession('sessGrok', { agent: 'grok', timestamp: '2026-07-15T00:00:00.000Z', filePath: path.join(grokDir, 'summary.json') });
+
+    expect(backfillResourceUsage(1)).toMatchObject({ scanned: 1, oversize: 1 });
+    expect(getDB().prepare(`SELECT file_size FROM resource_scan_ledger WHERE session_id = 'sessGrok'`).get())
+      .toEqual({ file_size: 16 * 1024 * 1024 + 1 });
+  });
 });
 
 describe('queryResourceUsageStats — plugin/source provenance never splits a resource (SES-IF-4b)', () => {
