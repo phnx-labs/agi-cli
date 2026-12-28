@@ -130,19 +130,6 @@ export function discoverInstructionsFromRepo(repoPath: string): DiscoveredInstru
   return instructions;
 }
 
-export function discoverRuleFilesFromRepo(repoPath: string): string[] {
-  const rulesDir = path.join(repoPath, 'rules');
-  if (!fs.existsSync(rulesDir)) {
-    return [];
-  }
-
-  try {
-    return listRuleMarkdownFiles(rulesDir);
-  } catch {
-    return [];
-  }
-}
-
 export function listInstalledInstructionsWithScope(
   agentId: AgentId,
   cwd: string = process.cwd(),

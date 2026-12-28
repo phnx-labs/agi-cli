@@ -535,7 +535,7 @@ async function runDoctor(opts: { json?: boolean }): Promise<void> {
 
 export function registerDaemonCommand(program: Command): void {
   const cmd = program
-    .command('daemon')
+    .command('daemon', { hidden: true })
     .description('The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.')
     .option('--json', 'Emit as JSON')
     .action(async (opts, command) => {

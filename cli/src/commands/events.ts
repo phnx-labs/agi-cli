@@ -231,7 +231,7 @@ export async function runEventsCommand(options: EventsOptions): Promise<void> {
 
 export function registerEventsCommand(program: Command): void {
   const events = addEventsReadOptions(program
-    .command('events')
+    .command('events', { hidden: true })
     .description('Read the unified event stream (ops + activity + run dispatch)'))
     .addHelpText('after', `
 Examples:

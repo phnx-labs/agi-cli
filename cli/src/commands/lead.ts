@@ -199,7 +199,7 @@ function renderStatus(s: LeadStatus): string {
 
 export function registerLeadCommand(program: Command): void {
   const lead = program
-    .command('lead')
+    .command('lead', { hidden: true })
     .description('Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents');
 
   setHelpSections(lead, {

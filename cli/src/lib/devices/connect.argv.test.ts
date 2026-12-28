@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { buildSshInvocation, fleetRemotePrelude, markFleetRemote, pwshQuote, wrapRemoteCommand } from './connect.js';
+import { buildSshInvocation, fleetRemotePrelude, pwshQuote, wrapRemoteCommand } from './connect.js';
 import { quoteWin32ExecArg } from '../platform/exec.js';
 import { parseArgvJson } from '../../commands/ssh.js';
 import type { DeviceProfile } from './registry.js';
@@ -177,7 +177,7 @@ describe('the FULL buildSshInvocation pipeline, not just the quoter', () => {
   });
 
   it('keeps the marker exact-once when a caller pre-marked the command', () => {
-    const pre = markFleetRemote(['browser', 'status'], dev(), actor);
+    const pre = [...fleetRemotePrelude(dev(), actor), 'browser', 'status'];
     const remote = remoteCommandFrom(dev(), pre, true);
     expect(remote.match(/AGENTS_FLEET_REMOTE=1/g)).toHaveLength(1);
   });

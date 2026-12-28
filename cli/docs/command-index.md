@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_29 command groups · 158 commands._
+_23 command groups · 110 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -38,15 +38,6 @@ agents accounts view <name>               Show safe account metadata, custody, a
 agents add [specs...]  Install, import, or update agent CLI installations.
 ```
 
-## auth: Sign in to Phoenix ID, the account owner notifications go through
-
-```
-agents auth         Sign in to Phoenix ID, the account owner notifications go through
-agents auth login   Sign in with the device-code flow
-agents auth logout  Clear this machine's session and revoke the worker owner-notify tokens it minted
-agents auth whoami  Show the signed-in account
-```
-
 ## config: Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
 
 ```
@@ -55,34 +46,6 @@ agents config get <key>          Get the current value of a config key
 agents config list               List configured config keys and their values
 agents config set <key> <value>  Set a config key
 agents config unset <key>        Unset a config key (restore default behavior)
-```
-
-## daemon: The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.
-
-```
-agents daemon                             The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.
-agents daemon disable                     Persist daemon.enabled: false — nothing auto-starts the daemon until re-enabled. Does not stop a running daemon.
-agents daemon doctor                      One-shot health check: identity, duplicates, hosted services. Non-zero exit on problems.
-agents daemon enable                      Clear the daemon.enabled kill switch. Does not start the daemon by itself.
-agents daemon index                       Maintain the session index the daemon keeps: transcript roots, FTS compaction, historical backfills. Runs in the foreground; never starts or restarts the daemon.
-agents daemon index backfill              Populate derived session data explicitly.
-agents daemon index backfill resources    Derive historical skill/slash-command usage once into the local SQLite index.
-agents daemon index backfill titles       Generate the session-row headline (a short technical title) and its workstream now, instead of waiting for the daemon.
-agents daemon index backfill tools        Parse historical tool calls once into the local SQLite index.
-agents daemon index optimize              Compact the session search index (FTS5), reclaiming bloat from repeated re-indexing
-agents daemon index roots                 Print the on-disk directories scanned for session transcripts, per agent, as JSON (for external watchers)
-agents daemon logs                        Read the daemon's own log: lifecycle, every service tick, slow sections, event-loop stalls, and per-minute vitals.
-agents daemon logs level [level]          Show or set what the daemon writes: debug (every tick and span) | info (default) | warn | error. Applies live.
-agents daemon reload                      Send SIGHUP to reload service toggles and the log level, without a restart.
-agents daemon restart                     Stop then start the daemon.
-agents daemon services                    Every registered daemon service: live health, enabled state, and live enable/disable/restart.
-agents daemon services disable <service>  Disable a daemon service. Applies live for supervised services; a legacy service needs a restart.
-agents daemon services enable <service>   Enable a daemon service. Applies live for supervised services; a legacy service needs a restart.
-agents daemon services list               List every daemon service and whether it is enabled.
-agents daemon services restart <service>  Restart a supervised daemon service live, right now, outside its normal backoff schedule.
-agents daemon start                       Start the daemon. Bypasses daemon.enabled — this is the deliberate override.
-agents daemon status                      Identity (state/pid/uptime/binary), duplicate daemons, daemons running deleted code, and per-service health.
-agents daemon stop                        Stop the daemon.
 ```
 
 ## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.
@@ -107,14 +70,6 @@ agents devices sync                            Ingest `tailscale status --json` 
 agents doctor [target]  Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).
 ```
 
-## events: Read the unified event stream (ops + activity + run dispatch)
-
-```
-agents events            Read the unified event stream (ops + activity + run dispatch)
-agents events emit       Record events produced outside this process (reads JSONL on stdin)
-agents events logs [id]  Show the log of a dispatched run or a session
-```
-
 ## feed: Operator inbox + agent status posts. Default is needs-you; agent progress = --filter updates
 
 ```
@@ -130,37 +85,10 @@ agents feed watch                   Stream the canonical agent, attention, tool,
 agents fork <session>  Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
 ```
 
-## insights: How work looks — behavioural report (default) or counter mix (`mix`, recipes)
-
-```
-agents insights                How work looks — behavioural report (default) or counter mix (`mix`, recipes)
-agents insights cost           Roll up $ cost and duration across local agent sessions
-agents insights mix [recipe]   Counter recipes — harness/model mix, token ratios, resource frequency (sessions index + usage.db). Bare shows the board; pass a recipe id for one section.
-agents insights output         Productivity rollup — token burn vs shipped output (PRs, commits) across agents
-agents insights perf           Latency rollups from the disposable perf warehouse (hooks, commands, runs)
-agents insights perf commands  Slowest CLI command paths (command.end samples)
-agents insights perf friction  Sessions stuck repeatedly hitting the same guard block
-agents insights perf hooks     Per-hook timing + cache stats
-agents insights perf run       agent.run / perf.timing label rollups
-agents insights query          Raw usage-event query (usage.db)
-agents insights resources      Which skills/commands you actually invoke, and which installed ones are dead weight.
-```
-
 ## inspect: Inspect one installed agent harness at one version (not a model), or a DotAgents repo — paths, capabilities, resources, and hook capable/on-disk/wired state.
 
 ```
 agents inspect <target>  Inspect one installed agent harness at one version (not a model), or a DotAgents repo — paths, capabilities, resources, and hook capable/on-disk/wired state.
-```
-
-## lead: Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents
-
-```
-agents lead                  Talk to the per-project Lead: one warm headless Claude that dispatches and manages your agents
-agents lead ask <text...>    Send one message to the project Lead and stream its reply
-agents lead confirm <token>  Run an action the Lead held for confirmation (answer, send, start, dispatch, stop or a PR action), by its token
-agents lead history          Print finished Lead turns for a project, oldest first
-agents lead status           Show whether each project Lead is warm, cold or stopped, with its session and context use
-agents lead stop             Stop a project Lead host and its Claude process (its session stays resumable)
 ```
 
 ## mcp: Connect agents to external tools via Model Context Protocol servers
@@ -289,12 +217,6 @@ agents teams message <team> <teammate> [message]  Steer a running teammate with 
 agents teams start [team]                         Launch ready teammates independently. Failed launch/placement and blocked --after dependencies persist in status; --watch keeps draining viable DAG branches.
 agents teams status [team]                        Check in on a team: status, files touched, recent commands, last messages. Pass --verbose for the full per-teammate dump; --since for delta polling.
 agents teams stop [team] [teammate]               Stop a running teammate. Resume it later with `agents teams message`. Cleans up worktree if no uncommitted changes.
-```
-
-## trace: Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.
-
-```
-agents trace <selectors...>  Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.
 ```
 
 ## upgrade: Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one

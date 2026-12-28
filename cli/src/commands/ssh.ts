@@ -51,8 +51,6 @@ import {
   buildSshInvocation,
   deviceIdentityArgs,
   fleetDialTarget,
-  isBrowserDrive,
-  markFleetRemote,
   writeAskpassShim,
 } from '../lib/devices/connect.js';
 import { ensureManagedKnownHostsDir, isHostPinned } from '../lib/devices/known-hosts.js';

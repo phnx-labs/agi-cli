@@ -201,6 +201,15 @@ describe('compact root help', () => {
     expect(listed).toEqual(expect.arrayContaining(others));
   });
 
+  it('shows exactly the 23 approved command groups', async () => {
+    const program = await buildRootForHelp({ compact: false });
+    const visible = program.createHelp().visibleCommands(program).map((c) => c.name()).filter((name) => name !== 'help');
+    expect(visible.sort()).toEqual([
+      'accounts', 'add', 'config', 'devices', 'doctor', 'feed', 'fork', 'inspect', 'mcp', 'plugins', 'projects', 'ps',
+      'remove', 'repos', 'run', 'send', 'setup', 'ssh', 'sync', 'teams', 'upgrade', 'use', 'view',
+    ]);
+  });
+
   it('still lists hidden/disabled commands under Commands when compact mode is off', async () => {
     const root = new Command('agents');
     root.command('setup').description('Set up.');

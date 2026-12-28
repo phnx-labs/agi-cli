@@ -589,7 +589,7 @@ function configureInsightsCommand(cmd: Command): void {
 }
 
 export function registerInsightsCommand(program: Command): void {
-  const cmd = program.command('insights');
+  const cmd = program.command('insights', { hidden: true });
   configureInsightsCommand(cmd);
   registerCostCommand(cmd);
   registerOutputCommand(cmd);
