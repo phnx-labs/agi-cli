@@ -5,6 +5,8 @@ on:
     branches: ['main']
     paths:
       - 'blood/**'
+      - 'cli/src/**'
+      - 'cli/bun.lock'
       - 'cli/scripts/release-blood.sh'
       - 'cli/scripts/lib/common.sh'
       - '.github/workflows/blood-main.yml'

@@ -111,7 +111,7 @@ Postinstall then keeps the launcher at `dist/bin/agents`, and later upgrades kee
 Delete the file and reinstall to return.
 
 The release does not build the binary. `.github/workflows/blood-main.yml` runs when a change to
-`blood/` reaches `main` and does nothing when binaries for that `blood/` tree (`git rev-parse
+`blood/`, or to the `cli/src/` its check compares against, reaches `main`, and does nothing when binaries for that `blood/` tree (`git rev-parse
 HEAD:blood`) already exist. Otherwise, on a runner of each platform, it runs the full
 `blood/scripts/check.sh`, builds the target with `blood/scripts/build.sh` and checks it with
 `blood/scripts/verify.sh`. A failure on any platform stops every target, so nothing is published

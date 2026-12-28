@@ -6,9 +6,11 @@ const workflow = Bun.YAML.parse(readFileSync(join(import.meta.dir, 'blood-main.y
 const steps = (job: string) => workflow.jobs[job].steps as Array<Record<string, any>>;
 
 describe('Blood binaries workflow', () => {
-  test('runs on main when blood/ or its publisher changes, and never on a pull request', () => {
+  test('runs on main when blood/, the TypeScript its check compares against, or its publisher changes, and never on a pull request', () => {
     expect(workflow.on.push.branches).toEqual(['main']);
     expect(workflow.on.push.paths).toContain('blood/**');
+    expect(workflow.on.push.paths).toContain('cli/src/**');
+    expect(workflow.on.push.paths).toContain('cli/bun.lock');
     expect(workflow.on.push.paths).toContain('cli/scripts/release-blood.sh');
     expect(workflow.on.push.paths).toContain('.github/workflows/blood-main.yml');
     expect(workflow.on.pull_request).toBeUndefined();
