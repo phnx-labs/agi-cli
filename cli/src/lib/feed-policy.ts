@@ -111,16 +111,21 @@ export function deliverAutomaticAnswer(
   const generation = blockGeneration(block);
   if (!previous || blockGeneration(previous) !== generation) return false;
   const resolution = readResolution(blockId, root);
-  const claim = recordAnswer(blockId, {
-    answeredFrom: 'policy', answeredBy: source, operatorId: 'policy', verified: true,
-  }, root, { pending: 'marker', expectedGeneration: generation });
-  if (!claim.ok) return false;
-
   const stall = source === 'stall-suppression';
   const from = stall ? source : 'policy';
   const prefix = stall ? 'feed.stall' : 'feed.default';
-  const origin = { generation, attempt: claim.record.answeredAt };
   const warn = (step: string) => console.warn(JSON.stringify({ event: `${prefix}.${step}.failed`, blockId }));
+  let claim;
+  try {
+    claim = recordAnswer(blockId, {
+      answeredFrom: 'policy', answeredBy: source, operatorId: 'policy', verified: true,
+    }, root, { pending: 'marker', expectedGeneration: generation });
+  } catch {
+    warn('claim');
+    return false;
+  }
+  if (!claim.ok) return false;
+  const origin = { generation, attempt: claim.record.answeredAt };
   let msgId: string;
   try {
     msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), { to: block.mailboxId, text, from, blockId, ...origin });

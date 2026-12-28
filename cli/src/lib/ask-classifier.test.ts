@@ -10,7 +10,7 @@ import {
   suppressStallBlock,
   suppressionDigest,
 } from './ask-classifier.js';
-import { getAnswerRecord, readResolution, recordAnswer, blockIdForSession, listBlocks, publishBlock, type OpenBlock } from './feed/feed.js';
+import { STRANDED_CLAIM_MS, getAnswerRecord, readResolution, recordAnswer, blockIdForSession, listBlocks, publishBlock, type OpenBlock } from './feed/feed.js';
 import { mailboxDir, readBox } from './mailbox.js';
 
 function makeBlock(sessionId: string, text: string, over?: Partial<OpenBlock>): OpenBlock {
@@ -71,6 +71,69 @@ describe('filterBlocksForFeed', () => {
     expect(r.counts.clarification).toBe(1);
     expect(r.surfaced.map((b) => b.sessionId).sort()).toEqual(['b', 'c', 'd']);
     expect(r.suppressed).toHaveLength(1);
+  });
+
+  it.each(['', '{'])('recovers a damaged marker only after it ages: %j', contents => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    try {
+      const box = path.join(dir, 'mailbox');
+      const block = makeBlock('damaged', 'Should I continue?');
+      publishBlock(block, dir);
+      const marker = path.join(dir, 'answered', block.blockId + '.json');
+      fs.mkdirSync(path.dirname(marker));
+      fs.writeFileSync(marker, contents);
+      expect(suppressStallBlock(block, dir, box).suppressed).toBe(false);
+      const past = new Date(Date.now() - STRANDED_CLAIM_MS - 5000);
+      fs.utimesSync(marker, past, past);
+      expect(suppressStallBlock(block, dir, box).suppressed).toBe(true);
+      expect(readBox(mailboxDir(block.mailboxId, box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('leaves no marker after a failed claim write and continues the read', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    try {
+      const box = path.join(dir, 'mailbox');
+      for (const id of ['first', 'second']) publishBlock(makeBlock(id, 'Should I continue?'), dir);
+      const run = spawnSync('bash', ['-c', 'trap "" XFSZ; ulimit -f 0; exec "$@"', 'claim', process.execPath, '--import', 'tsx', '--input-type=module', '-e', `
+        import { listBlocks } from './feed/feed.ts';
+        import { filterBlocksForFeed } from './ask-classifier.ts';
+        process.on('SIGXFSZ', () => {});
+        const [root, mailboxRoot] = process.argv.slice(-2);
+        const result = filterBlocksForFeed(listBlocks(root), { root, mailboxRoot, apply: true });
+        console.log(result.surfaced.length);
+      `, dir, box], { cwd: import.meta.dirname, encoding: 'utf8' });
+      expect(run.status, run.stderr).toBe(0);
+      expect(run.stdout.trim()).toBe('2');
+      expect(run.stderr.trim().split('\n').map(line => JSON.parse(line))).toEqual(
+        ['block-first', 'block-second'].map(blockId => ({ event: 'feed.stall.claim.failed', blockId })),
+      );
+      expect(fs.readdirSync(path.join(dir, 'answered'))).toEqual([]);
+      expect(filterBlocksForFeed(listBlocks(dir), { root: dir, mailboxRoot: box, apply: true }).surfaced).toEqual([]);
+      expect(readBox(mailboxDir('second', box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('delivers the next answer when one claim path is inaccessible', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    try {
+      const box = path.join(dir, 'mailbox');
+      const first = makeBlock('first', 'Should I continue?');
+      publishBlock(first, dir);
+      publishBlock(makeBlock('second', 'Should I continue?'), dir);
+      const marker = path.join(dir, 'answered', first.blockId + '.json');
+      fs.mkdirSync(path.dirname(marker));
+      fs.symlinkSync(marker, marker);
+      const result = filterBlocksForFeed(listBlocks(dir), { root: dir, mailboxRoot: box, apply: true });
+      expect(result.surfaced).toEqual([first]);
+      expect(readBox(mailboxDir('second', box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('leaves a failed enqueue open across reads and accepts a human answer', () => {
