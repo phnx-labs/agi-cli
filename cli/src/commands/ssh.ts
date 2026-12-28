@@ -697,7 +697,10 @@ export function writeSshConfigInclude(
   let existing: string | undefined;
   try {
     existing = fs.readFileSync(file, 'utf8');
-  } catch {
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      return { file, included: false, skipped: `could not read ${file} to confirm agents-cli owns it: ${(err as Error).message}` };
+    }
   }
   if (existing !== undefined && !existing.includes(SSH_CONFIG_MANAGED_MARK)) {
     return { file, included: false, skipped: `${file} was not written by agents-cli; left it unchanged` };

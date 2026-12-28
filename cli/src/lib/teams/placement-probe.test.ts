@@ -1,4 +1,8 @@
 import { describe, it, expect, beforeAll } from 'vitest';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { upsertDevice } from '../devices/registry.js';
 import {
   PLACEMENT_SNAPSHOT_MAX_AGE_MS,
@@ -193,6 +197,45 @@ describe('probeAnyAgentReady', () => {
     const ready = await probeAnyAgentReady([self, 'not-registered']);
     expect(ready.has('not-registered')).toBe(false);
     expect(ready.get(self)).toBe(false);
+  });
+
+  const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata');
+
+  function fakePeer(viewFixture: string): () => void {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-peer-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(dir, '.bash_profile'), `export PATH='${bin}':"$PATH"\n`);
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nfor a; do last="$a"; done\nHOME='${dir}' exec sh -c "$last"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'agents'), [
+      '#!/bin/sh',
+      'case "$1" in',
+      '  --version) echo 1.23.999 ;;',
+      `  view) [ "$2" = --json ] && cat '${path.join(TESTDATA, viewFixture)}' ;;`,
+      '  __usage-ingest) cat > /dev/null ;;',
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const prev = process.env.PATH;
+    process.env.PATH = `${bin}${path.delimiter}${prev}`;
+    return () => { process.env.PATH = prev; fs.rmSync(dir, { recursive: true, force: true }); };
+  }
+
+  it.skipIf(process.platform === 'win32')('reads a responding peer through the real probe command: ready when one harness can run, not ready otherwise', async () => {
+    await upsertDevice('ready-peer', { platform: 'linux', user: 'ops', address: { via: 'manual', dnsName: 'ready-peer.example.ts.net' } });
+    let restore = fakePeer('view-ready-peer.json');
+    try {
+      expect((await probeAnyAgentReady(['ready-peer'])).get('ready-peer')).toBe(true);
+    } finally {
+      restore();
+    }
+    restore = fakePeer('view-unready-peer.json');
+    try {
+      expect((await probeAnyAgentReady(['ready-peer'])).get('ready-peer')).toBe(false);
+    } finally {
+      restore();
+    }
   });
 
   it('asks a peer over the real ssh probe and counts one that never answers as not ready', async () => {

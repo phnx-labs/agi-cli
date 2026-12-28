@@ -587,6 +587,22 @@ describe('devices sync writes the ssh_config include (was `devices render --writ
     expect(fs.readFileSync(file, 'utf-8')).toBe('Host mine\n  HostName mine.example.com\n');
   });
 
+  it('leaves an unreadable file alone rather than assuming it is absent', () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    guardedHome();
+    const reg = { lab: { name: 'lab', platform: 'linux', user: 'ops', auth: { method: 'key' }, address: { via: 'manual', dnsName: 'lab.example.com' } } } as unknown as DeviceRegistry;
+    const file = path.join(testHome, '.ssh', 'config.d', 'agents');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, 'Host mine\n');
+    fs.chmodSync(file, 0o200);
+    try {
+      expect(writeSshConfigInclude(reg, testHome).skipped).toMatch(/^could not read /);
+    } finally {
+      fs.chmodSync(file, 0o600);
+    }
+    expect(fs.readFileSync(file, 'utf-8')).toBe('Host mine\n');
+  });
+
   it('reports a failed write instead of throwing', () => {
     if (process.platform === 'win32' || process.getuid?.() === 0) return;
     guardedHome();

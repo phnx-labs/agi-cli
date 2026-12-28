@@ -1541,7 +1541,7 @@ export async function withLiveAuthRows(cachedOverview: string, refresh: boolean)
   return JSON.stringify({ ...JSON.parse(cachedOverview), authRows }, null, 2);
 }
 
-export function hasRevokedSignIn(results: FleetAuthHostResult[]): boolean {
+function hasRevokedSignIn(results: FleetAuthHostResult[]): boolean {
   return results.some((host) => host.rows.some((row) => isDeadVerdict(row.health.verdict)));
 }
 
