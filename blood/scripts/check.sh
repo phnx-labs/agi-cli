@@ -20,3 +20,5 @@ GOT="$("$OUT/dist/bin/agents" run 'two words' '')" || CODE=$?
 mkdir -p "$OUT/home/.agents/.system/.git"
 HINT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)"
 [[ "$HINT" == 'No devices.'* ]] && grep -qF "\"$HINT\"" ../cli/src/commands/ssh.ts || { echo "the no-devices hint is not TypeScript's: '$HINT'" >&2; exit 1; }
+env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE_EVENT_LOG=1 AGENTS_DISABLE_PERF=1 \
+  node contract.mjs --fleet-fixture "$OUT/dist/bin/agents" testdata/fleet-list.json
