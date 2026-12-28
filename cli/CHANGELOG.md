@@ -16,6 +16,12 @@
 
 - **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
 
+## 1.24.2
+
+- **Automatic feed answers are no longer lost or misreported (PHNX-4818).** When the mailbox rejects an automatic answer, the question stays in `agents feed` until it is answered. If the CLI stopped after sending one, a different reply from you now says which text the agent has, instead of reporting yours as delivered. If the agent never read the earlier answer and it expired, your reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
+
+- **`agents feed` and `agents ps` lists can come from the daemon (PHNX-4818).** Two reads at the same time share one gather and one automatic answer. The daemon installs missing feed hooks when it starts. Without a compatible daemon the CLI gathers the lists itself. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
+
 ## 1.24.1
 
 - **The daemon's history backfill keeps its limits and finishes every session (PHNX-4818).** In 1.24.0 a large Claude or Codex transcript read in slices could keep more than the 5 MiB / 10,000-call tool evidence cap, a tick could read past its 20 MiB budget, a later append could drop the limit marker, and sessions sharing one transcript stayed queued forever. Now every append keeps the cap and its marker, a tick never reads past its budget, each session records its own scan (schema v57), archived and path-less sessions are skipped, and the backfill keeps the tool calls of a transcript that disappears. A broken `services.yaml` now runs the daemon at the info log level, and the warning names the fix: correct the file's permissions when it cannot be read, edit it to keep its settings, or start a new file with `agents config unset daemon.logLevel`, which keeps the old one as `services.yaml.broken-<time>`. Source: `cli/src/lib/session/tool-store.ts`, `cli/src/lib/session/tool-index.ts`, `cli/src/lib/session/db.ts`, `cli/src/lib/daemon-services.ts`.
