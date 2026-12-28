@@ -17,7 +17,7 @@ import { buildPreview, setRemotePreviewRepaint, LIVE_ROW_PREFIX, handlePickedSes
 import { gatherActiveSessions, isRunningLiveSession } from '../lib/session/active.js';
 import { cleanPreview, formatPickerLabel, pickerColumnsFor, type SshOriginTag, liveHostLabel, formatLiveStatusHeadline, type PickerColumns } from '../lib/session/presentation.js';
 import { matchesTeam, mergeLocalFirst, parseAgentFilter, sessionMatchesQuery } from '../lib/session/selection.js';
-import { matchesLiveStatus, type LiveStatusFilter } from './ps-roster.js';
+import { matchesLiveStatus, type LiveStatusFilter } from '../lib/session/roster.js';
 
 export interface BrowserFilter {
   running: boolean;

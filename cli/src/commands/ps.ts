@@ -1,7 +1,8 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import { setHelpSections } from '../lib/help.js';
-import { PS_STATUSES, runLiveRoster, type LiveStatusFilter, type LiveStatusFlags } from './ps-roster.js';
+import { runLiveRoster, type LiveStatusFlags } from './ps-roster.js';
+import { PS_STATUSES, type LiveStatusFilter } from '../lib/session/roster.js';
 import { computeLocalMetadataMatches, serializeResolvedSessionsJson } from '../lib/session/selection.js';
 import { NO_FANOUT_ENV } from '../lib/session/remote-active.js';
 import { registerSessionsStopCommand } from './sessions-stop.js';
