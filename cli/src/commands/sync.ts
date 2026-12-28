@@ -48,6 +48,8 @@ import { runSyncStatus } from './status.js';
 import { setHelpSections } from '../lib/help.js';
 import { pruneRepoRemovals, type RepoRemovalReport } from '../lib/sync-delete.js';
 
+const STATUS_OPTIONS = new Set(['status', 'json', 'yes', 'cwd']);
+
 interface SyncOpts {
   agent?: string;
   agentVersion?: string;
@@ -209,7 +211,20 @@ export function registerSyncCommand(program: Command): void {
     .option('--prune-clis', 'Umbrella: also purge stale/legacy agents-cli installs (npx-cache, pre-1.22.30, unsafe helper) when a fixed peer exists. DESTRUCTIVE and off by default — the purge never runs on an ordinary sync.', false)
     .option('--status', 'Report what is drifted, missing, or behind instead of syncing, then offer to reconcile it (--yes reconciles without asking; --json prints the UnifiedSyncStatus contract)', false)
     .option('--delete', 'Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept', false)
-    .action(async (agentSpec: string | undefined, repo: string | undefined, opts: SyncOpts) => {
+    .action(async (agentSpec: string | undefined, repo: string | undefined, opts: SyncOpts, command: Command) => {
+      if (opts.status) {
+        const extra = command.options
+          .filter((o) => !STATUS_OPTIONS.has(o.attributeName()) && command.getOptionValueSource(o.attributeName()) === 'cli')
+          .map((o) => o.long ?? o.flags);
+        if (agentSpec || repo || extra.length > 0) {
+          const named = [agentSpec, repo, ...extra].filter(Boolean).join(', ');
+          console.error(chalk.red(`--status reports every installed agent and repo and takes only --json, --yes and --cwd; drop ${named}.`));
+          process.exitCode = 1;
+          return;
+        }
+        await runSyncStatus({ json: opts.json, yes: opts.yes, cwd: opts.cwd });
+        return;
+      }
       await runSync(agentSpec, repo, opts);
     });
 
@@ -616,15 +631,6 @@ function runDeletePass(
 }
 
 async function runSync(agentSpec: string | undefined, repoArg: string | undefined, opts: SyncOpts): Promise<void> {
-  if (opts.status) {
-    if (agentSpec || repoArg || opts.repo) {
-      console.error(chalk.red('--status reports every installed agent and repo; it takes no agent or repo.'));
-      process.exitCode = 1;
-      return;
-    }
-    await runSyncStatus({ json: opts.json, yes: opts.yes, cwd: opts.cwd });
-    return;
-  }
 
   const json = !!opts.json;
   const quiet = !!opts.quiet || json;

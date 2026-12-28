@@ -69,12 +69,16 @@ describe('agents sync --status', () => {
     expect(status === 0 || status === 1).toBe(true);
   });
 
-  it('refuses an agent or repo, since it reports all of them', () => {
+  it('refuses an agent, a repo, or a sync option it would ignore, such as --dry-run', () => {
     const home = guardedHome();
-    const { stdout, stderr, status } = run(['sync', 'claude', '--status'], home);
-    expect(status).toBe(1);
-    expect(stdout).toBe('');
-    expect(stderr).toContain('--status reports every installed agent and repo; it takes no agent or repo.');
+    const agent = run(['sync', 'claude', '--status'], home);
+    expect(agent.status).toBe(1);
+    expect(agent.stdout).toBe('');
+    expect(agent.stderr).toContain('takes only --json, --yes and --cwd; drop claude.');
+    const dryRun = run(['sync', '--status', '--dry-run', '--yes'], home);
+    expect(dryRun.status).toBe(1);
+    expect(dryRun.stdout).toBe('');
+    expect(dryRun.stderr).toContain('drop --dry-run.');
   });
 
   it('names itself when someone types the removed `agents sync status`', () => {

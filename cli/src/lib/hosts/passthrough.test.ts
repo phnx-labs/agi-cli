@@ -54,7 +54,7 @@ describe('buildPassthroughForwardedArgs — sync --status does not inherit --yes
 describe('olderPeerHint', () => {
   it('turns a peer refusing a newer spelling into a row that names agents upgrade', () => {
     expect(olderPeerHint("error: unknown option '--status'\n")).toBe(
-      "error: unknown option '--status': this device runs an older agents-cli; run 'agents upgrade' there",
+      "error: unknown option '--status' (if this device runs an older agents-cli, run 'agents upgrade' there)",
     );
     expect(olderPeerHint('ssh: connect to host peer port 22: Connection refused')).toBeUndefined();
   });

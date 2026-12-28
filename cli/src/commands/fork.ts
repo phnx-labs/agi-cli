@@ -85,7 +85,18 @@ export async function resolveForkSource(query: string): Promise<ForkSource | { e
   const text = (key: string) => (typeof row[key] === 'string' ? row[key] as string : undefined);
   return {
     session: { ...session, machine: peer, cwd: text('cwd') ?? session.cwd, ticketId: text('ticketId') ?? session.ticketId, label: text('label') ?? session.label },
-    digest: digest as ForkSource['digest'],
+    digest: peerForkDigest(digest),
+  };
+}
+
+export function peerForkDigest(raw: Record<string, unknown>): ForkSource['digest'] {
+  const changes = raw.changes;
+  const counts = changes && typeof changes === 'object' && !Array.isArray(changes) ? changes as Record<string, unknown> : undefined;
+  return {
+    lastAssistant: typeof raw.lastAssistant === 'string' ? raw.lastAssistant : undefined,
+    changes: counts && typeof counts.created === 'number' && typeof counts.modified === 'number' && typeof counts.deleted === 'number'
+      ? { created: counts.created, modified: counts.modified, deleted: counts.deleted }
+      : undefined,
   };
 }
 

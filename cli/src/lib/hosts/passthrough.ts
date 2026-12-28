@@ -103,7 +103,7 @@ const STRIP_SPECS: StripSpec[] = ROUTING_OPTION_SPECS;
 
 export function olderPeerHint(stderr: string): string | undefined {
   const refused = stderr.split('\n').find((line) => /^error: (unknown option|unknown command|too many arguments)/.test(line.trim()));
-  return refused ? `${refused.trim()}: this device runs an older agents-cli; run 'agents upgrade' there` : undefined;
+  return refused ? `${refused.trim()} (if this device runs an older agents-cli, run 'agents upgrade' there)` : undefined;
 }
 
 export function buildPassthroughForwardedArgs(
