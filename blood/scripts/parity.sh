@@ -9,7 +9,7 @@ mkdir -p "$WORK/home/.agents/.system/.git"
 fail() { echo "TypeScript no longer prints what blood/testdata expects for agents $1" >&2; exit 1; }
 run() {
   local code=0
-  env -i PATH="$PATH" HOME="$WORK/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_CLI_DISABLE_AUTO_UPDATE=1 \
+  env -i PATH="$PATH" HOME="$WORK/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_CLI_DISABLE_AUTO_UPDATE=1 AGENTS_SKIP_MIGRATION=1 \
     bun ../cli/src/index.ts "$@" >"$WORK/out" 2>"$WORK/err" || code=$?
   [[ $code -eq 0 ]] || fail "$* (exit $code: $(head -c 400 "$WORK/err"))"
 }
@@ -40,7 +40,7 @@ out 'interactive.host = "alder"' || fail 'config get interactive.host'
 run config get lead.model --json
 out $'{\n  "key": "lead.model",\n  "value": null\n}' || fail 'config get lead.model --json'
 
-printf '#!/bin/sh\nexec bun %q "$@"\n' "$PWD/../cli/src/index.ts" >"$WORK/agents"
+printf '#!/bin/sh\nAGENTS_SKIP_MIGRATION=1 exec bun %q "$@"\n' "$PWD/../cli/src/index.ts" >"$WORK/agents"
 chmod +x "$WORK/agents"
 node repos.test.mjs "$WORK/agents" "$WORK/repos" typescript || fail 'repos list'
 echo "ok: TypeScript prints what blood/testdata expects"

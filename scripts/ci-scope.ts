@@ -788,10 +788,13 @@ export function commandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[
 
 export function installCommandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[] {
   const out: RunCommand[] = [];
-  const needsCli = plan.suite === 'cli-full'
+  const needsBuiltCli = plan.suite === 'cli-full'
     || plan.tests.some((t) => t.file.startsWith('cli/'))
-    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench', 'blood', 'blood-parity'].includes(c));
-  if (needsCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
+    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench'].includes(c));
+  if (needsBuiltCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
+  else if (plan.checks.some((c) => c === 'blood' || c === 'blood-parity')) {
+    out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'] });
+  }
   if (plan.checks.includes('session-tracker')) {
     out.push({
       cwd: join(repoRoot, 'packages/session-tracker'),

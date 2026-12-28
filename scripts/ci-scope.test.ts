@@ -286,12 +286,13 @@ describe('selectImpact policy', () => {
     expect(plan.budget_sec).toBeGreaterThan(IMPACT_BUDGET_SEC);
   });
 
-  test('a Blood change runs the Blood check with the CLI installed, since it compares TypeScript too', () => {
+  test('a Blood change runs the Blood check with the CLI sources installed but not built, since parity runs them from source', () => {
     const plan = selectImpact({ files: ['blood/view.blood'], repoRoot: REPO });
     expect(plan.unmapped).toEqual([]);
     expect(plan.checks).toEqual(['blood']);
     expect(commandsForPlan(plan, REPO)).toEqual([{ cwd: REPO, cmd: ['bash', 'blood/scripts/check.sh'] }]);
-    expect(installCommandsForPlan(plan, REPO)).toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] }]);
+    expect(installCommandsForPlan(plan, REPO))
+      .toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'] }]);
   });
 
   test.each([
