@@ -1403,8 +1403,12 @@ agents config set daemon.logLevel debug
 
 `daemon.*` keys are machine-local. `daemon.enabled` is the auto-start kill switch
 (`deviceConfig`); `daemon.services.<id>` and `daemon.logLevel` live in
-`~/.agents/daemon/services.yaml` and reach a running daemon at once through its
-SIGHUP reload (`applyDaemonConfigLive`, `commands/config.ts`).
+`~/.agents/daemon/services.yaml` and reach a running daemon through its SIGHUP
+reload (`applyDaemonConfigLive`, `commands/config.ts`). A service that was off
+when the daemon started is not registered, so turning it on takes effect on the
+next `agents daemon restart`; the command reads the daemon's
+`registered-services.json` and says so. `agents daemon restart <id>` refuses a
+service that is off or not registered.
 
 The new command is a **facade over the existing YAML storage**
 (`run.defaults`, `model.tiers`, `config.interactiveHost`,

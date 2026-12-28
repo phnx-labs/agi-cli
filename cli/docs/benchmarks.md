@@ -70,7 +70,7 @@ That cost is the reason the fingerprint/manifest skip exists. Re-measure against
 ## SSH transport
 
 A/B harness: `cli/scripts/bench-ssh.mjs` (needs a live host). Also `cli/bench/`
-(`sessions-perf.ts`, `view-usage-perf.ts`, `sessions-active-perf.ts`). Record
+(`view-usage-perf.ts`, `sessions-active-perf.ts`). Record
 new SSH P50/P99 here when you re-run; do not paste them only on a ticket.
 
 ---

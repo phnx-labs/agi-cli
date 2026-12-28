@@ -7,7 +7,8 @@ const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-tool-index-'
 process.env.HOME = TEST_HOME;
 process.env.TEST_API_TOKEN = 'literal-secret-value-789';
 
-const { closeDB, getDB, upsertSession, querySessionsMissingToolIndex } = await import('./db.js');
+const { closeDB, getDB, upsertSession, upsertSessionsBatch, querySessionsMissingToolIndex } = await import('./db.js');
+const { parseSession } = await import('@phnx-labs/sessions-cli/reader');
 const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
   ensureToolIndex,
@@ -274,10 +275,11 @@ describe('historical tool backfill makes progress past transcripts it cannot rea
 });
 
 describe('the daemon reads a large resumable transcript in bounded slices', () => {
-  function writeManyCalls(name: string, count: number, minute: number): SessionMeta {
+  function writeManyCalls(name: string, count: number, minute: number, opts: { hugeAt?: number; unstamped?: boolean } = {}): SessionMeta {
     const filePath = path.join(TEST_HOME, `${name}.jsonl`);
     const lines: string[] = [];
     for (let i = 0; i < count; i++) {
+      if (i === opts.hugeAt) lines.push(JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:00Z', message: { content: 'x'.repeat(1_200_000) } }));
       lines.push(JSON.stringify({ type: 'assistant', timestamp: '2026-08-03T00:00:00Z', message: { content: [
         { type: 'tool_use', id: `${name}-${i}`, name: 'Bash', input: { command: `echo ${i} ${'p'.repeat(200)}` } },
       ] } }));
@@ -289,8 +291,17 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     const stat = fs.statSync(filePath);
     const at = `2098-01-01T00:${String(minute).padStart(2, '0')}:00Z`;
     const meta = { id: `${name}-session`, shortId: name.slice(0, 8), agent: 'claude', timestamp: at, lastActivity: at, filePath, machine: 'test-box' } as SessionMeta;
-    upsertSession(meta, name, { fileMtimeMs: stat.mtimeMs, fileSize: stat.size } as never);
+    if (opts.unstamped) upsertSession(meta, name);
+    else upsertSession(meta, name, { fileMtimeMs: stat.mtimeMs, fileSize: stat.size } as never);
     return meta;
+  }
+  async function drain(meta: SessionMeta, slice: number): Promise<number> {
+    let passes = 0;
+    while (querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).some((s) => s.id === meta.id) && passes < 40) {
+      await ensureToolIndex(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).filter((s) => s.id === meta.id), { maxSliceBytes: slice });
+      passes++;
+    }
+    return passes;
   }
   const ids = (sessionId: string) => (getDB().prepare(
     `SELECT source_call_id FROM tool_calls WHERE session_id = ? AND tool <> 'index_limit' ORDER BY ordinal`,
@@ -310,5 +321,69 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(passes).toBeGreaterThanOrEqual(Math.floor(size / slice));
     expect(ids(sliced.id)).toEqual(ids(whole.id));
     expect(ids(sliced.id)).toHaveLength(40);
+  });
+
+  it('finishes a transcript whose session row carries no size stamp', async () => {
+    const unstamped = writeManyCalls('unstamped', 40, 3, { unstamped: true });
+    const passes = await drain(unstamped, 2048);
+    expect(passes).toBeGreaterThan(1);
+    expect(passes).toBeLessThan(40);
+    expect(ids(unstamped.id)).toHaveLength(40);
+  });
+
+  it('stops a sliced read at the same per-session call cap as a whole read', async () => {
+    const whole = writeManyCalls('capwhole', 10_050, 6);
+    await ensureToolIndex([whole]);
+    const sliced = writeManyCalls('capsliced', 10_050, 5);
+    await drain(sliced, 512 * 1024);
+    const rows = (id: string) => getDB().prepare(
+      `SELECT SUM(tool <> 'index_limit') AS calls, SUM(tool = 'index_limit') AS markers FROM tool_calls WHERE session_id = ?`,
+    ).get(id) as { calls: number; markers: number };
+    expect(rows(whole.id)).toEqual({ calls: 10_000, markers: 1 });
+    expect(rows(sliced.id)).toEqual({ calls: 10_000, markers: 1 });
+    expect(ids(sliced.id)).toEqual(ids(whole.id));
+    expect(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(sliced.id);
+  }, 60_000);
+
+  it('steps past a record bigger than a slice, keeps every later call, and keeps the marker', async () => {
+    const huge = writeManyCalls('hugerec', 40, 4, { hugeAt: 10 });
+    const passes = await drain(huge, 2048);
+    expect(passes).toBeLessThan(40);
+    expect(ids(huge.id)).toHaveLength(40);
+    const marker = getDB().prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND tool = 'index_limit'`).get(huge.id) as { n: number };
+    expect(marker.n).toBe(1);
+  });
+});
+
+describe('the index scan repairs a marked tool index when the transcript changes', () => {
+  function grokLines(ids: string[]): string {
+    return ids.map((id) => [
+      { type: 'assistant', content: `running ${id}`, tool_calls: [{ id, name: 'shell', arguments: { command: `echo ${id}` } }] },
+      { type: 'tool_result', tool_call_id: id, content: 'ok', is_error: false },
+    ].map((line) => JSON.stringify(line)).join('\n')).join('\n') + '\n';
+  }
+  const stored = (sessionId: string) => (getDB().prepare(
+    `SELECT tool, source_call_id FROM tool_calls WHERE session_id = ? ORDER BY ordinal`,
+  ).all(sessionId) as Array<{ tool: string; source_call_id: string | null }>);
+
+  it('indexes a transcript that comes back after "not on this machine", and re-indexes one that shrank', async () => {
+    const filePath = path.join(TEST_HOME, 'returning-chat_history.jsonl');
+    const meta = { id: 'returning-grok', shortId: 'returnin', agent: 'grok', timestamp: '2098-02-01T00:00:00Z', lastActivity: '2098-02-01T00:00:00Z', filePath, machine: 'test-box' } as SessionMeta;
+    upsertSession(meta, 'returning');
+    await ensureToolIndex([meta]);
+    expect(stored(meta.id).map((r) => r.tool)).toEqual(['index_limit']);
+
+    const scanNow = () => {
+      const st = fs.statSync(filePath);
+      upsertSessionsBatch([{ meta, content: '', scan: { fileMtimeMs: st.mtimeMs, fileSize: st.size }, events: parseSession(filePath, 'grok') }]);
+    };
+    fs.writeFileSync(filePath, grokLines(['r1', 'r2', 'r3']));
+    scanNow();
+    expect(stored(meta.id).map((r) => r.source_call_id)).toEqual(['r1', 'r2', 'r3']);
+    expect(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(meta.id);
+
+    fs.writeFileSync(filePath, grokLines(['s1']));
+    scanNow();
+    expect(stored(meta.id).map((r) => r.source_call_id)).toEqual(['s1']);
   });
 });

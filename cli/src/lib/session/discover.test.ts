@@ -105,4 +105,3 @@ describe('scanAgentsBounded (mitigation 3 — no simultaneous multi-dotfile burs
     expect(maxInFlight).toBeLessThanOrEqual(DOTFILE_SCAN_CONCURRENCY);
   });
 });
-

@@ -29,6 +29,7 @@ import {
   DAEMON_SERVICE_IDS,
   type DaemonServiceId,
   cancelDaemonServiceRestart,
+  isDaemonServiceEnabled,
   listDaemonServiceStates,
   queueDaemonServiceRestart,
 } from '../lib/daemon-services.js';
@@ -343,8 +344,18 @@ function restartService(service: string): void {
     console.log(chalk.yellow('Daemon is not running — nothing to restart. Start it: agents daemon start'));
     process.exit(1);
   }
+  if (!isDaemonServiceEnabled(service as DaemonServiceId)) {
+    console.error(chalk.red(`'${service}' is off in the daemon config, so there is nothing to restart.`));
+    console.error(chalk.gray(`Turn it on: agents config set daemon.services.${service} on`));
+    process.exit(1);
+  }
   const running = readRunningDaemonServices();
-  if (running && !running.includes(service as DaemonServiceId)) {
+  if (!running) {
+    console.error(chalk.red('The running daemon does not report its services (it is still starting, or predates this agents-cli), so a single-service restart cannot be confirmed.'));
+    console.error(chalk.gray('Restart the whole daemon: agents daemon restart'));
+    process.exit(1);
+  }
+  if (!running.includes(service as DaemonServiceId)) {
     console.error(chalk.red(`'${service}' is not running in this daemon; it was off when the daemon started.`));
     console.error(chalk.gray(`Turn it on and restart the daemon: agents config set daemon.services.${service} on, then agents daemon restart`));
     process.exit(1);

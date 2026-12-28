@@ -14,7 +14,7 @@ import { query as queryEvents, queryToolUsageForSessions } from '../feed/events.
 import { machineForSessionFile } from '../origin-machine.js';
 import { loadSessionActorIndex, readSessionActorRecord } from './actor-sidecar.js';
 import { scanEventToolCalls, type IndexedToolCall } from '@phnx-labs/sessions-cli/reader';
-import { persistToolCalls, planEventToolResume, purgeToolCalls, toolEvidenceSourcePath, type ToolScanResumePoint } from './tool-store.js';
+import { PARTIAL_SCAN_MTIME, persistToolCalls, planEventToolResume, purgeToolCalls, toolEvidenceSourcePath, type ToolScanResumePoint } from './tool-store.js';
 import { buildClaudeAccountIndex, resolveClaudeAccount } from './claude-accounts.js';
 import {
   extractBackgroundShells,
@@ -1885,9 +1885,8 @@ function writeResourceUsageFromTallies(
   commands: Array<{ name: string; count: number }>,
   cwd: string | undefined,
 ): void {
-  const db = getDB();
   const binds = resourceUsageBinds(sessionId, skills, commands, cwd);
-  db.transaction(() => replaceResourceUsage(db, sessionId, binds))();
+  replaceResourceUsage(getDB(), sessionId, binds);
 }
 
 function writeResourceUsage(sessionId: string, events: SessionEvent[], cwd: string | undefined): void {
@@ -2787,9 +2786,8 @@ export function querySessionsMissingToolIndex(limit: number, toolIndexVersion: n
   const rows = getDB().prepare(`
     SELECT s.* FROM sessions s
     LEFT JOIN tool_scan_ledger l ON l.session_id = s.id
-    WHERE s.file_path IS NOT NULL AND s.archived_at IS NULL
-      AND (l.session_id IS NULL OR l.extractor_version <> ?
-        OR (l.parsed_offset IS NOT NULL AND l.file_size < s.file_size))
+    WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
+      AND (l.session_id IS NULL OR l.extractor_version <> ? OR l.file_mtime_ms = ${PARTIAL_SCAN_MTIME})
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(toolIndexVersion, limit) as SessionRow[];
@@ -3620,7 +3618,7 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
   const rows = db.prepare(`
     SELECT s.* FROM sessions s
     LEFT JOIN resource_scan_ledger l ON l.session_id = s.id
-    WHERE s.file_path IS NOT NULL AND s.archived_at IS NULL
+    WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ?)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
@@ -3653,7 +3651,7 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     if (!meta.filePath) continue;
     let stamp: { fileMtimeMs: number; fileSize: number };
     try {
-      const st = fs.statSync(sessionFilePathContainer(meta.filePath));
+      const st = fs.statSync(toolEvidenceSourcePath(sessionFilePathContainer(meta.filePath), meta.agent));
       stamp = { fileMtimeMs: st.mtimeMs, fileSize: st.size };
     } catch (err) {
       result.scanned++;
