@@ -76,7 +76,7 @@ export function registerStatusCommand(syncCmd: Command): void {
     }
     if (status.user.notGitRepo) {
       console.log(
-        `  ${'~/.agents (user repo)'.padEnd(28)} ${chalk.yellow('not a git repo — will adopt on next `agents sync` (or `agents repo sync user`)')}`,
+        `  ${'~/.agents (user repo)'.padEnd(28)} ${chalk.yellow('not a git repo — will adopt on next `agents sync` (or `agents sync user`)')}`,
       );
     }
     if (status.agents.length === 0) {

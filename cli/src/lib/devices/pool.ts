@@ -9,7 +9,7 @@
  * The pool is an ALLOWLIST the moment the operator marks a worker. Roles are
  * stored in that device's tracked per-device doc
  * (`devices/<name>/agents.yaml` `config.role`, see `lib/device-config.ts`)
- * and sync with `agents repo push/pull`.
+ * and sync with `agents repos push/pull`.
  *
  * | Fleet state | `--device auto` picks from |
  * |---|---|

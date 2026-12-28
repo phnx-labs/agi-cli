@@ -9,8 +9,8 @@ import chalk from 'chalk';
 import { truncate, termLink, formatBytes } from '../lib/format.js';
 import * as yaml from 'yaml';
 import type { AgentId, CapabilityName, DiscoveredPlugin, ManifestHook, HookMatches, HookCache } from '../lib/types.js';
-import { AGENTS, getCliState, resolveAgentName } from '../lib/agents.js';
-import { supports } from '../lib/capabilities.js';
+import { AGENTS, getCliState, listInstalledMcpsWithScope, resolveAgentName } from '../lib/agents.js';
+import { capableAgents, supports } from '../lib/capabilities.js';
 import { resolveConfiguredModel } from '../lib/models.js';
 import { getAgentModesCatalog } from '../lib/agent-modes.js';
 import { resolveSingleAgentTarget, AgentSpecError } from '../lib/agent-spec/index.js';
@@ -21,7 +21,7 @@ import {
   getProjectAgentsDir,
   getEnabledExtraRepos,
 } from '../lib/state.js';
-import { getVersionHomePath,
+import { getEffectiveHome, getVersionHomePath,
   isVersionIsolated,
   getIsolatedDefault,
 } from '../lib/installations/versions.js';
@@ -36,9 +36,9 @@ import {
 import { listHookEntriesFromDir } from '../lib/hooks/install.js';
 import { getResourceInventory, type ResourceInventory } from '../lib/resource-inventory.js';
 import { listMcpServerConfigs, discoverMcpConfigsFromRepo, type McpYamlConfig } from '../lib/mcp.js';
-import { discoverPlugins, discoverPluginsInDir, pluginResourceGroups, inspectPluginCapabilities, pluginCapabilityLabels, type PluginResourceGroup } from '../lib/plugins/plugins.js';
+import { discoverPlugins, discoverPluginsInDir, pluginSupportsAgent, pluginResourceGroups, inspectPluginCapabilities, pluginCapabilityLabels, type PluginResourceGroup } from '../lib/plugins/plugins.js';
 import { showResourceList } from './resource-view.js';
-import { PLUGIN_GROUP_COLORS } from './plugins.js';
+import { buildPluginRows, PLUGIN_GROUP_COLORS } from './plugins.js';
 import { isInteractiveTerminal } from './utils.js';
 import { countSessionsInScope } from '../lib/session/discover.js';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
@@ -796,6 +796,19 @@ function renderItemDetail(header: string, jsonHead: Record<string, unknown>, kin
 
   const best = matches[0];
   const others = matches.slice(1, 4);
+  if (jsonHead.agent && kind === 'plugins') {
+    const plugin = discoverPlugins().find(p => p.name === best.item.name);
+    if (plugin) {
+      const targets = buildPluginRows([plugin])[0].targets;
+      best.item.extra?.push(['agents', capableAgents('plugins').filter(agent => pluginSupportsAgent(plugin, agent)).join(', ')]);
+      best.item.extra?.push(['installation', targets.map(t => t.agent + '@' + t.version + ' ' + t.status).join(', ') || 'none']);
+    }
+  }
+  if (jsonHead.agent && kind === 'mcp') {
+    const registered = capableAgents('mcp').filter(agent => agent === jsonHead.agent ||
+      listInstalledMcpsWithScope(agent, process.cwd(), { home: getEffectiveHome(agent) }).some(m => m.name === best.item.name));
+    best.item.extra?.push(['agents', registered.join(', ') || 'none']);
+  }
 
   if (options.json) {
     const detail = buildDetail(best.item, kind);
@@ -994,8 +1007,8 @@ function skillsFromAgentResources(agent: AgentId, versionHome: string): Resource
 }
 
 function mcpItems(agent: AgentId, versionHome: string): ResourceItem[] {
-  const res = getAgentResources(agent, { home: versionHome });
-  return res.mcp.map(m => ({
+  return listInstalledMcpsWithScope(agent, process.cwd(), { home: versionHome }).map(m => ({
+    extra: m.command ? [['command', m.command]] : [],
     name: m.name,
     source: m.scope,
     path: '',
