@@ -78,7 +78,30 @@ export async function comparePs(ts, blood, mode) {
     for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH']) {
       assert.deepEqual(await run(bin, [], { [key]: '1' }), ['', '', 3]);
     }
-    for (const key of ['LANG', 'TZ']) assert.deepEqual(await run(bin, [], { [key]: 'different' }), ['', '', 3]);
+    const names = ['Z', 'ä', 'a', 'A', '2', '10'];
+    const ties = names.flatMap((name, i) => [
+      { ...row, sessionId: '1000000' + i, cwd: '/srv/unit-' + name, startedAtMs: Date.UTC(2001, 0, 1, 0, 30) },
+      { ...row, sessionId: '2000000' + i, machine: 'peer-' + name },
+    ]);
+    const callers = [{ LANG: 'en_US.UTF-8' }, { LANG: 'C.UTF-8' }, {}, { LC_ALL: 'sv_SE.UTF-8', TZ: 'America/Los_Angeles' }];
+    for (const caller of mode === '--quick' ? callers.slice(0, 1) : callers) {
+      for (const args of [[], ['--json']]) {
+        const extra = { COLUMNS: '160', FORCE_COLOR: '0', ...caller };
+        seed(ties);
+        const expected = await run(ts, args, extra);
+        const got = await run(bin, args, extra);
+        assert.equal(got[2], 0);
+        assert.deepEqual(got, expected);
+        if (!args.length) {
+          const order = ['10', '2', 'a', 'A', 'ä', 'Z'];
+          for (const prefix of ['/srv/unit-', '▸ peer-']) {
+            assert.deepEqual(got[0].split('\n').filter(line => line.includes(prefix)).map(line => line.split(prefix)[1].split(' ')[0]), order);
+          }
+          assert.match(got[0], /created Jan 1 '01/);
+        }
+        console.log('same', caller.LANG ?? caller.LC_ALL ?? 'unset', 'ps', ...args, 'exit', got[2]);
+      }
+    }
     seed([{ ...row, host: 'ghostty' }]);
     assert.deepEqual(await run(bin, [], {}), ['', '', 3]);
     seed([{ ...row, provenance: { mux: { kind: 'tmux', pane: '%1' } } }]);
