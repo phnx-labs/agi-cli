@@ -1201,6 +1201,12 @@ export function steerTeammate(agent: AgentProcess, message: string, from?: strin
     enqueue(mailboxDir(agent.agentId), { to: agent.agentId, text: message, from });
     return;
   }
+  if (agent.agentType !== 'claude') {
+    throw new Error(
+      `Teammate '${who}' is a ${agent.agentType} run on ${agent.hostName}, and only a Claude run reads messages while it works there. ` +
+      `Stop it with \`agents teams stop\`, then send the message again to resume it with that message.`,
+    );
+  }
   if (!agent.hostTarget || !agent.remoteSessionId) {
     throw new Error(
       `Teammate '${who}' on ${agent.hostName} has not reported its session id yet, so the message was not sent. Retry once it has started its first turn.`,

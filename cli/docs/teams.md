@@ -229,7 +229,7 @@ state:
 
 | Teammate state | What happens |
 |---|---|
-| running | The message is **steered** into its mailbox and delivered at its next tool call (no re-launch). |
+| running | The message is **steered** into its mailbox and delivered at its next tool call (no re-launch). On another machine this works for Claude teammates; for any other harness the command exits 1, so stop the teammate and send the message to resume it. |
 | completed / failed / stopped | The teammate is **resumed** — its session is re-entered with the message. |
 | pending (unmet `--after`) | Rejected — run `teams start` to launch it first. |
 
