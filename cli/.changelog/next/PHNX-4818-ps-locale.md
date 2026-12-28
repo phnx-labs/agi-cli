@@ -1,0 +1,1 @@
+- **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and shows dates for ages of seven days or more in UTC. The experimental Blood build can use a daemon with different locale and time zone settings. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.

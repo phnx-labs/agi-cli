@@ -121,7 +121,7 @@ export async function readPsRoster(opts: PsListOptions) {
   }
 }
 
-export function formatActiveRowDescription(s: ActiveSession): string {
+export function formatActiveRowDescription(s: ActiveSession, link = linkUrl): string {
   const parts: string[] = [];
   const pushText = (t?: string) => {
     const c = t ? cleanPreview(t) : '';
@@ -133,7 +133,7 @@ export function formatActiveRowDescription(s: ActiveSession): string {
   if (project && project !== s.label && project !== s.teamName) {
     const label = cleanPreview(project);
     const repoUrl = githubRepoUrlFromCwd(s.cwd);
-    parts.push(repoUrl ? linkUrl(repoUrl, label) : label);
+    parts.push(repoUrl ? link(repoUrl, label) : label);
   }
   const todo = formatTodoCompact(s.todos);
   if (todo) parts.push(todo);
@@ -179,9 +179,9 @@ function locatorBadge(s: ActiveSession, paint = chalk): string {
 
 function activeTimeCell(s: ActiveSession): string {
   const parts: string[] = [];
-  if (s.startedAtMs) parts.push(`created ${formatCompactAge(new Date(s.startedAtMs).toISOString())}`);
-  if (s.activity === 'working' && s.quietSinceMs != null) parts.push(`quiet ${formatCompactAge(new Date(s.quietSinceMs).toISOString())}`);
-  else if (s.lastActivityMs) parts.push(`idle ${formatCompactAge(new Date(s.lastActivityMs).toISOString())}`);
+  if (s.startedAtMs) parts.push(`created ${formatCompactAge(new Date(s.startedAtMs).toISOString(), 'UTC')}`);
+  if (s.activity === 'working' && s.quietSinceMs != null) parts.push(`quiet ${formatCompactAge(new Date(s.quietSinceMs).toISOString(), 'UTC')}`);
+  else if (s.lastActivityMs) parts.push(`idle ${formatCompactAge(new Date(s.lastActivityMs).toISOString(), 'UTC')}`);
   return parts.join(' · ');
 }
 
@@ -272,6 +272,8 @@ export interface ActiveSessionsLayout {
   }>;
 }
 
+const groupNames = new Intl.Collator('en-US');
+
 export function groupActiveSessions(sessions: ActiveSession[]): ActiveSessionsLayout {
   const byWorkspace = new Map<string, ActiveSession[]>();
   for (const s of sessions) {
@@ -284,7 +286,7 @@ export function groupActiveSessions(sessions: ActiveSession[]): ActiveSessionsLa
     const aCount = byWorkspace.get(a)!.length;
     const bCount = byWorkspace.get(b)!.length;
     if (aCount !== bCount) return bCount - aCount;
-    return a.localeCompare(b);
+    return groupNames.compare(a, b);
   });
   const workspaces = sortedKeys.map((key) => {
     const group = byWorkspace.get(key)!;
@@ -339,7 +341,7 @@ export function groupSessionsByMachine(sessions: ActiveSession[], localMachine: 
     if (b === CLOUD_MACHINE_KEY) return -1;
     const ac = byMachine.get(a)!.length, bc = byMachine.get(b)!.length;
     if (ac !== bc) return bc - ac;
-    return a.localeCompare(b);
+    return groupNames.compare(a, b);
   });
   const machines = keys.map((machine) => ({
     machine,
@@ -373,10 +375,8 @@ export function groupTally(sessions: ActiveSession[]): string {
   return parts.join(' · ');
 }
 
-export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean, environment: unknown) {
-  const keys = ['HOME', 'LANG', 'LC_ALL', 'LC_COLLATE', 'LC_MESSAGES', 'LC_CTYPE', 'TZ'];
-  if (!Array.isArray(environment) || keys.some((key, i) => environment[i] !== (process.env[key] ?? null))
-    || (!json && linkUrl('https://example.org', 'link') !== 'link')) return { needsCaller: true };
+export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean, home: unknown) {
+  if (home !== (process.env.HOME ?? null)) return { needsCaller: true };
   const { sessions, ...info } = roster;
   const self = machineId();
   if (sessions.some(s => sessionProcessIsLocal(s, self) && (
@@ -387,12 +387,13 @@ export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster
   if (json) return { projection, ...info, sessions: serializeActiveSessionsForJson(sessions) };
 
   const paint = new Chalk({ level: color ? 1 : 0 });
+  const plainLink = (_url: string, label: string) => label;
   const row = (s: ActiveSession) => {
-    const badges = (s.pidCount && s.pidCount > 1 ? paint.dim(`×${s.pidCount} `) : '') + signalBadges(s, paint);
+    const badges = (s.pidCount && s.pidCount > 1 ? paint.dim(`×${s.pidCount} `) : '') + signalBadges(s, paint, plainLink);
     const locator = locatorBadge(s, paint);
     const message = s.importantMessage;
     return {
-      fixed: fixedColumns(s, paint), time: activeTimeCell(s), description: formatActiveRowDescription(s),
+      fixed: fixedColumns(s, paint), time: activeTimeCell(s), description: formatActiveRowDescription(s, plainLink),
       badges, plainBadges: stripAnsi(badges), locator, plainLocator: stripAnsi(locator),
       question: message?.kind === 'question',
       message: message && (message.kind === 'question' || message.kind === 'needs_you') ? cleanPreview(message.text) : '',
