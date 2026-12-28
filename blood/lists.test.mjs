@@ -96,6 +96,30 @@ function build() {
   put('.agents/.history/versions/opencode/1.2.0/home/.config/opencode/opencode.jsonc',
     '{\n  // invented\n  "mcp": { "linear": { "type": "remote", "url": "https://mcp.example.test/linear" } }\n}\n');
   put('.agents/.history/versions/kimi/0.30.0/home/.kimi-code/mcp.json', { mcpServers: {} });
+  put('.agents/mcp/bad-args.yaml', 'name: bad-args\ntransport: stdio\ncommand: tool\nargs: [1, 2]\n');
+  put('.agents/mcp/-dash.yaml', 'name: -dash\ntransport: stdio\ncommand: tool\n');
+  put('.agents/mcp/notes.txt', 'ignored\n');
+  put('.agents/.system/mcp/files.yml', 'name: files\ntransport: stdio\ncommand: shadowed\n');
+  put('.agents/.system/mcp/search.yml', 'name: search\ntransport: http\nurl: https://search.example.test/mcp?key=invented-key\n');
+  npmAgent('grok', '1.0.5', '@example/unused', 'grok');
+  put('.agents/.history/versions/grok/1.0.5/home/.grok/bin/grok', 'x'.repeat(1000001));
+  chmodSync(join(home, '.agents/.history/versions/grok/1.0.5/home/.grok/bin/grok'), 0o755);
+  put('.agents/.history/versions/grok/1.0.5/installation.json', { schema: 1, id: 'grok-1', agent: 'grok', label: '1.0.5', releaseVersion: '1.0.5', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', history: [{ at: '2026-01-01T00:00:00.000Z' }] });
+  put('.agents/.history/versions/grok/1.0.5/home/.grok/config.toml', [
+    '# invented', 'timeout = 1_000', 'ratio = 0.5', '[ui]', 'theme = "dark"  # trailing comment', '',
+    '[mcp_servers]', 'search = { url = "https://search.example.test/mcp?key=invented-key" }', '',
+    '[mcp_servers."files"]', 'command = "npx"', 'args = [', '  "-y",', '  "@example/files-server", # the server', ']', '',
+  ].join('\n'));
+  put('.gemini/config/mcp_config.json', { mcpServers: { files: { command: 'npx', args: [] } } });
+  npmAgent('openclaw', '2026.1.5', 'openclaw', 'openclaw');
+  put('.agents/.history/versions/openclaw/2026.1.5/home/.openclaw/openclaw.json',
+    { mcp: { servers: { linear: { url: 'https://mcp.example.test/linear' }, empty: {} } } });
+  put('.agents/.history/versions/hermes/0.12.0/node_modules/.bin/hermes', '');
+  put('.agents/.history/versions/hermes/0.12.0/home/.hermes/config.yaml',
+    'model: example\nmcp_servers:\n  files:\n    command: npx\n    args: ["-y", "@example/files-server", "/srv/data"]\n');
+  put('.agents/.history/versions/goose/1.40.0/home/.config/goose/config.yaml', 'extensions:\n  files:\n    cmd: npx\n');
+  put('work/app/.agents/mcp/local.yaml', 'name: local\ntransport: stdio\ncommand: ./bin/local-server\n');
+  mkdirSync(join(home, 'work/app/src'), { recursive: true });
 }
 
 const env = (extra = {}) => ({
@@ -104,9 +128,13 @@ const env = (extra = {}) => ({
 });
 const CASES = [
   ['plugins', 'list', '--json'], ['plugins', 'list'], ['plugins', 'ls'],
+  ['mcp', 'list', '--json'], ['mcp', 'list'], ['mcp', 'ls', 'grok'], ['mcp', 'list', '-a', 'hermes', '--json'],
 ];
 const NARROW = { COLUMNS: '70', FORCE_COLOR: '1' };
-const key = (args, extra) => `${extra ? 'narrow ' : ''}${args.join(' ')}`;
+const RUNS = [];
+for (const args of CASES) for (const extra of [undefined, NARROW]) RUNS.push({ args, extra, dir: '' });
+for (const args of [['plugins', 'list'], ['mcp', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
+const key = ({ args, extra, dir }) => `${dir ? `${dir}: ` : ''}${extra ? 'narrow ' : ''}${args.join(' ')}`;
 
 if (mode === '--build') {
   build();
@@ -114,18 +142,18 @@ if (mode === '--build') {
   build();
   const [file, ...head] = binary.split(' ');
   const out = {};
-  for (const args of CASES) for (const extra of [undefined, NARROW]) {
-    const child = spawnSync(file, [...head, ...args], { cwd: home, env: env(extra), encoding: 'utf8' });
-    out[key(args, extra)] = [child.stdout.replaceAll(home, '<home>'), child.stderr.replaceAll(home, '<home>'), child.status];
+  for (const run of RUNS) {
+    const child = spawnSync(file, [...head, ...run.args], { cwd: join(home, run.dir), env: env(run.extra), encoding: 'utf8' });
+    out[key(run)] = [child.stdout.replaceAll(home, '<home>'), child.stderr.replaceAll(home, '<home>'), child.status];
   }
   console.log(JSON.stringify(out, null, 1));
 } else {
   build();
   const expected = JSON.parse(readFileSync(new URL('./testdata/lists-output.json', import.meta.url)));
-  for (const args of CASES) for (const extra of [undefined, NARROW]) {
-    const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
-    const [stdout, stderr, status] = expected[key(args, extra)];
-    assert.deepEqual([child.stdout, child.stderr, child.status], [stdout.replaceAll('<home>', home), stderr.replaceAll('<home>', home), status], key(args, extra));
+  for (const run of RUNS) {
+    const child = spawnSync(binary, run.args, { cwd: join(home, run.dir), env: env(run.extra), encoding: 'utf8' });
+    const [stdout, stderr, status] = expected[key(run)];
+    assert.deepEqual([child.stdout, child.stderr, child.status], [stdout.replaceAll('<home>', home), stderr.replaceAll('<home>', home), status], key(run));
   }
   const handoff = (args, extra) => {
     const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
@@ -133,6 +161,10 @@ if (mode === '--build') {
     assert.equal(child.stdout, `${args.join('|')}\n`);
   };
   handoff(['plugins', 'list', '--marketplaces']);
+  handoff(['mcp', 'list', 'claude@latest']);
+  handoff(['mcp', 'list', 'Claude']);
+  put('.agents/.history/versions/codex/0.130.0/home/.codex/config.toml', '[[profiles]]\nname = "a"\n');
+  handoff(['mcp', 'list', '--json']);
   chmodSync(join(home, '.agents'), 0o755);
   handoff(['plugins', 'list', '--json']);
 }

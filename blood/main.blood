@@ -26,6 +26,9 @@ priv fn dispatch(args: Vec<str>) -> u8
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
         return if plugins.list(flags.contains("--json"))? { 0 } else { UNPORTED }
     }
+    if args.len() >= 2 && args[0] == "mcp" && (args[1] == "list" || args[1] == "ls") {
+        return if mcp.list(args[2..args.len()].to_vec())? { 0 } else { UNPORTED }
+    }
     if args.len() >= 2 && args[0] == "projects" && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json", "--with-agents"]) else { return UNPORTED }
         if flags.contains("--with-agents") { return UNPORTED }

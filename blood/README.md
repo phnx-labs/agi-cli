@@ -6,7 +6,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
 `repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
-`plugins list` when piped or with `--json`, and `view --json`.
+`plugins list` when piped or with `--json`, `mcp list [agent]` when stdout is not a terminal, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -28,7 +28,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `ps`, `plugins` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps`, `plugins`, `mcp` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
@@ -48,7 +48,8 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
   `plugins` finds plugins in the system, user, extra and project repos and checks each harness's plugin directory
   and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
-  `mcp list` needs the per-version TOML, JSON, JSONC and YAML readers to include unmanaged servers and show sync status.
+  `mcp` reads the central server files, `agents.yaml` and each installed version's own config: JSON, JSONC, YAML
+  and TOML. A terminal on stdout goes to TypeScript, whose spinner draws on stderr there.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
 
@@ -66,6 +67,13 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   config read, or `~/.agents` or `.system` is not mode 700, because TypeScript would create or chmod it first.
 - `installs.versions` asks a shared binary for its version only for `view`. `plugins list` never does, so with no
   link or default it picks the newest label, as TypeScript does when nothing has asked the binary yet.
+- `mcp_toml` reads the TOML that Codex and Grok write and sends anything else to TypeScript: arrays of tables,
+  multi-line strings, dates, and every file `smol-toml` refuses, such as a key set twice. A file TypeScript cannot
+  parse lists no servers, so guessing there would print servers TypeScript does not.
+- `mcp` sends a JSON config that starts with `{` but does not parse to TypeScript, and treats any other text as
+  no servers, which is what `JSON.parse` leads TypeScript to. Goose's YAML config always lands in that second case.
+- `mcp` and `plugins` send numeric, non-ASCII and `Object.prototype` names to TypeScript: JavaScript orders the
+  first, `localeCompare` orders the second, and the third find a server on every object.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 
