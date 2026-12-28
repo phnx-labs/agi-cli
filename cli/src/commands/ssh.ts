@@ -669,7 +669,7 @@ async function reportRolePool(): Promise<void> {
   } else {
     console.log(chalk.gray('No device is marked worker, so `--device auto` still considers every online device.'));
   }
-  console.log(chalk.gray('Sync it to the fleet with `agents repo push`.'));
+  console.log(chalk.gray('Sync it to the fleet with `agents repos push`.'));
 }
 
 function warnDismissedElsewhere(name: string): boolean {
@@ -1124,7 +1124,7 @@ function registerDevicesCommands(program: Command): void {
       Three layers, read in order — built-in default < fleet default
       (--fleet, central fleet.defaults.config) < per-device value
       (devices/<name>/agents.yaml config:). Both files are tracked and sync
-      with 'agents repo push/pull'; per-device files are conflict-free because
+      with 'agents repos push/pull'; per-device files are conflict-free because
       each machine writes only its own folder. --unset removes the value at
       the targeted layer, so a device key falls back to the fleet default.
 
