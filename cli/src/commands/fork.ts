@@ -97,15 +97,14 @@ export async function resolveForkSource(query: string): Promise<ForkSource | { e
   };
 }
 
+export function launchForkSibling(sub: string[]): { status: number | null; error?: string } {
+  const l = getCliLaunch(sub);
+  const r = spawnSync(l.command, l.args, { stdio: 'inherit' });
+  return { status: r.status, error: r.error?.message };
+}
+
 function defaultDeps(): ForkDeps {
-  return {
-    resolveSource: resolveForkSource,
-    launch: (sub) => {
-      const l = getCliLaunch(sub);
-      const r = spawnSync(l.command, l.args, { stdio: 'inherit' });
-      return { status: r.status, error: r.error?.message };
-    },
-  };
+  return { resolveSource: resolveForkSource, launch: launchForkSibling };
 }
 
 const FORK_HELP = {

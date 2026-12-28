@@ -1,7 +1,7 @@
 import { machineId } from '../lib/machine-id.js';
 import { describe, it, expect, afterEach, vi } from 'vitest';
 
-import { runFork, type ForkDeps, type ForkSource } from './fork.js';
+import { launchForkSibling, runFork, type ForkDeps, type ForkSource } from './fork.js';
 
 function capture(channel: 'log' | 'error') {
   const lines: string[] = [];
@@ -56,14 +56,16 @@ describe('agents sessions fork (recap-seeded sibling)', () => {
     expect(args).not.toContain('--cwd');
   });
 
-  it('exits 1 and says so when the sibling never starts', async () => {
-    const src = { id: '11111111-bbbb-3333-4444-555555555555', shortId: '11111111', agent: 'claude', cwd: '/home/u/prix', machine: 'fixture-box-a', label: 'x' };
-    const deps: ForkDeps = { resolveSource: async () => found(src, null), launch: () => ({ status: null, error: 'spawnSync agents E2BIG' }) };
+  it('exits 1 and names the OS error when the real launcher cannot start the sibling', async () => {
+    const label = 'x'.repeat(3 * 1024 * 1024);
+    const src = { id: '11111111-bbbb-3333-4444-555555555555', shortId: '11111111', agent: 'claude', cwd: '/home/u/prix', machine: 'fixture-box-a', label };
+    const deps: ForkDeps = { resolveSource: async () => found(src, null), launch: launchForkSibling };
     const err = capture('error');
     await runFork(src.id, {}, deps);
     err.restore();
     expect(process.exitCode).toBe(1);
-    expect(err.text).toContain('Could not start the fork: spawnSync agents E2BIG.');
+    expect(err.text).toContain('Could not start the fork: spawnSync');
+    expect(err.text).toContain('E2BIG');
   });
 
   it('starts the sibling in the source cwd, and reads the source without --host, only on the machine that holds it', async () => {
