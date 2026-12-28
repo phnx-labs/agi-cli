@@ -1,10 +1,24 @@
-namespace agents
+namespace repos
 
 test "repos list distinguishes a missing system checkout from a local directory" {
     provide { std.sys.Host } {
-        let out = run("repos list --json")?.0
-        assert out.contains("missing testdata/home/.agents/.system")
-        assert out.contains("local (no git remote) testdata/home/.agents")
-        assert run("repos list --devices-all")?.2 == UNPORTED
+        provide { std.sys.Stdio.Capture, std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "testdata/home")])?) } {
+            assert list(true)?
+            let out = std.sys.Stdio.Capture.stdout_text()?
+            assert out.contains("missing testdata/home/.agents/.system")
+            assert out.contains("local (no git remote) testdata/home/.agents")
+        }
     }
+}
+
+test "mixed changes in one resource count once and local continuation labels stay gray" {
+    let d = delta([("removed", "skills/build/old"), ("new", "skills/build/new"), ("new", "hooks/check"), ("removed", "notes")])
+    assert js.get_number(d, "total") == Option.Some(3.0)
+    let r = js.Object.new()
+    r.set("local", d)
+    let p = term.Paint { on: true }
+    let lines = details(r.finish(), p, 28).split("\n")
+    assert lines[0] == "      ${p.gray("local    ")}${p.green("1 new hook")}"
+    assert lines[1] == "      ${p.gray("         ")}${p.yellow("1 changed skill")}"
+    assert lines[2] == "      ${p.gray("         ")}${p.red("1 removed other file")}"
 }
