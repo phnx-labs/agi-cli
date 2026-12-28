@@ -56,7 +56,11 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   The caller renders ages, colors, masthead spacing, hints and warnings. Plain reads include
   peer blocks. The warm fan-out has no peer status posts, so nonlocal `--filter updates`
   and grouped `--filter all` text stay in TypeScript for SSH with the caller’s environment.
-  Flat combined text needs posts only for an empty inbox. Combined JSON contains only blocks.
+  For nonlocal flat combined text Blood sends `acceptPeerUpdates: false`. The daemon
+  checks the same blocks without applying stall policy first. If no matching local block
+  is guaranteed to remain, it declines before answering anything, even if a peer might
+  have a block. This keeps the suppression digest with the caller that prints it.
+  Older daemons reject the extra parameter before gathering. Combined JSON contains only blocks.
   Local reads can show both lanes. Caller-only environment overrides, an incompatible daemon,
   explicit devices, dispatch, controls and subcommands hand over before output.
 - When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
@@ -123,6 +127,9 @@ node blood/contract.mjs --feed "node --no-warnings=ExperimentalWarning $PWD/cli/
 The `--ps` and `--feed` checks each start the feed service in a disposable home and use a package that exits 3
 on handover. The required `scripts/check.sh` runs the quick cases with Bun from source and
 needs `bun install --frozen-lockfile --cwd cli`. Each full command above uses the built CLI.
+
+Append `--coverage` to the full `--feed` command for a multi-machine exit-3 matrix.
+It prints each handover with its arguments and expected reason and fails on unexpected exits.
 
 Append `--timeout` to either full command to run the slow regression locally. It launches Blood
 with the real TypeScript entry point and blocks only the disposable service’s event loop until

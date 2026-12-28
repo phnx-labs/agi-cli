@@ -67,14 +67,14 @@ priv fn block(mut out: str, b: std.json.Value, here: str, indent: str, now: i64,
     for q in items(b, "questions") {
         let header = field(q, "header")
         out.push("$indent  ")
-        if header != "" { out.push(p.gray_lines("[$header] ")) }
+        if header != "" { out.push(p.gray("[$header] ")) }
         out.push("${field(q, "text")}\n")
         let n: u64 = 0
         for opt in items(q, "options") {
             n += 1
             out.push("$indent    ${p.dim("$n.")} ${field(opt, "label")}")
             let desc = field(opt, "description")
-            if desc != "" { out.push(p.gray_lines(" -- $desc")) }
+            if desc != "" { out.push(p.gray(" -- $desc")) }
             out.push("\n")
         }
     }
@@ -84,7 +84,7 @@ priv fn block(mut out: str, b: std.json.Value, here: str, indent: str, now: i64,
         if value != "" { meta.push(value) }
         else if js.get_number(b, key) is .Some(n) { if n != 0.0 { meta.push(js.number_text(n)) } }
     }
-    if meta.len() > 0 { out.push("$indent  ${p.gray_lines(std.text.join(meta, "  "))}\n") }
+    if meta.len() > 0 { out.push("$indent  ${p.gray(std.text.join(meta, "  "))}\n") }
     if js.get_present(b, "answer") is .Some(answer) {
         let who = field(answer, "answeredFrom")
         let by = field(answer, "answeredBy")
@@ -157,7 +157,7 @@ priv fn label(event: str, p: term.Paint) -> str {
     if event == "file.edited" { return p.gray("· file edited") }
     if event == "factory.launch" { return p.cyan("⌁ factory launch") }
     if event == "bash.executed" { return p.gray("\x24 command run") }
-    if event == "worktree.created" { return if p.on { "\x1b[34m⌥ worktree created\x1b[39m" } else { "⌥ worktree created" } }
+    if event == "worktree.created" { return p.blue("⌥ worktree created") }
     p.white("• $event")
 }
 
@@ -207,15 +207,12 @@ priv fn event_line(e: std.json.Value, now: i64, p: term.Paint) -> str {
         if part != "" { chips.push(part.clone()) }
     }
     let out = "  ${p.white("▸ update")} ${p.gray("· $when")}\n"
-    if chips.len() > 0 { out.push("    ${p.gray_lines(std.text.join(chips, " · "))}\n") }
+    if chips.len() > 0 { out.push("    ${p.gray(std.text.join(chips, " · "))}\n") }
     let title = field(e, "title")
     if title != "" { out.push("    ${p.white(p.bold(title))}\n") }
     if detail != "" {
-        let lines: Vec<str> = []
-        for line in "\"$detail\"".split("\n") {
-            lines.push(if line == "" { std.text.join(p.white(" ").split(" "), "") } else { p.white(line) })
-        }
-        out.push("    ${std.text.join(lines, "\n")}\n")
+        let quoted = "\"$detail\""
+        out.push("    ${p.white(quoted)}\n")
     }
     let parts: Vec<str> = []
     for a in items(e, "attachments") { parts.push(attachment(a, p)) }
@@ -262,7 +259,7 @@ priv fn render(data: std.json.Value, project: str, now: i64, p: term.Paint, widt
             let events = items(data, "activity")
             if events.len() > 0 {
                 let suffix = if project == "" { "" } else { " · $project" }
-                out.push("${std.text.join(p.bold(" ").split(" "), "")}\n${p.bold("  recent activity$suffix")}\n")
+                out.push("${p.bold("\n  recent activity$suffix")}\n")
                 for e in events { out.push(event_line(e, now, p)) }
                 let name = if project == "" { "<project>" } else { project.clone() }
                 out.push("${p.gray("  → agents feed --project $name  for the full stream")}\n")
@@ -302,12 +299,18 @@ pub fn list(args: Vec<str>) -> u8
     while i < args.len() {
         let flag = args[i].clone()
         i += 1
-        if flag == "--project" || flag == "--filter" {
+        if flag.starts_with("--project=") && flag.len() > 10 {
+            project = flag[10..flag.len()].clone()
+        } else if flag.starts_with("--filter=") && flag.len() > 9 {
+            filter = flag[9..flag.len()].clone()
+        } else if flag == "--project" || flag == "--filter" {
             if i == args.len() || args[i].starts_with("-") || args[i] == "" { return 3 }
             if flag == "--project" { project = args[i].clone() } else { filter = args[i].clone() }
             i += 1
         } else if !js.one_of(flag, ["--json", "--local", "--flat", "--all"]) { return 3 }
     }
+    filter = std.text.lower(filter.trim().clone())
+    if filter == "update" { filter = "updates" }
     if !js.one_of(filter, ["needs", "all", "updates"]) { return 3 }
     let json = args.contains("--json")
     let local = args.contains("--local") || (std.sys.Env.var("AGENTS_FEED_LOCAL") ?? "") == "1"
@@ -322,6 +325,7 @@ pub fn list(args: Vec<str>) -> u8
     opts.set("flat", js.bool(args.contains("--flat")))
     opts.set("all", js.bool(args.contains("--all")))
     opts.set("filter", js.text(filter))
+    if !local && filter == "all" && !json { opts.set("acceptPeerUpdates", js.bool(false)) }
     if project != "" { opts.set("project", js.text(project)) }
     let data = daemon.call("feed.list", opts.finish())?
     if js.is_bool(data, "peerUpdates", true) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
@@ -337,7 +341,7 @@ pub fn list(args: Vec<str>) -> u8
     let err = ""
     for warning in items(data, "warnings") {
         let message = js.get_text(warning, "message") ?? return 3
-        if field(warning, "kind") == "peer" { err.push(p.gray_lines(message)) }
+        if field(warning, "kind") == "peer" { err.push(p.gray(message)) }
         else { err.push("${p.yellow(message)}\n") }
     }
     let body = if json { "${js.stringify_pretty(js.member(data, key))}\n" }

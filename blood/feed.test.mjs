@@ -41,7 +41,7 @@ export async function compareFeed(ts, blood, mode) {
   const sample = {
     host: 'birch', sessionId: 'session_0123456789', mailboxId: 'alpha', blockId: 'alpha', runtime: 'code',
     ts: '2001-01-01T12:00:00Z', ticket: 'TEST-2', project: 'demo', costOfDelay: 'high',
-    questions: [{ header: 'Scope', text: 'Which repo?\n' + '雪'.repeat(80), options: [{ label: 'One', description: 'First' }] }],
+    questions: [{ header: 'Scope\nDetails', text: 'Which repo?\n' + '雪'.repeat(80), options: [{ label: 'One\nTwo', description: 'First\nSecond' }] }],
   };
   async function run(cmd, args, extra = {}, tty = false) {
     const command = [...cmd.split(' '), 'feed', ...args];
@@ -103,14 +103,81 @@ export async function compareFeed(ts, blood, mode) {
       return;
     }
     await same([], {});
-    await fallback(['--filter', 'all', '--flat']);
+    const combined = ['--filter', 'all', '--flat'];
+    const { readBox, mailboxDir } = await import(`${lib}/mailbox.js`);
+    const pending = { ...sample, sessionId: 'pending', mailboxId: 'pending', blockId: 'pending', questions: [{ text: 'Should I continue?' }] };
+    publishBlock(pending);
+    await fallback(combined);
+    assert.equal(readBox(mailboxDir('pending')).length, 0, 'handover must precede suppression');
+    if (!quick) {
+      fs.unlinkSync(entry);
+      fs.symlinkSync(ts.split(' ').at(-1), entry);
+    }
+    const resolved = await run(quick ? ts : bin, combined);
+    assert.equal(resolved[2], 0);
+    assert.equal(resolved[1], '');
+    assert.ok(resolved[0].startsWith('1 stall auto-resolved by policy\nNo open blocks after stall suppression.'));
+    assert.equal(readBox(mailboxDir('pending')).length, 1);
+    if (!quick) {
+      fs.unlinkSync(entry);
+      fs.writeFileSync(entry, 'process.exit(3)');
+    }
+    console.log('flat combined handover preserves one stall digest and one message');
     await same(['--local', '--filter', 'updates'], {});
     publishBlock(sample);
     publishBlock({ ...sample, host: 'cedar', mailboxId: 'beta', blockId: 'beta', sessionId: 'beta', runtime: 'iterm' });
     const event = { sessionId: sample.sessionId, host: 'birch', project: 'demo', ts: new Date(Date.now() - 7500000).toISOString() };
     appendActivityEvent({ ...event, event: 'worktree.created', detail: 'demo' });
     appendActivityEvent({ ...event, event: 'pr.opened', tier: 'milestone', detail: '例'.repeat(80) });
-    appendActivityEvent({ ...event, event: 'status.posted', title: 'Update', detail: 'First\n\nSecond', attachments: [{ kind: 'file', href: 'docs/notes' }] });
+    appendActivityEvent({ ...event, event: 'status.posted', title: 'Update\nNext', detail: 'First\n\nSecond', attachments: [{ kind: 'file', href: 'docs/notes' }] });
+    if (mode === '--coverage') {
+      const { upsertDevice } = await import(`${lib}/devices/registry.js`);
+      for (const [index, name] of ['birch', 'cedar', 'elm'].entries()) {
+        await upsertDevice(name, { platform: 'linux', user: 'fixture', address: { via: 'manual', dnsName: name + '.invalid' } });
+        for (let n = 0; n < 8; n++) {
+          const id = name + n;
+          const project = ['demo', 'library', 'tools'][index];
+          publishBlock({ ...sample, blockId: id, sessionId: id, mailboxId: id, host: name, project, ticket: 'TEST-' + (10 + n) });
+          appendActivityEvent({ ...event, host: name, sessionId: id, project, event: 'status.posted', title: 'Progress', detail: 'Testing' });
+        }
+      }
+      const formats = ['json', 'pipe', 'tty'];
+      for (const format of formats) {
+        let native = 0;
+        let total = 0;
+        for (const filter of ['', 'needs', 'updates', 'all']) {
+          for (let mask = 0; mask < (filter ? 8 : 1); mask++) {
+            const flags = ['--all', '--local', '--flat'].filter((_, bit) => mask & (1 << bit));
+            for (const project of ['', 'demo', 'library', 'tools', 'empty']) {
+              const args = [...flags];
+              if (filter) args.push('--filter=' + filter);
+              if (project) args.push('--project=' + project);
+              if (format === 'json') args.push('--json');
+              const [out, err, code] = await run(bin, args, { TERM: 'xterm-256color' }, format === 'tty');
+              const local = args.includes('--local');
+              let reason = '';
+              if (!local && filter === 'updates') reason = 'peer posts';
+              if (!local && format !== 'json' && filter === 'all') {
+                if (!args.includes('--flat')) reason = 'combined peer posts';
+                else if (project === 'empty') reason = 'no matching flat blocks';
+              }
+              total++;
+              if (code === 3) {
+                console.log('handover', format, ...args, '=>', reason || 'unexpected');
+                assert.ok(reason && !out && !err);
+              } else {
+                assert.equal(code, 0);
+                assert.ok(!reason && out);
+                if (!filter && !project) assert.match(err, /birch: unreachable/);
+                native++;
+              }
+            }
+          }
+        }
+        console.log(format, native, 'native of', total);
+      }
+      return;
+    }
     if (!quick) {
       const stall = { ...sample, sessionId: 'stall', mailboxId: 'stall', blockId: 'stall', questions: [{ text: 'Should I continue?' }] };
       publishBlock(stall);
@@ -135,10 +202,14 @@ export async function compareFeed(ts, blood, mode) {
       await fallback(args);
       if (!quick) assert.deepEqual(await run(bin, args, { TERM: 'xterm-256color' }, true), ['', '', 3]);
     }
-    if (!quick) console.log('exit-3 package, pipe and tty:', cases.length, 'native,', peer.length, 'peer handovers each');
+    if (!quick) await same(['--project=demo', '--filter=all', '--flat'], { FORCE_COLOR: '1' });
     for (const args of [['--dispatch'], ['watch'], ['post'], ['answer'], ['--device', 'birch'], ['--kill', 'alpha'], ['--pause', 'alpha']]) await fallback(args);
     await fallback([], { TZ: 'UTC' });
-    await fallback([], { AGENTS_DEVICES_DIR: home });
+    for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_DEVICES_DIR',
+      'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH', 'AGENTS_MAILBOX_TTL']) {
+      await fallback([], { [key]: '1' });
+      console.log('handover feed => caller override', key);
+    }
     if (!quick) {
       for (const samples of times) samples.length = 0;
       for (let i = 0; i < 7; i++) await same([], {});
