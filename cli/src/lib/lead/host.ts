@@ -756,7 +756,6 @@ export class LeadHost {
       state = null;
       await coldStart(true);
       roster = state!.roster ?? {};
-      this.draftInterruptRepeated = false;
       if (trigger === 'asks' && this.draftCancelled) {
         emit({ type: 'error', message: 'cancelled: the owner asked first' });
         return null;
