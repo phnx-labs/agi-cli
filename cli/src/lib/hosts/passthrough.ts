@@ -59,7 +59,6 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
   sync: { nonInteractive: ['--yes'] },
   pull: {},
   push: {},
-  repo: {},
   repos: {},
   plugins: {},
   skills: {},
@@ -501,7 +500,7 @@ export async function maybeRunOnHost(
   }
 
   const isDoctorCommand =
-    command === 'doctor' || (command === 'teams' && forwarded[1] === 'doctor');
+    command === 'doctor';
   const remoteOs = resolveRemoteOsSync(host.name);
   const doctorPath = isDoctorCommand && !/^win/i.test((remoteOs ?? '').trim())
     ? { PATH: '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH' }

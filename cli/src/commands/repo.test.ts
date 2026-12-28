@@ -1,6 +1,7 @@
+import { Command } from 'commander';
 import { describe, it, expect } from 'vitest';
 import {
-  resourceUnit, formatResourceDelta, resourceDelta, deltaBrief, wrapPhrases, repoSlug,
+  registerRepoCommands, resourceUnit, formatResourceDelta, resourceDelta, deltaBrief, wrapPhrases, repoSlug,
   resolveDeviceIntent, parseRemoteRepoRows, renderDeviceStatusRows, NO_REPO_FANOUT_ENV,
   type ChangeAction, type DeviceRepoStatus,
 } from './repo.js';
@@ -277,4 +278,17 @@ describe('renderDeviceStatusRows', () => {
   it('returns no lines for an empty result set', () => {
     expect(renderDeviceStatusRows([])).toEqual([]);
   });
+});
+
+it('passes all device filters to project pull instead of consuming them on repos', async () => {
+  const program = new Command();
+  registerRepoCommands(program);
+  const parsed = new Error('stop before any pull');
+  let options;
+  program.hook('preAction', (_, leaf) => {
+    options = leaf.opts();
+    throw parsed;
+  });
+  await expect(program.parseAsync(['repos', 'pull', '--project', 'sample', '--device', 'first', 'second', '-D', 'third'], { from: 'user' })).rejects.toBe(parsed);
+  expect(options).toMatchObject({ project: 'sample', device: ['first', 'second', 'third'] });
 });

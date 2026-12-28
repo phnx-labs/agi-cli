@@ -77,16 +77,16 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true });
 });
 
-describe('agents projects import source flags', () => {
+describe('agents projects add source flags', () => {
   it('requires --from-linear and rejects the removed --from-factory flag', () => {
-    expect(runCli(['projects', 'import']).stdout).toContain('Pick an import source');
-    const unknown = runCli(['projects', 'import', '--from-factory']);
+    expect(runCli(['projects', 'add']).stdout).toContain('Pass a project name');
+    const unknown = runCli(['projects', 'add', '--from-factory']);
     expect(unknown.status).not.toBe(0);
     expect(defined()).toEqual([]);
   });
 });
 
-describe('agents projects import --from-linear', () => {
+describe('agents projects add --from-linear', () => {
   const def = (name: string) => fs.readFileSync(path.join(projectsDir, `${name}.yaml`), 'utf8');
 
   it.skipIf(process.platform === 'win32')('binds an exact local checkout and leaves the rest to name + link', () => {
@@ -97,7 +97,7 @@ describe('agents projects import --from-linear', () => {
       { id: 'lin_2', name: 'Marketing Site' },
       { id: 'lin_3', name: 'Rush / Web' },
     ]);
-    const { stdout, status } = runCli(['projects', 'import', '--from-linear']);
+    const { stdout, status } = runCli(['projects', 'add', '--from-linear']);
     expect(status).toBe(0);
     expect(stdout).toContain('Imported 3 projects');
     expect(defined()).toEqual(['agents-cli', 'marketing-site', 'rush-web']);
@@ -117,21 +117,21 @@ describe('agents projects import --from-linear', () => {
   it.skipIf(process.platform === 'win32')('preserves hand-set fields and refuses to relink a bound def without --force', () => {
     makeCheckout('agents-cli', 'muqsitnawaz/agents-cli');
     stubLinearCli([{ id: 'lin_1', name: 'Agents CLI' }]);
-    runCli(['projects', 'import', '--from-linear']);
+    runCli(['projects', 'add', '--from-linear']);
     fs.appendFileSync(path.join(projectsDir, 'agents-cli.yaml'), 'description: the CLI\n');
 
-    const { stdout } = runCli(['projects', 'import', '--from-linear']);
+    const { stdout } = runCli(['projects', 'add', '--from-linear']);
     expect(stdout).toContain('skip agents-cli: existing def already has root/repo — pass --force to relink');
     expect(def('agents-cli')).toContain('description: the CLI');
 
     stubLinearCli([{ id: 'lin_9', name: 'Agents CLI' }]);
-    runCli(['projects', 'import', '--from-linear', '--force']);
+    runCli(['projects', 'add', '--from-linear', '--force']);
     expect(def('agents-cli')).toContain('projectId: lin_9');
     expect(def('agents-cli')).toContain('description: the CLI');
   });
 
   it('fails loudly when the linear CLI is missing, writing nothing', () => {
-    const { stdout, status } = runCli(['projects', 'import', '--from-linear']);
+    const { stdout, status } = runCli(['projects', 'add', '--from-linear']);
     expect(status).toBe(1);
     expect(stdout).toContain('is the `linear` CLI installed and logged in?');
     expect(defined()).toEqual([]);

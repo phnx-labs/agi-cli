@@ -39,11 +39,9 @@ import {
   isPromptCancelled,
   isInteractiveTerminal,
   requireDestructiveArg,
-  requireInteractiveSelection,
   promptRemovalTargets,
   type RemovalTarget,
 } from './utils.js';
-import { itemPicker } from '../lib/picker.js';
 import {
   showResourceList,
   buildTargetsSection,
@@ -78,7 +76,7 @@ Examples:
   agents plugins list
 
   # View details for a specific plugin
-  agents plugins view rush-toolkit
+  agents inspect claude --plugin rush-toolkit
 
   # Sync a plugin to specific agents
   agents sync --plugin rush-toolkit claude
@@ -123,13 +121,9 @@ When to use:
     .command('list'), 'list')
     .description('Show plugins in a table with sync status across agent versions')
     .option('--json', 'Emit machine-readable JSON')
-    .action(runList);
-
-  pluginsCmd
-    .command('marketplaces')
-    .description('List plugin marketplaces — one per DotAgents repo with a plugins/ directory')
-    .option('--json', 'Emit machine-readable JSON')
-    .action((options: { json?: boolean }) => {
+    .option('--marketplaces', 'List plugin marketplaces by repository')
+    .action((options: { json?: boolean; marketplaces?: boolean }) => {
+      if (!options.marketplaces) return runList(options);
       const rows = collectMarketplaceRows();
 
       if (options.json) {
@@ -139,7 +133,7 @@ When to use:
 
       if (rows.length === 0) {
         console.log(chalk.gray('No plugin marketplaces found.'));
-        console.log(chalk.gray('Add one with: agents repo add <path|gh:user/repo>'));
+        console.log(chalk.gray('Add one with: agents repos add <path|gh:user/repo>'));
         return;
       }
 
@@ -155,174 +149,8 @@ When to use:
         );
       }
       console.log();
-      console.log(chalk.gray(`${rows.length} marketplace(s) — manage via 'agents repo'.`));
+      console.log(chalk.gray(`${rows.length} marketplace(s) — manage via 'agents repos'.`));
     });
-
-  withAliases(pluginsCmd
-    .command('view [name]'), 'view')
-    .alias('info')
-    .description('Show plugin metadata, resources, and installation status across agent versions')
-    .addHelpText('after', `
-Examples:
-  # View details for a plugin
-  agents plugins view rush-toolkit
-
-  # 'info' is kept as an alias
-  agents plugins info rush-toolkit
-`)
-    .action(async (nameArg?: string) => {
-      let name = nameArg;
-
-      if (!name) {
-        const discovered = discoverPlugins();
-        if (discovered.length === 0) {
-          console.log(chalk.gray('No plugins installed in ~/.agents/plugins/'));
-          return;
-        }
-        if (!isInteractiveTerminal()) {
-          requireInteractiveSelection('Picking a plugin for `agents plugins view`', [
-            'agents plugins view <name>',
-            'agents plugins  # to see installed plugins',
-          ]);
-        }
-        try {
-          const picked = await itemPicker<DiscoveredPlugin>({
-            message: 'Select a plugin:',
-            items: discovered,
-            filter: (q) => {
-              const t = q.trim().toLowerCase();
-              if (!t) return discovered;
-              return discovered.filter((p) =>
-                `${p.name} ${p.manifest.description || ''}`.toLowerCase().includes(t)
-              );
-            },
-            labelFor: (p) => {
-              const desc = p.manifest.description ? ` — ${chalk.gray(p.manifest.description)}` : '';
-              return `${chalk.cyan(p.name)} ${chalk.gray(`v${p.manifest.version}`)}${desc}`;
-            },
-            shortIdFor: (p) => p.name,
-            pageSize: 10,
-            emptyMessage: 'No plugins match.',
-            enterHint: 'view info',
-          });
-          if (!picked) return;
-          name = picked.item.name;
-        } catch (err) {
-          if (isPromptCancelled(err)) return;
-          throw err;
-        }
-      }
-
-      const plugin = getPlugin(name);
-      if (!plugin) {
-        console.log(chalk.red(`Plugin '${name}' not found`));
-        console.log(chalk.gray('Run "agents plugins" to list available plugins'));
-        process.exit(1);
-      }
-
-      console.log(chalk.bold(`\n${plugin.name}`));
-      console.log(`  ${plugin.manifest.description}`);
-      console.log(`  ${chalk.gray(`Version: ${plugin.manifest.version}`)}`);
-      console.log(`  ${chalk.gray(`Path: ${formatPath(plugin.root)}`)}`);
-
-      const agents = capableAgents('plugins')
-        .filter(a => pluginSupportsAgent(plugin, a))
-        .map(a => agentLabel(a));
-      console.log(`  ${chalk.gray(`Agents: ${agents.join(', ')}`)}`);
-
-      if (plugin.skills.length > 0) {
-        console.log(chalk.bold('\n  Skills'));
-        for (const skill of plugin.skills) {
-          console.log(`    ${chalk.cyan(`/${plugin.name}:${skill}`)}`);
-        }
-      }
-
-      if (plugin.commands.length > 0) {
-        console.log(chalk.bold('\n  Commands'));
-        for (const cmd of plugin.commands) {
-          console.log(`    ${chalk.cyan(`/${plugin.name}:${cmd}`)}`);
-        }
-      }
-
-      if (plugin.agentDefs.length > 0) {
-        console.log(chalk.bold('\n  Subagents'));
-        for (const a of plugin.agentDefs) {
-          console.log(`    ${chalk.magenta(a)}`);
-        }
-      }
-
-      if (plugin.hooks.length > 0) {
-        console.log(chalk.bold('\n  Hooks'));
-        for (const hook of plugin.hooks) {
-          console.log(`    ${chalk.yellow(hook)}`);
-        }
-      }
-
-      if (plugin.mcpServers.length > 0) {
-        console.log(chalk.bold('\n  MCP Servers'));
-        for (const s of plugin.mcpServers) {
-          console.log(`    ${chalk.green(s)}`);
-        }
-      }
-
-      if (plugin.lspServers.length > 0) {
-        console.log(chalk.bold('\n  LSP Servers'));
-        for (const s of plugin.lspServers) {
-          console.log(`    ${chalk.green(s)}`);
-        }
-      }
-
-      if (plugin.monitors.length > 0) {
-        console.log(chalk.bold('\n  Monitors'));
-        for (const m of plugin.monitors) {
-          console.log(`    ${chalk.blue(m)}`);
-        }
-      }
-
-      if (plugin.bin.length > 0) {
-        console.log(chalk.bold('\n  Bin'));
-        for (const b of plugin.bin) {
-          console.log(`    ${chalk.white(b)}`);
-        }
-      }
-
-      if (plugin.scripts.length > 0) {
-        console.log(chalk.bold('\n  Scripts'));
-        for (const script of plugin.scripts) {
-          console.log(`    ${chalk.gray(script)}`);
-        }
-      }
-
-      if (plugin.hasSettings) {
-        console.log(chalk.bold('\n  Settings'));
-        console.log(`    ${chalk.gray('settings.json')}`);
-      }
-
-      console.log(chalk.bold('\n  Installation Status'));
-      let anyInstalled = false;
-      for (const agentId of capableAgents('plugins')) {
-        if (!pluginSupportsAgent(plugin, agentId)) continue;
-        const versions = listInstalledVersions(agentId);
-        if (versions.length === 0) continue;
-
-        for (const v of versions) {
-          const versionHome = getVersionHomePath(agentId, v);
-          const synced = isPluginSynced(plugin, agentId, versionHome);
-          const defaultVer = getGlobalDefault(agentId);
-          const label = v === defaultVer ? `${v} (active)` : v;
-          const status = synced ? chalk.green('installed') : chalk.gray('not installed');
-          console.log(`    ${agentLabel(agentId)}@${label}: ${status}`);
-          if (synced) anyInstalled = true;
-        }
-      }
-      if (!anyInstalled) {
-        console.log(chalk.gray('    Not installed to any version'));
-        console.log(chalk.gray('    Run "agents use <agent>@<version>" to sync plugins'));
-      }
-
-      console.log();
-    });
-
 
   withAliases(pluginsCmd
     .command('remove [name]'), 'remove')
@@ -700,7 +528,7 @@ export function collectMarketplaceRows(): MarketplaceRow[] {
   return rows;
 }
 
-function buildPluginRows(plugins: DiscoveredPlugin[]): ResourceRow[] {
+export function buildPluginRows(plugins: DiscoveredPlugin[]): ResourceRow[] {
   const rows: ResourceRow[] = [];
 
   const versionsByAgent = new Map<AgentId, string[]>();

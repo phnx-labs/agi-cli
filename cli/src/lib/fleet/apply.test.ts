@@ -4,6 +4,7 @@ import {
   parseRemoteBundles,
   agentIdOf,
   diffFleet,
+  deviceInventory,
   pinnedVersion,
   rosterNeedsVersions,
   expandAllSpecs,
@@ -55,6 +56,18 @@ describe('diffFleet', () => {
     expect(kinds).not.toContain('add-agent');
     expect(kinds).toContain('sync-config');
     expect(kinds.filter((k) => k === 'needs-login')).toHaveLength(2);
+  });
+
+  it('keeps an older peer eligible for upgrade when doctor does not recognize --teams', () => {
+    const inventory = deviceInventory({
+      reachable: true, version: '1.20.55',
+      view: JSON.stringify([{ agent: 'claude', versions: [{ version: '1.0.0' }] }]),
+    });
+    const probe: DeviceProbe = { device: 's1', platform: 'linux', ...inventory };
+    const plan = diffFleet(desired, new Map([['s1', probe]]), { targetCliVersion: CLI, sourceAuth: srcAuth([]) });
+    expect(plan.devices[0].probe.note).toContain('agents upgrade');
+    expect(plan.actions.map(a => a.kind)).toContain('upgrade-cli');
+    expect(plan.actions.filter(a => a.kind === 'add-agent').map(a => a.agent)).toEqual(['codex']);
   });
 
   it('plans upgrade-cli on a version mismatch', () => {

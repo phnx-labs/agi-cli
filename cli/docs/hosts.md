@@ -184,7 +184,7 @@ before refusing. `ensureHostReady` uses the same fresh entry after that one
 `ssh … true`, instead of its own 20 s `agents view` probe.
 
 Roles live in that device's tracked `devices/<name>/agents.yaml` `config.role`
-and travel with `agents repo push` / `pull`. Per-device files are
+and travel with `agents repos push` / `pull`. Per-device files are
 conflict-free because each machine writes only its own folder; a role set
 from any box writes that device's folder, not a shared central map.
 `agents devices list` tags marked rows (and shows each box's `spec` —
@@ -879,7 +879,7 @@ mechanism that **already exists** — there is no new "sync engine":
 
 | Layer | How it gets there | Mechanism (today) |
 |---|---|---|
-| **`~/.agents` config** (commands, skills, hooks, memory) | The DotAgents user repo is git-backed — the box runs `agents repo pull user` (or `git pull`). One-time/idempotent bootstrap, **not** a per-dispatch push. | `agents repo pull user` on the box (not run by `ensureHostReady`) |
+| **`~/.agents` config** (commands, skills, hooks, memory) | The DotAgents user repo is git-backed — the box runs `agents repos pull user` (or `git pull`). One-time/idempotent bootstrap, **not** a per-dispatch push. | `agents repos pull user` on the box (not run by `ensureHostReady`) |
 | **Working codebase** | Phase 1: committed branch → `git fetch` + checkout on the box (per-repo, caller's `--remote-cwd`/`--branch`). Phase 2: uncommitted working tree → `rsync` over SSH (the differentiator). | per-repo git; rsync (Phase 2) |
 | **Secrets** | Persistent boxes self-auth once via the standalone `secrets` CLI (keychain). Other boxes get the bundle pushed on demand into their own store. | `secrets export <bundle> --host <target>` (`--remote-backend file` for a headless box) |
 | **Sessions / `.history`** | **Not bulk-copied.** Recall is exposed as a *remote command*, not a file sync (below). | the standalone `sessions --host <box>`; `agents ps migrate` for the rare "make this transcript present" case |
@@ -920,7 +920,7 @@ answers all of it.
    never mistaken for an install.
 
 It does **not** pull `~/.agents` config, check out a branch, copy `.history`, or
-push secrets — the box keeps its own config (`agents repo pull user`) and
+push secrets — the box keeps its own config (`agents repos pull user`) and
 checkouts, and persistent hosts are authed once, out of band.
 
 ### Session recall is recall-as-RPC, not recall-as-copy
@@ -1099,7 +1099,7 @@ Resolved decisions.
 | Scheduling | the OS scheduler (cron, systemd timers, launchd) invoking `agents run` |
 | Task tracking store | `src/lib/hosts/tasks.ts` (local dispatch records behind `agents events logs` and `agents ps stop`) |
 | Config schema | `src/lib/types.ts` (`Meta`) + `src/lib/state.ts` (`readMeta`) |
-| Config bootstrap on host | `agents repo pull user` (git-backed) |
+| Config bootstrap on host | `agents repos pull user` (git-backed) |
 | Secret push (on demand) | the standalone `secrets` CLI: `secrets export <bundle> --host <target>`; target validation is `SSH_TARGET_RE`/`assertValidSshTarget` (`src/lib/ssh-exec.ts`) |
 
 ## Prior art studied

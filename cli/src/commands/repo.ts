@@ -9,14 +9,7 @@ import { simpleGit } from 'simple-git';
 import { input } from '@inquirer/prompts';
 import { isInteractiveTerminal, isPromptCancelled } from './utils.js';
 import { setHelpSections } from '../lib/help.js';
-import { itemPicker } from '../lib/picker.js';
 import { addHostOption } from '../lib/hosts/option.js';
-import {
-  inspectRepo,
-  resolveRepoTarget,
-  type RepoTarget as InspectRepoTarget,
-  type InspectOptions,
-} from './inspect.js';
 
 const HOME = os.homedir();
 
@@ -46,18 +39,13 @@ import {
   isGitRepo,
   isSystemRepoOrigin,
   adoptRepo,
-  adoptUserRepoIfNeeded,
-  recordUserRepoRemote,
-  resolveUserRepoRemoteUrl,
   getRemoteUrl,
   sameGitRemote,
   displayHomePath,
-  syncRepoGit,
 } from '../lib/git.js';
 import { DEFAULT_SYSTEM_REPO } from '../lib/types.js';
 import type { ExtraRepoConfig } from '../lib/types.js';
 
-import { refresh } from '../lib/refresh.js';
 import { capableAgents } from '../lib/capabilities.js';
 import { getGlobalDefault, getVersionHomePath, listInstalledVersions } from '../lib/installations/versions.js';
 import { syncAllMarketplaces } from '../lib/plugins/plugin-marketplace.js';
@@ -75,10 +63,10 @@ function syncMarketplacesForDefaults(): void {
   }
 }
 
-async function syncUserRepoAuthBundle(): Promise<void> {
+export async function syncUserRepoAuthBundle(quiet = false): Promise<void> {
   const { syncReservedAuthBundle } = await import('../lib/secrets-policy.js');
   const auth = await syncReservedAuthBundle();
-  if (auth.pushed.length > 0) console.log(chalk.gray(`Auth bundle: pushed to ${auth.pushed.join(', ')}`));
+  if (!quiet && auth.pushed.length > 0) console.log(chalk.gray(`Auth bundle: pushed to ${auth.pushed.join(', ')}`));
   for (const err of auth.errors) console.error(chalk.yellow(`Auth bundle: ${err.device}: ${err.message}`));
 }
 
@@ -479,7 +467,7 @@ async function gatherRemoteRepoStatus(
   alias: string | undefined,
   hosts?: string[],
 ): Promise<DeviceRepoStatus[]> {
-  const args = ['repo', 'status', ...(alias ? [alias] : []), '--json'];
+  const args = ['repos', 'list', ...(alias ? [alias] : []), '--json'];
   const { items } = await gatherRemoteAgentsJson<DeviceRepoStatus>({
     args,
     noFanoutEnv: NO_REPO_FANOUT_ENV,
@@ -623,7 +611,7 @@ async function listRepos(alias: string | undefined, opts: RepoStatusOptions = {}
 
   const userDir = getUserAgentsDir();
   if (!isGitRepo(userDir) && fs.existsSync(userDir)) {
-    console.log(chalk.gray('\n  user repo has no git remote — scaffold one with: agents repo init'));
+    console.log(chalk.gray('\n  user repo has no git remote — scaffold one with: agents repos add --init'));
   }
   console.log('');
 }
@@ -640,20 +628,17 @@ function addDeviceStatusOptions(cmd: Command): Command {
 }
 
 export function registerRepoCommands(program: Command): void {
-  const repoCmd = addHostOption(
-    program
-      .command('repos')
-      .alias('repo')
-      .description('Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).'),
-  );
+  const repoCmd = program
+    .command('repos')
+    .description('Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).');
 
   setHelpSections(repoCmd, {
     examples: `
       # Scaffold an editable repo (default: ~/.agents/)
-      agents repos init
+      agents repos add --init
 
       # Scaffold a named repo at ~/.agents-work/
-      agents repos init work
+      agents repos add --init work
 
       # Register an existing repo (clones to ~/.agents-<alias>/)
       agents repos add gh:yourname/.agents-work
@@ -665,10 +650,10 @@ export function registerRepoCommands(program: Command): void {
       agents repos list
 
       # Report repo sync state across the whole fleet (one box: --device <name>)
-      agents repos status --devices-all
+      agents repos list --devices-all
 
-      # View one repo's contents (git state + resource counts); omit the name for a picker
-      agents repos view system
+      # View one repo's contents (git state + resource counts)
+      agents inspect system
 
       # Temporarily disable without deleting
       agents repos disable acme
@@ -682,93 +667,95 @@ export function registerRepoCommands(program: Command): void {
     `,
   });
 
-  repoCmd
-    .command('init [target]')
-    .description('Create a user-owned repo from a template and register it as an extra')
-    .option('--from <source>', 'Template repo to clone from', DEFAULT_SYSTEM_REPO)
-    .option('--as <alias>', 'Alias to register under (defaults to the directory name)')
-    .action(async (target: string | undefined, options: { from: string; as?: string }) => {
-      let targetDir = resolveRepoPath(target);
+  async function initRepo(target: string | undefined, options: { from: string; as?: string }) {
+    let targetDir = resolveRepoPath(target);
 
-      if (!target && fs.existsSync(targetDir)) {
-        if (!isInteractiveTerminal()) {
-          console.log(chalk.red(`Path already exists: ${targetDir}`));
-          console.log(chalk.gray('Pass a name (e.g. `agents repo init work` -> ~/.agents-work) or a path.'));
-          process.exitCode = 1;
-          return;
-        }
-        try {
-          const name = await input({
-            message: 'Name for your repo:',
-            default: 'work',
-            validate: (raw: string) => {
-              const v = raw.trim();
-              if (!v) return 'Required';
-              if (!ALIAS_PATTERN.test(v)) return 'Letters, digits, "_" or "-"; must start with letter/digit';
-              const candidate = path.join(HOME, `.agents-${v}`);
-              if (fs.existsSync(candidate)) return `~/.agents-${v} already exists`;
-              return true;
-            },
-            theme: { prefix: chalk.gray('Will be created at $HOME/.agents-<name>/') } as any,
-          });
-          targetDir = path.join(HOME, `.agents-${name.trim()}`);
-        } catch (err) {
-          if (isPromptCancelled(err)) {
-            process.exit(130);
-          }
-          throw err;
-        }
-      }
-
-      const alias = options.as ? options.as.trim() : (path.basename(targetDir).replace(/^\.+/, '') || 'repo');
-      if (!ALIAS_PATTERN.test(alias)) {
-        console.log(chalk.red(`Invalid alias "${alias}".`));
-        process.exitCode = 1;
-        return;
-      }
-
-      const meta = readMeta();
-      const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
-      if (extras[alias]) {
-        console.log(chalk.red(`Alias "${alias}" is already registered.`));
-        process.exitCode = 1;
-        return;
-      }
-      if (fs.existsSync(targetDir)) {
+    if (!target && fs.existsSync(targetDir)) {
+      if (!isInteractiveTerminal()) {
         console.log(chalk.red(`Path already exists: ${targetDir}`));
+        console.log(chalk.gray('Pass a name (e.g. `agents repos add --init work` -> ~/.agents-work) or a path.'));
         process.exitCode = 1;
         return;
       }
-
-      const parsed = parseSource(options.from);
-      const spinner = interruptibleSpinner(`Cloning ${options.from} into ${targetDir}...`).start();
       try {
-        fs.mkdirSync(path.dirname(targetDir), { recursive: true });
-        await simpleGit().clone(parsed.url, targetDir);
-        await simpleGit(targetDir).removeRemote('origin');
-        const log = await simpleGit(targetDir).log({ maxCount: 1 });
-        const commit = log.latest?.hash.slice(0, 8) || 'unknown';
-        extras[alias] = { url: targetDir, path: targetDir, enabled: true };
-        updateMeta({ extraRepos: extras });
-        syncExtraAliasAcrossVersions(alias, true);
-        spinner.succeed(`Created ${targetDir} (${commit})`);
-        console.log(chalk.gray(`\nRegistered as "${alias}". Edit files there, then add your own git remote when ready.`));
+        const name = await input({
+          message: 'Name for your repo:',
+          default: 'work',
+          validate: (raw: string) => {
+            const v = raw.trim();
+            if (!v) return 'Required';
+            if (!ALIAS_PATTERN.test(v)) return 'Letters, digits, "_" or "-"; must start with letter/digit';
+            const candidate = path.join(HOME, `.agents-${v}`);
+            if (fs.existsSync(candidate)) return `~/.agents-${v} already exists`;
+            return true;
+          },
+          theme: { prefix: chalk.gray('Will be created at $HOME/.agents-<name>/') } as any,
+        });
+        targetDir = path.join(HOME, `.agents-${name.trim()}`);
       } catch (err) {
-        spinner.fail(`Init failed: ${(err as Error).message}`);
-        try {
-          fs.rmSync(targetDir, { recursive: true, force: true });
-        } catch {
+        if (isPromptCancelled(err)) {
+          process.exit(130);
         }
-        process.exitCode = 1;
+        throw err;
       }
-    });
+    }
+
+    const alias = options.as ? options.as.trim() : (path.basename(targetDir).replace(/^\.+/, '') || 'repo');
+    if (!ALIAS_PATTERN.test(alias)) {
+      console.log(chalk.red(`Invalid alias "${alias}".`));
+      process.exitCode = 1;
+      return;
+    }
+
+    const meta = readMeta();
+    const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
+    if (extras[alias]) {
+      console.log(chalk.red(`Alias "${alias}" is already registered.`));
+      process.exitCode = 1;
+      return;
+    }
+    if (fs.existsSync(targetDir)) {
+      console.log(chalk.red(`Path already exists: ${targetDir}`));
+      process.exitCode = 1;
+      return;
+    }
+
+    const parsed = parseSource(options.from);
+    const spinner = interruptibleSpinner(`Cloning ${options.from} into ${targetDir}...`).start();
+    try {
+      fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+      await simpleGit().clone(parsed.url, targetDir);
+      await simpleGit(targetDir).removeRemote('origin');
+      const log = await simpleGit(targetDir).log({ maxCount: 1 });
+      const commit = log.latest?.hash.slice(0, 8) || 'unknown';
+      extras[alias] = { url: targetDir, path: targetDir, enabled: true };
+      updateMeta({ extraRepos: extras });
+      syncExtraAliasAcrossVersions(alias, true);
+      spinner.succeed(`Created ${targetDir} (${commit})`);
+      console.log(chalk.gray(`\nRegistered as "${alias}". Edit files there, then add your own git remote when ready.`));
+    } catch (err) {
+      spinner.fail(`Init failed: ${(err as Error).message}`);
+      try {
+        fs.rmSync(targetDir, { recursive: true, force: true });
+      } catch {
+      }
+      process.exitCode = 1;
+    }
+  }
 
   repoCmd
-    .command('add <source>')
-    .description('Register an existing local repo or clone a remote repo into ~/.agents-<alias>/')
+    .command('add [source]')
+    .description('Register a local repo, clone a remote, or initialize a new repo')
     .option('--as <alias>', 'Override the auto-derived alias (letters, digits, _ or -)')
+    .option('--init', 'Create a repo from a template before registering it')
+    .option('--from <source>', 'Template for --init')
     .option('--adopt', 'If the target directory already holds a git checkout, register it in place instead of erroring (even if its origin differs)')
-    .action(async (source: string, options: { as?: string; adopt?: boolean }) => {
+    .action(async (source: string | undefined, options: { init?: boolean; from?: string; as?: string; adopt?: boolean }) => {
+      if (options.init) {
+        if (options.adopt) program.error('--adopt cannot be combined with --init');
+        return initRepo(source, { as: options.as, from: options.from ?? DEFAULT_SYSTEM_REPO });
+      }
+      if (!source || options.from) program.error('Pass a source or use --init [target] --from <source>');
       const meta = readMeta();
       const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
 
@@ -782,7 +769,7 @@ export function registerRepoCommands(program: Command): void {
       if (extras[alias]) {
         console.log(chalk.red(`Alias "${alias}" is already registered.`));
         console.log(chalk.gray(`Existing: ${extras[alias].url}`));
-        console.log(chalk.gray(`Use --as <other-alias>, or: agents repo remove ${alias}`));
+        console.log(chalk.gray(`Use --as <other-alias>, or: agents repos remove ${alias}`));
         process.exitCode = 1;
         return;
       }
@@ -879,43 +866,6 @@ export function registerRepoCommands(program: Command): void {
   );
 
   repoCmd
-    .command('view [name]')
-    .description("Show one repo's contents: git state and per-kind resource counts. Omit the name for an interactive picker.")
-    .option('--brief', 'header + git only; skip resource counts')
-    .option('--json', 'machine-readable JSON output')
-    .action(async (name: string | undefined, options: InspectOptions) => {
-      if (name) {
-        const repo = resolveRepoTarget(name);
-        if (!repo) {
-          console.log(chalk.red(`Unknown repo "${name}". Use "system", "user", "project", or a registered extra alias.`));
-          process.exitCode = 1;
-          return;
-        }
-        await inspectRepo(repo, options);
-        return;
-      }
-
-      const targets = collectRepoTargets(undefined) || [];
-      if (!isInteractiveTerminal()) {
-        console.log(chalk.red('No repo name given and not an interactive terminal.'));
-        console.log(chalk.gray('Pass a name (e.g. `agents repos view system`) or run in a TTY for the picker.'));
-        process.exitCode = 1;
-        return;
-      }
-
-      const picked = await itemPicker<RepoTarget>({
-        message: 'Select a repo to view',
-        items: targets,
-        filter: (q) => targets.filter((t) => t.alias.toLowerCase().includes(q.toLowerCase())),
-        labelFor: (t) => `${chalk.cyan(t.alias.padEnd(10))} ${chalk.gray(t.dir)}`,
-      });
-      if (!picked) return;
-
-      const repo: InspectRepoTarget = { label: picked.item.alias, root: picked.item.dir };
-      await inspectRepo(repo, options);
-    });
-
-  repoCmd
     .command('remove <alias>')
     .alias('rm')
     .description('Unregister an extra repo. Managed clones are deleted; external paths are kept.')
@@ -959,10 +909,20 @@ export function registerRepoCommands(program: Command): void {
       await toggle(alias, false);
     });
 
-  repoCmd
+  const pullCmd = repoCmd
     .command('pull [alias] [url]')
-    .description('Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repo pull user <url>".')
-    .action(async (alias: string | undefined, url: string | undefined) => {
+    .description('Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repos pull user <url>".')
+    .option('--project <name>', 'Fast-forward project checkouts across the fleet')
+    .option('-D, --device <name...>', 'Scope a project pull to specific devices')
+    .option('--devices <names>', 'Comma-separated devices for a project pull')
+    .option('--json', 'Machine-readable project pull results')
+    .action(async (alias: string | undefined, url: string | undefined, opts: { project?: string; device?: string[]; devices?: string; json?: boolean }) => {
+      if (opts.project) {
+        if (alias || url) program.error('--project does not take a repo alias or URL');
+        const { pullProject } = await import('./projects.js');
+        return pullProject(opts.project, opts);
+      }
+      if (opts.json || opts.device || opts.devices) program.error('These options require --project');
       const targets = collectRepoTargets(alias);
       if (!targets) {
         process.exitCode = 1;
@@ -992,7 +952,7 @@ export function registerRepoCommands(program: Command): void {
           } else {
             console.log(chalk.yellow(`  ${t.alias}: not a git repo, skipping`));
             if (t.alias === 'user') {
-              console.log(chalk.gray('  git-back it from your config remote: agents repo pull user <git-url>'));
+              console.log(chalk.gray('  git-back it from your config remote: agents repos pull user <git-url>'));
             }
             continue;
           }
@@ -1031,6 +991,14 @@ export function registerRepoCommands(program: Command): void {
       }
     });
 
+
+  setHelpSections(pullCmd, {
+    examples: `
+      agents repos pull user
+      agents repos pull --project sample --device worker --json
+    `,
+    notes: 'Project pulls skip missing paths and refuse dirty, divergent or mismatched checkouts.',
+  });
   repoCmd
     .command('push [alias]')
     .description('Commit and push the user repo or a user-owned extra. Refuses to push the system repo.')
@@ -1076,79 +1044,9 @@ export function registerRepoCommands(program: Command): void {
       }
     });
 
-  repoCmd
-    .command('sync <alias>')
-    .description('Git-sync a repo: pull (and push for user/extras). Aliases: "system", "user", or a registered extra.')
-    .addHelpText('after', `
-Examples:
-  # Pull the system repo (read-only mirror)
-  agents repo sync system
-
-  # Pull and push the user repo
-  agents repo sync user
-
-  # Sync a registered extra
-  agents repo sync work
-`)
-    .action(async (alias: string) => {
-      const targets = collectRepoTargets(alias);
-      if (!targets) {
-        process.exitCode = 1;
-        return;
-      }
-      for (const t of targets) {
-        if (!fs.existsSync(t.dir) || !isGitRepo(t.dir)) {
-          if (t.alias === 'user' && fs.existsSync(t.dir)) {
-            const spinner = interruptibleSpinner(`Adopting ${formatRepoTarget(t.alias, t.dir)} in place...`).start();
-            const adopted = await adoptUserRepoIfNeeded(t.dir);
-            if (!adopted || !adopted.success) {
-              spinner.fail(`${formatRepoTarget(t.alias, t.dir)}: ${adopted?.error ?? 'adopt failed'}`);
-              if (adopted?.needsUrl) console.log(chalk.gray('  git-back it: agents repo pull user <git-url>'));
-              process.exitCode = 1;
-              continue;
-            }
-            spinner.succeed(`${formatRepoTarget(t.alias, t.dir)}: adopted in place → ${adopted.commit} (${adopted.materialized} file(s) materialized${adopted.reconciledAgentsYaml ? ', agents.yaml reconciled' : ''})`);
-            if (adopted.localEdits.length > 0) {
-              console.log(chalk.yellow(`  kept ${adopted.localEdits.length} local edit(s): ${adopted.localEdits.slice(0, 5).join(', ')}${adopted.localEdits.length > 5 ? ', …' : ''}`));
-            }
-            if (adopted.agentsYamlBackup) {
-              console.log(chalk.gray(`  saved the previous agents.yaml to ${adopted.agentsYamlBackup}`));
-            }
-          } else {
-            console.log(chalk.yellow(`  ${t.alias}: not a git repo, skipping`));
-            continue;
-          }
-        }
-        const push = t.alias !== 'system';
-        const spinner = interruptibleSpinner(`Syncing ${formatRepoTarget(t.alias, t.dir)}...`).start();
-        const result = await syncRepoGit(t.dir, { push });
-        if (result.success) {
-          const pushed = result.pushed ? ' (pushed)' : '';
-          spinner.succeed(`${formatRepoTarget(t.alias, t.dir)}: ${result.commit}${pushed}`);
-          if (t.alias === 'user') {
-            const u = resolveUserRepoRemoteUrl(t.dir);
-            if (u) recordUserRepoRemote(t.dir, u);
-            const { reconcileDeviceDiscoveryPolicies } = await import('../lib/devices/discovery-policy.js');
-            await reconcileDeviceDiscoveryPolicies();
-            await syncUserRepoAuthBundle();
-          }
-        } else {
-          spinner.fail(`${formatRepoTarget(t.alias, t.dir)}: ${result.error}`);
-          process.exitCode = 1;
-        }
-      }
-    });
-
-  const statusCmd = repoCmd
-    .command('status [alias]', { hidden: true })
-    .description('Alias of `list` (kept for muscle memory). Add --devices-all to report across the fleet.')
-    .option('-v, --verbose', 'Full per-resource detail in a table, regardless of terminal width')
-    .option('--json', 'machine-readable JSON output');
-  addDeviceStatusOptions(statusCmd).action(
-    async (alias: string | undefined, options: RepoStatusOptions) => {
-      await listRepos(alias, options);
-    },
-  );
+  for (const cmd of repoCmd.commands) {
+    if (cmd !== pullCmd) addHostOption(cmd);
+  }
 }
 
 interface RepoTarget {

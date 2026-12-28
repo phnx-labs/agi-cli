@@ -211,17 +211,17 @@ describe('buildRemoteAgentsInvocation — POSIX targets stay byte-identical', ()
   });
 
   it('prepends env exports before the command when env is given', () => {
-    const cmd = buildRemoteAgentsInvocation(['teams', 'doctor', '--json'], undefined, 'linux', {
+    const cmd = buildRemoteAgentsInvocation(['doctor', '--teams', '--json'], undefined, 'linux', {
       PATH: '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH',
     });
     expect(cmd).toBe(
-      "bash -lc 'export PATH=\"$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH\"; agents teams doctor --json'",
+      "bash -lc 'export PATH=\"$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH\"; agents doctor --teams --json'",
     );
   });
 
   it('omits env prelude when env is empty', () => {
-    const base = buildRemoteAgentsInvocation(['teams', 'doctor', '--json']);
-    expect(buildRemoteAgentsInvocation(['teams', 'doctor', '--json'], undefined, 'linux', {})).toBe(base);
+    const base = buildRemoteAgentsInvocation(['doctor', '--teams', '--json']);
+    expect(buildRemoteAgentsInvocation(['doctor', '--teams', '--json'], undefined, 'linux', {})).toBe(base);
   });
 });
 
@@ -264,14 +264,14 @@ describe('buildRemoteAgentsInvocation — Windows targets speak PowerShell', () 
 
   it('carries env vars through buildRemoteAgentsInvocation on Windows', () => {
     const cmd = buildRemoteAgentsInvocation(
-      ['teams', 'doctor', '--json'],
+      ['doctor', '--teams', '--json'],
       undefined,
       'windows',
       { PATH: '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH' },
     );
     const script = decodeWindows(cmd);
     expect(script).toContain("$env:PATH = '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH'");
-    expect(launcherArgs(script)).toBe('teams doctor --json');
+    expect(launcherArgs(script)).toBe('doctor --teams --json');
   });
 
   it('carries env vars as $env: assignments (buildWindowsAgentsCommand)', () => {

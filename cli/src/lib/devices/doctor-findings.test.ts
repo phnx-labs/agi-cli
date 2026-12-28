@@ -768,7 +768,7 @@ describe('remediationFor', () => {
     expect(remediationFor({ ...base, kind: 'orphan', agent: 'claude', version: '2.1.0' }))
       .toBe('agents prune cleanup --all');
     expect(remediationFor({ ...base, kind: 'repo-behind', version: 'user' }))
-      .toBe('agents repo pull user');
+      .toBe('agents repos pull user');
   });
 
   it('stale-cli → upgrade', () => {
@@ -823,10 +823,10 @@ describe('fleetDivergenceToFindings', () => {
       message: `boxB ${name} repo diverged: HEAD abc != local def`,
     });
     expect(fleetDivergenceToFindings([drift('agents', '.agents')], 'boxA')[0]).toMatchObject({
-      kind: 'repo-drift', device: 'boxB', remediation: 'agents repo pull user',
+      kind: 'repo-drift', device: 'boxB', remediation: 'agents repos pull user',
     });
     expect(fleetDivergenceToFindings([drift('system', '.system')], 'boxA')[0]).toMatchObject({
-      kind: 'repo-drift', device: 'boxB', remediation: 'agents repo pull system',
+      kind: 'repo-drift', device: 'boxB', remediation: 'agents repos pull system',
     });
   });
 
@@ -837,9 +837,9 @@ describe('fleetDivergenceToFindings', () => {
     };
     const f = fleetDivergenceToFindings([d], 'boxA')[0];
     expect(f).toMatchObject({ kind: 'fleet-resource-gap', device: 'boxB' });
-    expect(f.remediation).toBe('agents repo pull user (or upgrade agents-cli if it ships in .system)');
+    expect(f.remediation).toBe('agents repos pull user (or upgrade agents-cli if it ships in .system)');
     expect(f.remediation).not.toContain('doctor');
-    expect(f.remediation).not.toBe('agents repo pull');
+    expect(f.remediation).not.toBe('agents repos pull');
   });
 });
 
@@ -875,7 +875,7 @@ describe('renderAccountsLine', () => {
 
 describe('renderFindings — exact layout', () => {
   const accounts: Record<string, Record<string, FleetVersionSignIn[]>> = {
-    zion: {
+    local: {
       claude: [{ version: '2.1.170', signedIn: true, account: 'me@x.com (Max)', provable: false }],
       codex: [{ version: '0.1', signedIn: false, account: null, provable: true }],
     },
@@ -883,12 +883,12 @@ describe('renderFindings — exact layout', () => {
 
   it('single-machine (fleet=false): CRITICAL section + one ▸ block, no fleet header', () => {
     const findings: DoctorFinding[] = [
-      { severity: 'critical', kind: 'logged-out', device: 'zion', agent: 'codex', version: '0.1', account: null, message: 'logged out — no account signed in', remediation: 'codex login' },
-      { severity: 'warning', kind: 'repo-behind', device: 'zion', version: 'user', message: '6 behind origin/main', remediation: 'agents repo pull user' },
+      { severity: 'critical', kind: 'logged-out', device: 'local', agent: 'codex', version: '0.1', account: null, message: 'logged out — no account signed in', remediation: 'codex login' },
+      { severity: 'warning', kind: 'repo-behind', device: 'local', version: 'user', message: '6 behind origin/main', remediation: 'agents repos pull user' },
     ];
-    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'zion', header: 'agents doctor · zion' }).join('\n'));
+    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'local', header: 'agents doctor · local' }).join('\n'));
     expect(out).toContain('✗ CRITICAL — needs you now  (1)');
-    expect(out).toContain('▸ zion · this machine  ✗ 1 critical (above)');
+    expect(out).toContain('▸ local · this machine  ✗ 1 critical (above)');
     expect(out).not.toContain('─── by computer ───');
     expect(out).toContain('codex @0.1');
     expect(out).toContain('→ codex login');
@@ -899,25 +899,25 @@ describe('renderFindings — exact layout', () => {
 
   it('fleet (fleet=true): CRITICAL section shows the device column + by-computer header', () => {
     const findings: DoctorFinding[] = [
-      { severity: 'critical', kind: 'logged-out', device: 'zion', agent: 'codex', version: '0.1', account: null, message: 'logged out — no account signed in', remediation: 'codex login' },
-      { severity: 'warning', kind: 'version-skew', device: 'yos-s1', agent: 'grok', version: '1.4', message: 'not installed (present elsewhere in the fleet)', remediation: 'agents add grok@1.4' },
+      { severity: 'critical', kind: 'logged-out', device: 'local', agent: 'codex', version: '0.1', account: null, message: 'logged out — no account signed in', remediation: 'codex login' },
+      { severity: 'warning', kind: 'version-skew', device: 'worker', agent: 'grok', version: '1.4', message: 'not installed (present elsewhere in the fleet)', remediation: 'agents add grok@1.4' },
     ];
-    const fleetAccounts = { ...accounts, 'yos-s1': { claude: [{ version: '2.1.170', signedIn: true, account: null, provable: false }] } };
-    const out = stripAnsi(renderFindings(findings, fleetAccounts, { fleet: true, baseline: 'zion', header: 'agents doctor · 2 devices · baseline zion' }).join('\n'));
+    const fleetAccounts = { ...accounts, 'worker': { claude: [{ version: '2.1.170', signedIn: true, account: null, provable: false }] } };
+    const out = stripAnsi(renderFindings(findings, fleetAccounts, { fleet: true, baseline: 'local', header: 'agents doctor · 2 devices · baseline local' }).join('\n'));
     expect(out).toContain('─── by computer ───');
-    expect(out).toMatch(/zion\s+codex @0\.1/);
-    expect(out.indexOf('▸ zion')).toBeLessThan(out.indexOf('▸ yos-s1'));
+    expect(out).toMatch(/local\s+codex @0\.1/);
+    expect(out.indexOf('▸ local')).toBeLessThan(out.indexOf('▸ worker'));
     expect(out).toMatch(/grok @1\.4\s+not installed/);
   });
 
   it('a collapsed row renders `<agent> (N versions)`, and the two ~/.agents repos name their alias', () => {
     const findings: DoctorFinding[] = [
-      { severity: 'critical', kind: 'missing-plugin', device: 'zion', agent: 'claude', versions: ['2.1.170', '2.1.181', '2.1.186', '2.1.207', '2.1.219'], message: "plugin 'code' missing", remediation: 'agents sync claude@all --yes' },
-      { severity: 'warning', kind: 'repo-behind', device: 'zion', version: 'system', message: '14 behind origin/main', remediation: 'agents repo pull system' },
-      { severity: 'warning', kind: 'repo-behind', device: 'zion', version: 'user', message: '4 behind origin/main', remediation: 'agents repo pull user' },
-      { severity: 'warning', kind: 'orphan', device: 'zion', message: '397 orphaned resources on 12 versions (cleanup only)', remediation: 'agents prune cleanup' },
+      { severity: 'critical', kind: 'missing-plugin', device: 'local', agent: 'claude', versions: ['2.1.170', '2.1.181', '2.1.186', '2.1.207', '2.1.219'], message: "plugin 'code' missing", remediation: 'agents sync claude@all --yes' },
+      { severity: 'warning', kind: 'repo-behind', device: 'local', version: 'system', message: '14 behind origin/main', remediation: 'agents repos pull system' },
+      { severity: 'warning', kind: 'repo-behind', device: 'local', version: 'user', message: '4 behind origin/main', remediation: 'agents repos pull user' },
+      { severity: 'warning', kind: 'orphan', device: 'local', message: '397 orphaned resources on 12 versions (cleanup only)', remediation: 'agents prune cleanup' },
     ];
-    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'zion', header: 'agents doctor · zion' }).join('\n'));
+    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'local', header: 'agents doctor · local' }).join('\n'));
     expect(out).toContain('claude (5 versions)');
     expect(out).toContain('~/.agents (system)');
     expect(out).toContain('~/.agents (user)');
@@ -926,10 +926,10 @@ describe('renderFindings — exact layout', () => {
 
   it('columns align on DISPLAY width — a wide-glyph account must not skew the row', () => {
     const findings: DoctorFinding[] = [
-      { severity: 'critical', kind: 'logged-out', device: 'zion', agent: 'codex', version: '0.1', account: '张三@example.com', message: 'logged out — no account signed in', remediation: 'agents run codex@0.1 -- login' },
-      { severity: 'critical', kind: 'logged-out', device: 'zion', agent: 'claude', version: '2.1.0', account: 'me@x.com', message: 'logged out — no account signed in', remediation: 'agents run claude@2.1.0, then /login' },
+      { severity: 'critical', kind: 'logged-out', device: 'local', agent: 'codex', version: '0.1', account: '测试', message: 'logged out — no account signed in', remediation: 'agents run codex@0.1 -- login' },
+      { severity: 'critical', kind: 'logged-out', device: 'local', agent: 'claude', version: '2.1.0', account: 'demo', message: 'logged out — no account signed in', remediation: 'agents run claude@2.1.0, then /login' },
     ];
-    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'zion', header: 'h' }).join('\n'));
+    const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'local', header: 'h' }).join('\n'));
     const rows = out.split('\n').filter((l) => l.includes('logged out'));
     expect(rows).toHaveLength(2);
     const arrowCols = rows.map((l) => stringWidth(l.slice(0, l.indexOf('→'))));

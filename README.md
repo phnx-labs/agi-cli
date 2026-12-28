@@ -623,7 +623,7 @@ auth:
   keychainItem: agents-cli.ollama.token
 ```
 
-Profile YAML has no secrets -- safe to `agents repo push` to a shared repo. `agents harness list` lists the full catalog.
+Profile YAML has no secrets -- safe to `agents repos push` to a shared repo. `agents harness list` lists the full catalog.
 
 ---
 
@@ -681,8 +681,8 @@ agents doctor --check --devices         # CI drift gate across every registered 
 # Your Tailscale fleet, auto-discovered
 agents devices sync                     # ingest `tailscale status`
 agents devices ignore ipad              # sync the dismissal via agents.yaml fleet.discovery
-agents repo push user                    # carry device decisions to the other machines
-agents repo pull user                    # pull and reconcile them into this machine's registry
+agents repos push user                    # carry device decisions to the other machines
+agents repos pull user                    # pull and reconcile them into this machine's registry
 agents devices list                     # spec (cores/RAM/disk) + load/mem/disk + headroom + role + description
 agents devices list --live              # force a live probe of every device (alias of --refresh)
 agents devices list --full              # add per-device free/total RAM detail
@@ -780,7 +780,7 @@ placement stays pending with retryable evidence and is reconsidered on the next 
 `teams start` reports
 teammates that failed during the wave (`Failed this wave` / JSON `failed[]`) and exits
 non-zero when a wave produced only failures. A failed teammate keeps its record as
-evidence, so re-adding the same name needs `teams remove <team> <name>` first.
+evidence, so re-adding the same name needs `teams disband <team> <name>` first.
 
 ---
 
@@ -1326,7 +1326,7 @@ agents setup
 # Installs CLIs, registers MCP servers, syncs skills/commands/rules/hooks,
 # sets up shims, configures defaults. Done.
 
-agents repo push     # Snapshot your config to git
+agents repos push     # Snapshot your config to git
 ```
 
 ### How config is layered
@@ -1336,7 +1336,7 @@ Two repos with the same shape, different roles:
 | Repo | Role | Owner |
 |---|---|---|
 | `~/.agents/.system/` | **System repo** — core/built-in skills, commands, hooks, rules, MCP configs, permissions, and profiles that ship with `agi-cli`. The defaults every install gets. | Maintained upstream at [phnx-labs/.agents](https://github.com/phnx-labs/.agents) (formerly `.agents-system`) |
-| `~/.agents/` | **User repo** — your personal additions and overrides. This is what `agents repo push`/`pull` syncs. | You |
+| `~/.agents/` | **User repo** — your personal additions and overrides. This is what `agents repos push`/`pull` syncs. | You |
 
 **Version pinning:** `agents.yaml` at project root pins which agent version to use (like `.nvmrc` for Node).
 
@@ -1391,15 +1391,15 @@ Keep work or personal skills in a separate repo — public ones in `~/.agents/`,
 
 ```bash
 # Add a private repo for work-only skills
-agents repo add gh:yourname/.agents-work
+agents repos add gh:yourname/.agents-work
 
 # Add with a custom alias
-agents repo add git@github.com:acme/team-skills.git --as acme
+agents repos add git@github.com:acme/team-skills.git --as acme
 
-agents repo list          # Primary + every registered extra
-agents repo pull          # Pull updates for all enabled extras
-agents repo disable acme  # Stop merging without deleting
-agents repo remove acme   # Unregister and delete the clone
+agents repos list          # Primary + every registered extra
+agents repos pull          # Pull updates for all enabled extras
+agents repos disable acme  # Stop merging without deleting
+agents repos remove acme   # Unregister and delete the clone
 ```
 
 Extras clone into `~/.agents-<alias>/` and ship the same layout as the primary (`skills/`, `commands/`, `hooks/`, `rules/`). Their contents merge into agent version homes after the primary's — so `~/.agents/` always wins on name collisions. `agents skills list` shows which repo each skill came from.

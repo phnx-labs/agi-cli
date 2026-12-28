@@ -47,9 +47,8 @@ For the layered resource model that governs plugin resolution, see [resource-syn
 | Command | Description |
 |---------|-------------|
 | `agents plugins list [--json]` | Table view of all plugins with sync status across agent versions |
-| `agents plugins marketplaces [--json]` | List plugin marketplaces, one per DotAgents repo with a `plugins/` directory |
-| `agents plugins view <name>` | Metadata, resources, and installation status for one plugin |
-| `agents plugins info <name>` | Alias for `view` |
+| `agents plugins list --marketplaces [--json]` | List plugin marketplaces, one per DotAgents repo with a `plugins/` directory |
+| `agents inspect claude --plugin <name>` | Metadata, resources, and installation status for one plugin |
 | `agents plugins add <spec>` | Install from a git URL or local path |
 | `agents plugins install <spec>` | Alias for `add` |
 | `agents plugins update [name]` | Re-pull from original source and re-sync (all plugins if no name given) |
@@ -170,7 +169,7 @@ agents sync --plugin my-plugin claude --allow-exec-surfaces
 
 ```bash
 agents plugins list
-agents plugins view rush-toolkit
+agents inspect claude --plugin rush-toolkit
 ```
 
 **5. Remove a plugin**

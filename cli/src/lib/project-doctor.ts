@@ -10,7 +10,7 @@ interface ProjectFinding {
 export function checkRepoSlug(def: ProjectDef, actualRemote: string | undefined): ProjectFinding | undefined {
   if (!actualRemote) return undefined;
   if (def.repo === actualRemote) return undefined;
-  const fix = `agents projects set ${def.name} --repo ${actualRemote}`;
+  const fix = `agents projects edit ${def.name} --repo ${actualRemote}`;
   if (!def.repo) {
     return {
       project: def.name,

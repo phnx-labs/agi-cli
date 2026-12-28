@@ -24,7 +24,7 @@ machine.
 
 > **Commit them, or lose them.** Sitting in the user repo makes a definition
 > *syncable*, not synced. `agents projects add` writes the file; nothing commits it.
-> Until you run `agents repo push user`, `projects/` is an **untracked** directory, and
+> Until you run `agents repos push user`, `projects/` is an **untracked** directory, and
 > any reconcile that cleans the working tree deletes it — this cost one machine its four
 > definitions twice in a day. The only trace afterwards is a
 > `chore(local): save …-sync drift` commit that is unreachable from `HEAD`, so it is
@@ -36,7 +36,7 @@ machine.
 > git show <sha>:projects/<name>.yaml > projects/<name>.yaml
 > ```
 >
-> (`agents push` was removed; the command is `agents repo push <alias>`. Note that it
+> (`agents push` was removed; the command is `agents repos push <alias>`. Note that it
 > stages with `git add -A`, so check `git status` for unrelated drift first.)
 
 ```yaml
@@ -81,7 +81,7 @@ dispatch:
 | `contexts[]` | `{path, purpose}` described starting points — indexed anchors for agents. |
 | `goals[]` | `{objective, measure}` the OKR-shaped outcomes a project serves — a project may have several. The objective is the "why"; `measure` is the optional key result. Milestones (pulled from Linear) are the dated checkpoints toward them. |
 | `integrations[]` | `{kind, url, label}` external context sources. |
-| `linear` | `{projectId, url, name}` — reuses the existing Linear path. All three are written by `agents projects link` and `projects import --from-linear`. `name` is the board's own display label (shown on the `status` card, in Fleet, and in the activity feed) and is **refreshed from Linear on every link**, so renaming a project on the board fixes the label here with one `agents projects link <name> --linear "<new name>"`. It is not the def's identity — the filename is (`agi.yaml` is the local id, `AGI` is what the board calls it). |
+| `linear` | `{projectId, url, name}` — reuses the existing Linear path. All three are written by `agents projects link` and `projects add --from-linear`. `name` is the board's own display label (shown on the `status` card, in Fleet, and in the activity feed) and is **refreshed from Linear on every link**, so renaming a project on the board fixes the label here with one `agents projects link <name> --linear "<new name>"`. It is not the def's identity — the filename is (`agi.yaml` is the local id, `AGI` is what the board calls it). |
 | `dispatch` | `{enabled, maxAgents, provider, host}` — auto-dispatch settings, validated and preserved by this CLI (`lib/projects.ts`) for clients such as the AGI EXT Fleet dispatch panel; no `agents` command acts on them. All subfields are optional. `enabled: true` opts the project into auto-dispatch; `provider` optionally pins a `agents cloud` backend (`rush`, `codex`, `factory`, `host`, …), otherwise the delegated agent's native cloud backend is used; `host` selects a named fleet device when `provider: host`. |
 
 ## Resolution — definition first, convention fallback
@@ -93,7 +93,7 @@ dispatch:
 `--project rush --device <box>` re-roots on the remote's home automatically.
 
 A definition exists solely by explicit user action (`projects add`,
-`projects import`, or hand-authoring the YAML), so honoring it in `--project`
+`projects add --from-linear`, or hand-authoring the YAML), so honoring it in `--project`
 resolution is additive and safe; users without any definitions see zero change.
 
 ## A project is a set of directories
@@ -110,9 +110,9 @@ agents projects add agents-cli \
   --dir ~/src/github.com/muqsitnawaz/agents-cli-web \
   --dir ~/.agents/.system
 
-agents projects set agents-cli --add-dir ~/.agents/.system     # bind one more
-agents projects set agents-cli --rm-dir  ~/.agents/.system     # unbind it
-agents projects set agents-cli --add-dir ./vendor/thing --slug o/thing  # no origin
+agents projects edit agents-cli --add-dir ~/.agents/.system     # bind one more
+agents projects edit agents-cli --rm-dir  ~/.agents/.system     # unbind it
+agents projects edit agents-cli --add-dir ./vendor/thing --slug o/thing  # no origin
 ```
 
 **The slug comes from the directory, never from its path.** A checkout at
@@ -157,7 +157,7 @@ a `--devices` pool an unpinned teammate has no host until the scheduler places i
 so freezing directories at add time would hand it this machine's absolute paths.
 
 Definitions are syncable, not synced: after binding directories, push them with
-`agents repo push user` and `agents repo pull user` on the other boxes.
+`agents repos push user` and `agents repos pull user` on the other boxes.
 
 ## One name everywhere — activity, feed, sessions
 
@@ -205,7 +205,7 @@ rush  ·  23 live
   dead     4 finished or lost (3 crashed, 1 closed)  # a single dead status reads directly: "dead  41 crashed"
   agents   @zion        claude · running · RUSH-2107  ·  claude · running ×8
            @mac-mini    codex · idle  ·  claude · idle ×2
-           @yosemite-s0 claude · running ×5  ·  +6 more
+           @worker-a claude · running ×5  ·  +6 more
   ships    4 merged (7d) · 2 open PRs · 3 worktrees · v1.20.91  # gh counts + latest release tag
   linear   12/30 done (40%) · 5 in progress      # Linear issue counts (needs linear.projectId)
   next     Beta cut  ·  3/8  ·  due in 6 days     # the next unfinished Linear milestone
@@ -335,15 +335,15 @@ A local workspace probe always feeds this footer (cheap, no SSH). The full per-h
 | --- | --- |
 | `agents projects list [--json] [--with-agents]` | All defined projects (root, repo, …). Definitions only by default — zero session scan / SSH. `--with-agents` is an explicit opt-in for **local** active counts only. |
 | `agents projects add <name>` | Scaffold `<name>.yaml`; infers `root` + origin slug from the current repo. Flags: `--root`, `--path`, `--repo`, `--dir <path...>` (bind directories; slug read from each one's origin), `--context path:purpose`, `--goal objective:measure`, `--linear`. |
-| `agents projects save --json` | Create or update one project from a complete `ProjectDef` JSON object on stdin; validates against the canonical schema, writes atomically under `~/.agents/projects/`, prints the saved definition as JSON. Used by the ext (and any other machine client). |
+| `agents projects edit <name> --json` | Create or update one project from a complete `ProjectDef` JSON object on stdin; validates against the canonical schema, writes atomically under `~/.agents/projects/`, prints the saved definition as JSON. Used by the ext (and any other machine client). |
 | `agents projects view <name>` | Alias of `status <name>`: full card, every milestone, stored definition. |
 | `agents projects edit <name>` | Open the YAML in `$EDITOR`. |
 | `agents projects status [nameOrPath] [--json] [--path [dir]] [--window N] [--no-remote] [--device name...] [--devices a,b,c]` (alias `view`) | Progress card for every project across the whole fleet (per-device workspace drift over SSH), or one named project. Named form also prints every milestone and the stored definition. `--device`/`--devices` scopes the fan-out to a subset. |
 | `agents projects link <name> --linear [query]` | Bind a Linear project into the def (`linear.projectId` + `name` + url). No query → auto-suggests from the def name + repo slug; ambiguous/none lists candidates and exits 1. Powers the `linear` card line. Re-run it to pick up a project renamed on the board — the recorded `name` is refreshed from Linear every time, and the command says which label it replaced. |
-| `agents projects import --from-linear` | Import the workspace's Linear projects (via the `linear` CLI) as definitions. See [Importing](#importing--from-linear). There is no ext import path — `~/.agents/factory/projects.json` is never read. |
-| `agents projects set <name> [--repo\|--root\|--path\|--description\|--goal objective:measure\|--add-dir\|--rm-dir\|--slug]` | Change one field, preserving every other. `--goal` (repeatable) replaces the goals list. `--add-dir` / `--rm-dir` (both repeatable) bind and unbind directories; `--slug` names the remote for a single `--add-dir` whose origin cannot be read. Removals apply before additions, so `--rm-dir old --add-dir new` re-points a directory in one command. Use this rather than `add --force`, which rebuilds the definition from flags alone. |
+| `agents projects add --from-linear` | Import the workspace's Linear projects (via the `linear` CLI) as definitions. See [Importing](#importing--from-linear). There is no ext import path — `~/.agents/factory/projects.json` is never read. |
+| `agents projects edit <name> [--repo\|--root\|--path\|--description\|--goal objective:measure\|--add-dir\|--rm-dir\|--slug]` | Change one field, preserving every other. `--goal` (repeatable) replaces the goals list. `--add-dir` / `--rm-dir` (both repeatable) bind and unbind directories; `--slug` names the remote for a single `--add-dir` whose origin cannot be read. Removals apply before additions, so `--rm-dir old --add-dir new` re-points a directory in one command. Use this rather than `add --force`, which rebuilds the definition from flags alone. |
 | `agents projects remove <name> [--json]` (alias `rm`) | Remove the definition (never touches the repo). `--json` prints `{ ok, name, removed }` (or `{ ok: false, name, error }` on failure). |
-| `agents projects pull <name> [--device name...] [--devices a,b,c] [--json]` | Fast-forward every fleet checkout of a named project to its remote default branch. See [Pulling every reachable checkout](#pulling-every-reachable-checkout). |
+| `agents repos pull --project <name> [--device name...] [--devices a,b,c] [--json]` | Fast-forward every fleet checkout of a named project to its remote default branch. See [Pulling every reachable checkout](#pulling-every-reachable-checkout). |
 | `agents projects prs [list] [--json] [--org login...]`, or `--repo owner/repo --number n` | With no project name: every open PR across the viewer's GitHub account and every org they belong to (`--org` narrows it). One paginated GraphQL `search` per owner (`is:pr is:open archived:false sort:updated-desc user:<login>`; GitHub caps a search at 1000 results and `owners[].truncated` says when it was hit) plus one for `review-requested:@me`, so a review asked of the viewer in a repo outside those owners is listed too (with `--org`, only reviews in the named owners count). `--org` takes logins only; anything else is refused before a search runs. Each search page carries every PR's head, branch, `mergeableState` and check rollup, so no PR is read on its own: 2 GraphQL points per 100 PRs, where the per-PR `pulls/{n}` plus check-runs and status reads it replaced cost three REST requests and three `gh` processes each (203 PRs in 28 repositories took 97.9 s and 39 CPU-seconds that way). Envelope: `{ viewer, owners: [{ login, open, truncated, error }], reviewRequestedError, repositories: [{ slug, projects, merge, pullRequests, ciError }], partial }`. Each PR has the project row's fields plus `reviewRequested` and `needsMe`: `review` (a review is requested from the viewer), `failing` (the viewer's PR, `ciState` FAILURE or ERROR), `conflicts` (the viewer's PR, `mergeableState` dirty), else null; a repository's PRs come needs-me first, then by `updatedAt`, and repositories are ordered by their most urgent PR, then by slug. `projects` names every project that attaches the repository (none: the menu files it under Other repos). An owner whose search fails is reported in `owners[].error`, and a failed review-request search in `reviewRequestedError`; either marks the read `partial` (exit 1, JSON still printed). `--repo … --number` reads one PR in any repository like the project form (`checks`, `reviewDecision`), with `reviewRequested` from `requested_reviewers`. AGI Menu's GitHub tab reads this. Every `prs` verb below takes the project name optionally: without it, `--repo` may be any `owner/repo` the viewer can reach, with no attached-repo check. |
 | `agents projects prs [list] <name> [--json] [--repo owner/repo [--number n]]` | Every open PR across the project's attached repos, read with one paginated GraphQL `repository.pullRequests` query per repository (2 points per 100 PRs; a 102-PR repository reads in about 7 s, against 40 s for the per-PR REST reads it replaced): drafts included, no author filter, each row with `createdAt`/`updatedAt`, author, branch, and body. Every open row also carries `mergeable` (true, false on a conflict, or null while GitHub has not computed it) and `mergeableState` (`clean`, `dirty`, `blocked`, `behind`, `unstable`, `has_hooks`, `draft`, or `unknown`). Both come from the same query (`mergeable`/`mergeStateStatus`, lowercased); GitHub computes them lazily, so a cold read can return null and `unknown` until the next one. A failed list fails that repository (`error`, and the envelope is `partial`). The envelope carries `viewer` (the authenticated login) and, per repository, `sharedWith`. `--repo … --number` enriches one PR with `checks` (`name`, `status`, `conclusion`, `link` per check, anchored to the live head), `reviewDecision`, `mergeable`, and `mergeableState`; `isDraft` is on every row. `reviewDecision` is GitHub's own verdict (`APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED`, or null when the repository requires no review, or when `ciError` reads `review status unavailable`), read with one `gh pr view` call because REST cannot compute it; it is never approximated from `pulls/{n}/reviews`. Every open row also carries `ciState` (GitHub's rollup of the head commit: `SUCCESS`, `FAILURE`, `PENDING`, `ERROR`, `EXPECTED`, or null when it has no checks) and `failingChecks` (names of failed, errored, timed-out, cancelled, or action-required checks). Each repository adds `recentlyMerged` (PRs merged in the last 7 days, newest `mergedAt` first, at most 20: `number`, `title`, `url`, `author`, `headRefName`, `baseRefName`, `mergedAt`, `mergedBy`, `mergeCommitSha`, `additions`, `deletions`, `scope`, and `ciState`/`failingChecks` for the merge commit, i.e. the base branch right after the merge) and `defaultBranch` (`{ name, sha, ciState, failingChecks }`). An open row's `ciState` comes from the list query's check rollup (a check run overrides a commit status of the same name, as in the REST rollup). The merge commits and the default branch are REST: each commit's checks are read with the same check-runs and status calls `--number` uses. A commit whose checks have all finished is cached in `~/.agents/.cache/project-pr-ci.json`, never permanently: a green one for an hour, in case a slower workflow adds a check later, and a red one for five minutes, because re-running a failed job turns the same commit green. Running and check-less commits are always re-read. The closed PR list is cached by `gh` for 60 seconds. Merged PRs come from the closed-PR list sorted by last update (at most 3 pages of 100); `truncated` is true when that cap was reached with the window still open, so the merged list may be missing PRs. Each merged PR's `mergedBy`/`additions`/`deletions` read is cached in `project-pr-merged.json`, since it cannot change after the merge. Each repository also carries `ciError`: null when every one of those reads succeeded, otherwise GitHub's message (a rate limit when one occurred). The fields whose read failed are then null or empty and must not be read as "no checks" or "nothing merged"; the repository itself is not marked failed. Each repository also carries `release`: the highest plain version tag (`vX.Y.Z` or `X.Y.Z`; prefixed trains such as `menubar/v1.11.0` are ignored) as `{ latestTag, latestTagAt, mergesSince, mergesSinceComplete, npm }`. `latestTagAt` is the tagged commit's commit time; `mergesSince` counts the scoped merges in the 7-day window merged after it, and `mergesSinceComplete` is false when the tag predates the window or the closed-PR scan was truncated, so the count may be short. `npm` is `{ name, version, error }` for the public package the release commit bumped to the tag's version (a `package.json` the tagged commit changed, or the root one; private and mismatched manifests never count), else null; `version` is `npm view <name> version` (5-second timeout), and `error` says why it is null. The tag list, tagged commit and manifest are REST reads `gh` caches for an hour, and the npm read is cached for an hour in `project-npm-versions.json`. `release` is null when the repository has no version tag; `releaseError` names a failed read instead. With `--number`, `ciState`/`failingChecks` are derived from the same REST `checks`, `recentlyMerged` is `[]`, `defaultBranch` is null, `ciError` is null unless the `merge` settings read failed or the GraphQL budget is spent (then `reviewDecision` is null, the head and checks still come from REST, and `ciError` reads `review status unavailable: <GitHub's message>`), `truncated` is false, and `release`/`releaseError` are null. In a shared monorepo both lists are scoped; see [Monorepo subprojects](#monorepo-subprojects-which-project-owns-a-session). Every open row carries `autoMerge` (`{ enabledBy, method }` when GitHub auto-merge is on, else null, from the list's `autoMergeRequest`). Each repository carries `merge`: `{ viewerIsAdmin, adminBypass, autoMergeAllowed, methods }`, or null when it could not be read (`ciError` then names why). It comes from the cached `repos/{r}` read (`permissions.admin`, `allow_auto_merge`, the allowed methods) plus, only for an admin, the default branch's classic protection (`--cache 1h`); `adminBypass` is true when the viewer is an admin and that protection does not enforce on admins, or the branch has none (HTTP 404, or HTTP 403 "Upgrade to GitHub Pro" on a free-plan private repository, which cannot protect a branch). Rulesets are not read: their bypass list is GitHub's to apply when the merge runs. Both reads are cached for an hour, so a settings change can take that long to show. |
 | `agents projects prs ready [name] --repo owner/repo --number n [--sha <head>] [--json]` | Mark a draft PR ready for review. GitHub has no REST endpoint for this, so it is one GraphQL mutation (`markPullRequestReadyForReview`) after a REST read of the node id; a single mutation does not drain the shared GraphQL budget the way a poll loop does. A PR that is already ready succeeds without a write. With `--sha`, a head that moved is refused before the write (read-then-write, since the mutation takes no SHA). `--json`: `{ repo, number, ready, sha, message }`. |
@@ -372,15 +372,15 @@ grants.
 
 ## Pulling every reachable checkout
 
-`agents projects pull <name>` fast-forwards every fleet checkout of a named project to
+`agents repos pull --project <name>` fast-forwards every fleet checkout of a named project to
 its remote's default branch. It extends the `status` fleet fan-out — the same directory
 set that `status` probes is the set `pull` updates.
 
 ```bash
-agents projects pull rush                        # pull every checkout in the project
-agents projects pull rush --device yosemite-s0  # scope to one device
-agents projects pull rush --devices s0,s1       # scope to multiple devices
-agents projects pull rush --json                # machine-readable results
+agents repos pull --project rush                        # pull every checkout in the project
+agents repos pull --project rush --device worker-a  # scope to one device
+agents repos pull --project rush --devices worker-a,worker-b       # scope to multiple devices
+agents repos pull --project rush --json                # machine-readable results
 ```
 
 **Safety contract — what pull will and will not do:**
@@ -410,7 +410,7 @@ rush
   yosemite-m1
     ✓ ~/src/github.com/phnx-labs/rush updated (main) a1b2c3d4→e5f6a7b8
     · ~/src/github.com/phnx-labs/rush-infra already current (main)
-  yosemite-s0
+  worker-a
     ? ~/src/github.com/phnx-labs/rush missing — skipped
   2 updated · 1 current · 1 missing
 ```
@@ -455,7 +455,7 @@ containment fallback that powers `projects link`'s suggestion is deliberately no
 used on this write path: it would silently bind "Agents CLI" to `agents-cli-web`
 with nobody looking. A project with no exact local match still imports, carrying
 `name` + `linear` and nothing it cannot prove; fill the rest in with
-`projects set` or by editing the YAML.
+`projects edit` or by editing the YAML.
 
 Re-importing is safe. An existing def is preserved field-for-field and only
 `linear` is overwritten, so a hand-set `description`, `goals`, `contexts`, or
@@ -489,7 +489,7 @@ with its fix attached whenever a def's `repo` differs from the remote of its `ro
   repos    muqsitnawaz/agents-cli
   !        repo is muqsitnawaz/agents-cli but origin is phnx-labs/agents-cli —
            PR and release counts are being read from the wrong repository
-           agents projects set agents-cli --repo phnx-labs/agents-cli
+           agents projects edit agents-cli --repo phnx-labs/agents-cli
   ```
 
 The check is silent when this machine has no checkout to read a remote from — absence of
