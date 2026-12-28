@@ -72,6 +72,15 @@ describe('severity rubric', () => {
     expect(buildLocalFindings(localInput({})).some((x) => x.kind === 'secrets-engine-incompatible')).toBe(false);
   });
 
+  it('a missing agents:// handler is a WARNING whose fix is agents setup, which registers it', () => {
+    const f = buildLocalFindings(localInput({ urlSchemeMissing: true }))
+      .find((x) => x.kind === 'url-scheme');
+    expect(f?.severity).toBe('warning');
+    expect(f?.message).toContain('no agents:// handler');
+    expect(f?.remediation).toBe('agents setup');
+    expect(buildLocalFindings(localInput({})).some((x) => x.kind === 'url-scheme')).toBe(false);
+  });
+
   it('a binary shadow is a WARNING and names the shadowing install', () => {
     const findings = buildLocalFindings(localInput({
       binaryShadows: [

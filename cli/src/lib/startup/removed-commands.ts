@@ -2,6 +2,14 @@ export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'events audit': 'agents events --include runs',
   'events rotate': '',
   'events stats': 'agents events --limit 0 --json',
+  'setup accounts': 'agents accounts add <harness> [name]',
+  'setup alias': '',
+  'setup beta': '',
+  'setup fleet': 'agents devices sync',
+  'setup mine': '',
+  'setup session-backup': 'bun cli/scripts/provision-session-backup.ts',
+  'setup term': 'agents setup tools --tool term',
+  'setup url-scheme': 'agents setup',
 };
 
 export function removedCommandMessage(tokens: readonly string[]): string | undefined {

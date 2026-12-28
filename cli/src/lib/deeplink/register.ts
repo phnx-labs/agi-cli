@@ -99,19 +99,19 @@ export function agentsUrlSchemeStatus(platform: NodeJS.Platform = os.platform(),
     const p = linuxDesktopPath(home);
     return fs.existsSync(p)
       ? { registered: true, platform, detail: `handler: ${p}` }
-      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup url-scheme register` };
+      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup` };
   }
   if (platform === 'darwin') {
     const p = macAppPath(home);
     return fs.existsSync(p)
       ? { registered: true, platform, detail: `handler: ${p}` }
-      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup url-scheme register` };
+      : { registered: false, platform, detail: `no handler (${p}) — run: agents setup` };
   }
   if (platform === 'win32') {
     const ok = windowsSchemeRegistered();
     return ok
       ? { registered: true, platform, detail: 'handler: HKCU\\Software\\Classes\\agents' }
-      : { registered: false, platform, detail: 'no handler — run: agents setup url-scheme register' };
+      : { registered: false, platform, detail: 'no handler — run: agents setup' };
   }
   return { registered: false, platform, detail: `unsupported platform: ${platform}` };
 }
