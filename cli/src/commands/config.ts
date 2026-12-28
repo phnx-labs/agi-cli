@@ -34,7 +34,13 @@ import {
   configKeySpec,
   type ConfigEntry,
 } from '../lib/device-config.js';
-import { readMeta, updateMeta } from '../lib/state.js';
+import { readMeta, updateMeta, getActiveRulesPreset, setActiveRulesPreset, clearActiveRulesPreset } from '../lib/state.js';
+import { getGlobalDefault, isVersionInstalled } from '../lib/installations/store.js';
+import { resolveVersionAliasLoose, syncResourcesToVersion } from '../lib/installations/versions.js';
+import { discoverRulesLayers } from '../lib/rules/compose.js';
+import * as fs from 'fs';
+import * as path from 'path';
+import * as yaml from 'yaml';
 import { listNativeAccounts, readAccountRegistry } from '../lib/account-registry.js';
 import { registryAccountServesHarness } from '../lib/accounting/account-pool.js';
 import { MODEL_TIERS } from '../lib/model-tiers.js';
@@ -121,6 +127,8 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
       if (spec.type === 'string-list') return parseStringList(raw, key);
       return raw.trim();
     }
+    case 'rules':
+      return raw.trim();
     case 'device': {
       const property = parsed.property;
       switch (property) {
@@ -223,6 +231,9 @@ function setConfig(parsed: ParsedConfigKey, value: unknown): void {
       }
       return;
     }
+    case 'rules':
+      applyRulesPreset(parsed.agent, parsed.version, value as string);
+      return;
   }
 }
 
@@ -301,6 +312,8 @@ function unsetConfig(parsed: ParsedConfigKey): boolean {
       unsetConfigValue(configName, { device: parsed.device });
       return had;
     }
+    case 'rules':
+      return unsetRulesPreset(parsed.agent, parsed.version);
   }
 }
 
@@ -342,7 +355,58 @@ function getConfig(parsed: ParsedConfigKey): unknown {
       const configName = devicePropertyToConfigName(parsed.property);
       return getConfigValue(configName, { device: parsed.device }).value;
     }
+    case 'rules':
+      return getActiveRulesPreset(parsed.agent, resolveRulesVersion(parsed.agent, parsed.version));
   }
+}
+
+function resolveRulesVersion(agent: AgentId, version: string): string {
+  let resolved = version;
+  if (version === 'default' || version === 'pinned' || version === 'any') {
+    const globalDefault = getGlobalDefault(agent);
+    if (!globalDefault) {
+      throw new Error(`No global default version for ${agent}. Pass rules.${agent}@<version>.preset.`);
+    }
+    resolved = globalDefault;
+  } else if (version === 'latest' || version === 'oldest') {
+    const picked = resolveVersionAliasLoose(agent, version);
+    if (!picked) throw new Error(`No ${agent} versions installed.`);
+    resolved = picked;
+  }
+  if (!isVersionInstalled(agent, resolved)) {
+    throw new Error(`${agent}@${resolved} is not installed.`);
+  }
+  return resolved;
+}
+
+function knownRulesPresets(): string[] {
+  const names = new Set<string>();
+  for (const layer of discoverRulesLayers()) {
+    const yamlPath = path.join(layer.rulesDir, 'rules.yaml');
+    if (!fs.existsSync(yamlPath)) continue;
+    try {
+      const parsed = yaml.parse(fs.readFileSync(yamlPath, 'utf-8')) as { presets?: Record<string, unknown> } | null;
+      for (const name of Object.keys(parsed?.presets || {})) names.add(name);
+    } catch {  }
+  }
+  return Array.from(names).sort();
+}
+
+function applyRulesPreset(agent: AgentId, versionToken: string, preset: string): void {
+  const version = resolveRulesVersion(agent, versionToken);
+  const presets = knownRulesPresets();
+  if (!presets.includes(preset)) {
+    throw new Error(`Unknown preset: ${preset}. Available: ${presets.join(', ') || 'none'}.`);
+  }
+  setActiveRulesPreset(agent, version, preset);
+  syncResourcesToVersion(agent, version);
+}
+
+function unsetRulesPreset(agent: AgentId, versionToken: string): boolean {
+  const version = resolveRulesVersion(agent, versionToken);
+  const had = clearActiveRulesPreset(agent, version);
+  if (had) syncResourcesToVersion(agent, version);
+  return had;
 }
 
 function formatValue(value: unknown): string {
@@ -438,6 +502,14 @@ function* listCentralConfigEntries(): Generator<{ key: string; value: unknown; h
       yield { key, value, hint: configKeyStorageHint(parseConfigKey(key)) };
     }
   }
+
+  for (const [agent, versions] of Object.entries(meta.versions ?? {})) {
+    for (const [version, slot] of Object.entries(versions ?? {})) {
+      if (!slot?.rulesPreset) continue;
+      const key = `rules.${formatAgentVersion(agent as AgentId, version)}.preset`;
+      yield { key, value: slot.rulesPreset, hint: configKeyStorageHint(parseConfigKey(key)) };
+    }
+  }
 }
 
 function* listDeviceConfigEntries(device: string): Generator<{ key: string; value: unknown; hint: string }> {
@@ -485,7 +557,7 @@ function* listDeviceConfigEntries(device: string): Generator<{ key: string; valu
 export function registerConfigCommand(program: Command): void {
   const config = program
     .command('config')
-    .description('Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.');
+    .description('Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.');
 
   setHelpSections(config, {
     examples: `

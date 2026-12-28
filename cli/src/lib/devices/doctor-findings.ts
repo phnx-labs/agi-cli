@@ -244,7 +244,7 @@ export function remediationFor(finding: DoctorFinding): string {
     case 'duplicate-hook-drift':
       return agent ? `agents sync ${agent}@all --yes` : 'agents sync';
     case 'host-cli-missing':
-      return 'agents cli install';
+      return 'agents setup tools';
     case 'host-cli-invalid':
       return 'fix the manifest';
     case 'rc-secret-export':
@@ -471,8 +471,8 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
         ? `host CLI '${missingClis[0]}' declared but not installed`
         : `${missingClis.length} declared host CLIs not installed (${missingClis.slice(0, 2).join(', ')}${missingClis.length > 2 ? ', …' : ''})`,
       remediation: missingClis.length === 1
-        ? `agents cli install ${missingClis[0]}`
-        : 'agents cli install',
+        ? `agents setup tools --tool ${missingClis[0]}`
+        : 'agents setup tools',
     });
   }
   for (const e of input.hostClis?.errors ?? []) {

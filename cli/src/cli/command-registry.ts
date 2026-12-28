@@ -11,15 +11,7 @@ export type ModuleLoader = () => Promise<Registrar>;
 
 const loadView: ModuleLoader = async () => (await import('../commands/view.js')).registerViewCommand;
 const loadInspect: ModuleLoader = async () => (await import('../commands/inspect.js')).registerInspectCommand;
-const loadCommands: ModuleLoader = async () => (await import('../commands/commands.js')).registerCommandsCommands;
-const loadHooks: ModuleLoader = async () => (await import('../commands/hooks.js')).registerHooksCommands;
-const loadSkills: ModuleLoader = async () => (await import('../commands/skills.js')).registerSkillsCommands;
-const loadRules: ModuleLoader = async () => (await import('../commands/rules.js')).registerRulesCommands;
-const loadMemory: ModuleLoader = async () => (await import('../commands/memory.js')).registerMemoryCommands;
-const loadPermissions: ModuleLoader = async () => (await import('../commands/permissions.js')).registerPermissionsCommands;
 const loadMcp: ModuleLoader = async () => (await import('../commands/mcp.js')).registerMcpCommands;
-const loadCli: ModuleLoader = async () => (await import('../commands/cli.js')).registerCliCommands;
-const loadSubagents: ModuleLoader = async () => (await import('../commands/subagents.js')).registerSubagentsCommands;
 const loadPlugins: ModuleLoader = async () => (await import('../commands/plugins.js')).registerPluginsCommands;
 export const loadVersions: ModuleLoader = async () => (await import('../commands/versions.js')).registerVersionsCommands;
 const loadProjects: ModuleLoader = async () => (await import('../commands/projects.js')).registerProjectsCommands;
@@ -61,15 +53,7 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   accounts: [loadAccounts],
   view: [loadView],
   inspect: [loadInspect],
-  commands: [loadCommands],
-  hooks: [loadHooks],
-  skills: [loadSkills],
-  rules: [loadRules],
-  memory: [loadMemory],
-  permissions: [loadPermissions],
   mcp: [loadMcp],
-  clis: [loadCli],
-  subagents: [loadSubagents],
   plugins: [loadPlugins],
   add: [loadVersions],
   use: [loadVersions],

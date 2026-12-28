@@ -8,9 +8,9 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 
 - Full option lists live in [`command-index.json`](command-index.json); the searchable page is [`command-reference.html`](command-reference.html).
 - `agents <command> --help` shows the help for one command.
-- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
+- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_37 command groups · 217 commands._
+_29 command groups · 174 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -54,31 +54,10 @@ agents auth space role <email> <role>  Change a member's role (owner only for ad
 agents auth whoami                     Show the signed-in account
 ```
 
-## clis: Declare and install host CLI binaries (gh, higgsfield, glab, ...)
+## config: Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
 
 ```
-agents clis                 Declare and install host CLI binaries (gh, higgsfield, glab, ...)
-agents clis add <name>      Scaffold a new manifest at ~/.agents/clis/<name>.yaml
-agents clis check           Exit 0 if every declared CLI is installed, 1 otherwise
-agents clis install [name]  Install one (by name) or all missing declared CLIs
-agents clis list            Show all declared CLIs and whether each is installed on this host
-agents clis view <name>     Show the parsed manifest detail
-```
-
-## commands: Extend agents with custom slash commands that ship behavior in markdown files
-
-```
-agents commands                Extend agents with custom slash commands that ship behavior in markdown files
-agents commands add [source]   Install commands from a source (GitHub, local) or pick from central storage
-agents commands list [agent]   Show which slash commands are installed and which agent versions they are synced to
-agents commands remove [name]  Delete a command from agents (interactive picker if no name given)
-agents commands view [name]    Read the full content of a command file with markdown rendering
-```
-
-## config: Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
-
-```
-agents config                    Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.
+agents config                    Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.
 agents config get <key>          Get the current value of a config key
 agents config list               List configured config keys and their values
 agents config set <key> <value>  Set a config key
@@ -163,17 +142,6 @@ agents feed watch                   Stream the canonical agent, attention, tool,
 agents fork <session>  Branch a session into a new same-harness sibling that reads it, says what it knows and waits for your question. The original is untouched.
 ```
 
-## hooks: Automate workflows by running shell scripts in response to agent events
-
-```
-agents hooks                Automate workflows by running shell scripts in response to agent events
-agents hooks add [source]   Install hooks from a source (GitHub, local) or pick from central storage
-agents hooks list [agent]   Show which hooks are installed and which events they respond to
-agents hooks profile        Per-hook timing + cache stats from recent invocations
-agents hooks remove [name]  Delete a hook from agents (interactive picker if no name given)
-agents hooks view [name]    Read the shell script content for a hook
-```
-
 ## insights: How work looks — behavioural report (default) or counter mix (`mix`, recipes)
 
 ```
@@ -216,26 +184,6 @@ agents mcp list [agent]                    Show which MCP servers are registered
 agents mcp remove [name]                   Unregister an MCP server from agents (interactive picker if no name given)
 agents mcp trust                           Trust this project so its .agents/mcp/ servers may be registered and spawned
 agents mcp untrust                         Revoke MCP trust for this project (its .agents/mcp/ servers stop auto-applying)
-```
-
-## memory: Manage portable agent memory (facts, preferences, project knowledge)
-
-```
-agents memory                Manage portable agent memory (facts, preferences, project knowledge)
-agents memory add <name>     Add or overwrite a user-layer memory fact
-agents memory list           List memory facts from project, user, and system layers
-agents memory remove <name>  Remove a user-layer memory fact
-agents memory view <name>    Print a memory fact (winning layer)
-```
-
-## permissions: Control what agents can access with allow/deny rules for bash, tools, and filesystem
-
-```
-agents permissions                Control what agents can access with allow/deny rules for bash, tools, and filesystem
-agents permissions add [source]   Import permissions from an agent config, YAML, or GitHub, then apply to versions
-agents permissions list [agent]   Show permission sets in storage or active permissions for an agent version
-agents permissions remove [name]  Delete a permission set from ~/.agents/permissions/ (interactive picker if no name given)
-agents permissions view [name]    Read the allow and deny rules for a stored permission set
 ```
 
 ## plugins: Bundle skills, hooks, and permissions into distributable packages
@@ -308,17 +256,6 @@ agents repos push [alias]        Commit and push the user repo or a user-owned e
 agents repos remove <alias>      Unregister an extra repo. Managed clones are deleted; external paths are kept.
 ```
 
-## rules: Control agent behavior by installing persistent instructions and rules
-
-```
-agents rules                  Control agent behavior by installing persistent instructions and rules
-agents rules add [source]     Install rule files from a source (GitHub, local path) or pick from central storage
-agents rules list [agent]     Show which rule files are installed. Pass agent@version to see a specific version.
-agents rules remove [agent]   Delete user-level rule files for an agent or version
-agents rules switch <target>  Choose the active rule preset for an agent version (persists in agents.yaml)
-agents rules view [agent]     Read the full content of a rule file with markdown rendering
-```
-
 ## run: Execute an agent. Pass a prompt for headless runs; omit it to launch the agent interactively. With --broadcast, run the same prompt/task across an agent × model matrix.
 
 ```
@@ -339,33 +276,13 @@ agents setup browser   Set up the standalone `browser` CLI — install it, seed 
 agents setup computer  Set up `computer` (macOS) — install the signed helper and grant control permissions.
 agents setup secrets   Install the standalone `secrets` CLI if missing, then run its `secrets migrate` onboarding.
 agents setup status    Show setup readiness for core, browser, computer, secrets, term, accounts, fleet, and preferences.
-agents setup tools     Install or upgrade the standalone sessions, browser, secrets, computer, and term CLIs to the versions this release pins
-```
-
-## skills: Add domain-specific capabilities to agents via packaged SKILL.md files
-
-```
-agents skills                Add domain-specific capabilities to agents via packaged SKILL.md files
-agents skills add [source]   Install skills from a source (GitHub, local) or pick from central storage
-agents skills list [agent]   Show which skills are installed and which agent versions they are synced to
-agents skills remove [name]  Delete a skill from central storage (interactive picker if no name given)
-agents skills view [name]    Read skill metadata (name, description, rules count)
+agents setup tools     Install pinned standalone CLIs and CLIs declared in ~/.agents/clis
 ```
 
 ## ssh: Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
 
 ```
 agents ssh [name] [cmd...]  Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).
-```
-
-## subagents: Install specialized agent definitions that parent agents can spawn for focused tasks
-
-```
-agents subagents                Install specialized agent definitions that parent agents can spawn for focused tasks
-agents subagents add <source>   Install subagents from a source (GitHub, local path) and sync to agent versions
-agents subagents list           Show subagents in a table with sync status across agent versions
-agents subagents remove [name]  Delete a subagent from central storage and unsync from all agent versions
-agents subagents view [name]    Show details for a specific subagent (use "list" to see all)
 ```
 
 ## sync: Make this machine current, or sync resources into one agent

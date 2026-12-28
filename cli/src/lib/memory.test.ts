@@ -54,6 +54,12 @@ function runMemory(home: string, expression: string): unknown {
   return JSON.parse(line);
 }
 
+function writeFact(home: string, name: string, body: string): void {
+  const dir = path.join(home, '.agents', 'memory');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, `${name}.md`), `# ${name}\n\n${body}\n`, 'utf-8');
+}
+
 describe('memory resource (RUSH-1330)', () => {
   it('memoryTargetDir uses agent-native paths', () => {
     expect(memoryTargetDir('claude')).toMatch(/memory$/);
@@ -62,31 +68,9 @@ describe('memory resource (RUSH-1330)', () => {
     expect(memoryTargetDir('grok')).toBe('memory');
   });
 
-  it('add/list/view/remove round-trip on the user layer', () => {
-    const home = makeTempHome();
-    const added = runMemory(
-      home,
-      `memory.addMemoryFact('preferred-editor', 'User prefers vim keybindings')`,
-    ) as string;
-    expect(added).toContain('preferred-editor.md');
-    expect(fs.existsSync(added)).toBe(true);
-
-    const facts = runMemory(home, `memory.listMemoryFacts(${JSON.stringify(home)})`) as Array<{
-      name: string;
-      layer: string;
-    }>;
-    expect(facts.map((f) => f.name)).toContain('preferred-editor');
-    expect(facts.find((f) => f.name === 'preferred-editor')?.layer).toBe('user');
-
-    const removed = runMemory(home, `memory.removeMemoryFact('preferred-editor')`);
-    expect(removed).toBe(true);
-    const after = runMemory(home, `memory.listMemoryFacts(${JSON.stringify(home)})`) as unknown[];
-    expect(after.find((f: any) => f.name === 'preferred-editor')).toBeUndefined();
-  });
-
   it('syncMemoryToVersionHome copies facts into the claude target dir', () => {
     const home = makeTempHome();
-    runMemory(home, `memory.addMemoryFact('team-conventions', 'Always run tests before push')`);
+    writeFact(home, 'team-conventions', 'Always run tests before push');
     const versionHome = path.join(home, 'version-home');
     fs.mkdirSync(versionHome, { recursive: true });
 
@@ -102,9 +86,26 @@ describe('memory resource (RUSH-1330)', () => {
     expect(fs.existsSync(path.join(versionHome, memoryTargetDir('claude'), 'MEMORY.md'))).toBe(true);
   });
 
+  it('indexes a fact added by hand beside an index an older agents memory add generated', () => {
+    const home = makeTempHome();
+    writeFact(home, 'team-conventions', 'Always run tests before push');
+    const index = path.join(home, '.agents', 'memory', 'MEMORY.md');
+    fs.writeFileSync(index, '# Memory index\n\nAlways-read summary of accumulated agent memory. Edit facts via `agents memory`.\n', 'utf-8');
+    const versionHome = path.join(home, 'version-home');
+    const sync = () => runMemory(home, `memory.syncMemoryToVersionHome('claude', ${JSON.stringify(versionHome)}, ${JSON.stringify(home)})`);
+    const installed = () => fs.readFileSync(path.join(versionHome, memoryTargetDir('claude'), 'MEMORY.md'), 'utf-8');
+
+    sync();
+    expect(installed()).toContain('team-conventions');
+
+    fs.writeFileSync(index, '# My own index\n', 'utf-8');
+    sync();
+    expect(installed()).toBe('# My own index\n');
+  });
+
   it('preserves unmanaged native memory markdown during sync (RUSH-1621)', () => {
     const home = makeTempHome();
-    runMemory(home, `memory.addMemoryFact('team-conventions', 'Always run tests before push')`);
+    writeFact(home, 'team-conventions', 'Always run tests before push');
     const versionHome = path.join(home, 'version-home');
     const targetDir = path.join(versionHome, memoryTargetDir('claude'));
     fs.mkdirSync(targetDir, { recursive: true });

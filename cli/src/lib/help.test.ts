@@ -192,8 +192,13 @@ describe('compact root help', () => {
     expect(help).toContain('Commands:');
     expect(help).not.toContain('See "agents --help-all" for every command.');
 
-    const commandEntries = help.match(/^\s{2,6}[a-z][a-z0-9_:-]+\s{2,}/gm) ?? [];
-    expect(commandEntries.length).toBeGreaterThan(12);
+    const frontDoor = new Set(FRONT_DOOR_COMMAND_GROUPS.flatMap((group) => group.names));
+    const others = program.createHelp().visibleCommands(program)
+      .map((c) => c.name())
+      .filter((name) => name !== 'help' && !frontDoor.has(name));
+    expect(others).not.toHaveLength(0);
+    const listed = help.slice(help.indexOf('Commands:')).split('\n').map((line) => line.trim().split(/[\s|]/)[0]);
+    expect(listed).toEqual(expect.arrayContaining(others));
   });
 
   it('still lists hidden/disabled commands under Commands when compact mode is off', async () => {

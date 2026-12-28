@@ -283,7 +283,7 @@ function renderHostClisSection(cwd: string): void {
   const { statuses, errors } = listCliStatus(cwd);
   console.log(chalk.bold('\nHost CLIs\n'));
   if (statuses.length === 0) {
-    console.log(`  ${chalk.gray('none declared')} ${chalk.gray('— add one with `agents clis add <name>`')}`);
+    console.log(`  ${chalk.gray('none declared')} ${chalk.gray('— add a YAML file under ~/.agents/clis/, then run `agents setup tools`')}`);
   } else {
     const nameWidth = Math.max(...statuses.map((s) => s.manifest.name.length));
     let anyMissing = false;
@@ -298,7 +298,7 @@ function renderHostClisSection(cwd: string): void {
       console.log(prefix + desc);
     }
     if (anyMissing) {
-      console.log(chalk.gray('  Install missing with `agents clis install`'));
+      console.log(chalk.gray('  Install missing with `agents setup tools`'));
     }
   }
   for (const err of errors) {

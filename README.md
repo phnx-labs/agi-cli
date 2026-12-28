@@ -52,7 +52,7 @@
 npm install -g @phnx-labs/agents-cli   # or: curl -fsSL agi-cli.sh | sh
 agents setup                           # first-time setup, or re-open the capability hub
 agents setup status                    # readiness for browser, computer, fleet, and more
-agents setup tools                     # install/upgrade the standalone sessions, browser, secrets, computer, term CLIs to their pins
+agents setup tools                     # install the standalone CLIs (sessions, browser, secrets, computer, term) and the ones you declare in ~/.agents/clis/
 agents run claude "explain this repo"  # run any agent on your existing subscription
 ```
 
@@ -127,8 +127,8 @@ agents insights perf commands --days 7   # slowest CLI entrypoints
 agents insights --since 30d        # friction, harness comparison, ranked actions
 
 # Fold the lesson back into the harness -- every agent picks it up next run
-agents rules add ~/lessons/payments-review.md --agents claude
-agents skills add ~/skills/payments-review --agents claude
+# Copy the file into ~/.agents/rules/ or ~/.agents/skills/, then install it
+agents sync claude --yes
 
 # Put it on a schedule so it runs itself (crontab -e)
 # 0 2 * * * agents run claude "Audit payments/* for regressions" --mode auto
@@ -154,10 +154,10 @@ agents mcp list
 Skills, slash commands, rules, hooks, and permissions work the same way -- install once in `~/.agents/`, synced to every agent's native format automatically.
 
 ```bash
-agents skills add gh:yourteam/python-expert     # Knowledge pack -> all agents
-agents commands add gh:yourteam/commands         # Slash commands -> all agents
-agents rules add gh:team/rules                   # AGENTS.md -> per-agent instruction files
-agents permissions add ./perms                   # Permissions -> auto-converted per agent
+agents repos add gh:yourteam/python-expert       # Shared repo -> skills, commands, rules, permissions
+# One file: put it in ~/.agents/<kind>/, then:
+agents sync --yes
+agents inspect claude --skills                   # What landed, and which layer it came from
 ```
 
 Write one `AGENTS.md`. It becomes `CLAUDE.md` for Claude Code, `AGENTS.md` for Antigravity, and `.cursorrules` for Cursor.
@@ -872,7 +872,7 @@ The manifest is `.claude-plugin/marketplace.json` (validate with `claude plugin 
   <img src="assets/browser.svg" alt="browser drives your real, already-installed Chrome over CDP — the CLI issues start / refs / click / type / screenshot; the browser exposes numbered element refs and returns a token-efficient screenshot. Same fingerprint, same IP, so sites can't detect automation — it works where Playwright gets blocked." width="100%" />
 </p>
 
-Give agents access to a real browser — no relay extension, no cloud service, no Playwright getting blocked. Browser driving is the standalone **`browser` CLI** (`@phnx-labs/browser-cli`; `agents setup browser` or `agents clis install browser` installs it).
+Give agents access to a real browser — no relay extension, no cloud service, no Playwright getting blocked. Browser driving is the standalone **`browser` CLI** (`@phnx-labs/browser-cli`; `agents setup browser` or `agents setup tools --tool browser` installs it).
 
 Each device declares its own browsers in its own `devices/<machine>/agents.yaml`.
 The fleet registry is the union of those files: a name declared by one device is
@@ -1118,7 +1118,7 @@ Secrets are the standalone **`secrets` CLI** (`@phnx-labs/secrets-cli`). agi-cli
 
 ```bash
 # Install (pick one — no extra env vars)
-agents clis install secrets
+agents setup tools --tool secrets
 # or
 npm i -g @phnx-labs/secrets-cli@0.1.8
 # or, after agents is installed:
@@ -1351,7 +1351,7 @@ agents repos disable acme  # Stop merging without deleting
 agents repos remove acme   # Unregister and delete the clone
 ```
 
-Extras clone into `~/.agents-<alias>/` and ship the same layout as the primary (`skills/`, `commands/`, `hooks/`, `rules/`). Their contents merge into agent version homes after the primary's — so `~/.agents/` always wins on name collisions. `agents skills list` shows which repo each skill came from.
+Extras clone into `~/.agents-<alias>/` and ship the same layout as the primary (`skills/`, `commands/`, `hooks/`, `rules/`). Their contents merge into agent version homes after the primary's — so `~/.agents/` always wins on name collisions. `agents inspect <agent> --skills` shows which repo each skill came from.
 
 ---
 
@@ -1446,7 +1446,7 @@ Which DotAgents resources each agent CLI can load. Source of truth: [src/lib/age
 
 **Legend:** `yes` / `no` = synced or skipped at install time. `skills ($name)` = no file-based slash-command dir; behavior ships as a generated skill invoked with `$command`. `IDE + skills ($name)` = an IDE command file plus a generated skill for the CLI. `gateway` = OpenClaw resolves slash commands at runtime, not from synced files. Version suffixes are enforced at sync time — out-of-range versions are skipped with a clear message.
 
-**Host CLIs** (`agents clis`) are separate: YAML manifests under `~/.agents/clis/` install binaries onto your PATH (`gh`, `higgsfield`, etc.). They are not copied into per-agent version homes.
+**Host CLIs** are separate: YAML manifests under `~/.agents/clis/`. `agents inspect user --clis` shows whether each one is installed, and `agents setup tools` installs the ones that are missing. They are not copied into per-agent version homes.
 
 ### agi-cli features (not agent-native resources)
 

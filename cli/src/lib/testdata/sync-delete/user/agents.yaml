@@ -1,0 +1,7 @@
+hooks:
+  gonehook:
+    script: gonehook.sh
+    events: [Stop]
+  keephook:
+    script: keephook.sh
+    events: [Stop]

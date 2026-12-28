@@ -33,7 +33,7 @@ function find(nodes: CommandNode[], path: string): CommandNode | undefined {
 describe('command index generation', () => {
   it('builds a non-trivial tree from the real command modules', async () => {
     const nodes = await tree();
-    expect(nodes.length).toBeGreaterThan(30);
+    expect(nodes.map((n) => n.name)).toEqual(expect.arrayContaining(['run', 'sync', 'inspect', 'teams']));
     expect(countCommands(nodes)).toBeGreaterThan(nodes.length);
   });
 
@@ -59,7 +59,7 @@ describe('command index generation', () => {
   it('excludes the inline aliases/tombstones registered in src/index.ts', async () => {
     const nodes = await tree();
     const names = new Set(nodes.map((n) => n.name));
-    for (const inline of ['perms', 'exec', 'check', 'resources', 'hq', '_internal']) {
+    for (const inline of ['exec', 'check', 'resources', 'hq', '_internal', 'perms', 'commands', 'hooks', 'skills', 'rules', 'memory', 'permissions', 'subagents', 'clis']) {
       expect(names.has(inline)).toBe(false);
     }
   });

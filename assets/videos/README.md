@@ -24,8 +24,8 @@ One clip per feature doc. Storyboard is "show the command, show the result." No 
 | `pty.mp4` | [`docs/pty.md`](../../docs/pty.md) | `agents pty start py` → `agents pty exec py "import this"` → `agents pty read py` |
 | `computer.mp4` | [`docs/computer.md`](../../docs/computer.md) | `computer screenshot` → `computer click "Send"` |
 | `plugins.mp4` | [`docs/plugins.md`](../../docs/plugins.md) | `agents plugins install <github-url>` → exec-surface consent → `agents plugins list` |
-| `subagents.mp4` | [`docs/subagents.md`](../../docs/subagents.md) | `agents subagents list` → `agents subagents view <name>` (frontmatter + tools) |
-| `hooks.mp4` | [`docs/hooks.md`](../../docs/hooks.md) | `agents hooks list` → `agents hooks view session-start` (predicate matchers) |
+| `subagents.mp4` | [`docs/subagents.md`](../../docs/subagents.md) | `agents inspect <agent> --subagents` → `agents inspect <agent> --subagents <name>` (frontmatter + tools) |
+| `hooks.mp4` | [`docs/hooks.md`](../../docs/hooks.md) | `agents inspect <agent> --hooks` → `agents inspect <agent> --hooks session-start` (predicate matchers) |
 
 Anyone landing a new doc should add the matching slot, even if the MP4 isn't recorded yet — the empty path is the TODO marker.
 
@@ -39,7 +39,7 @@ The animator skill at `~/.agents/skills/animator/` already has the ffmpeg recipe
 
 ```bash
 brew install ffmpeg                                       # if not already
-agents skills add animator                                # ensures the skill is on disk
+# The animator skill lives at ~/.agents/skills/animator/ (copy it there, then agents sync)
 ```
 
 For the terminal itself, use **Ghostty** or **iTerm2** with a tight monospace theme — JetBrains Mono 13pt, two-character left padding, no shell prompt clutter. The agi-cli homepage hero (`assets/demo.mp4`) was captured this way; match its look.

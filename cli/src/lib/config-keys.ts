@@ -5,7 +5,7 @@ import type { AgentId } from './types.js';
 import { MODEL_TIERS, type ModelTier } from './model-tiers.js';
 import { VERSION_RE } from './run-defaults.js';
 
-export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead';
+export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead' | 'rules';
 
 export const MENUBAR_MENU_PROPERTIES = [
   'defaultProject',
@@ -105,6 +105,13 @@ export interface ParsedLeadConfigKey {
   property: 'model' | 'account' | 'voice.bundle';
 }
 
+export interface ParsedRulesConfigKey {
+  scope: 'rules';
+  agent: AgentId;
+  version: string;
+  property: 'preset';
+}
+
 export interface ParsedUpdatesConfigKey {
   scope: 'updates';
   property: 'auto';
@@ -128,7 +135,8 @@ export type ParsedConfigKey =
   | ParsedSummarizerConfigKey
   | ParsedUpdatesConfigKey
   | ParsedMenubarConfigKey
-  | ParsedLeadConfigKey;
+  | ParsedLeadConfigKey
+  | ParsedRulesConfigKey;
 
 export type DeviceConfigProperty =
   | 'role'
@@ -303,8 +311,17 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     );
   }
 
+  const rulesMatch = raw.match(/^rules\.(.+)\.preset$/);
+  if (rulesMatch) {
+    const { agent, version } = parseAgentVersion(rulesMatch[1]);
+    return { scope: 'rules', agent, version, property: 'preset' };
+  }
+  if (raw.startsWith('rules.')) {
+    throw new Error(`Invalid rules config key '${key}'. Use rules.<agent@version>.preset.`);
+  }
+
   throw new Error(
-    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead.`,
+    `Unknown config scope in '${key}'. Use one of: run, interactive, auto, browser, project, devices, summarizer, updates, menubar, lead, rules.`,
   );
 }
 
@@ -337,6 +354,8 @@ export function formatConfigKey(parsed: ParsedConfigKey): string {
       return parsed.section ? `menubar.${parsed.section}.${parsed.property}` : `menubar.${parsed.property}`;
     case 'lead':
       return `lead.${parsed.property}`;
+    case 'rules':
+      return `rules.${formatAgentVersion(parsed.agent, parsed.version)}.preset`;
   }
 }
 
@@ -346,6 +365,7 @@ export function listKnownConfigKeys(): string[] {
     'run.<agent@version>.model',
     'run.<agent@version>.mode',
     'run.<agent@version>.effort',
+    'rules.<agent@version>.preset',
   );
   for (const tier of MODEL_TIERS) {
     keys.push(`run.<agent@version>.tier.${tier}`);
@@ -439,5 +459,7 @@ export function configKeyStorageHint(parsed: ParsedConfigKey): string {
     case 'menubar':
       if (parsed.property === 'enabled') return 'devices/<self>/agents.yaml config.menubarEnabled';
       return `config.menubar${parsed.section === 'menu' ? 'Menu' : parsed.section === 'statusbar' ? 'Statusbar' : ''}${parsed.property.charAt(0).toUpperCase()}${parsed.property.slice(1)} (central agents.yaml; syncs fleet-wide)`;
+    case 'rules':
+      return `versions.${parsed.agent}.${parsed.version}.rulesPreset`;
   }
 }

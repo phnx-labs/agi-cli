@@ -50,7 +50,7 @@ export function ensureUserMemoryDir(): string {
         '# Memory index',
         '',
         'Always-read summary of accumulated agent memory. Individual facts live',
-        'as sibling `*.md` files. Managed by `agents memory`.',
+        'as sibling `*.md` files. Edit a file here, then run `agents sync`.',
         '',
       ].join('\n'),
       'utf-8',
@@ -122,42 +122,10 @@ export function listMemoryFacts(cwd: string = process.cwd()): MemoryFact[] {
   return results.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function readMemoryFact(name: string, cwd: string = process.cwd()): MemoryFact | null {
-  const slug = slugify(name);
-  for (const { layer, dir } of getMemoryLayerDirs(cwd)) {
-    const filePath = path.join(dir, `${slug}.md`);
-    if (!fs.existsSync(filePath)) continue;
-    let content = '';
-    try {
-      content = fs.readFileSync(filePath, 'utf-8');
-    } catch {
-      continue;
-    }
-    return { name: slug, path: filePath, layer, summary: summarize(content) };
-  }
-  return null;
-}
+const GENERATED_INDEX_START = '# Memory index\n\nAlways-read summary of accumulated agent memory.';
 
-export function addMemoryFact(name: string, body: string): string {
-  const dir = ensureUserMemoryDir();
-  const slug = slugify(name);
-  const filePath = path.join(dir, `${slug}.md`);
-  const content = body.trimStart().startsWith('#')
-    ? body.endsWith('\n') ? body : body + '\n'
-    : `# ${slug}\n\n${body.trim()}\n`;
-  fs.writeFileSync(filePath, content, 'utf-8');
-  rebuildMemoryIndex(dir);
-  return filePath;
-}
-
-export function removeMemoryFact(name: string): boolean {
-  const dir = getUserMemoryDir();
-  const slug = slugify(name);
-  const filePath = path.join(dir, `${slug}.md`);
-  if (!fs.existsSync(filePath)) return false;
-  fs.unlinkSync(filePath);
-  if (fs.existsSync(dir)) rebuildMemoryIndex(dir);
-  return true;
+function isGeneratedIndex(file: string): boolean {
+  return fs.readFileSync(file, 'utf-8').startsWith(GENERATED_INDEX_START);
 }
 
 function rebuildMemoryIndex(dir: string): void {
@@ -170,11 +138,11 @@ function rebuildMemoryIndex(dir: string): void {
   const lines = [
     '# Memory index',
     '',
-    'Always-read summary of accumulated agent memory. Managed by `agents memory`.',
+    'Always-read summary of accumulated agent memory. Edit a file here, then run `agents sync`.',
     '',
   ];
   if (facts.length === 0) {
-    lines.push('_No facts yet. Add one with `agents memory add <name> --body "..."`._', '');
+    lines.push('_No facts yet. Add a markdown file in this directory, then run `agents sync`._', '');
   } else {
     for (const file of facts) {
       const name = file.replace(/\.md$/i, '');
@@ -246,7 +214,7 @@ export function syncMemoryToVersionHome(
   const indexSrc = (() => {
     for (const { dir } of getMemoryLayerDirs(cwd)) {
       const p = path.join(dir, 'MEMORY.md');
-      if (fs.existsSync(p)) return p;
+      if (fs.existsSync(p) && !isGeneratedIndex(p)) return p;
     }
     return null;
   })();
