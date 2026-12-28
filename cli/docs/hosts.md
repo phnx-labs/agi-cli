@@ -23,14 +23,12 @@
 by name from a local registry, over plain SSH, with no central service to
 run or pay for.
 
-**Placement** (where the body runs) is one model shared with lease and cloud
-— see [concepts.md § Devices, placement, and projects](concepts.md#devices-placement-and-projects). On
-`agents run`, prefer `--where`; the older flags remain aliases:
+A run's body executes here or on one of your devices, and `--device` is the only flag
+that chooses (see [concepts.md § Devices, placement, and
+projects](concepts.md#devices-placement-and-projects)). Work for a vendor's cloud goes
+through `agents cloud run`.
 
 ```
-agents run claude "fix the auth bug"   --where device:mac-mini   # = --device mac-mini
-agents run claude "…"                  --where auto              # = --device auto
-agents run claude "fix CI"            --where lease --mode edit # = --lease
 agents run claude "fix the auth bug"   --device mac-mini
 agents run codex  "port this to rust"  --device spark-0
 agents run droid  "triage the inbox"   --device win-mini
@@ -58,7 +56,7 @@ agents run claude@                          # pick the device from a menu
 ```
 
 `--local` (or `--device <this machine>`, never a self-SSH) pins this machine
-against a `--where` default and against `run auto` affinity.
+against `run auto` affinity.
 
 (Through 1.23.18 a bare interactive run placed itself automatically,
 PHNX-4083; that default was reverted because a run typed on a laptop kept
@@ -271,9 +269,9 @@ agents run claude#@   # pick the account, then the device that runs it
 
 The pickers remain interactive, and a cancelled menu launches nothing.
 Account selection (`#`) cannot be combined with another account selector such
-as `--account`, `--strategy`, `--resume`, `--lease`, or `--box`;
+as `--account`, `--strategy`, or `--resume`;
 device selection (`@`) cannot be combined with `--device`/`--on`/`--computer`/
-`--host` or with `--lease`/`--box`. A pin for the same dimension is equally
+`--host`. A pin for the same dimension is equally
 invalid (`claude@2.1.218#`, `claude#work#`); `claude#work@` is the valid
 spelling for "account work, device picker".
 
@@ -364,7 +362,7 @@ command tree and fails if any command that declares `--device` is rejected.
 
 It sits next to the vendor clouds (`agents cloud run --provider rush|codex|…`),
 not replacing them: those dispatch to *someone else's* cloud; `--device` dispatches
-to *your* boxes (owned, or leased on demand via crabbox — see Host sources).
+to *your* boxes.
 
 ## Motivation — the bottleneck is OS coordination, not RAM
 
@@ -506,7 +504,7 @@ reshape.
 | `local` | ✓ | ✓ | — | — | — | the `hosts:` overlay in `agents.yaml` plus `~/.ssh/config` hosts — **shipped**; offline, no account |
 | `devices` | ✓ | — | ✓ | — | — | the `agents devices` registry, populated from `tailscale status` — **shipped** |
 | `rush` | ✓ | ✓ | ✓ | ✓ | — | account-keyed `computers` table + WS relay (not built) |
-| `crabbox` | ✓ | ✓ | partial | — | ✓ | leases boxes from Hetzner/AWS/… (not built as a provider; `agents run --lease` shells out to crabbox instead) |
+| `crabbox` | ✓ | ✓ | partial | — | ✓ | leases boxes from Hetzner/AWS/… (not built) |
 | *(yours)* | … | … | … | … | … | a VPN/SDN/infra API — implement the contract, register it |
 
 **Shipped: `local` and `devices`** (`HostProviderId` in `src/lib/hosts/types.ts`).
@@ -652,41 +650,6 @@ agents run <agent> ["<task>"] --device <device>
 > --text "<text>"`, or queue a mailbox note with `agents send --channel mailbox
 > --to <session-id> --text "<text>"`. `agents events logs` shows which box owns each
 > dispatch.
-
-### Host sources — owned (registered) + leased on demand (crabbox)
-
-A "host" comes from one of two sources, and both reduce to **an SSH target**, so
-the dispatch path (§2–§4) is identical:
-
-- **Owned, always-on** — your mac-mini, win-mini, DGX Sparks. You register them
-  once with `agents devices` (§1); the `address` is a LAN host, a tailnet name, or a
-  public host — whatever is SSH-reachable. Zero provisioning; they're just there.
-- **Leased, on demand** — ephemeral cloud machines provisioned by **crabbox**,
-  which is already installed and already a multi-cloud leasing layer:
-  `--provider hetzner|aws|azure|gcp|proxmox|e2b|modal|sprites|daytona|…`
-  (verified from `crabbox warmup --help`; AWS/EC2 is `--provider aws` with
-  `CRABBOX_AWS_REGION` + spot/on-demand). Crucially, crabbox machines **join your
-  tailnet** (`CRABBOX_TAILSCALE_AUTH_KEY`) and expose SSH (`crabbox ssh --id`),
-  with idle-timeout/TTL auto-expiry (`CRABBOX_IDLE_TIMEOUT`, `CRABBOX_TTL`). So a
-  leased box is the same kind of target as an owned one.
-
-This is the answer to "I need machines but don't own enough": when the laptop is
-starving, lease one.
-
-```
-agents run claude "big refactor" --lease            # crabbox lease (warm box reused when ready) → run → tear down
-agents run codex  "gpu eval"     --lease aws        # backend selector (hetzner/aws/do)
-agents run droid  "triage"       --device mac-mini  # owned, always-on
-```
-
-`--lease [backend]` (same as `--where lease[:backend]`) shells out to crabbox,
-runs on the leased box, and tears it down after the run (`--keep-box` keeps it,
-`--box <slug>` reuses a warm one, `agents devices lease list|stop|prune` manages
-them). Unlike `--device`, no machine is registered. agents-cli **does not**
-reimplement provisioning — crabbox owns lease lifecycle, cost, and multi-cloud;
-agents-cli owns *dispatch*. The overlap is deliberate: `crabbox run --provider ssh
---static-host mac.local` shows crabbox already unifies leased + static SSH targets;
-we layer harness-agnostic agent dispatch + transcript-tail progress on top.
 
 ### 1. Discovery — an explicit registry (metadata you write down)
 
@@ -1013,9 +976,8 @@ implementation.
   does not require it — `agents devices add` registers any SSH address, and SSH to
   an address is the whole contract.
 - **No provisioning engine.** crabbox already leases across Hetzner/AWS/Azure/GCP/
-  e2b/modal/… `agents run --lease` shells out to crabbox for lease/release and
-  runs on the leased box without registering it. We do not reimplement multi-cloud
-  provisioning, cost, or lifecycle.
+  e2b/modal/…. Rent a box with it, register the box with `agents devices add`, then use
+  `--device`. We do not reimplement multi-cloud provisioning, cost, or lifecycle.
 - **No new daemon.** Phase 2 relay/attach expands the existing agents daemon;
   it does not add a second long-running process.
 - **No custom wire protocol.** SSH + on-disk transcript are the protocol.

@@ -39,11 +39,9 @@ Both come from the same mistake: **agents-cli touching the interactive login.**
    not for fleet sync, not for account selection. It is never written to the keychain
    by us and never copied across devices. It stays on the box that minted it and
    refreshes itself there. Enforced on the transfer path too (RUSH-2527):
-   `agents run --lease` never serializes a native login (Claude OAuth +
-   codex/grok/gemini `auth.json`) to another device — it **refuses** and steers to a
-   portable provider account through the `isNativeOAuthRuntime` predicate
-   (`src/lib/crabbox/runtimes.ts` → `buildCredentialScript`; SING-1b). The former
-   `run --copy-creds` refusal flag was removed (PHNX-4818). Portable account bundles still cross the
+   no command serializes a native login (Claude OAuth + codex/grok/gemini `auth.json`)
+   to another device. The rented-box path that had to refuse one, `agents run --lease`,
+   and the `run --copy-creds` refusal flag were removed (PHNX-4818). Portable account bundles still cross the
    fleet through the explicit `agents accounts sync` path.
 
 3. **The only credential agents-cli manages is a deliberate, durable credential.** A

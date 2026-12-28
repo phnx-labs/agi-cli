@@ -8,8 +8,6 @@ const ID = 'abcd7777-1111-4222-8333-444455556666';
 let root: string;
 let saved: { path?: string; devices?: string };
 
-// `ssh` here runs the remote command on this machine, and `sessions` stands in for
-// the peer's standalone CLI, so the whole read (registry, command, capture, parse) is real.
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), 'peer-sessions-'));
   const bin = path.join(root, 'bin');

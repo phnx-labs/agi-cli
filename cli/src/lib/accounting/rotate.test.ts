@@ -361,9 +361,6 @@ describe('preflightHandoffEligible (PHNX-3999 F19 — the run shapes a handoff i
   const eligible = {
     hasPrompt: true,
     interactive: false,
-    acp: false,
-    loop: false,
-    resumeCheckpoint: false,
     resume: false,
   };
 
@@ -371,10 +368,8 @@ describe('preflightHandoffEligible (PHNX-3999 F19 — the run shapes a handoff i
     expect(preflightHandoffEligible(eligible)).toBe(true);
   });
 
-  it('refuses every shape the canonical --fallback validation rejects', () => {
-    for (const shape of ['interactive', 'acp', 'loop', 'resumeCheckpoint'] as const) {
-      expect(preflightHandoffEligible({ ...eligible, [shape]: true })).toBe(false);
-    }
+  it('refuses an interactive run or one with no prompt', () => {
+    expect(preflightHandoffEligible({ ...eligible, interactive: true })).toBe(false);
     expect(preflightHandoffEligible({ ...eligible, hasPrompt: false })).toBe(false);
   });
 
@@ -443,31 +438,16 @@ describe('rotationFailoverChain (#348 — synthesize a same-agent failover chain
   });
 });
 
-describe('shouldArmRotationFailover (#348 — arming gate; must not trip --acp/--loop guards)', () => {
+describe('shouldArmRotationFailover (#348)', () => {
   const armable: FailoverArmingContext = {
     hasRotation: true,
     hasVersion: true,
     hasPrompt: true,
     interactive: false,
-    acp: false,
-    loop: false,
-    resumeCheckpoint: false,
   };
 
   it('arms for a plain headless rotation run with alternatives', () => {
     expect(shouldArmRotationFailover(armable)).toBe(true);
-  });
-
-  it('does NOT arm for --acp runs (they reject a non-empty fallback array)', () => {
-    expect(shouldArmRotationFailover({ ...armable, acp: true })).toBe(false);
-  });
-
-  it('does NOT arm for --loop runs (they reject a non-empty fallback array)', () => {
-    expect(shouldArmRotationFailover({ ...armable, loop: true })).toBe(false);
-  });
-
-  it('does NOT arm for --resume-checkpoint runs (they take the loop path)', () => {
-    expect(shouldArmRotationFailover({ ...armable, resumeCheckpoint: true })).toBe(false);
   });
 
   it('does NOT arm for interactive or no-prompt runs', () => {
