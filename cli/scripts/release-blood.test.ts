@@ -228,4 +228,32 @@ describeUnix('release-blood.sh', () => {
     expect(r.out).toContain('refusing to prune');
     expect(fs.readdirSync(fx.assets)).toHaveLength(4);
   });
+
+  it('refuses to prune from a shallow clone, which cannot see every tree a release may use', () => {
+    const fx = setup();
+    const origin = path.join(fx.root, 'origin');
+    fs.mkdirSync(path.join(origin, 'blood'), { recursive: true });
+    const git = (cwd: string, ...args: string[]) => {
+      const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf-8' });
+      expect(r.status, r.stderr).toBe(0);
+      return r.stdout.trim();
+    };
+    git(origin, 'init', '-q', '-b', 'main');
+    for (const name of ['old', 'new']) {
+      fs.writeFileSync(path.join(origin, 'blood/main.blood'), `${name}\n`);
+      git(origin, 'add', '-A');
+      git(origin, 'commit', '-qm', name);
+    }
+    const clone = path.join(fx.root, 'shallow');
+    git(fx.root, 'clone', '-q', '--depth', '1', `file://${origin}`, clone);
+    expect(git(clone, 'rev-parse', '--is-shallow-repository')).toBe('true');
+    expect(fx.blood('publish', 'o/r', fx.tree, 'c'.repeat(40), fx.built).status).toBe(0);
+    fs.writeFileSync(path.join(fx.store, 'gh.log'), '');
+
+    const r = fx.blood('prune', 'o/r', clone);
+    expect(r.status).not.toBe(0);
+    expect(r.out).toContain('is a shallow clone');
+    expect(fs.readFileSync(path.join(fx.store, 'gh.log'), 'utf-8')).toBe('');
+    expect(fs.readdirSync(fx.assets)).toHaveLength(4);
+  });
 });

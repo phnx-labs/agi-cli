@@ -112,8 +112,10 @@ Delete the file and reinstall to return.
 
 The release does not build the binary. `.github/workflows/blood-main.yml` runs when a change to
 `blood/` reaches `main` and does nothing when binaries for that `blood/` tree (`git rev-parse
-HEAD:blood`) already exist. Otherwise it builds each target on a runner of that platform with
-`blood/scripts/build.sh`, checks it there with `blood/scripts/verify.sh`, and its publish job
+HEAD:blood`) already exist. Otherwise, on a runner of each platform, it runs the full
+`blood/scripts/check.sh`, builds the target with `blood/scripts/build.sh` and checks it with
+`blood/scripts/verify.sh`. A failure on any platform stops every target, so nothing is published
+for a tree that fails its checks anywhere. The publish job
 (the only one with `contents: write`) runs `cli/scripts/release-blood.sh publish`. That uploads
 `blood-<tree>-agents-<target>` for all three targets to the rolling `main-attestations` release,
 then `blood-<tree>.json`, which records each target's asset and sha256. The manifest goes last,
@@ -127,7 +129,8 @@ A tree that is already published is never overwritten, and a `gh` error stops th
 than reading as "not published". After publishing, `release-blood.sh prune` deletes the binaries
 of every other tree except those of every `main` commit from the last 30 days, every `v*` tag
 and every open `release/*` branch, manifest first, so a release cut from a recent older `main`
-commit still finds its binaries.
+commit still finds its binaries. It refuses to run in a shallow clone, which cannot see every
+tree those refs use.
 
 The build sets `BLOOD_CPU=generic`, so the binary needs no AVX2 or newer Arm features, and
 `MACOSX_DEPLOYMENT_TARGET=14.4`, the lowest Blood accepts. The check fails unless the binary prints

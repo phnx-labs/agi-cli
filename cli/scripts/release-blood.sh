@@ -98,6 +98,8 @@ case "${1:-}" in
     [[ $# -ge 3 ]] || die "$USAGE"
     REPO="$2" ROOT="$3"
     shift 3
+    [[ "$(git -C "$ROOT" rev-parse --is-shallow-repository)" == false ]] \
+      || die "$ROOT is a shallow clone, so it cannot see every tree main, a tag or a release branch uses; refusing to prune"
     KEEP="$(git -C "$ROOT" rev-parse refs/remotes/origin/main:blood)" \
       || die "could not resolve origin/main:blood in $ROOT; refusing to prune"
     for tree in "$@"; do require_tree "$tree"; KEEP+=$'\n'"$tree"; done

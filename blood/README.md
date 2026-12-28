@@ -64,7 +64,8 @@ notice, usage events and the performance log.
 ## How it ships
 
 - `.github/workflows/blood-main.yml` builds the binary on `main`, once per git tree of this directory, on a runner of
-  each platform with `scripts/build.sh`, and checks it there with `scripts/verify.sh <binary>`. Linux has no Apple
+  each platform. It runs the full `scripts/check.sh` there first, then builds with `scripts/build.sh` and checks the
+  binary with `scripts/verify.sh <binary>`. A failure on any platform stops every target before anything is published. Linux has no Apple
   linker or SDK, so a Mac build cannot be cross-linked, and building each on its own platform also runs it there.
 - It uploads the binaries and a sha256 manifest, named by that tree hash, to the `main-attestations` release. A CLI
   release fetches the set for its own `blood/` tree and never builds one (`cli/scripts/release-blood.sh`).
@@ -102,6 +103,6 @@ The required `Tests / test` check runs `scripts/parity.sh` on every pull request
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,
 `devices list`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
 only Bun and `cli/node_modules` (`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
-`check.sh`, which starts with the same parity run, and runs it again on an arm64 Mac after the change reaches `main`
-(`.github/workflows/blood-macos.yml`). The compiler and the locked package are cached by `scripts/toolchain.sh` and
+`check.sh`, which starts with the same parity run, and `blood-main.yml` runs it again on macOS arm64, Linux x86_64
+and Linux arm64 before it publishes that tree's binaries. The compiler and the locked package are cached by `scripts/toolchain.sh` and
 `package.lock`. `view --json` has no parity case: its output depends on the harnesses installed on the machine.

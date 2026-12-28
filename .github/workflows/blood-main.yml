@@ -72,6 +72,22 @@ jobs:
         with:
           node-version: 24
 
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+
+      - name: Restore the Blood toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/agents-cli/blood
+            ~/.cache/blood/v1/pkgs
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/scripts/toolchain.sh', 'blood/package.lock') }}
+
+      - name: Run the Blood checks on this platform
+        run: |
+          set -euo pipefail
+          bun install --frozen-lockfile --ignore-scripts --cwd cli
+          blood/scripts/check.sh
+
       - name: Build and check the binary on its own platform
         run: |
           set -euo pipefail

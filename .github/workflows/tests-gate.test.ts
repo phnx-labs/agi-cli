@@ -120,22 +120,3 @@ describe('Blood toolchain cache on the required check (R1)', () => {
     expect(warm.with['lookup-only']).toBe(true);
   });
 });
-
-describe('Blood on macOS after merge', () => {
-  const mac = Bun.YAML.parse(readFileSync(join(import.meta.dir, 'blood-macos.yml'), 'utf8')) as any;
-
-  test('runs on main pushes, never on a pull request, and is not part of the required check', () => {
-    expect(mac.on.push.branches).toEqual(['main']);
-    expect(mac.on.pull_request).toBeUndefined();
-    expect(TESTS_YML).not.toContain('blood-macos');
-  });
-
-  test('plans on Linux with ci-scope and runs check.sh on an arm64 Mac only when Blood is selected', () => {
-    expect(mac.jobs.plan['runs-on']).toBe('ubuntu-latest');
-    expect(mac.jobs.plan.steps.map((s: { run?: string }) => s.run ?? '').join('\n')).toContain('bun scripts/ci-scope.ts');
-    expect(mac.jobs.check['runs-on']).toBe('macos-15');
-    expect(mac.jobs.check.if).toBe("needs.plan.outputs.blood == 'true'");
-    expect(mac.jobs.check.steps.map((s: { run?: string }) => s.run ?? '')).toContain('blood/scripts/check.sh');
-    for (const job of ['plan', 'check']) expect(mac.jobs[job].permissions).toEqual({ contents: 'read' });
-  });
-});

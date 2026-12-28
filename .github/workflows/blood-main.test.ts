@@ -27,6 +27,17 @@ describe('Blood binaries workflow', () => {
     expect(run).toContain('blood/scripts/verify.sh');
   });
 
+  test('every target passes the full Blood check before anything is published', () => {
+    const names = steps('build').map((s) => s.name ?? '');
+    const check = names.indexOf('Run the Blood checks on this platform');
+    expect(check).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(names.indexOf('Build and check the binary on its own platform'));
+    expect(steps('build')[check].run).toContain('blood/scripts/check.sh');
+    expect(workflow.jobs.build.strategy['fail-fast']).toBe(true);
+    expect(workflow.jobs.publish.needs).toContain('build');
+    expect(workflow.jobs.publish.if).toBe("github.ref == 'refs/heads/main'");
+  });
+
   test('only the main-branch publish job can write, and it publishes through release-blood.sh', () => {
     expect(workflow.jobs.publish.permissions).toEqual({ contents: 'write' });
     expect(workflow.jobs.publish.if).toBe("github.ref == 'refs/heads/main'");
