@@ -180,7 +180,8 @@ export class LeadTurnParser {
 
   private onAssistant(msg: Record<string, unknown>, nowMs: number, out: ParsedItem[]): void {
     const content = (msg.message as { content?: unknown } | undefined)?.content;
-    if (!Array.isArray(content)) return;
+    // `error: 'authentication_failed'` and the like: Claude's error text, not an answer.
+    if (!Array.isArray(content) || msg.error) return;
     for (const block of content as Array<Record<string, unknown>>) {
       if (block.type === 'text' && typeof block.text === 'string' && block.text.length > 0 && !this.streamedText) {
         this.setStatus('answering', out);
