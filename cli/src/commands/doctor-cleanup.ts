@@ -1,6 +1,5 @@
-import * as fs from 'fs';
-import type { Command } from 'commander';
 import chalk from 'chalk';
+import { applyAccountMigration, previewAccountMigration, formatMigrationPlan } from '../lib/accounts/migrate.js';
 import { confirm } from '@inquirer/prompts';
 import type { AgentId } from '../lib/types.js';
 import {
@@ -32,7 +31,6 @@ import { getGlobalDefault } from '../lib/installations/versions.js';
 import { resolveAgentName, formatAgentError } from '../lib/agents.js';
 import { pruneDuplicates } from './view.js';
 import { isInteractiveTerminal, isPromptCancelled } from './utils.js';
-import { registerPruneTrashCommands } from './prune-trash.js';
 
 type ResourceType = 'commands' | 'skills' | 'hooks' | 'plugins' | 'subagents';
 type StateType = 'sessions';
@@ -156,7 +154,7 @@ function parseTarget(arg: string | undefined): ParsedTarget {
     return { resourceTypes: [], includeVersions: true, versionAgent: agentId };
   }
   console.log(chalk.red(`Unknown prune target: ${arg}`));
-  console.log(chalk.gray(`Available types: ${ALL_TYPES.join(', ')}`));
+  console.log(chalk.gray(`Available types: accounts, ${ALL_TYPES.join(', ')}`));
   console.log(chalk.gray(formatAgentError(arg)));
   process.exit(1);
 }
@@ -236,85 +234,39 @@ async function runOrphanPrune(
   console.log(chalk.green(summary) + (failures > 0 ? chalk.red(`, ${failures} failed`) : '') + '.');
 }
 
-export function registerPruneCommand(program: Command): void {
-  const pruneCmd = program.commands.find((cmd) => cmd.name() === 'prune') ?? program
-    .command('prune <specs...>')
-    .description('Uninstall agent CLI versions. Moves version data to trash for recovery.');
+export async function cleanupInstallations(target: string | undefined, options: PruneOptions): Promise<void> {
+  if (target === 'accounts') {
+    const plan = await previewAccountMigration();
+    console.log(formatMigrationPlan(plan));
+    if (options.dryRun || plan.totals.slots + plan.totals.trash + plan.totals.deferred === 0) return;
+    if (!options.yes) {
+      if (!isInteractiveTerminal()) throw new Error('Pass --yes to confirm account conversion, or --dry-run to preview.');
+      if (!await confirm({ message: 'Convert these account homes into slots?', default: false })) return;
+    }
+    const result = await applyAccountMigration(undefined, {}, plan);
+    console.log(`Account conversion complete. Recovery manifest: ${result.manifestPath}`);
+    if (result.plan.totals.deferred) console.log('Busy homes were left in place. Run agents doctor --fix accounts again after they stop.');
+    return;
+  }
+  const parsed = parseTarget(target);
 
-  pruneCmd
-    .command('cleanup [target]')
-    .description('Remove orphan resources or old versions')
-    .option('--all', 'For orphan cleanup: sweep every installed version (default: current default version per agent)')
-    .option('--dry-run', 'Show what would be removed without deleting (default for state targets)')
-    .option('-y, --yes', 'Skip confirmation prompt')
-    .option('--older-than <days>', 'Deprecated for sessions; accepted but no data is deleted')
-    .addHelpText('after', `
-Targets:
-  (none)     Orphans across commands, skills, hooks + duplicate versions
-  commands   Orphan command files only
-  skills     Orphan skill directories only
-  hooks      Orphan hook scripts only
-  versions   Older duplicate version installs only
-  <agent>    Older duplicate versions for one agent (e.g. 'claude')
-  sessions   No-op compatibility target; session history is durable
+  if (parsed.stateType) {
+    switch (parsed.stateType) {
+      case 'sessions':
+        await runSessionsPrune(options);
+        break;
+    }
+    return;
+  }
 
-Examples:
-  # Full sweep: orphan resources + duplicate versions for current defaults
-  agents prune cleanup
+  if (parsed.resourceTypes.length > 0) {
+    await runOrphanPrune(parsed.resourceTypes, options);
+    if (parsed.includeVersions) console.log();
+  }
 
-  # Preview what a full sweep would remove
-  agents prune cleanup --dry-run
-
-  # Just orphan skills
-  agents prune cleanup skills
-
-  # Just version dedup
-  agents prune cleanup versions
-
-  # Deduplicate versions for one agent only
-  agents prune cleanup claude
-
-  # Sweep every installed version's orphans, not only the defaults
-  agents prune cleanup --all
-
-  # Show the durable-session notice
-  agents prune cleanup sessions --dry-run
-
-What's an orphan?
-  A command, skill, or hook present inside a version home but missing from every
-  configured source (project .agents/, central ~/.agents/, and any enabled extra
-  repos). Usually leftovers from a resource that was deleted or moved but never
-  reconciled into the version install.
-
-Durability:
-  Version prune and cleanup move version directories to
-  ~/.agents/.history/trash/versions/<agent>/<version>/<timestamp>/. Nothing is
-  hard-deleted until you run \`agents prune trash empty\`. Session records are durable;
-  the sessions target remains only as a no-op compatibility shim.
-`)
-    .action(async (target: string | undefined, options: PruneOptions) => {
-      const parsed = parseTarget(target);
-
-      if (parsed.stateType) {
-        switch (parsed.stateType) {
-          case 'sessions':
-            await runSessionsPrune(options);
-            break;
-        }
-        return;
-      }
-
-      if (parsed.resourceTypes.length > 0) {
-        await runOrphanPrune(parsed.resourceTypes, options);
-        if (parsed.includeVersions) console.log();
-      }
-
-      if (parsed.includeVersions) {
-        const versionLabel = parsed.versionAgent ? ` for ${parsed.versionAgent}` : '';
-        console.log(chalk.bold(`Duplicate versions${versionLabel}`));
-        await pruneDuplicates(parsed.versionAgent, options.yes === true, options.dryRun === true);
-      }
-    });
-
-  registerPruneTrashCommands(pruneCmd);
+  if (parsed.includeVersions) {
+    const versionLabel = parsed.versionAgent ? ` for ${parsed.versionAgent}` : '';
+    console.log(chalk.bold(`Duplicate versions${versionLabel}`));
+    await pruneDuplicates(parsed.versionAgent, options.yes === true, options.dryRun === true);
+  }
 }

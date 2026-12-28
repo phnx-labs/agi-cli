@@ -23,10 +23,11 @@ account: deepinfra             # the durable account name, not a per-device id
 provider: deepinfra
 ```
 
-Use another model by forking the profile and changing its model:
+Build another model profile from the same native host:
 
 ```bash
-agents harness fork deepinfra deepinfra-model \
+agents harness add deepinfra-model --to-host codex \
+  --base-url https://api.deepinfra.com/v1/openai \
   --model <deepinfra-model-id> \
   --account deepinfra
 ```

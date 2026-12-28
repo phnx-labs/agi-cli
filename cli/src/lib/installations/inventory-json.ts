@@ -205,7 +205,11 @@ export async function collectAgentsJson(
     const snapshot = usageInfo?.snapshot ?? null;
 
     const authHealth = authCache[authCacheKey(host, agentId, version)];
+    const installation = readInstallation(agentId, version);
     const entry: ViewJsonVersion = {
+      id: installation?.id,
+      createdAt: installation?.createdAt,
+      updatedAt: installation?.updatedAt,
       version,
       releaseVersion: actualRelease(agentId, version),
       isDefault: version === globalDefault,

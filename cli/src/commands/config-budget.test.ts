@@ -7,7 +7,7 @@ const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-budget-test-
 process.env.HOME = TEST_HOME;
 
 const { Command } = await import('commander');
-const { registerBudgetCommand } = await import('./budget.js');
+const { registerConfigCommand } = await import('./config.js');
 const { recordSpend, localDay } = await import('../lib/budget/ledger.js');
 const { getHistoryDir } = await import('../lib/state.js');
 
@@ -22,8 +22,7 @@ function writeBudget(yamlBody: string): void {
 async function runBudget(args: string[]): Promise<string> {
   const program = new Command();
   program.exitOverride();
-  const config = program.command('config');
-  registerBudgetCommand(config);
+  registerConfigCommand(program);
 
   const chunks: string[] = [];
   const writeSpy = vi.spyOn(process.stdout, 'write').mockImplementation((c: any) => {
@@ -35,7 +34,7 @@ async function runBudget(args: string[]): Promise<string> {
   });
   const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(PROJECT);
   try {
-    await program.parseAsync(['node', 'agents', 'config', 'budget', ...args]);
+    await program.parseAsync(['node', 'agents', 'config', 'list', ...args]);
   } finally {
     writeSpy.mockRestore();
     logSpy.mockRestore();
@@ -62,26 +61,24 @@ describe('agents config budget', () => {
     expect(out).toContain('per_run');
     expect(out).toContain('per_day');
     expect(out).toContain('per_project');
-    expect(out).toContain('$6.25');
-    expect(out).toContain('$50.00');
+    expect(out).toContain('6.25 USD');
+    expect(out).toContain('50');
   });
 
   it('--json emits the full snapshot with cross-vendor spend', async () => {
     const out = await runBudget(['--json']);
     const parsed = JSON.parse(out);
-    expect(parsed.caps.per_run).toBe(5);
-    expect(parsed.caps.per_day).toBe(50);
-    expect(parsed.on_exceed).toBe('block');
-    expect(parsed.spend.day).toBeCloseTo(6.25, 6);
-    expect(parsed.spend.project).toBeCloseTo(6.25, 6);
-    expect(parsed.configured).toBe(true);
-    expect(parsed.day).toBe(localDay());
+    expect(parsed.find((row: any) => row.key === 'budget.per_run').value).toBe(5);
+    expect(parsed.find((row: any) => row.key === 'budget.per_day').value).toBe(50);
+    const spend = parsed.find((row: any) => row.key === 'budget.spend').value;
+    expect(spend.day).toBeCloseTo(6.25, 6);
+    expect(spend.project).toBeCloseTo(6.25, 6);
   });
 
   it('shows "no caps configured" when budget is empty', async () => {
     writeBudget('');
     const out = await runBudget(['--json']);
     const parsed = JSON.parse(out);
-    expect(parsed.configured).toBe(false);
+    expect(parsed.some((row: any) => row.key === 'budget.per_day')).toBe(false);
   });
 });

@@ -475,7 +475,7 @@ Examples:
     .allowExcessArguments()
     .action(() => {
       console.error(chalk.red('"agents commands prune" moved.'));
-      console.error(chalk.gray('Use:  agents prune cleanup commands   (or `agents prune cleanup` for everything)'));
+      console.error(chalk.gray('Use:  agents doctor --fix commands   (or `agents doctor --fix` for everything)'));
       process.exit(1);
     });
 

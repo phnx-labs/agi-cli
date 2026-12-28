@@ -18,7 +18,6 @@ how-to guides in this directory were deleted by an over-aggressive docs sweep on
 | `-D, --device <name>` is the one routing flag for running a command on another machine | Renaming it to `--host`, or adding `--host` as an alias. `--host` is rejected on purpose (`cli/src/lib/hosts/option.test.ts`); the standalone engines take `--host` | `cli/src/lib/hosts/option.ts` |
 | `agents feed` stays a first-class group: `feed watch --json` is the operator stream AGI EXT and AGI Menu consume, and `feed post`/`answer` are how agents reach the owner | Folding it into `sessions`, or deleting it as "UI plumbing" | `cli/AGENTS.md` §feed, `cli/src/lib/feed/` |
 | Noun-then-verb command shape, `--json` on every data command, and `examples` in help for non-trivial commands | Flattening verbs to the top level or trimming help to save lines | root `AGENTS.md` §CLI surface conventions |
-| `update` stays available but hidden while version pinning is phased out | Deleting it because it is unadvertised | `cli/docs/surface-census.md` (2026-09-06) |
 | One scheduler and one executor (the daemon) for anything that acts on the fleet | Moving a timer or action loop into a UI surface | `cli/docs/specifications.md` §Scheduling & execution singularity |
 | Credentials are keyed on device role; a headed box never falls back to the setup-token | A "native login expired, use the token" fallback | `cli/docs/credential-management.md` invariant 7 |
 | CI and release latency bars R1-R5 | Raising a bar or adding a helper rebuild to the CLI release | root `AGENTS.md` §OWNER REQUIREMENTS |
@@ -32,7 +31,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 |---|---|---|
 | `agents hosts` | `agents devices` (`ps`, `stop`, `run`, `add`) | `cli/src/lib/startup/command-registry.test.ts` |
 | `agents monitors` | none | PHNX-4241 |
-| `agents humans`, `reminders`, `modes`, `feedback`, `restore` | the account owner path; `prune trash restore` | PHNX-4267, `RETIRED_TOP_LEVEL_COMMANDS` |
+| `agents humans`, `reminders`, `modes`, `feedback`, `restore` | the account owner path; `remove --restore` | PHNX-4267, `RETIRED_TOP_LEVEL_COMMANDS` |
 | `agents artifacts` and the share Worker | the standalone `artifacts` CLI | PHNX-3992 |
 | Installing `gemini` | `antigravity` | `cli/AGENTS.md` §Supported harnesses |
 | `agents route` / `routes` and the `routers` resource kind | none; nothing read a router | owner decision 2026-10-11, PHNX-4227 |
@@ -42,7 +41,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | `agents traces` and the run-exit / feed / owner-send trace auto-sync (`--no-trace-sync`, `AGENTS_NO_TRACE_SYNC`) | none | owner decision 2026-10-11, PHNX-4227 |
 | `agents webhooks serve`, `daemon webhooks`, `daemon funnel`, the `webhook-receiver` daemon service and webhook handlers (`~/.agents/webhooks/*.yml`) | none; the interim `agents routines webhook` went with routines (see below) | owner decision 2026-10-11, PHNX-4227 |
 | `agents logs` | `agents events logs` (run-log viewer) | owner decision 2026-10-11, PHNX-4227 |
-| `agents trash` | `agents prune trash list\|restore\|empty` | owner decision 2026-10-11, PHNX-4227 |
+| `agents trash` | `agents remove --restore [target]` | owner decision 2026-10-11, PHNX-4227 |
 | `agents browser`, `agents computer`, `agents secrets`, `agents sessions`, with no alias, passthrough or forwarder; each exits 1 naming its replacement | the standalone `browser`, `computer`, `secrets`, `sessions` CLIs; agents-owned `sessions` verbs moved to `agents ps` (`stop`, `focus`, `detach`, `migrate`, `migrations`, `preview`, `watch`), `agents run auto --resume`, `agents send --channel session`, `agents fork`, `agents daemon index`, `agents insights resources`, `bun cli/scripts/provision-session-backup.ts` | owner decision 2026-10-12, PHNX-4227, `removedToolGroupMessage` |
 | `devices.<name>.computer.host` and `agents computer --device` fleet resolution | `computer --host <address>` | owner decision 2026-10-12, PHNX-4227 |
 | `agents menubar setup`, `enable`, `status`, `doctor`, and the `menubar.disabled` sentinel | automatic install on any `agents` run; `agents doctor` (`menubar` findings); `agents config set menubar.enabled <bool>`. `menubar` is hidden and keeps only `snapshot`, `update`, `restart`, `disable` for AGI Menu | owner decision 2026-10-11, PHNX-4227 |
@@ -58,6 +57,11 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | `agents run --where` | `--device <name>`, `--device auto`, `--local` | owner decision 2026-12-28, PHNX-4818 |
 | `agents run --acp` and the Agent Client Protocol client | `agents run --json`, which prints each harness's own events rather than ACP's shared format | owner decision 2026-12-28, PHNX-4818 |
 | `agents setup accounts`, `setup fleet`, `setup term`, `setup url-scheme` (`register`, `status`, `unregister`), `setup alias`, `setup beta`, `setup mine` with the white-label brand machinery (`AGENTS_BRAND`, `brands:` in `agents.yaml`, per-brand disabled commands and profile), `setup session-backup`, the `beta.enabled` key and the beta gate on `agents factory` (now hidden and ungated) | `agents accounts add <harness> [name]`; `agents devices sync`; `agents setup tools --tool term`; `agents setup` registers the agents:// scheme (in a terminal on a personal or desktop device, never over another app's handler), `agents doctor` reports a missing one on a personal or desktop device (`url-scheme`), `agents uninstall` removes it; none for alias, beta or mine (a shell alias covers the first); `bun cli/scripts/provision-session-backup.ts` for the operator Worker deploy. The `agents setup` hub runs each of these replacements as its phase | owner decision 2026-12-28, PHNX-4818 |
+| `agents update`, `import`, `prune`, `rm`, `purge` | `agents add --update [target]`, `agents add --import <agent>`, `agents remove`; `agents doctor --fix [target]` for cleanup; `agents remove --restore [target]` for trash | owner decision 2026-12-28, PHNX-4818 |
+| `agents prune trash empty`, `trash empty` | none; trash is retained | owner decision 2026-12-28, PHNX-4818 |
+| `agents models set`, `models tier`, `config budget` | `agents config set`, `unset`, `list` with `run.<agent@version>.model`, `.mode`, `.tier.<tier>` and `budget.<cap>`; read-only `models` includes tiers | owner decision 2026-12-28, PHNX-4818 |
+| `agents harness edit`, `view`, `show`, `fork`, `rename`, `harnesses` | `harness add <existing>` edits; `harness list <name>` inspects; `harness add <name> --to-host <native> --model <id>` creates a custom harness; rename is dropped | owner decision 2026-12-28, PHNX-4818 |
+| `agents accounts migrate` | `agents doctor --fix accounts` previews and confirms the locked, resumable conversion; startup remains plan-only | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 
@@ -68,7 +72,6 @@ change with its own PR, never a side effect of a cleanup.
 |---|---|---|
 | `trace` stops being a top-level noun | still registered (`traces` was removed, PHNX-4227) | `cli/docs/surface-census.md` (2026-09-06) |
 | 23 visible command groups: `run`, `ps`, `fork`, `send`, `feed`, `teams`, `projects`, `devices`, `ssh`, `accounts`, `add`, `remove`, `use`, `view`, `upgrade`, `sync`, `inspect`, `doctor`, `config`, `repos`, `plugins`, `mcp`, `setup`. `lead`, `daemon`, `events`, `harness`, `auth`, `models`, `uninstall` and the commands AGI Menu calls (`menubar`, `cloud message`, `setup browser\|computer\|secrets`) stay but are hidden | being cut group by group; the other `cloud` commands and the 11 `insights` commands stay until their replacements exist | owner decision 2026-12-28, PHNX-4818 |
-| `update` folds into `agents add --update`, `import` into `add --import`, `prune` into `remove` (`remove --restore` for the trash). This supersedes the `update` row above once it ships | still registered | owner decision 2026-12-28, PHNX-4818 |
 | `commands`, `hooks`, `skills`, `rules`, `memory`, `permissions`, `subagents` and `clis` stop being command groups: edit the file, `agents sync` installs it, `agents inspect` shows it | still registered | owner decision 2026-12-28, PHNX-4818 |
 | Every removed command exits 1 and names its replacement on stderr, from one table | the table exists (`REMOVED_COMMANDS`, `cli/src/lib/startup/removed-commands.ts`); each removal adds its rows | owner decision 2026-12-28, PHNX-4818 |
 
