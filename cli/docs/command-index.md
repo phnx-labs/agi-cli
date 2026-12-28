@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 300 commands._
+_42 command groups · 295 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -163,14 +163,9 @@ agents doctor [target]  Diagnose CLI availability, sync status, and resource div
 ## events: Read the unified event stream (ops + activity + run dispatch)
 
 ```
-agents events               Read the unified event stream (ops + activity + run dispatch)
-agents events audit         Alias of `agents events --include runs` — dispatched-run outcomes
-agents events audit list    Alias of `agents events audit` / `agents events --include runs`
-agents events audit verify  Walk the legacy hash-chain file (pre-unification history only)
-agents events emit          Record events produced outside this process (reads JSONL on stdin)
-agents events logs [id]     Show the log of a dispatched run or a session
-agents events rotate        Apply event retention and the storage ceiling immediately
-agents events stats         Show aggregate event statistics
+agents events            Read the unified event stream (ops + activity + run dispatch)
+agents events emit       Record events produced outside this process (reads JSONL on stdin)
+agents events logs [id]  Show the log of a dispatched run or a session
 ```
 
 ## feed: Operator inbox + agent status posts. Default is needs-you; agent progress = --filter updates
