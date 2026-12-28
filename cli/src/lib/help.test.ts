@@ -197,10 +197,8 @@ describe('compact root help', () => {
       .map((c) => c.name())
       .filter((name) => name !== 'help' && !frontDoor.has(name));
     expect(others).not.toHaveLength(0);
-    const listed = help.slice(help.indexOf('Commands:'));
-    for (const name of others) {
-      expect(listed, name).toMatch(new RegExp(`^\\s{2,6}${name}(?=[\\s|])`, 'm'));
-    }
+    const listed = help.slice(help.indexOf('Commands:')).split('\n').map((line) => line.trim().split(/[\s|]/)[0]);
+    expect(listed).toEqual(expect.arrayContaining(others));
   });
 
   it('still lists hidden/disabled commands under Commands when compact mode is off', async () => {
