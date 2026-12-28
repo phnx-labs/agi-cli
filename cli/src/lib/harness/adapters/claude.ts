@@ -4,6 +4,7 @@ import type { HarnessAdapter } from '../adapter.js';
 import { slotAwareConfigEnvBash, stripForeignConfigDir } from '../adapter.js';
 import { isHeadedDeviceRole, type ConfiguredDeviceRole } from '../../device-config.js';
 import * as fs from 'fs';
+import { spawnSync } from 'child_process';
 import { extractStrings, type ExtractedCatalog, type ModelInfo, type ModelPerCloud } from '../models.js';
 
 export const claudeAdapter: HarnessAdapter = {
@@ -70,37 +71,46 @@ fi
   },
 };
 
+let loginKeychainLocked: boolean | undefined;
+
+export function claudeLoginKeychainLocked(): boolean {
+  if (process.platform !== 'darwin') return false;
+  loginKeychainLocked ??= spawnSync('/usr/bin/security', ['show-keychain-info'], { stdio: 'ignore', timeout: 5_000 }).status !== 0;
+  return loginKeychainLocked;
+}
+
 /**
- * Fail-loud preflight for the worker login-screen trap — the sibling of the
- * PHNX-3502 fix. On an EXPLICIT `role: worker` device every Claude run
- * authenticates from the synced `setup-token`, never an interactive login (owner
- * rule / credential-management invariant 7). When NO setup-token resolves for the
- * account this run selected, `applyExecConfigEnv` strips any ambient token and
- * the harness launches with no credential. A HEADLESS run then fails loud with a
- * 401 — but an INTERACTIVE dispatched TUI (`agents run claude --interactive
- * --device <worker>`, the usual `--device auto` landing) instead drops to Claude
- * Code's own "Select login method" screen. Answering it does an interactive OAuth
- * on a headless box, minting a native login the worker path never reads and never
- * syncs; Anthropic later expires it and the next run repeats the prompt — the
- * 10-minute re-login loop the operator sees.
- *
- * This gate refuses that run BEFORE spawn with the real fix (pin or mint a
- * durable account) instead of the useless login prompt. It is interactive-only
- * because the headless 401 is already loud. Pure: the caller (spawnAgentLeased)
- * resolves the inputs and renders the returned message, exactly like
- * codexSandboxPreflight. Returns null when the run may proceed.
+ * Refuses, before spawn, a Claude run that has no credential it can reach. A worker
+ * authenticates only from its synced setup-token (invariant 7): with none, a headless
+ * run 401s but an interactive TUI drops to Claude's login screen, whose login the
+ * worker never keeps (the PHNX-3502 re-login loop). A headed Mac authenticates only
+ * from its native login in the login keychain, which a process descended from an SSH
+ * login cannot open: Claude then reads the blank `.credentials.json` beside it and
+ * reports "OAuth session expired" for a login that works at the desk. Neither case
+ * is fixed by logging in again here, so the message names the real fixes.
  */
-export function claudeWorkerLoginTrapPreflight(args: {
+export function claudeLoginTrapPreflight(args: {
   agent: AgentId;
   interactive: boolean;
   deviceRole?: ConfiguredDeviceRole;
   hasWorkerCredential: boolean;
+  loginKeychainLocked?: boolean;
   machine?: string;
 }): string | null {
-  if (args.agent !== 'claude') return null;
-  if (!args.interactive) return null;
-  if (args.deviceRole !== 'worker') return null;
-  if (args.hasWorkerCredential) return null;
+  if (args.agent !== 'claude' || args.hasWorkerCredential) return null;
+  if (isHeadedDeviceRole(args.deviceRole)) {
+    if (!args.loginKeychainLocked) return null;
+    const where = args.machine ? `'${args.machine}'` : 'this Mac';
+    return [
+      `Claude cannot open the login keychain on ${where} from this session (an SSH login keeps it locked).`,
+      `Do one of these:`,
+      `  • Run from the Mac's own desktop session (a Terminal there, or a Lead started from it)`,
+      `  • Or unlock the keychain in this shell first:   security unlock-keychain`,
+      `  • Or run on an account with a setup-token:    agents run claude#<name> …   (agents accounts list shows which hold one)`,
+      `This account's native login signs in from the desktop session of ${args.machine ?? 'this Mac'}, not from this SSH session.`,
+    ].join('\n');
+  }
+  if (!args.interactive || args.deviceRole !== 'worker') return null;
 
   const where = args.machine ? `worker '${args.machine}'` : 'this worker';
   return [

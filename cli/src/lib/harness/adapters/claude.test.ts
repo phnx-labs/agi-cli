@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeAdapter, claudeWorkerLoginTrapPreflight } from './claude.js';
+import { claudeAdapter, claudeLoginTrapPreflight } from './claude.js';
 import type { ExecConfigEnvCtx } from '../adapter.js';
 import type { ConfiguredDeviceRole } from '../../device-config.js';
 
@@ -133,9 +133,9 @@ describe('claudeAdapter.applyExecConfigEnv — role-aware CLAUDE_CODE_OAUTH_TOKE
   });
 });
 
-describe('claudeWorkerLoginTrapPreflight — refuse the worker login-screen trap', () => {
+describe('claudeLoginTrapPreflight — refuse the worker login-screen trap', () => {
   it('refuses an interactive worker run with NO setup-token (the bug)', () => {
-    const msg = claudeWorkerLoginTrapPreflight({
+    const msg = claudeLoginTrapPreflight({
       agent: 'claude',
       interactive: true,
       deviceRole: 'worker',
@@ -154,7 +154,7 @@ describe('claudeWorkerLoginTrapPreflight — refuse the worker login-screen trap
 
   it('does NOT gate an UNMARKED device (undefined role) — may be an unconfigured personal box whose first-run login is legitimate', () => {
     expect(
-      claudeWorkerLoginTrapPreflight({
+      claudeLoginTrapPreflight({
         agent: 'claude',
         interactive: true,
         deviceRole: undefined,
@@ -165,7 +165,7 @@ describe('claudeWorkerLoginTrapPreflight — refuse the worker login-screen trap
 
   it('allows the run when a credential will reach the child (setup-token OR an explicit --env override)', () => {
     expect(
-      claudeWorkerLoginTrapPreflight({
+      claudeLoginTrapPreflight({
         agent: 'claude',
         interactive: true,
         deviceRole: 'worker',
@@ -176,7 +176,7 @@ describe('claudeWorkerLoginTrapPreflight — refuse the worker login-screen trap
 
   it('does NOT gate a headless worker run — the 401 is already loud', () => {
     expect(
-      claudeWorkerLoginTrapPreflight({
+      claudeLoginTrapPreflight({
         agent: 'claude',
         interactive: false,
         deviceRole: 'worker',
@@ -185,22 +185,42 @@ describe('claudeWorkerLoginTrapPreflight — refuse the worker login-screen trap
     ).toBeNull();
   });
 
-  it('does NOT gate a headed box — its native login prompt is the correct flow', () => {
+  it('does NOT gate a headed box whose login keychain opens — its native login prompt is the correct flow', () => {
     for (const deviceRole of ['personal', 'desktop'] as const) {
       expect(
-        claudeWorkerLoginTrapPreflight({
+        claudeLoginTrapPreflight({
           agent: 'claude',
           interactive: true,
           deviceRole,
           hasWorkerCredential: false,
+          loginKeychainLocked: false,
         }),
       ).toBeNull();
     }
   });
 
+  it('refuses a headed run, headless or not, when this session cannot open the login keychain and no token reaches it', () => {
+    for (const interactive of [false, true]) {
+      const msg = claudeLoginTrapPreflight({
+        agent: 'claude',
+        interactive,
+        deviceRole: 'personal',
+        hasWorkerCredential: false,
+        loginKeychainLocked: true,
+        machine: 'zion',
+      });
+      expect(msg).toContain("login keychain on 'zion'");
+      expect(msg).toContain('security unlock-keychain');
+      expect(msg).toContain('agents run claude#<name>');
+    }
+    expect(claudeLoginTrapPreflight({
+      agent: 'claude', interactive: false, deviceRole: 'personal', hasWorkerCredential: true, loginKeychainLocked: true,
+    })).toBeNull();
+  });
+
   it('only applies to claude — another harness is never gated here', () => {
     expect(
-      claudeWorkerLoginTrapPreflight({
+      claudeLoginTrapPreflight({
         agent: 'codex',
         interactive: true,
         deviceRole: 'worker',

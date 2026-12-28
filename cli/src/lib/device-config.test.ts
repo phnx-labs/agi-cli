@@ -482,6 +482,7 @@ describe('listConfig', () => {
       'description',
       'formFactor',
       'interactive.host',
+      'lead.account',
       'lead.model',
       'lead.voice.bundle',
       'menubar.autoUpdate',

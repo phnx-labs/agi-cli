@@ -57,6 +57,7 @@ export interface LeadStatus {
   session: string | null;
   engine: LeadEngine | null;
   model: string;
+  account?: string;
   host: string;
   brief: string[];
   memory: string[];
@@ -87,6 +88,7 @@ export interface LeadHostRecord {
   project: string;
   version: string;
   model: string;
+  account?: string;
   startedAtMs: number;
 }
 
@@ -95,6 +97,7 @@ export interface LeadHostOptions {
   def: ProjectDef;
   paths: LeadPaths;
   model: string;
+  account?: string;
   version: string;
   harness: (args: string[]) => Launch;
   feed: Launch | null;
@@ -166,7 +169,7 @@ export function acquireHostLock(paths: LeadPaths): void {
   throw new Error(`Could not take ${paths.lock}.`);
 }
 
-export function statusFromFiles(project: string, paths: LeadPaths, model: string): LeadStatus {
+export function statusFromFiles(project: string, paths: LeadPaths, model: string, account?: string): LeadStatus {
   const state = readSessionState(paths);
   return {
     project,
@@ -174,6 +177,7 @@ export function statusFromFiles(project: string, paths: LeadPaths, model: string
     session: state?.sessionId ?? null,
     engine: state?.lastEngine ?? null,
     model: state?.model ?? model,
+    ...(account ? { account } : {}),
     host: os.hostname(),
     brief: state?.brief ?? [],
     memory: readMemory(paths).split('\n').filter((l) => l.trim().length > 0),
@@ -246,7 +250,8 @@ export class LeadHost {
     writeLeadSettings(paths);
     writeAgentsShim(paths);
     const record: LeadHostRecord = {
-      pid: process.pid, project: this.opts.project, version: this.opts.version, model: this.opts.model, startedAtMs: Date.now(),
+      pid: process.pid, project: this.opts.project, version: this.opts.version, model: this.opts.model,
+      ...(this.opts.account ? { account: this.opts.account } : {}), startedAtMs: Date.now(),
     };
     fs.writeFileSync(paths.host, JSON.stringify(record));
     this.startFeed();
@@ -258,7 +263,7 @@ export class LeadHost {
     sweep.unref();
     this.timers.push(sweep);
     void this.refreshRefData();
-    this.log(`host listening for ${this.opts.project} (pid ${process.pid}, version ${this.opts.version}, model ${this.opts.model})`);
+    this.log(`host listening for ${this.opts.project} (pid ${process.pid}, version ${this.opts.version}, model ${this.opts.model}, account ${this.opts.account ?? 'rotation'})`);
   }
 
   private async claimSocket(): Promise<void> {
@@ -503,7 +508,7 @@ export class LeadHost {
   }
 
   status(): LeadStatus {
-    const base = statusFromFiles(this.opts.project, this.opts.paths, this.opts.model);
+    const base = statusFromFiles(this.opts.project, this.opts.paths, this.opts.model, this.opts.account);
     return {
       ...base,
       state: this.child ? 'warm' : 'cold',
@@ -578,7 +583,7 @@ export class LeadHost {
 
   private spawnChild(start: LeadSessionStart): void {
     const { paths, project } = this.opts;
-    const launch = this.opts.harness(leadRunArgs(project, this.opts.model, start, paths));
+    const launch = this.opts.harness(leadRunArgs(project, this.opts.model, start, paths, this.opts.account));
     this.log(`spawn ${start.mode} ${start.sessionId}`);
     const env = this.opts.childEnv ?? leadChildEnv(project, paths);
     const child = spawn(launch.command, launch.args, { cwd: paths.dir, stdio: ['pipe', 'pipe', 'pipe'], env });

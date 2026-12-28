@@ -311,6 +311,7 @@ export const RUN_PROOF_MAX_AGE_MS = 24 * 60 * 60_000;
 
 function withRunProof(next: AuthHealth, prev: AuthHealth | undefined): AuthHealth {
   if (next.verdict !== 'unverified' || !prev) return next;
+  if (prev.source === 'run' && isDeadVerdict(prev.verdict) && next.checkedAt - prev.checkedAt < AUTH_PROBE_MAX_AGE_MS) return prev;
   const runOkAt = prev.source === 'run' && prev.verdict === 'live' ? prev.checkedAt : prev.runOkAt;
   return runOkAt ? { ...next, runOkAt } : next;
 }

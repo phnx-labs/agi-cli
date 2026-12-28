@@ -389,7 +389,7 @@ function* listCentralConfigEntries(): Generator<{ key: string; value: unknown; h
     }
   }
 
-  for (const key of ['lead.model', 'lead.voice.bundle'] as const) {
+  for (const key of ['lead.model', 'lead.account', 'lead.voice.bundle'] as const) {
     const value = getConfigValue(key).value;
     if (value !== undefined) yield { key, value, hint: configKeyStorageHint(parseConfigKey(key)) };
   }
