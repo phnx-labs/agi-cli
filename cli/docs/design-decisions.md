@@ -55,7 +55,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | Rented boxes on `agents run`: `--lease`, `--box`, `--keep-box`, `--fresh`, `--reuse`, `--bare`, `--tailscale`, `--no-tailscale` | `agents devices add` for a box you rent, then `--device <name>` | owner decision 2026-12-28, PHNX-4818 |
 | `agents run --cloud`, `--provider`, `--repo`, `--branch`, `--cloud-env` | `agents cloud run`, the same dispatch | owner decision 2026-12-28, PHNX-4818 |
 | `agents run --where` | `--device <name>`, `--device auto`, `--local` | owner decision 2026-12-28, PHNX-4818 |
-| `agents run --acp` and the Agent Client Protocol client | `agents run --json` | owner decision 2026-12-28, PHNX-4818 |
+| `agents run --acp` and the Agent Client Protocol client | `agents run --json`, which prints each harness's own events rather than ACP's shared format | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 
