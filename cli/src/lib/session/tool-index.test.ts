@@ -7,7 +7,7 @@ const TEST_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-cli-tool-index-'
 process.env.HOME = TEST_HOME;
 process.env.TEST_API_TOKEN = 'literal-secret-value-789';
 
-const { closeDB, getDB, upsertSession, upsertSessionsBatch, querySessionsMissingToolIndex } = await import('./db.js');
+const { closeDB, getDB, upsertSession, upsertSessionsBatch, querySessionsMissingToolIndex, querySessionsForDeferredToolIndex } = await import('./db.js');
 const { parseSession } = await import('@phnx-labs/sessions-cli/reader');
 const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
@@ -347,6 +347,78 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(sliced.id);
   }, 60_000);
 
+  it('applies the collector byte budget across slices exactly as a whole read does', async () => {
+    const big = (name: string, minute: number) => {
+      const filePath = path.join(TEST_HOME, `${name}.jsonl`);
+      const lines: string[] = [];
+      for (let i = 0; i < 400; i++) {
+        lines.push(JSON.stringify({ type: 'assistant', timestamp: '2026-08-03T00:00:00Z', message: { content: [
+          { type: 'tool_use', id: `${name}-${i}`, name: 'Bash', input: { command: `echo ${i} ${'the quick brown fox jumps over a lazy dog '.repeat(360 + (i % 7) * 3)}` } },
+        ] } }));
+        lines.push(JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:01Z', message: { content: [
+          { type: 'tool_result', tool_use_id: `${name}-${i}`, content: 'all good here, nothing to see '.repeat(30) },
+        ] } }));
+      }
+      fs.writeFileSync(filePath, lines.join('\n') + '\n');
+      const st = fs.statSync(filePath);
+      const at = `2098-01-01T01:${String(minute).padStart(2, '0')}:00Z`;
+      const meta = { id: `${name}-session`, shortId: name.slice(0, 8), agent: 'claude', timestamp: at, lastActivity: at, filePath, machine: 'test-box' } as SessionMeta;
+      upsertSession(meta, name, { fileMtimeMs: st.mtimeMs, fileSize: st.size } as never);
+      return meta;
+    };
+    const whole = big('bytewhole', 2);
+    await ensureToolIndex([whole]);
+    const sliced = big('byteslice', 1);
+    await drain(sliced, 256 * 1024);
+    const summary = (id: string) => getDB().prepare(
+      `SELECT SUM(tool <> 'index_limit') AS calls, SUM(tool = 'index_limit') AS markers, SUM(CASE WHEN tool <> 'index_limit' THEN evidence_bytes ELSE 0 END) AS bytes FROM tool_calls WHERE session_id = ?`,
+    ).get(id) as { calls: number; markers: number; bytes: number };
+    expect(summary(whole.id).markers).toBe(1);
+    expect(summary(whole.id).calls).toBeLessThan(400);
+    expect(summary(sliced.id)).toEqual(summary(whole.id));
+    expect(ids(sliced.id)).toEqual(ids(whole.id));
+  }, 60_000);
+
+  it('bounds a slice inside a record far larger than the slice and resumes past it', async () => {
+    const filePath = path.join(TEST_HOME, 'giant-record.jsonl');
+    const call = (i: number) => [
+      JSON.stringify({ type: 'assistant', timestamp: '2026-08-03T00:00:00Z', message: { content: [{ type: 'tool_use', id: `g-${i}`, name: 'Bash', input: { command: `echo ${i}` } }] } }),
+      JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:01Z', message: { content: [{ type: 'tool_result', tool_use_id: `g-${i}`, content: 'ok' }] } }),
+    ].join('\n');
+    const giant = JSON.stringify({ type: 'user', timestamp: '2026-08-03T00:00:00Z', message: { content: 'z'.repeat(6 * 1024 * 1024) } });
+    fs.writeFileSync(filePath, [call(0), giant, call(1)].join('\n') + '\n');
+    const st = fs.statSync(filePath);
+    const meta = { id: 'giant-record', shortId: 'giantrec', agent: 'claude', timestamp: '2098-01-01T02:00:00Z', lastActivity: '2098-01-01T02:00:00Z', filePath, machine: 'test-box' } as SessionMeta;
+    upsertSession(meta, 'giant', { fileMtimeMs: st.mtimeMs, fileSize: st.size } as never);
+    const slice = 512 * 1024;
+    const covered: number[] = [];
+    for (let pass = 0; pass < 40 && querySessionsMissingToolIndex(50, TOOL_INDEX_VERSION).some((s) => s.id === meta.id); pass++) {
+      await ensureToolIndex([meta], { maxSliceBytes: slice });
+      covered.push((getDB().prepare(`SELECT file_size FROM tool_scan_ledger WHERE session_id = ?`).get(meta.id) as { file_size: number }).file_size);
+    }
+    const steps = covered.map((c, i) => c - (i === 0 ? 0 : covered[i - 1]));
+    expect(Math.max(...steps.slice(0, -1))).toBeLessThanOrEqual(slice + 1024 * 1024 + 64 * 1024);
+    expect(covered.at(-1)).toBe(st.size);
+    expect(ids(meta.id)).toEqual(['0', '1']);
+    expect((getDB().prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND tool = 'index_limit'`).get(meta.id) as { n: number }).n).toBe(1);
+  }, 60_000);
+
+  it('leaves a partial backfill to finish when the index scan appends to the same transcript', async () => {
+    const meta = writeManyCalls('interleave', 40, 7);
+    await ensureToolIndex([meta], { maxSliceBytes: 2048 });
+    const partial = () => (getDB().prepare(`SELECT file_mtime_ms FROM tool_scan_ledger WHERE session_id = ?`).get(meta.id) as { file_mtime_ms: number }).file_mtime_ms;
+    expect(partial()).toBe(-1);
+    const st = fs.statSync(meta.filePath);
+    upsertSessionsBatch([{
+      meta, content: '', scan: { fileMtimeMs: st.mtimeMs, fileSize: st.size },
+      toolCalls: [{ ordinal: 39, timestamp: '2026-08-03T00:00:00Z', tool: 'Bash', programs: [], programOccurrences: [], input: 'echo late', outcome: 'ok', sourceCallId: 'interleave-39' }],
+      toolScan: { fileMtimeMs: st.mtimeMs, fileSize: st.size }, toolIndexMode: 'append', toolResume: null,
+    } as never]);
+    expect(partial()).toBe(-1);
+    await drain(meta, 2048);
+    expect(ids(meta.id)).toHaveLength(40);
+  });
+
   it('steps past a record bigger than a slice, keeps every later call, and keeps the marker', async () => {
     const huge = writeManyCalls('hugerec', 40, 4, { hugeAt: 10 });
     const passes = await drain(huge, 2048);
@@ -354,6 +426,33 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(ids(huge.id)).toHaveLength(40);
     const marker = getDB().prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND tool = 'index_limit'`).get(huge.id) as { n: number };
     expect(marker.n).toBe(1);
+  });
+});
+
+describe('a transcript that disappears keeps the evidence already indexed', () => {
+  it('adds a marker and keeps the calls, and the deferred queue skips archived and path-less rows', async () => {
+    const meta = writeClaudeSession('vanishing');
+    await ensureToolIndex([meta]);
+    const before = (getDB().prepare(`SELECT COUNT(*) AS n FROM tool_calls WHERE session_id = ? AND tool <> 'index_limit'`).get(meta.id) as { n: number }).n;
+    expect(before).toBeGreaterThan(0);
+    fs.rmSync(meta.filePath);
+    await ensureToolIndex([meta], { verifySourceStamps: true });
+    const after = getDB().prepare(`SELECT tool FROM tool_calls WHERE session_id = ?`).all(meta.id) as Array<{ tool: string }>;
+    expect(after.filter((r) => r.tool !== 'index_limit')).toHaveLength(before);
+    expect(after.filter((r) => r.tool === 'index_limit')).toHaveLength(1);
+
+    const grok = (id: string, filePath: string) => {
+      const m = { id, shortId: id.slice(0, 8), agent: 'grok', timestamp: '2098-03-01T00:00:00Z', lastActivity: '2098-03-01T00:00:00Z', filePath, machine: 'test-box' } as SessionMeta;
+      upsertSession(m, id);
+      return m;
+    };
+    const archived = grok('archived-grok', path.join(TEST_HOME, 'archived-chat_history.jsonl'));
+    getDB().prepare('UPDATE sessions SET archived_at = 1 WHERE id = ?').run(archived.id);
+    const pathless = grok('pathless-grok', path.join(TEST_HOME, 'pathless-chat_history.jsonl'));
+    getDB().prepare(`UPDATE sessions SET file_path = '' WHERE id = ?`).run(pathless.id);
+    const deferred = querySessionsForDeferredToolIndex(200).map((s) => s.id);
+    expect(deferred).not.toContain(archived.id);
+    expect(deferred).not.toContain(pathless.id);
   });
 });
 

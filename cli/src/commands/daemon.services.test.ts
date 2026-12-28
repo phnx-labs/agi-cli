@@ -87,6 +87,34 @@ describeDaemon('agents daemon — service rows, broker, daemon.services.<id>', (
     expect(kept).toHaveLength(1);
     expect(fs.readFileSync(path.join(path.dirname(cfgPath), kept[0]), 'utf-8')).toBe(malformed);
   });
+  it('a partly invalid services map runs every service on its default, and says so', () => {
+    const home = makeHome();
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    fs.writeFileSync(cfgPath, 'services:\n  session-index: false\n  device-probe: sometimes\n');
+    const rows = (JSON.parse(String(run(home, ['--json']).stdout)) as { serviceRows: Array<{ id: string; enabled: boolean }> }).serviceRows;
+    expect(rows.find((r) => r.id === 'session-index')?.enabled).toBe(true);
+    expect(String(runAgents(home, ['config', 'list']).stderr)).toContain("non-boolean value for service 'device-probe'");
+    fs.writeFileSync(cfgPath, 'services:\n');
+    expect(String(runAgents(home, ['config', 'list']).stderr)).toContain("'services' value that is not a mapping");
+  });
+  it('an unreadable services.yaml is reported and never replaced', () => {
+    if (process.getuid?.() === 0) return;
+    const home = makeHome();
+    const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
+    fs.mkdirSync(path.dirname(cfgPath), { recursive: true });
+    fs.writeFileSync(cfgPath, 'services:\n  device-probe: false\n');
+    fs.chmodSync(cfgPath, 0o000);
+    try {
+      expect(String(runAgents(home, ['config', 'list']).stderr)).toContain('cannot be read');
+      const set = runAgents(home, ['config', 'set', 'daemon.services.feed-stream', 'off']);
+      expect(set.status).not.toBe(0);
+      expect(String(set.stderr)).toContain('fix its permissions');
+      expect(fs.readdirSync(path.dirname(cfgPath)).filter((f) => f.startsWith('services.yaml'))).toEqual(['services.yaml']);
+    } finally {
+      fs.chmodSync(cfgPath, 0o644);
+    }
+  });
   it('config unset of a daemon key that was never set leaves services.yaml unwritten', () => {
     const home = makeHome();
     const cfgPath = path.join(home, '.agents', 'daemon', 'services.yaml');
