@@ -151,11 +151,8 @@ pub fn list(args: Vec<str>) -> u8
         if cols != "" { let _ = std.num.parse_u64(cols) ?? return 3 }
     }
     let paint = term.Paint.detect()
-    let environment: Vec<std.json.Value> = []
-    for key in ["HOME", "LANG", "LC_ALL", "LC_COLLATE", "LC_MESSAGES", "LC_CTYPE", "TZ"] {
-        environment.push(js.text_or_null(std.sys.Env.var(key)))
-    }
-    opts.set("environment", js.list(environment))
+    opts.set("home", js.text_or_null(std.sys.Env.var("HOME")))
+    opts.set("tz", js.text_or_null(std.sys.Env.var("TZ")))
     opts.set("projection", js.text("list-v1"))
     opts.set("color", js.bool(paint.on))
     opts.set("json", js.bool(json))

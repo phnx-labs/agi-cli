@@ -1,0 +1,1 @@
+- **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
