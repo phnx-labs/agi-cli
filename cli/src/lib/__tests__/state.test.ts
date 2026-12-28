@@ -337,7 +337,8 @@ describe('readMeta merges agents.yaml from both repos', () => {
       readMeta();
       const readsAfterFirst = reads;
       readMeta();
-      readMeta();
+      readMeta({ migrate: false });
+      readMeta({ migrate: false });
       console.log(JSON.stringify({ readsAfterFirst, readsTotal: reads }));
     `);
     const counts = JSON.parse(output) as { readsAfterFirst: number; readsTotal: number };
