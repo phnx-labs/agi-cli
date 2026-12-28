@@ -1190,13 +1190,13 @@ function backfillClaudeAccounts(
   }
 }
 
-export function getDB(initialBusyTimeoutMs = 30_000): Database.Database {
+export function getDB(): Database.Database {
   if (dbInstance) return dbInstance;
   fs.mkdirSync(SESSIONS_DIR, { recursive: true });
   const db = new Database(DB_PATH);
   try {
 
-    db.pragma(`busy_timeout = ${Math.max(0, Math.trunc(initialBusyTimeoutMs))}`);
+    db.pragma('busy_timeout = 30000');
     db.pragma('journal_mode = WAL');
     db.pragma('synchronous = NORMAL');
     db.pragma('temp_store = MEMORY');
@@ -1286,21 +1286,12 @@ export function getDB(initialBusyTimeoutMs = 30_000): Database.Database {
       db.prepare(`INSERT OR IGNORE INTO meta(key, value) VALUES ('legacy_indexes_removed', '1')`).run();
     }
 
-    db.pragma('busy_timeout = 30000');
     dbInstance = db;
     return db;
   } catch (error) {
     db.close();
     throw error;
   }
-}
-
-export function withSessionDBTimeout<T>(timeoutMs: number, operation: () => T): T {
-  const db = getDB(timeoutMs);
-  const previous = (db.prepare('PRAGMA busy_timeout').get() as { timeout: number }).timeout;
-  db.pragma(`busy_timeout = ${Math.max(0, Math.trunc(timeoutMs))}`);
-  try { return operation(); }
-  finally { db.pragma(`busy_timeout = ${previous}`); }
 }
 
 export function closeDB(): void {

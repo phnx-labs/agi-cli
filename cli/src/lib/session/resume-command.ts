@@ -1,14 +1,10 @@
 import * as fs from 'fs';
-import * as path from 'path';
 import { spawn, type ChildProcess } from 'child_process';
 import chalk from 'chalk';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
-import { AGENTS } from '../agents.js';
 import { getAgentsInvocation } from '../daemon/daemon.js';
 import { composeWin32CommandLine, needsWindowsShell } from '../platform/index.js';
-import { getShimsDir } from '../state.js';
-import type { AgentId } from '../types.js';
-import { sessionAgentSupportsResume, sessionRecoveryRunArgs } from './recovery.js';
+import { sessionRecoveryRunArgs } from './recovery.js';
 import { sessionOwnerDevice } from './resume-owner.js';
 
 export async function resumeSessionInPlace(session: SessionMeta): Promise<void> {
@@ -77,43 +73,4 @@ function spawnResumeCommand(cmd: string[], cwd: string): Promise<void> {
     });
     child.on('close', () => resolve());
   });
-}
-
-function resumeArgv(agent: SessionMeta['agent'], id: string, launcher: string): string[] | null {
-  switch (agent) {
-    case 'claude': return [launcher, '--resume', id];
-    case 'codex': return [launcher, 'resume', id];
-    case 'opencode': return [launcher, '--session', id];
-    case 'muse': return [launcher, 'resume', id];
-    default: return null;
-  }
-}
-
-function versionedAliasIfPresent(agent: SessionMeta['agent'], version: string): string | null {
-  const cli = AGENTS[agent as AgentId]?.cliCommand ?? agent;
-  const base = path.join(getShimsDir(), `${cli}@${version}`);
-  if (process.platform === 'win32' && fs.existsSync(`${base}.cmd`)) return `${base}.cmd`;
-  if (fs.existsSync(base)) return base;
-  return null;
-}
-
-export function buildResumeCommand(session: SessionMeta): string[] | null {
-  if (!sessionAgentSupportsResume(session.agent)) return null;
-  switch (session.agent) {
-    case 'opencode':
-      return resumeArgv('opencode', session.id, 'opencode');
-
-    case 'claude':
-    case 'codex':
-    case 'muse': {
-      const cli = AGENTS[session.agent as AgentId]?.cliCommand ?? session.agent;
-      if (session.version) {
-        const alias = versionedAliasIfPresent(session.agent, session.version);
-        return resumeArgv(session.agent, session.id, alias ?? `${cli}@${session.version}`);
-      }
-      return resumeArgv(session.agent, session.id, cli);
-    }
-    default:
-      return null;
-  }
 }

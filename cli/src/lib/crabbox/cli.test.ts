@@ -13,8 +13,6 @@ import {
   crabboxEnv,
   crabboxList,
   crabboxStatusReady,
-  crabboxWarmup,
-  crabboxWaitReady,
   parseCrabboxSshArgv,
   poolReusableBoxes,
   resetCrabboxSecretsMemosForTest,
@@ -23,7 +21,6 @@ import {
 import type { SecretsBundle } from '../secrets-types.js';
 
 const describePosix = describe.skipIf(process.platform === 'win32');
-const itPosix = it.skipIf(process.platform === 'win32');
 
 function installHermeticLease(): void {
   beforeEach(() => {
@@ -210,29 +207,6 @@ describe.skipIf(!REAL_BIN)('crabboxEnv secrets reads via the standalone client',
     expect(() => crabboxEnv({ secretsBundle: 'no-such-bundle' })).toThrow(/for crabbox/);
     expect(() => crabboxEnv({ secretsBundle: 'no-such-bundle' })).toThrow(/for crabbox/);
     expect(spawns()).toBe(afterFirst);
-  });
-
-  itPosix('a failed lease read propagates out of crabboxWaitReady before the poll loop runs', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crabbox-lease-fail-'));
-    fs.writeFileSync(
-      path.join(dir, 'crabbox'),
-      ['#!/bin/sh', 'case "$1" in', '  --help) exit 0 ;;', '  *) echo "[]" ; exit 0 ;;', 'esac'].join('\n'),
-      'utf-8',
-    );
-    fs.chmodSync(path.join(dir, 'crabbox'), 0o755);
-    const oldPath = process.env.PATH;
-    process.env.PATH = `${dir}${path.delimiter}${oldPath ?? ''}`;
-    let polls = 0;
-    const sleep = async () => { polls++; };
-    try {
-      await expect(
-        crabboxWaitReady('some-slug', { secretsBundle: 'no-such-bundle', timeoutMs: 60_000, intervalMs: 5_000, sleep }),
-      ).rejects.toThrow(/Could not load secrets bundle "no-such-bundle" for crabbox/);
-      expect(polls).toBe(0);
-    } finally {
-      process.env.PATH = oldPath;
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
   });
 });
 
@@ -477,68 +451,6 @@ describePosix('crabboxList timeout — a slow provider never hangs an ambient co
       process.env.PATH = oldPath;
       fs.rmSync(dir, { recursive: true, force: true });
     }
-  });
-});
-
-describePosix('crabboxWarmup netMode', () => {
-  installHermeticLease();
-  function withRecordingCrabbox(fn: (log: string) => Promise<void>): Promise<void> {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'crabbox-warm-'));
-    const log = path.join(dir, 'crabbox.log');
-    const before = path.join(dir, 'before.json');
-    const after = path.join(dir, 'after.json');
-    fs.writeFileSync(before, JSON.stringify([]), 'utf-8');
-    fs.writeFileSync(
-      after,
-      JSON.stringify([
-        { name: 'crabbox-new', status: 'running', labels: { slug: 'new', lease: 'cbx_new', state: 'ready' } },
-      ]),
-      'utf-8',
-    );
-    fs.writeFileSync(
-      path.join(dir, 'crabbox'),
-      [
-        '#!/bin/sh',
-        'printf "%s\\n" "$*" >> "$CRABBOX_LOG"',
-        'case "$1" in',
-        '  --help) exit 0 ;;',
-        '  warmup) touch "$CRABBOX_DIR/warmed"; echo "leased cbx_new"; exit 0 ;;',
-        '  list) if [ -f "$CRABBOX_DIR/warmed" ]; then cat "$CRABBOX_DIR/after.json"; else cat "$CRABBOX_DIR/before.json"; fi; exit 0 ;;',
-        '  *) exit 1 ;;',
-        'esac',
-      ].join('\n'),
-      'utf-8',
-    );
-    fs.chmodSync(path.join(dir, 'crabbox'), 0o755);
-    const old = { PATH: process.env.PATH, CRABBOX_LOG: process.env.CRABBOX_LOG, CRABBOX_DIR: process.env.CRABBOX_DIR };
-    process.env.PATH = `${dir}${path.delimiter}${old.PATH ?? ''}`;
-    process.env.CRABBOX_LOG = log;
-    process.env.CRABBOX_DIR = dir;
-    return fn(log).finally(() => {
-      for (const [k, v] of Object.entries(old)) {
-        if (v === undefined) delete process.env[k];
-        else process.env[k] = v;
-      }
-      fs.rmSync(dir, { recursive: true, force: true });
-    });
-  }
-
-  it('adds --network tailscale and -tailscale-tags for a tailscale lease', async () => {
-    await withRecordingCrabbox(async (log) => {
-      const box = await crabboxWarmup({ netMode: 'tailscale' });
-      expect(box.slug).toBe('new');
-      const warmupLine = fs.readFileSync(log, 'utf-8').split('\n').find((l) => l.startsWith('warmup'));
-      expect(warmupLine).toContain('--network tailscale');
-      expect(warmupLine).toContain('-tailscale-tags tag:crabbox');
-    });
-  });
-
-  it('omits tailscale flags for the default public lease', async () => {
-    await withRecordingCrabbox(async (log) => {
-      await crabboxWarmup({});
-      const warmupLine = fs.readFileSync(log, 'utf-8').split('\n').find((l) => l.startsWith('warmup'));
-      expect(warmupLine).not.toContain('tailscale');
-    });
   });
 });
 
