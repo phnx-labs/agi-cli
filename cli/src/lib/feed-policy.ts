@@ -114,7 +114,7 @@ export function deliverAutomaticAnswer(
   const claim = recordAnswer(blockId, {
     answeredFrom: 'policy', answeredBy: source, operatorId: 'policy', verified: true,
   }, root, { pending: true, expectedGeneration: generation });
-  if (!claim.ok) return false;
+  if (!claim.ok || !claim.record) return false;
 
   const stall = source === 'stall-suppression';
   const from = stall ? source : 'policy';

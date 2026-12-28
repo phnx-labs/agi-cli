@@ -202,7 +202,7 @@ export function readBlock(blockId: string, root?: string): OpenBlock | undefined
 
 type RecordAnswerResult =
   | { ok: false; stale: true }
-  | { ok: true; record: AnswerRecord }
+  | { ok: true; record?: AnswerRecord }
   | { ok: false; existing: AnswerRecord }
   | { ok: false; unauthorized: true; reason: string };
 
@@ -292,7 +292,7 @@ export function recordAnswer(
     block.state = options.pending ? 'open' : 'answered';
     publishBlock(block, dir);
   }
-  return { ok: true, record };
+  return options.pending ? { ok: true, record } : { ok: true };
 }
 
 export function confirmAnswerResolution(
