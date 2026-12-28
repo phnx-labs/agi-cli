@@ -32,7 +32,7 @@ import { emptyTimelineState, TIMELINE_EXTRACTOR_VERSION, type TimelineState } fr
 const SESSIONS_DIR = getSessionsDir();
 const DB_PATH = getSessionsDbPath();
 
-export const SCHEMA_VERSION = 56;
+export const SCHEMA_VERSION = 57;
 
 export const CONTENT_INDEX_VERSION = 13;
 
@@ -271,7 +271,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tool_call_text USING fts5(
 -- session-index daemon tick, a bounded batch at a time (runDeferredToolIndex).
 CREATE TABLE IF NOT EXISTS tool_scan_ledger (
   session_id TEXT PRIMARY KEY,
-  file_path TEXT NOT NULL UNIQUE,
+  file_path TEXT NOT NULL,
   file_mtime_ms INTEGER NOT NULL,
   file_size INTEGER NOT NULL,
   extractor_version INTEGER NOT NULL,
@@ -322,7 +322,7 @@ CREATE INDEX IF NOT EXISTS idx_session_resource_usage_plugin ON session_resource
 -- only in session_resource_usage.
 CREATE TABLE IF NOT EXISTS resource_scan_ledger (
   session_id TEXT PRIMARY KEY,
-  file_path TEXT NOT NULL UNIQUE,
+  file_path TEXT NOT NULL,
   file_mtime_ms INTEGER NOT NULL,
   file_size INTEGER NOT NULL,
   extractor_version INTEGER NOT NULL,
@@ -1157,6 +1157,41 @@ function migrateSchema(db: Database.Database, fromVersion: number): void {
   if (fromVersion < 56) {
     const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
     if (!cols.some(c => c.name === 'workstream_set_by_user')) db.exec(`ALTER TABLE sessions ADD COLUMN workstream_set_by_user INTEGER`);
+  }
+  if (fromVersion < 57) {
+    db.exec(`
+      CREATE TABLE tool_scan_ledger_v57 (
+        session_id TEXT PRIMARY KEY,
+        file_path TEXT NOT NULL,
+        file_mtime_ms INTEGER NOT NULL,
+        file_size INTEGER NOT NULL,
+        extractor_version INTEGER NOT NULL,
+        indexed_at INTEGER NOT NULL,
+        call_count INTEGER NOT NULL,
+        evidence_bytes INTEGER NOT NULL,
+        parser_state TEXT,
+        parsed_offset INTEGER
+      );
+      INSERT INTO tool_scan_ledger_v57
+        SELECT session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, call_count, evidence_bytes, parser_state, parsed_offset
+        FROM tool_scan_ledger;
+      DROP TABLE tool_scan_ledger;
+      ALTER TABLE tool_scan_ledger_v57 RENAME TO tool_scan_ledger;
+      CREATE TABLE resource_scan_ledger_v57 (
+        session_id TEXT PRIMARY KEY,
+        file_path TEXT NOT NULL,
+        file_mtime_ms INTEGER NOT NULL,
+        file_size INTEGER NOT NULL,
+        extractor_version INTEGER NOT NULL,
+        indexed_at INTEGER NOT NULL,
+        resource_count INTEGER NOT NULL
+      );
+      INSERT INTO resource_scan_ledger_v57
+        SELECT session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, resource_count
+        FROM resource_scan_ledger;
+      DROP TABLE resource_scan_ledger;
+      ALTER TABLE resource_scan_ledger_v57 RENAME TO resource_scan_ledger;
+    `);
   }
 }
 
@@ -2778,7 +2813,6 @@ export function querySessionsForDeferredToolIndex(limit: number): SessionMeta[] 
     SELECT s.* FROM sessions s
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND s.agent IN ('kimi', 'grok')
-      AND NOT EXISTS (SELECT 1 FROM tool_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(limit) as SessionRow[];
@@ -2791,7 +2825,6 @@ export function querySessionsMissingToolIndex(limit: number, toolIndexVersion: n
     LEFT JOIN tool_scan_ledger l ON l.session_id = s.id
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ? OR l.file_mtime_ms = ${PARTIAL_SCAN_MTIME})
-      AND NOT EXISTS (SELECT 1 FROM tool_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(toolIndexVersion, limit) as SessionRow[];
@@ -3571,8 +3604,7 @@ export function queryResourceUsageStats(
 
 export function resourceUsageCoverage(): { covered: number; scanned: number; total: number } {
   const db = getDB();
-  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)`;
+  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL`;
   const covered = (db.prepare(`
     SELECT COUNT(DISTINCT r.session_id) AS n
     FROM session_resource_usage r
@@ -3596,10 +3628,6 @@ function stampResourceLedger(
   stamp: { fileMtimeMs: number; fileSize: number },
   resourceCount: number,
 ): void {
-  db.prepare(`
-    DELETE FROM resource_scan_ledger
-    WHERE file_path = ? AND session_id <> ? AND session_id NOT IN (SELECT id FROM sessions WHERE archived_at IS NULL)
-  `).run(filePath, sessionId);
   db.prepare(`
     INSERT INTO resource_scan_ledger
       (session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, resource_count)
@@ -3635,7 +3663,6 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     LEFT JOIN resource_scan_ledger l ON l.session_id = s.id
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ?)
-      AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(RESOURCE_INDEX_VERSION, limit) as SessionRow[];

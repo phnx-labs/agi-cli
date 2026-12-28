@@ -211,7 +211,7 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0 });
   });
 
-  it('lets one session own a transcript path two sessions share, without stalling the batch', () => {
+  it('records a transcript two sessions share for each of them, without stalling the batch', () => {
     const shared = path.join(SEED_FILES_DIR, 'shared.jsonl');
     fs.writeFileSync(shared, backfillTranscript());
     seedSession('sessShareA', { timestamp: '2026-09-02T00:00:00.000Z', filePath: shared });
@@ -219,24 +219,25 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     seedSession('sessAfterShare', { timestamp: '2026-08-31T00:00:00.000Z' });
     fs.writeFileSync(path.join(SEED_FILES_DIR, 'sessAfterShare.jsonl'), backfillTranscript());
     const first = backfillResourceUsage(3);
-    expect(first.updated).toBeGreaterThanOrEqual(2);
+    expect(first).toMatchObject({ scanned: 3, updated: 3, failed: 0 });
+    expect(rowsFor('sessShareA').length).toBeGreaterThan(0);
+    expect(rowsFor('sessShareB').length).toBeGreaterThan(0);
     expect(rowsFor('sessAfterShare').length).toBeGreaterThan(0);
-    const owners = getDB().prepare(`SELECT session_id FROM resource_scan_ledger WHERE file_path = ?`).all(shared) as Array<{ session_id: string }>;
-    expect(owners).toHaveLength(1);
     expect(backfillResourceUsage(100).scanned).toBe(0);
   });
 
-  it('counts a ledger write it cannot make as failed, and leaves a path another session owns out of coverage', () => {
-    const gone = path.join(SEED_FILES_DIR, 'gone-shared.jsonl');
+  it('counts a ledger write that fails as failed, not as gone', () => {
+    const gone = path.join(SEED_FILES_DIR, 'gone-twice.jsonl');
     seedSession('sessGoneA', { timestamp: '2026-09-04T00:00:00.000Z', filePath: gone });
     seedSession('sessGoneB', { timestamp: '2026-09-03T00:00:00.000Z', filePath: gone });
     fs.rmSync(gone);
-    const before = resourceUsageCoverage();
-    const result = backfillResourceUsage(2);
-    expect(result).toMatchObject({ scanned: 2, gone: 1, failed: 1 });
-    const after = resourceUsageCoverage();
-    expect(after.total).toBe(before.total - 1);
-    expect(after.scanned).toBe(before.scanned + 1);
+    getDB().exec(`CREATE TEMP TRIGGER refuse_gone_b BEFORE INSERT ON resource_scan_ledger WHEN NEW.session_id = 'sessGoneB' BEGIN SELECT RAISE(ABORT, 'disk is full'); END;`);
+    try {
+      expect(backfillResourceUsage(2)).toMatchObject({ scanned: 2, gone: 1, failed: 1 });
+    } finally {
+      getDB().exec(`DROP TRIGGER refuse_gone_b`);
+    }
+    expect(backfillResourceUsage(1)).toMatchObject({ scanned: 1, gone: 1, failed: 0 });
   });
 
   it('lets a live session take over a transcript path an archived session holds in the ledger', () => {

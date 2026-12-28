@@ -301,15 +301,10 @@ export async function ensureToolIndex(
     readBytes: number;
   }> = [];
   let skippedFiles = 0;
-  const liveLedgerOwner = db.prepare(`
-    SELECT 1 FROM tool_scan_ledger l JOIN sessions o ON o.id = l.session_id
-    WHERE l.file_path = ? AND l.session_id <> ? AND o.archived_at IS NULL
-  `);
 
   for (const session of sessions) {
     if (!session.filePath) continue;
     const sourcePath = toolEvidenceSourcePath(session.filePath, session.agent);
-    if (liveLedgerOwner.get(canonicalToolLedgerPath(sourcePath), session.id)) continue;
     const ledger = readToolLedger(db, session.id);
     const mustStatSource = limits.verifySourceStamps || sourcePath !== session.filePath
       || (limits.maxSliceBytes !== undefined && isResumableToolSource(session.agent));

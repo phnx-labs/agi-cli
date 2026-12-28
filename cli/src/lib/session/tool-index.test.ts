@@ -561,7 +561,7 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(coverage.remainingFiles).toBeGreaterThanOrEqual(1);
   });
 
-  it('skips sessions that share a transcript another live session owns, without spending the tick on them', async () => {
+  it('indexes every session that shares a transcript, then the session behind them', async () => {
     const lines = [use('sharedpath-0', 'echo 0'), result('sharedpath-0', 'ok')];
     const owner = register('sharedpath', lines, 25);
     await ensureToolIndex([owner]);
@@ -571,10 +571,14 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     }
     const behind = register('behindtwins', [use('behindtwins-0', 'echo 0'), result('behindtwins-0', 'ok')], 26);
     getDB().prepare(`UPDATE sessions SET last_activity = '2097-01-01T00:00:00Z' WHERE id = ?`).run(behind.id);
-    expect(querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).map((s) => s.id).filter((id) => id.startsWith('sharedpath-twin'))).toEqual([]);
-    const queue = querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION);
-    const coverage = await ensureToolIndex([...Array.from({ length: 25 }, (_, n) => ({ ...owner, id: `sharedpath-twin-${n}` }) as SessionMeta), ...queue], { maxFiles: 20, maxBytes: 20 * 1024 * 1024, maxSliceBytes: 4 * 1024 * 1024 });
-    expect(coverage.skippedFiles).toBe(0);
+    let ticks = 0;
+    while (ticks < 5 && querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === behind.id || s.id.startsWith('sharedpath-twin'))) {
+      const coverage = await ensureToolIndex(querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION), { maxFiles: 20, maxBytes: 20 * 1024 * 1024, maxSliceBytes: 4 * 1024 * 1024 });
+      expect(coverage.skippedFiles).toBe(0);
+      ticks++;
+    }
+    expect(ticks).toBeLessThanOrEqual(3);
+    for (let n = 0; n < 25; n++) expect(ids(`sharedpath-twin-${n}`)).toEqual(['0']);
     expect(ids(behind.id)).toEqual(['0']);
   });
 
