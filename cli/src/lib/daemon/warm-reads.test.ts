@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as fs from 'node:fs';
 import { WarmReads, WARM_READ_DEMAND_MS, warmReadMethods } from './warm-reads.js';
 import { FeedHubServer, callDaemon, feedHubEndpoint, feedHubSocketPath } from '../feed/hub-server.js';
-import { readPsRoster } from '../../commands/ps-roster.js';
+import { readPsRoster } from '../session/roster.js';
 import { sharedFleetFeedHub } from '../feed/watch.js';
 import { writeActiveSessionsCache } from '../session/session-cache.js';
 import { FeedHub } from '../feed/hub.js';

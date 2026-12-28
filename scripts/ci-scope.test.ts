@@ -164,9 +164,10 @@ describe('ownership globs and companions', () => {
     });
     expect(plan.tests.map((t) => t.file)).toEqual([
       'cli/src/lib/__tests__/doctor-diff.test.ts',
+      'cli/src/lib/session/import-closure.test.ts',
       'cli/tests/cli-command-sync-spec.test.ts',
     ]);
-    expect(plan.tests.every((t) => t.reason === 'static-import')).toBe(true);
+    expect(plan.tests.map((t) => t.reason)).toEqual(['static-import', 'owner:lib-layering', 'static-import']);
     expect(plan.tests.some((t) => t.file.endsWith('versions.test.ts'))).toBe(false);
     expect(plan.tests.some((t) => t.file.endsWith('daemon.test.ts'))).toBe(false);
     expect(plan.tests.some((t) => t.file.endsWith('sessions.test.ts'))).toBe(false);
@@ -740,17 +741,18 @@ describe('commandsForPlan', () => {
         files: [...(state ? ['cli/src/lib/state.ts'] : []), ...tests],
         repoRoot: root, manifest: MANIFEST, related: false,
       });
-      const small = select([...files.slice(0, 119), files[0]]);
+      const layering = 'cli/src/lib/session/import-closure.test.ts';
+      const small = select([...files.slice(0, 118), files[0]]);
       expect(small.tests).toHaveLength(119);
       expect(small.budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
-      const broad = select(files);
+      const broad = select(files.slice(0, 119));
       expect(broad.budget_sec).toBe(420);
-      expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files].sort());
+      expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files.slice(0, 119), layering].sort());
       expect(broad.checks).toEqual(['typecheck']);
       expect(broad.suite).toBe('selected');
       expect(select(files, false).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       writeFixture(root, 'scripts/extra.test.ts', '');
-      expect(select([...files.slice(0, 119), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
+      expect(select([...files.slice(0, 118), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

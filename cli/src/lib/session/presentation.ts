@@ -822,3 +822,10 @@ export interface SessionPreviewDigest {
   partial?: boolean;
   partialReason?: string;
 }
+
+export function githubRepoUrlFromCwd(cwd?: string): string | undefined {
+  if (!cwd) return undefined;
+  const norm = cwd.replace(/\\/g, '/');
+  const m = norm.match(/\/github\.com\/([^/]+\/[^/]+)/);
+  return m ? `https://github.com/${m[1]}` : undefined;
+}

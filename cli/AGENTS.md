@@ -1800,7 +1800,7 @@ re-probes to confirm it took. Run it once per fleet worker
 src/
   index.ts             # CLI entry (commander.js)
   commands/            # User-facing subcommands (one file — or a `<cmd>-*.ts` family, e.g. the `sessions*.ts` family — per `agents <cmd>`)
-                       #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/active.ts gatherActiveSessions)
+                       #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/roster.ts readPsRoster, which the daemon's ps.list shares)
                        #   and the stop/focus/detach/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
   lib/
     state.ts           # Path constants; agents.yaml read/write (serializeCentral preserves comments)

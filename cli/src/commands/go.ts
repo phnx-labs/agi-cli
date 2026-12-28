@@ -10,7 +10,7 @@ import { deriveShortId } from '../lib/text/short-id.js';
 import type { SessionMeta, SessionAgentId } from '@phnx-labs/sessions-cli/reader';
 import { formatPickerLabel, pickerColumnsFor } from '../lib/session/presentation.js';
 import { mergeLocalFirst, filterSessionsByQuery, isUniqueEnoughSelector } from '../lib/session/selection.js';
-import { matchesLiveStatus, type LiveStatusFilter } from './ps-roster.js';
+import { matchesLiveStatus, type LiveStatusFilter } from '../lib/session/roster.js';
 import { buildPreview, pickSessionInteractive } from './sessions-picker.js';
 import { multiItemPicker } from '../lib/picker.js';
 import { isPromptCancelled } from './utils.js';

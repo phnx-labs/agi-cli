@@ -95,13 +95,13 @@ function liveAge(params: Record<string, unknown>): number {
 }
 
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
-  type Roster = Awaited<ReturnType<typeof import('../../commands/ps-roster.js').gatherPsRoster>>;
+  type Roster = Awaited<ReturnType<typeof import('../session/roster.js').gatherPsRoster>>;
   const pending = new Map<string, WarmRead<Roster>>();
   return {
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);
       if (!maxAgeMs || params.hosts !== undefined) throw new DaemonRpcError('INVALID_PARAMS', 'forced and scoped reads run in the CLI');
-      const { gatherPsRoster, projectPsRoster, PS_STATUSES } = await import('../../commands/ps-roster.js');
+      const { gatherPsRoster, projectPsRoster, PS_STATUSES } = await import('../session/roster.js');
       const statuses = stringList(params.statuses, 'statuses')?.map(value => {
         const status = PS_STATUSES.find(s => s === value);
         if (!status) throw new DaemonRpcError('INVALID_PARAMS', 'unknown ps status');
