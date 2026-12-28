@@ -1,1 +1,0 @@
-- **`agents mcp list` no longer draws a "Loading..." spinner (PHNX-4818).** The list reads local files in milliseconds, so the spinner only flashed on stderr in a terminal. The printed table, picker and JSON are unchanged. Source: `cli/src/commands/mcp.ts`.
