@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-describe.skipIf(process.platform === 'win32')('agents import --isolated', () => {
+describe.skipIf(process.platform === 'win32')('agents add --import --isolated', () => {
   let home: string;
 
   const versionsRoot = () => path.join(home, '.agents', '.history', 'versions', 'codex');
@@ -65,7 +65,7 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
   afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
 
   it('copies settings in and leaves the original exactly where it was', () => {
-    const r = run('import', 'codex', '--isolated', '-y');
+    const r = run('add', '--import', 'codex', '--isolated', '-y');
     expect(r.status).toBe(0);
     const v = importedVersion();
     expect(v).toBeTruthy();
@@ -79,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
   }, 180_000);
 
   it('adopts nothing: no default, no bare shim, launcher untouched', () => {
-    expect(run('import', 'codex', '--isolated', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '-y').status).toBe(0);
     const v = importedVersion();
 
     expect(fs.existsSync(path.join(versionsRoot(), v, '.isolated'))).toBe(true);
@@ -95,7 +95,7 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
   }, 180_000);
 
   it('skips credentials by default and says so', () => {
-    const r = run('import', 'codex', '--isolated', '-y');
+    const r = run('add', '--import', 'codex', '--isolated', '-y');
     const v = importedVersion();
     const seeded = path.join(versionsRoot(), v, 'home', '.codex');
 
@@ -118,7 +118,7 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
     fs.mkdirSync(path.join(vdir, 'home'), { recursive: true });
     fs.symlinkSync(realHome, path.join(vdir, 'home', '.codex'));
 
-    const r = run('import', 'codex', '--isolated', '--as', v, '-y');
+    const r = run('add', '--import', 'codex', '--isolated', '--as', v, '-y');
     expect(r.out).not.toContain('Cannot overwrite non-directory');
     expect(r.status).toBe(0);
     expect(fs.readFileSync(path.join(realHome, 'config.toml'), 'utf-8')).toContain('my-setting');
@@ -126,14 +126,14 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
   }, 180_000);
 
   it('the confirmation summary says COPIED, not moved', () => {
-    const out = run('import', 'codex', '--isolated', '-y').out;
+    const out = run('add', '--import', 'codex', '--isolated', '-y').out;
     expect(out).toContain('will be COPIED');
     expect(out).not.toContain('will be moved into version home');
     expect(out).toContain('isolated copy');
   }, 180_000);
 
   it('leaves session history, logs and caches behind', () => {
-    const r = run('import', 'codex', '--isolated', '-y');
+    const r = run('add', '--import', 'codex', '--isolated', '-y');
     const v = importedVersion();
     const seeded = path.join(versionsRoot(), v, 'home', '.codex');
 
@@ -146,23 +146,23 @@ describe.skipIf(process.platform === 'win32')('agents import --isolated', () => 
   }, 180_000);
 
   it('--all opts back in', () => {
-    expect(run('import', 'codex', '--isolated', '--all', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '--all', '-y').status).toBe(0);
     const seeded = path.join(versionsRoot(), importedVersion(), 'home', '.codex');
     expect(fs.existsSync(path.join(seeded, 'sessions', 'a.jsonl'))).toBe(true);
     expect(fs.existsSync(path.join(seeded, 'history.jsonl'))).toBe(true);
   }, 180_000);
 
   it('--with-auth opts in explicitly', () => {
-    expect(run('import', 'codex', '--isolated', '--with-auth', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '--with-auth', '-y').status).toBe(0);
     const v = importedVersion();
     const seeded = path.join(versionsRoot(), v, 'home', '.codex');
     expect(fs.readFileSync(path.join(seeded, 'auth.json'), 'utf-8')).toContain('SECRET');
   }, 180_000);
 
   it('is allowed while the agent is isolation-protected — plain import is not', () => {
-    expect(run('import', 'codex', '--isolated', '-y').status).toBe(0);
-    expect(run('import', 'codex', '-y').out).toContain('installed only as isolated copies');
-    const again = run('import', 'codex', '--isolated', '-y');
+    expect(run('add', '--import', 'codex', '--isolated', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '-y').out).toContain('installed only as isolated copies');
+    const again = run('add', '--import', 'codex', '--isolated', '-y');
     expect(again.out).not.toContain('installed only as isolated copies');
   }, 180_000);
 });

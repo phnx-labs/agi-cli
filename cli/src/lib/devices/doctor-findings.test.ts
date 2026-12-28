@@ -330,7 +330,7 @@ describe('de-noise — one root cause is one line', () => {
     const orphans = findings.filter((f) => f.kind === 'orphan');
     expect(orphans).toHaveLength(1);
     expect(orphans[0].message).toBe('127 orphaned resources on 3 versions (cleanup only)');
-    expect(orphans[0].remediation).toBe('agents prune cleanup --all');
+    expect(orphans[0].remediation).toBe('agents doctor --fix --all');
   });
 
   it('a version that already named its drifted resources gets no vaguer `stale` row on top', () => {
@@ -775,7 +775,7 @@ describe('remediationFor', () => {
     expect(remediationFor({ ...base, kind: 'never-synced', agent: 'claude', version: '2.1.0' }))
       .toBe('agents sync claude@2.1.0 --yes');
     expect(remediationFor({ ...base, kind: 'orphan', agent: 'claude', version: '2.1.0' }))
-      .toBe('agents prune cleanup --all');
+      .toBe('agents doctor --fix --all');
     expect(remediationFor({ ...base, kind: 'repo-behind', version: 'user' }))
       .toBe('agents repos pull user');
   });
@@ -924,7 +924,7 @@ describe('renderFindings — exact layout', () => {
       { severity: 'critical', kind: 'missing-plugin', device: 'local', agent: 'claude', versions: ['2.1.170', '2.1.181', '2.1.186', '2.1.207', '2.1.219'], message: "plugin 'code' missing", remediation: 'agents sync claude@all --yes' },
       { severity: 'warning', kind: 'repo-behind', device: 'local', version: 'system', message: '14 behind origin/main', remediation: 'agents repos pull system' },
       { severity: 'warning', kind: 'repo-behind', device: 'local', version: 'user', message: '4 behind origin/main', remediation: 'agents repos pull user' },
-      { severity: 'warning', kind: 'orphan', device: 'local', message: '397 orphaned resources on 12 versions (cleanup only)', remediation: 'agents prune cleanup' },
+      { severity: 'warning', kind: 'orphan', device: 'local', message: '397 orphaned resources on 12 versions (cleanup only)', remediation: 'agents doctor --fix' },
     ];
     const out = stripAnsi(renderFindings(findings, accounts, { fleet: false, baseline: 'local', header: 'agents doctor · local' }).join('\n'));
     expect(out).toContain('claude (5 versions)');

@@ -16,6 +16,7 @@ describe.skipIf(process.platform === 'win32')('agents view — isolated installs
     fs.mkdirSync(path.join(versionDir(version), 'home', '.codex'), { recursive: true });
     fs.writeFileSync(path.join(binDir, 'codex'), `#!/bin/sh\necho "codex-cli ${version}"\n`);
     fs.chmodSync(path.join(binDir, 'codex'), 0o755);
+    fs.writeFileSync(path.join(versionDir(version), 'installation.json'), JSON.stringify({ schema: 1, id: `ins_${version}`, agent: 'codex', label: version, releaseVersion: version, createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', history: [{ releaseVersion: version, at: '2026-01-01T00:00:00Z' }] }));
     if (isolated) fs.writeFileSync(path.join(versionDir(version), '.isolated'), `${new Date().toISOString()}\n`);
   }
 
@@ -116,7 +117,7 @@ describe.skipIf(process.platform === 'win32')('agents view — isolated installs
     expect(version!.launchable).toBe(false);
   }, 120_000);
 
-  it('groups duplicate native identities without deleting homes, while JSON retains both installations', () => {
+  it('shows every installation for a named agent while JSON groups duplicate native identities', () => {
     const labels = ['9.9.4', '9.9.5'];
     const payload = Buffer.from(JSON.stringify({
       email: 'account-view@example.com',
@@ -129,14 +130,15 @@ describe.skipIf(process.platform === 'win32')('agents view — isolated installs
     }
 
     const normal = view(false);
-    expect(normal.match(/account-view@example\.com/g)).toHaveLength(1);
-    expect(normal).not.toContain('9.9.4');
-    expect(normal).not.toContain('9.9.5');
+    expect(normal.match(/account-view@example\.com/g)).toHaveLength(2);
+    expect(normal).toContain('9.9.4');
+    expect(normal).toContain('9.9.5');
     const diagnostics = view();
     expect(diagnostics).toContain('9.9.4');
     expect(diagnostics).toContain('9.9.5');
     const data = viewJson() as ReturnType<typeof viewJson> & { accounts: unknown[] };
     expect(data.versions).toHaveLength(2);
+    expect(data.versions).toEqual(expect.arrayContaining(labels.map((version) => expect.objectContaining({ id: `ins_${version}`, version, createdAt: '2026-01-01T00:00:00Z' }))));
     expect(data.accounts).toHaveLength(1);
     for (const label of labels) {
       expect(fs.readFileSync(path.join(versionDir(label), 'home', '.codex', 'auth.json'), 'utf-8')).toBe(credential);

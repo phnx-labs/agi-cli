@@ -138,7 +138,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
     expect(byCat['divergent'].fix).toBe('agents sync claude@2.1.220 --yes');
     expect(byCat['extra'].severity).toBe('info');
     expect(byCat['extra'].subject).toBe('ghost');
-    expect(byCat['extra'].fix).toBe('agents prune cleanup');
+    expect(byCat['extra'].fix).toBe('agents doctor --fix');
     expect(v.issues.map((i) => i.severity)).toEqual(['warning', 'warning', 'info']);
   });
 
@@ -258,7 +258,7 @@ describe('computeOverviewHealth (bare `agents doctor` triage across versions)', 
   });
 });
 
-describe('doctor remediations point only at `agents sync` (never `doctor --fix`)', () => {
+describe('doctor remediations distinguish sync from orphan cleanup', () => {
   const AUTO_FIXABLE = new Set([
     'hook-runtime-broken', 'unwired-hook', 'settings-missing', 'settings-unparseable',
     'missing', 'divergent', 'stale', 'never-synced', 'duplicate-hook', 'duplicate-hook-drift',
@@ -267,8 +267,8 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
   function assertRemediations(issues: { category: string; fix: string }[]): void {
     expect(issues.length).toBeGreaterThan(0);
     for (const i of issues) {
-      expect(i.fix, `category '${i.category}'`).not.toContain('doctor');
-      expect(i.fix, `category '${i.category}'`).not.toContain('--fix');
+      if (i.category === 'extra' || i.category === 'orphan') expect(i.fix).toBe('agents doctor --fix');
+      else expect(i.fix, `category '${i.category}'`).not.toContain('--fix');
       if (AUTO_FIXABLE.has(i.category)) {
         expect(i.fix, `category '${i.category}'`).toMatch(/^agents sync /);
       }
@@ -297,7 +297,7 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
     );
     assertRemediations(v.issues);
     expect(v.issues.find((i) => i.category === 'source-behind')!.fix).toBe('agents repos pull user');
-    expect(v.issues.find((i) => i.category === 'extra')!.fix).toBe('agents prune cleanup');
+    expect(v.issues.find((i) => i.category === 'extra' || i.category === 'orphan')!.fix).toBe('agents doctor --fix');
   });
 
   it('computeOverviewHealth: every fixable finding is an `agents sync` invocation', () => {
@@ -356,7 +356,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
       }),
     );
     const out = healthBlockLines(v, { healthySummary: 'x' }).map(stripAnsi).join('\n');
-    expect(out).toContain('+4 more orphans — agents prune cleanup');
+    expect(out).toContain('+4 more orphans — agents doctor --fix');
     expect(out).not.toContain("heal what's auto-fixable");
   });
 });

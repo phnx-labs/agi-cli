@@ -141,7 +141,7 @@ export async function planAutoUpdates(opts: AutoUpdatePassOptions = {}): Promise
         reason = 'automatic updates are disabled for this harness (updates.auto / updates.<agent>.auto).';
       } else if (policy === 'pinned') {
         eligible = false;
-        reason = 'installation is pinned to a concrete release (agents update … --to <release> unpins with --to latest).';
+        reason = 'installation is pinned to a concrete release (agents add --update … --to <release> unpins with --to latest).';
       } else if (resolveError) {
         eligible = false;
         reason = `could not resolve the latest release: ${resolveError}`;

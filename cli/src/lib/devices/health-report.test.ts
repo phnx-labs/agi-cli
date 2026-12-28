@@ -285,12 +285,12 @@ describe('renderFleetSummary (default view)', () => {
     expect(text).not.toContain('NEEDS ATTENTION');
   });
 
-  it('demotes orphaned versions to a single footer nudge toward prune, not a per-row column', () => {
+  it('demotes orphaned versions to a single footer nudge toward doctor cleanup, not a per-row column', () => {
     const report = buildFleetHealthReport([
       row({ name: 'a', online: 'online', orphans: [{ agent: 'codex', version: '0.1.0', commands: 1, skills: 0, hooks: 0 }] }),
     ]);
     const text = renderFleetSummary(report, {}).map(stripAnsi).join('\n');
     expect(text).toContain('1 device carries orphaned versions');
-    expect(text).toContain('agents prune');
+    expect(text).toContain('agents doctor --fix');
   });
 });

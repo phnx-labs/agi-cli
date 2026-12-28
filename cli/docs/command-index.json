@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
-  "groups": 42,
-  "commands": 248,
+  "groups": 37,
+  "commands": 222,
   "root": {
     "name": "agents",
     "path": "",
@@ -80,8 +80,8 @@
           "negate": false
         }
       ],
-      "examples": "agents accounts add claude work\nagents accounts add codex personal --api-key sk-…\nagents accounts login claude#work\nagents accounts default claude work\nagents accounts add work --provider anthropic --auth setup-token\nagents accounts add openrouter-work --provider openrouter --auth api-key --from-secrets openrouter.ai:OPENROUTER_API_KEY\nagents accounts set-key work\nagents accounts view work --json\nagents accounts view codex#icloud\nagents accounts sync openrouter-work yosemite-s0\nagents run claude#work\nagents accounts logout claude\nagents accounts migrate --dry-run\nagents accounts migrate --apply",
-      "notes": "An account is a credential SLOT, not an installation: `accounts add <harness> [name]` runs the native login in a fresh HOME-shaped slot of the one managed install, registers the fleet-wide row, and mints the durable worker credential (claude: setup-token; codex/grok/cursor/opencode: --api-key or a prompt) in one step. Headed devices only — workers are provisioned automatically. `accounts login <harness>#<name>` re-auths into the same slot and re-mints; `accounts default <harness> [name]` is the one default write path. Native account records contain metadata only; harness-owned OAuth credentials are never copied. Provider accounts are explicit portable bundles with policy never. Harness-native OAuth sign-out is `agents accounts logout <harness>` (API-key accounts use `accounts remove`). Leftover per-account installations fold with `agents accounts migrate --dry-run|--apply`. Synced vault unlock is `secrets vault unlock`.",
+      "examples": "agents accounts add claude work\nagents accounts add codex personal --api-key sk-…\nagents accounts login claude#work\nagents accounts default claude work\nagents accounts add work --provider anthropic --auth setup-token\nagents accounts add openrouter-work --provider openrouter --auth api-key --from-secrets openrouter.ai:OPENROUTER_API_KEY\nagents accounts set-key work\nagents accounts view work --json\nagents accounts view codex#icloud\nagents accounts sync openrouter-work yosemite-s0\nagents run claude#work\nagents accounts logout claude",
+      "notes": "An account is a credential SLOT, not an installation: `accounts add <harness> [name]` runs the native login in a fresh HOME-shaped slot of the one managed install, registers the fleet-wide row, and mints the durable worker credential (claude: setup-token; codex/grok/cursor/opencode: --api-key or a prompt) in one step. Headed devices only — workers are provisioned automatically. `accounts login <harness>#<name>` re-auths into the same slot and re-mints; `accounts default <harness> [name]` is the one default write path. Native account records contain metadata only; harness-owned OAuth credentials are never copied. Provider accounts are explicit portable bundles with policy never. Harness-native OAuth sign-out is `agents accounts logout <harness>` (API-key accounts use `accounts remove`). Startup migration folds leftover per-account installations into slots and retries busy homes. Synced vault unlock is `secrets vault unlock`.",
       "subcommands": [
         {
           "name": "add",
@@ -401,64 +401,6 @@
           "subcommands": []
         },
         {
-          "name": "migrate",
-          "path": "accounts migrate",
-          "aliases": [],
-          "description": "Fold leftover per-account installations into 1 harness install + N credential slots",
-          "args": [],
-          "options": [
-            {
-              "flags": "--dry-run",
-              "description": "Print the plan and touch nothing (default)",
-              "long": "--dry-run",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--apply",
-              "description": "Execute the plan: move homes into slots, trash empties/duplicates, re-index sessions",
-              "long": "--apply",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Machine-readable plan or apply result",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <name>",
-              "description": "Run the migration on a fleet device over SSH",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents accounts migrate --dry-run\nagents accounts migrate --apply\nagents accounts migrate --dry-run --device worker-1",
-          "notes": "Folds leftover per-account installations (the old connect homes) into one managed install plus a HOME-shaped slot per identity. Empty logged-out homes and duplicate identities go to trash (agents prune trash restore reverses). A busy home is deferred, never moved. --apply is required to write; this upgrade only prints the dry-run report. Native OAuth files stay on this device inside the moved home.",
-          "subcommands": []
-        },
-        {
           "name": "pause",
           "path": "accounts pause",
           "aliases": [],
@@ -767,16 +709,106 @@
       "name": "add",
       "path": "add",
       "aliases": [],
-      "description": "Download and install agent CLI versions. Enables subsidized API usage through managed binaries.",
+      "description": "Install, import, or update agent CLI installations.",
       "args": [
         {
           "name": "specs",
-          "required": true,
+          "required": false,
           "variadic": true,
           "description": ""
         }
       ],
       "options": [
+        {
+          "flags": "--import",
+          "description": "Adopt an existing local install (one agent required)",
+          "long": "--import",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--update",
+          "description": "Update a target, or all eligible installations without a target",
+          "long": "--update",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--to <release>",
+          "description": "With --update, select a release; latest unpins the install",
+          "long": "--to",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--check",
+          "description": "With --update, report the update plan without changing anything",
+          "long": "--check",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--auto",
+          "description": "With --update, run the daemon automatic-update pass",
+          "long": "--auto",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--json",
+          "description": "With --update, output the result as JSON",
+          "long": "--json",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--as <version>",
+          "description": "With --import, select the installation label",
+          "long": "--as",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--from-path <path>",
+          "description": "With --import, import this binary or npm package directory",
+          "long": "--from-path",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--with-auth",
+          "description": "With --import --isolated, also copy credentials",
+          "long": "--with-auth",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--all",
+          "description": "With --import --isolated, also copy session history, logs and caches",
+          "long": "--all",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
         {
           "flags": "-p, --project",
           "description": "Lock this version to the current project directory only, stored in project-root agents.yaml",
@@ -817,8 +849,8 @@
           "negate": false
         }
       ],
-      "examples": "# Install the one managed installation of an agent\nagents add claude\n\n# Pin that same installation to a specific release (same as 'agents update claude --to 2.1.112')\nagents add claude@2.1.112\n\n# Move it back to tracking the latest release\nagents add claude@latest\n\n# Install multiple agents at once\nagents add claude codex\n\n# Lock this project to the managed installation (won't affect global default)\nagents add claude --project\n\n# Install a clean, separate copy that leaves your existing setup alone\nagents add claude@2.1.112 --isolated",
-      "notes": "- One managed installation per harness: bare 'agents add <harness>' installs it (as <harness>@main) or reuses the one already there.\n- '<harness>@<release>' pins that SAME installation — it is 'agents update <harness> --to <release>', not a second home. A second, separate copy requires --isolated.\n- Add another account with 'agents accounts add <harness> [name]'.\n- The first version you install becomes the default automatically.\n- 'add' does NOT change the default if a default already exists. Use 'agents use' to switch.\n- --isolated installs a self-contained copy: it never sets the default, never creates the bare '<agent>' shim, and never backs up or symlinks your real ~/.<agent>. Run it with 'agents run <agent>@<version>' and remove it with 'agents remove <agent>@<version> --isolated'. Mutually exclusive with --project.",
+      "examples": "agents add --update --check --json\nagents add --update\nagents add --import codex --isolated\n\n# Install the one managed installation of an agent\nagents add claude\n\n# Pin that same installation to a specific release (same as 'agents add --update claude --to 2.1.112')\nagents add claude@2.1.112\n\n# Move it back to tracking the latest release\nagents add claude@latest\n\n# Install multiple agents at once\nagents add claude codex\n\n# Lock this project to the managed installation (won't affect global default)\nagents add claude --project\n\n# Install a clean, separate copy that leaves your existing setup alone\nagents add claude@2.1.112 --isolated",
+      "notes": "- One managed installation per harness: bare 'agents add <harness>' installs it (as <harness>@main) or reuses the one already there.\n- '<harness>@<release>' pins that SAME installation — it is 'agents add --update <harness> --to <release>', not a second home. A second, separate copy requires --isolated.\n- Add another account with 'agents accounts add <harness> [name]'.\n- The first version you install becomes the default automatically.\n- 'add' does NOT change the default if a default already exists. Use 'agents use' to switch.\n- --isolated installs a self-contained copy: it never sets the default, never creates the bare '<agent>' shim, and never backs up or symlinks your real ~/.<agent>. Run it with 'agents run <agent>@<version>' and remove it with 'agents remove <agent>@<version> --isolated'. Mutually exclusive with --project.",
       "subcommands": []
     },
     {
@@ -1339,72 +1371,9 @@
           "negate": false
         }
       ],
-      "examples": "agents config set run.claude@*.model best\nagents config set run.claude@*.tier.best claude-opus-4-8\nagents config set run.claude@2.1.45.model claude-opus-4-8\nagents config set run.claude@*.mode auto\nagents config set interactive.host zion\nagents config set browser.profile work\nagents config set project.root ~/src/github.com/<you>\nagents config set devices.mac-mini.max-agents 4\nagents config set updates.auto off\nagents config set updates.claude.auto off\nagents config set menubar.menu.tabOrder home,goals,sessions,inbox\nagents config set menubar.menu.pinnedProjects '[\"Rush\",\"AGI Menu\"]'\nagents config set menubar.menu.homeGoals company,myDay\nagents config set menubar.statusbar.goalCountdown on\nagents config get run.claude@*.model\nagents config unset run.claude@*.tier.best\nagents config list\nagents config budget\nagents config budget set per_day 50",
-      "notes": "Every agent/harness reference uses agent@version. Use * for all versions.\nTier overrides are part of the run namespace: run.<agent@version>.tier.<tier>.\nProject root is auto-inferred from the current Git repository when unset.\nA list key takes the whole list: comma-separated, or a JSON array for names with commas.\nSpend caps live under `agents config budget` (not a top-level command).",
+      "examples": "agents config set run.claude@*.model best\nagents config set run.claude@*.tier.best claude-opus-4-8\nagents config set run.claude@2.1.45.model claude-opus-4-8\nagents config set run.claude@*.mode auto\nagents config set interactive.host zion\nagents config set browser.profile work\nagents config set project.root ~/src/github.com/<you>\nagents config set devices.mac-mini.max-agents 4\nagents config set updates.auto off\nagents config set updates.claude.auto off\nagents config set menubar.menu.tabOrder home,goals,sessions,inbox\nagents config set menubar.menu.pinnedProjects '[\"Rush\",\"AGI Menu\"]'\nagents config set menubar.menu.homeGoals company,myDay\nagents config set menubar.statusbar.goalCountdown on\nagents config get run.claude@*.model\nagents config unset run.claude@*.tier.best\nagents config list\nagents config set budget.per_day 50",
+      "notes": "Every agent/harness reference uses agent@version. Use * for all versions.\nTier overrides are part of the run namespace: run.<agent@version>.tier.<tier>.\nProject root is auto-inferred from the current Git repository when unset.\nA list key takes the whole list: comma-separated, or a JSON array for names with commas.\nSpend caps use budget.<cap>; config list includes current spend.",
       "subcommands": [
-        {
-          "name": "budget",
-          "path": "config budget",
-          "aliases": [],
-          "description": "Show spend caps and current spend-to-cap (issue #346)",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit the budget + spend snapshot as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": [
-            {
-              "name": "set",
-              "path": "config budget set",
-              "aliases": [],
-              "description": "Set a user-global cap. <cap> = per_run | per_day | per_project | per_agent.<agent> | on_exceed | require_confirm_over",
-              "args": [
-                {
-                  "name": "cap",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                },
-                {
-                  "name": "amount",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
-        },
         {
           "name": "get",
           "path": "config get",
@@ -3902,6 +3871,43 @@
           "negate": false
         },
         {
+          "flags": "--fix",
+          "description": "Preview cleanup or account conversion, then confirm it",
+          "long": "--fix",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--all",
+          "description": "With --fix, sweep every installed version",
+          "long": "--all",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--dry-run",
+          "description": "With --fix, preview without deleting",
+          "long": "--dry-run",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "-y, --yes",
+          "description": "With --fix, confirm cleanup without prompting",
+          "short": "-y",
+          "long": "--yes",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "--json",
           "description": "Output machine-readable JSON",
           "long": "--json",
@@ -4012,7 +4018,7 @@
           "negate": false
         }
       ],
-      "examples": "# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
+      "examples": "agents doctor --fix --dry-run\nagents doctor --fix versions --yes\nagents doctor --fix accounts --dry-run\nagents doctor --fix accounts --yes\n\n# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
       "subcommands": []
     },
     {
@@ -4718,553 +4724,6 @@
       "subcommands": []
     },
     {
-      "name": "harness",
-      "path": "harness",
-      "aliases": [
-        "harnesses"
-      ],
-      "description": "Custom harnesses — name a (host CLI + model) combo and run it like a native agent type.",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "harness add",
-          "aliases": [],
-          "description": "Create a custom harness from a host + model (or apply a built-in preset). Omit flags in a terminal for the interactive wizard.",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--host <agent>",
-              "description": "Host CLI to run under (opencode, claude, codex, grok, antigravity, ...) — pair with --model",
-              "long": "--host",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--model <id>",
-              "description": "Model id to pin on the host (e.g., meta/muse-spark-1.1) — pair with --host",
-              "long": "--model",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--base-url <url>",
-              "description": "Custom endpoint base URL (claude/codex hosts)",
-              "long": "--base-url",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--account <name>",
-              "description": "Default durable credential account",
-              "long": "--account",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--auth-provider <provider>",
-              "description": "Removed: use agents accounts add, then --account",
-              "long": "--auth-provider",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--preset <preset>",
-              "description": "Apply a built-in preset instead of --host/--model",
-              "long": "--preset",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--version <version>",
-              "description": "Pin the host CLI version (e.g., 1.16.0)",
-              "long": "--version",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--from-secrets <bundle>[:<key>]",
-              "description": "Removed: import the value with agents accounts add, then use --account",
-              "long": "--from-secrets",
-              "required": true,
-              "optional": true,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--key-stdin",
-              "description": "Read API key from stdin instead of prompting (for scripts/CI)",
-              "long": "--key-stdin",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--force",
-              "description": "Overwrite an existing harness with the same name",
-              "long": "--force",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--test",
-              "description": "Run a connection test before saving (default: ask on a terminal)",
-              "long": "--test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-test",
-              "description": "Skip the pre-save connection test",
-              "long": "--no-test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "edit",
-          "path": "harness edit",
-          "aliases": [],
-          "description": "Edit an existing custom harness in place — model, endpoint, auth, version, description, fallback. Omit flags in a terminal for the interactive wizard.",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--model <id>",
-              "description": "Swap the pinned model",
-              "long": "--model",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--base-url <url>",
-              "description": "Swap the custom endpoint base URL",
-              "long": "--base-url",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--account <name>",
-              "description": "Change the default durable credential account",
-              "long": "--account",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--auth-provider <provider>",
-              "description": "Removed: use agents accounts add, then --account",
-              "long": "--auth-provider",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--version <version>",
-              "description": "Re-pin the host CLI version (pass an empty string to unpin)",
-              "long": "--version",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--description <text>",
-              "description": "Update the one-line description",
-              "long": "--description",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--fallback-model <id>",
-              "description": "Secondary model retried on the same host on a rate limit (pass an empty string to clear it)",
-              "long": "--fallback-model",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--from-secrets <bundle>[:<key>]",
-              "description": "Removed: import the value with agents accounts add, then use --account",
-              "long": "--from-secrets",
-              "required": true,
-              "optional": true,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--key-stdin",
-              "description": "Read the API key from stdin instead of prompting (for scripts/CI)",
-              "long": "--key-stdin",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--test",
-              "description": "Run a connection test after saving (default: ask on a terminal)",
-              "long": "--test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-test",
-              "description": "Skip the connection test",
-              "long": "--no-test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "fork",
-          "path": "harness fork",
-          "aliases": [],
-          "description": "Fork a native harness (claude, opencode, ...) or an existing custom one into a new named harness. Omit args in a terminal for the interactive wizard.",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--model <id>",
-              "description": "Model to pin on the fork (required when forking a native harness)",
-              "long": "--model",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--to-host <agent>",
-              "description": "Translate the fork onto another native harness host (for example claude to codex)",
-              "long": "--to-host",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--base-url <url>",
-              "description": "Custom endpoint base URL (claude/codex hosts)",
-              "long": "--base-url",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--account <name>",
-              "description": "Default durable credential account",
-              "long": "--account",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--auth-provider <provider>",
-              "description": "Removed: use agents accounts add, then --account",
-              "long": "--auth-provider",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--version <version>",
-              "description": "Pin the host CLI version (e.g., 1.16.0)",
-              "long": "--version",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--description <text>",
-              "description": "One-line description",
-              "long": "--description",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--from-secrets <bundle>[:<key>]",
-              "description": "Removed: import the value with agents accounts add, then use --account",
-              "long": "--from-secrets",
-              "required": true,
-              "optional": true,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--key-stdin",
-              "description": "Read the API key from stdin instead of prompting (for scripts/CI)",
-              "long": "--key-stdin",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--force",
-              "description": "Overwrite an existing harness with the same name",
-              "long": "--force",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--test",
-              "description": "Run a connection test before saving (default: ask on a terminal)",
-              "long": "--test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-test",
-              "description": "Skip the pre-save connection test",
-              "long": "--no-test",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "harness list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "List custom harnesses, addable presets, and native harnesses.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit JSON instead of a table",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "harness remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a custom harness (credentials stay on `agents accounts`; this only drops the named pin).",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "rename",
-          "path": "harness rename",
-          "aliases": [],
-          "description": "Rename a custom harness (updates forkedFrom lineage on any harness forked from it). Errors on a name collision.",
-          "args": [
-            {
-              "name": "old-name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "new-name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "harness view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Show one custom harness (host, model, provider, auth, path).",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
       "name": "hooks",
       "path": "hooks",
       "aliases": [],
@@ -5516,88 +4975,6 @@
           "subcommands": []
         }
       ]
-    },
-    {
-      "name": "import",
-      "path": "import",
-      "aliases": [],
-      "description": "Import an existing unmanaged agent install into agents-cli",
-      "args": [
-        {
-          "name": "agent",
-          "required": true,
-          "variadic": false,
-          "description": "Agent id (e.g. openclaw, claude, codex)"
-        }
-      ],
-      "options": [
-        {
-          "flags": "--as <version>",
-          "description": "Version label to import as (otherwise read from package.json)",
-          "long": "--as",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--from-path <path>",
-          "description": "Path to the npm package dir (otherwise auto-detected from PATH)",
-          "long": "--from-path",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--isolated",
-          "description": "Copy the install into a self-contained isolated version instead of adopting it",
-          "long": "--isolated",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--with-auth",
-          "description": "With --isolated, also copy credentials into the sandbox (skipped by default)",
-          "long": "--with-auth",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--all",
-          "description": "With --isolated, also copy session history, logs and caches (skipped by default)",
-          "long": "--all",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-y, --yes",
-          "description": "Skip the confirmation prompt",
-          "short": "-y",
-          "long": "--yes",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": []
     },
     {
       "name": "insights",
@@ -7227,230 +6604,6 @@
             }
           ],
           "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "models",
-      "path": "models",
-      "aliases": [],
-      "description": "Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.",
-      "args": [
-        {
-          "name": "agentSpec",
-          "required": false,
-          "variadic": false,
-          "description": ""
-        }
-      ],
-      "options": [
-        {
-          "flags": "--all",
-          "description": "Show the full raw model catalog, not just the tier map",
-          "long": "--all",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--cloud",
-          "description": "Show per-cloud IDs (Claude only; implies --all)",
-          "long": "--cloud",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--reasoning",
-          "description": "Show reasoning levels per model (Codex only; implies --all)",
-          "long": "--reasoning",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--json",
-          "description": "Output catalog + tiers as JSON",
-          "long": "--json",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "set",
-          "path": "models set",
-          "aliases": [],
-          "description": "Set the default model/mode an agent version uses for `agents run`",
-          "args": [
-            {
-              "name": "selector",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--model <model>",
-              "description": "Default model or model alias, forwarded via --model",
-              "long": "--model",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--mode <mode>",
-              "description": "Default mode: plan, edit, auto, skip. 'full' accepted as alias for skip.",
-              "long": "--mode",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents models set claude@2.1.220 --model opus-5\nagents models set 'claude:*' --mode auto --model opus\nagents models set claude@2.1.220\nagents models set",
-          "notes": "Selectors use <agent>@<version> or <agent>:<version>; * matches all versions.\nExact selectors override wildcard selectors field by field.\nWrites the same store as 'agents config set run.<agent@version>.*'. Explicit flags on\n'agents run' always win over configured defaults.",
-          "subcommands": []
-        },
-        {
-          "name": "tier",
-          "path": "models tier",
-          "aliases": [],
-          "description": "Override which model a cost tier resolves to (per harness, or per agent@version).",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": [
-            {
-              "name": "clear",
-              "path": "models tier clear",
-              "aliases": [],
-              "description": "Clear one tier (or all tiers) back to the auto guess.",
-              "args": [
-                {
-                  "name": "selector",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                },
-                {
-                  "name": "tier",
-                  "required": false,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "list",
-              "path": "models tier list",
-              "aliases": [],
-              "description": "List all configured tier overrides.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "set",
-              "path": "models tier set",
-              "aliases": [],
-              "description": "Pin a tier to a model. selector: <agent> or <agent>@<version> (e.g. kimi, kimi@0.19.2).",
-              "args": [
-                {
-                  "name": "selector",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                },
-                {
-                  "name": "tier",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                },
-                {
-                  "name": "model",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
         }
       ]
     },
@@ -9129,235 +8282,6 @@
       ]
     },
     {
-      "name": "prune",
-      "path": "prune",
-      "aliases": [],
-      "description": "Uninstall agent CLI versions. Moves version data to trash for recovery.",
-      "args": [
-        {
-          "name": "specs",
-          "required": true,
-          "variadic": true,
-          "description": ""
-        }
-      ],
-      "options": [
-        {
-          "flags": "-p, --project",
-          "description": "Also clear the pinned version from .agents/agents.yaml in the current project",
-          "short": "-p",
-          "long": "--project",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--isolated",
-          "description": "Only act on isolated installs (created with `agents add --isolated`). Refuses to remove a normal/default install and never touches your real ~/.<agent>.",
-          "long": "--isolated",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "examples": "# Prune a specific version\nagents prune claude@2.0.50\n\n# Pick interactively if you omit the version\nagents prune claude\n\n# Prune and also clear the project pin\nagents prune claude@2.0.50 --project\n\n# Cleanly remove an isolated copy, leaving your normal install alone\nagents prune claude@2.1.112 --isolated",
-      "notes": "- Pruned version directories move to trash with their home/ data intact.\n- Session file paths are rewritten so session history remains readable.\n- Removing the default version unsets the default; run 'agents use' to pick a new one.\n- --isolated restricts the operation to isolated installs and refuses to remove a normal/default version, so your existing setup is never disturbed.\n- Reinstall any time with 'agents add'.",
-      "subcommands": [
-        {
-          "name": "cleanup",
-          "path": "prune cleanup",
-          "aliases": [],
-          "description": "Remove orphan resources or old versions",
-          "args": [
-            {
-              "name": "target",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--all",
-              "description": "For orphan cleanup: sweep every installed version (default: current default version per agent)",
-              "long": "--all",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--dry-run",
-              "description": "Show what would be removed without deleting (default for state targets)",
-              "long": "--dry-run",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip confirmation prompt",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--older-than <days>",
-              "description": "Deprecated for sessions; accepted but no data is deleted",
-              "long": "--older-than",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "trash",
-          "path": "prune trash",
-          "aliases": [],
-          "description": "Inspect, restore, and empty soft-deleted agent versions and resources",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": [
-            {
-              "name": "empty",
-              "path": "prune trash empty",
-              "aliases": [],
-              "description": "Permanently delete trashed items, optionally only those trashed before a cutoff",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--older-than <duration>",
-                  "description": "only items trashed at least this long ago (e.g. 30d, 12h)",
-                  "long": "--older-than",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-y, --yes",
-                  "description": "skip the confirmation prompt",
-                  "short": "-y",
-                  "long": "--yes",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "examples": "agents prune trash list\nagents prune trash empty --older-than 30d\nagents prune trash empty --yes",
-              "notes": "Removes items from ~/.agents/.history/trash for good; they cannot be\nrestored afterwards. An item's age is the time it was moved to trash.\nWithout --yes, a terminal asks first and a non-interactive shell refuses.",
-              "subcommands": []
-            },
-            {
-              "name": "list",
-              "path": "prune trash list",
-              "aliases": [],
-              "description": "List soft-deleted version directories (optionally filtered to one agent)",
-              "args": [
-                {
-                  "name": "agent",
-                  "required": false,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "restore",
-              "path": "prune trash restore",
-              "aliases": [],
-              "description": "Restore the newest soft-deleted copy of an agent version (e.g. \"codex@0.141.0\")",
-              "args": [
-                {
-                  "name": "target",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
-        }
-      ]
-    },
-    {
       "name": "ps",
       "path": "ps",
       "aliases": [],
@@ -9980,6 +8904,72 @@
           "subcommands": []
         }
       ]
+    },
+    {
+      "name": "remove",
+      "path": "remove",
+      "aliases": [],
+      "description": "Remove agent versions, or list and restore soft-deleted versions.",
+      "args": [
+        {
+          "name": "specs",
+          "required": false,
+          "variadic": true,
+          "description": ""
+        }
+      ],
+      "options": [
+        {
+          "flags": "--restore",
+          "description": "List trash without targets, or restore the newest copy of each target",
+          "long": "--restore",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--json",
+          "description": "With --restore and no target, output the trash as JSON",
+          "long": "--json",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "-p, --project",
+          "description": "Also clear the pinned version from .agents/agents.yaml in the current project",
+          "short": "-p",
+          "long": "--project",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--isolated",
+          "description": "Only act on isolated installs (created with `agents add --isolated`). Refuses to remove a normal/default install and never touches your real ~/.<agent>.",
+          "long": "--isolated",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "-h, --help",
+          "description": "Show help",
+          "short": "-h",
+          "long": "--help",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        }
+      ],
+      "examples": "# Prune a specific version\nagents remove claude@2.0.50\n\n# Pick interactively if you omit the version\nagents remove claude\n\n# Prune and also clear the project pin\nagents remove claude@2.0.50 --project\n\n# Cleanly remove an isolated copy, leaving your normal install alone\nagents remove claude@2.1.112 --isolated",
+      "notes": "- Pruned version directories move to trash with their home/ data intact.\n- Session file paths are rewritten so session history remains readable.\n- Removing the default version unsets the default; run 'agents use' to pick a new one.\n- --isolated restricts the operation to isolated installs and refuses to remove a normal/default version, so your existing setup is never disturbed.\n- Reinstall any time with 'agents add'.",
+      "subcommands": []
     },
     {
       "name": "repos",
@@ -13555,158 +12545,6 @@
       "examples": "# Open one session's trajectory in a browser (a person at a terminal)\nagents trace a1b2c3d4\n\n# The compact text trajectory an agent reads in-context (standalone sessions CLI)\nsessions trace a1b2c3d4\n\n# Just the failures and their neighbours — for a triaging agent\nsessions trace a1b2c3d4 --errors-only\n\n# What the agent said it was doing, step by step — the sidebar's timeline as text\nagents trace a1b2c3d4 --steps\n\n# The stable JSON envelope for the AGI EXT Fleet panel or a tool\nagents trace a1b2c3d4 --json\n\n# Write the self-contained HTML to a file without opening it\nagents trace a1b2c3d4 --html -o trace.html --no-open\n\n# Two selectors — compare where a passing run and a failing one diverge\nagents trace a1b2c3d4 e5f6a7b8\n\n# The compare, as text — for a triaging agent comparing harnesses\nagents trace a1b2c3d4 e5f6a7b8 --text\n\n# The team an orchestrator spawned, as a graph (one selector + --tree)\nagents trace a1b2c3d4 --tree\n\n# The same lineage as an indented tree an agent can read\nagents trace a1b2c3d4 --tree --text",
       "notes": "Audience auto-select: with no --html/--text/--json, HTML opens on a TTY (a person) and\nthe compact text trajectory prints when piped or headless (an agent). The HTML is self-contained\n(no CDN, no external asset) and redacted by default, as safe to share as a 'sessions share' page.\n\nOne selector renders the single trajectory; exactly two selectors compare them (a shared time axis,\nthe first divergence point, and the step-level diff); one selector with --tree renders its lineage —\nthe session and every session it spawned, with the edges read from the teams records\n(teamOrigin.parentSessionId), never from an inline Task sub-agent, which is a step inside one transcript\nand has no session of its own. --json emits { schemaVersion, kind: 'sessions-trace',\nlayout: 'single' | 'compare' | 'lineage', sessions: [SessionTrajectory], diff?, lineage? } — the contract\nconsumers read so nothing re-parses a transcript.\n\nLineage resolves children from the scanned pool, so a very old team may need a wider --limit or --since.\nThree or more selectors, and --tree with more than one selector, fail loud.",
       "subcommands": []
-    },
-    {
-      "name": "uninstall",
-      "path": "uninstall",
-      "aliases": [],
-      "description": "Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.",
-      "args": [],
-      "options": [
-        {
-          "flags": "--purge",
-          "description": "Hard-delete ~/.agents (installed versions, sessions, secrets metadata) instead of moving it aside",
-          "long": "--purge",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--dry-run",
-          "description": "Show exactly what would change without modifying anything",
-          "long": "--dry-run",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-y, --yes",
-          "description": "Skip the confirmation prompt (required to run non-interactively)",
-          "short": "-y",
-          "long": "--yes",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "examples": "# Preview everything that would change, without touching anything\nagents uninstall --dry-run\n\n# Restore your configs and move ~/.agents aside (recoverable)\nagents uninstall\n\n# Same, but hard-delete ~/.agents (no recovery)\nagents uninstall --purge",
-      "notes": "- Restores every ~/.<agent> that agents-cli adopted; a real config it never adopted is left untouched.\n- Releases adopted launchers, strips the shim directory from your shell PATH, and unregisters the agents:// URL scheme.\n- Without --purge, ~/.agents is moved to ~/.agents.removed-<timestamp> so nothing is lost.\n- The CLI cannot delete its own running binary; it prints the final 'npm uninstall -g' step for you.",
-      "subcommands": []
-    },
-    {
-      "name": "update",
-      "path": "update",
-      "aliases": [],
-      "description": "Move a frozen agent installation to a new release, keeping its name and every reference to it",
-      "args": [
-        {
-          "name": "target",
-          "required": false,
-          "variadic": false,
-          "description": ""
-        }
-      ],
-      "options": [
-        {
-          "flags": "--to <release>",
-          "description": "Release to move to: latest (default, and unpins), oldest, or an exact version (pins)",
-          "long": "--to",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--json",
-          "description": "Machine-readable result",
-          "long": "--json",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--check",
-          "description": "Dry run: report eligibility/current/target/policy/deferral without changing anything",
-          "long": "--check",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--auto",
-          "description": "Run the same automatic-update pass the daemon runs, across every managed harness (ignores <target>)",
-          "long": "--auto",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "examples": "agents update claude\nagents update claude --to 2.1.220\nagents update claude --to latest\nagents update list claude\nagents update --check\nagents update claude --check --json\nagents update --auto",
-      "notes": "One managed installation per harness: a bare `<agent>` updates that installation, keeping its name and every reference to it. That is why a default, a project pin, or a profile that names claude@main keeps working after you update it. `--to <release>` pins the installation to a concrete release (excluded from the automatic pass), `--to latest` unpins it. The legacy `agents update <agent>@<label>` selector still addresses a specific installation by its name or the release it currently carries, for pre-v2 layouts with several installations. The new release is fetched and launched before it replaces the working one, so a bad release leaves your agent running. Pinned and manual/vendor-managed installations are also skipped by the automatic background pass (agents config set updates.auto / updates.<agent>.auto). `--check` reports what `--auto` would do without changing anything; `--auto` (no target) runs the exact pass the daemon runs, across every harness.",
-      "subcommands": [
-        {
-          "name": "list",
-          "path": "update list",
-          "aliases": [],
-          "description": "Show every frozen installation of an agent and the release each carries",
-          "args": [
-            {
-              "name": "agent",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Machine-readable listing",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
     },
     {
       "name": "upgrade",

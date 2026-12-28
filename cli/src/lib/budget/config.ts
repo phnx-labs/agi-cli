@@ -1,8 +1,10 @@
+import { ALL_AGENT_IDS } from '../agents.js';
+import { loadLedger, spendForDay, spendForProject, spendForAgentDay, localDay } from './ledger.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as yaml from 'yaml';
 import { isRecord, type AgentId, type BudgetConfig } from '../types.js';
-import { getUserAgentsDir, readMeta } from '../state.js';
+import { getUserAgentsDir, readMeta, updateMeta } from '../state.js';
 
 function coerceBudget(raw: unknown): BudgetConfig {
   if (!isRecord(raw)) return {};
@@ -81,4 +83,48 @@ export function hasAnyCap(cfg: BudgetConfig): boolean {
     cfg.per_project !== undefined ||
     (cfg.per_agent !== undefined && Object.keys(cfg.per_agent).length > 0)
   );
+}
+
+export function validateBudgetCap(cap: string): void {
+  if (['per_run', 'per_day', 'per_project', 'on_exceed', 'require_confirm_over'].includes(cap)) return;
+  if (cap.startsWith('per_agent.') && ALL_AGENT_IDS.includes(cap.slice(10) as AgentId)) return;
+  throw new Error(`Unknown budget cap '${cap}'. Use per_run, per_day, per_project, per_agent.<agent>, on_exceed or require_confirm_over.`);
+}
+
+export function parseBudgetAmount(cap: string, raw: string): number | 'block' | 'warn' {
+  validateBudgetCap(cap);
+  if (cap === 'on_exceed') {
+    if (raw !== 'block' && raw !== 'warn') throw new Error("on_exceed must be 'block' or 'warn'.");
+    return raw;
+  }
+  const value = Number(raw.replace(/^\$/, ''));
+  if (!Number.isFinite(value) || value < 0) throw new Error(`Invalid amount '${raw}'. Use a non-negative number.`);
+  return value;
+}
+
+export function getBudgetValue(cap: string): unknown {
+  validateBudgetCap(cap);
+  const cfg = resolveBudgetConfig();
+  return cap.startsWith('per_agent.') ? cfg.per_agent?.[cap.slice(10) as AgentId] : cfg[cap as keyof BudgetConfig];
+}
+
+export function setBudgetValue(cap: string, value: unknown): void {
+  validateBudgetCap(cap);
+  updateMeta((meta) => {
+    const budget = { ...meta.budget };
+    const target = cap.startsWith('per_agent.') ? (budget.per_agent = { ...budget.per_agent }) : budget;
+    const key = cap.startsWith('per_agent.') ? cap.slice(10) : cap;
+    if (value === undefined) delete (target as Record<string, unknown>)[key];
+    else (target as Record<string, unknown>)[key] = value;
+    return { ...meta, budget };
+  });
+}
+
+export function budgetSnapshot(cwd = process.cwd()) {
+  const config = resolveBudgetConfig(cwd);
+  const ledger = loadLedger();
+  const day = localDay();
+  const perAgentSpend: Record<string, number> = {};
+  for (const agent of Object.keys(config.per_agent ?? {})) perAgentSpend[agent] = spendForAgentDay(agent, day, ledger);
+  return { config, daySpend: spendForDay(day, ledger), projectSpend: spendForProject(cwd, ledger), perAgentSpend };
 }

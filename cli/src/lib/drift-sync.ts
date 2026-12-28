@@ -53,7 +53,7 @@ function renderSummary(status: UnifiedSyncStatus, needing: AgentVersionStatus[])
   }
   if (status.totals.orphan > 0) {
     console.log(
-      chalk.gray(`  (${status.totals.orphan} orphan${status.totals.orphan === 1 ? '' : 's'} — run \`agents prune cleanup\`)`),
+      chalk.gray(`  (${status.totals.orphan} orphan${status.totals.orphan === 1 ? '' : 's'} — run \`agents doctor --fix\`)`),
     );
   }
 }

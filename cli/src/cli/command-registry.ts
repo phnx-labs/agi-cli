@@ -22,15 +22,12 @@ const loadCli: ModuleLoader = async () => (await import('../commands/cli.js')).r
 const loadSubagents: ModuleLoader = async () => (await import('../commands/subagents.js')).registerSubagentsCommands;
 const loadPlugins: ModuleLoader = async () => (await import('../commands/plugins.js')).registerPluginsCommands;
 export const loadVersions: ModuleLoader = async () => (await import('../commands/versions.js')).registerVersionsCommands;
-export const loadUpdate: ModuleLoader = async () => (await import('../commands/update.js')).registerUpdateCommand;
-const loadImport: ModuleLoader = async () => (await import('../commands/import.js')).registerImportCommand;
 const loadProjects: ModuleLoader = async () => (await import('../commands/projects.js')).registerProjectsCommands;
 export const loadRun: ModuleLoader = async () => (await import('../commands/exec.js')).registerRunCommand;
 const loadOpen: ModuleLoader = async () => (await import('../commands/open.js')).registerOpenCommand;
 const loadFork: ModuleLoader = async () => (await import('../commands/fork.js')).registerForkCommand;
 const loadConfig: ModuleLoader = async () => (await import('../commands/config.js')).registerConfigCommand;
 const loadModels: ModuleLoader = async () => (await import('../commands/models.js')).registerModelsCommand;
-export const loadPrune: ModuleLoader = async () => (await import('../commands/prune.js')).registerPruneCommand;
 export const loadDoctor: ModuleLoader = async () => (await import('../commands/doctor.js')).registerDoctorCommand;
 const loadHarness: ModuleLoader = async () => (await import('../commands/harness.js')).registerHarnessCommands;
 const loadMenubar: ModuleLoader = async () => (await import('../commands/menubar.js')).registerMenubarCommands;
@@ -77,11 +74,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   add: [loadVersions],
   use: [loadVersions],
   remove: [loadVersions],
-  rm: [loadVersions],
-  purge: [loadVersions],
-  update: [loadUpdate],
-  prune: [loadVersions, loadPrune],
-  import: [loadImport],
   projects: [loadProjects],
   run: [loadRun],
   _callback: [loadOpen],
@@ -91,7 +83,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   models: [loadModels],
   doctor: [loadDoctor],
   harness: [loadHarness],
-  harnesses: [loadHarness],
   menubar: [loadMenubar],
   sync: [loadSync],
   'refresh-rules': [loadRefreshRules],

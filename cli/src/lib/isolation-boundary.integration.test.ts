@@ -75,7 +75,7 @@ describe.skipIf(process.platform === 'win32')('isolation boundary', () => {
 
   it('refuses `import`, which exists to adopt', () => {
     plant('codex', V, 'codex');
-    const r = run('import', 'codex');
+    const r = run('add', '--import', 'codex');
     expect(r.status).not.toBe(0);
     expect(r.out).toContain('installed only as isolated copies');
     assertNothingAdopted();
@@ -91,7 +91,7 @@ describe.skipIf(process.platform === 'win32')('isolation boundary', () => {
 
   it('the refusal explains both ways out', () => {
     plant('codex', V, 'codex');
-    const out = run('import', 'codex').out;
+    const out = run('add', '--import', 'codex').out;
     expect(out).toContain(`agents add codex@<version> --isolated`);
     expect(out).toContain(`agents remove codex@${V} --isolated`);
   }, 180_000);
@@ -126,9 +126,9 @@ describe.skipIf(process.platform === 'win32')('isolation boundary', () => {
 
   it('removing the isolated copies drops protection — the inherent escape hatch', () => {
     plant('codex', V, 'codex');
-    expect(run('import', 'codex').status).not.toBe(0);
+    expect(run('add', '--import', 'codex').status).not.toBe(0);
 
     expect(run('remove', `codex@${V}`, '--isolated').status).toBe(0);
-    expect(run('import', 'codex').out).not.toContain('installed only as isolated copies');
+    expect(run('add', '--import', 'codex').out).not.toContain('installed only as isolated copies');
   }, 180_000);
 });

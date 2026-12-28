@@ -90,9 +90,9 @@ assert_codex_config "after npm install"
 step "agents setup"
 agents setup </dev/null || fail "agents setup exited non-zero"
 
-step "agents import claude + codex"
-agents import claude --yes </dev/null || fail "agents import claude failed"
-agents import codex --yes </dev/null || fail "agents import codex failed"
+step "agents add --import claude + codex"
+agents add --import claude --yes </dev/null || fail "agents add --import claude failed"
+agents add --import codex --yes </dev/null || fail "agents add --import codex failed"
 
 [ -L ~/.claude ] || fail "~/.claude is not a symlink after import"
 [ -L ~/.codex ] || fail "~/.codex is not a symlink after import"

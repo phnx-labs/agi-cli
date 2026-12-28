@@ -1,10 +1,11 @@
+import { validateBudgetCap } from './budget/config.js';
 
 import { AGENTS } from './agents.js';
 import type { AgentId } from './types.js';
 import { MODEL_TIERS, type ModelTier } from './model-tiers.js';
 import { VERSION_RE } from './run-defaults.js';
 
-export type ConfigScope = 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead';
+export type ConfigScope = 'budget' | 'run' | 'interactive' | 'auto' | 'browser' | 'project' | 'device' | 'summarizer' | 'updates' | 'menubar' | 'lead';
 
 export const MENUBAR_MENU_PROPERTIES = [
   'defaultProject',
@@ -117,6 +118,7 @@ export interface ParsedMenubarConfigKey {
 }
 
 export type ParsedConfigKey =
+  | { scope: 'budget'; property: string }
   | ParsedRunConfigKey
   | ParsedInteractiveConfigKey
   | ParsedAutoConfigKey
@@ -258,6 +260,12 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     };
   }
 
+  if (raw.startsWith('budget.')) {
+    const property = raw.slice(7);
+    validateBudgetCap(property);
+    return { scope: 'budget', property };
+  }
+
   if (raw.startsWith('run.')) {
     throw new Error(
       `Invalid run config key '${key}'. Expected run.<agent@version>.<model|mode|effort> or run.<agent@version>.tier.<cheap|default|best|ultra>.`,
@@ -302,6 +310,8 @@ export function parseConfigKey(key: string): ParsedConfigKey {
 
 export function formatConfigKey(parsed: ParsedConfigKey): string {
   switch (parsed.scope) {
+    case 'budget':
+      return `budget.${parsed.property}`;
     case 'run':
       if (parsed.property === 'tier') {
         return `run.${formatAgentVersion(parsed.agent, parsed.version)}.tier.${parsed.tier}`;
@@ -331,7 +341,7 @@ export function formatConfigKey(parsed: ParsedConfigKey): string {
 }
 
 export function listKnownConfigKeys(): string[] {
-  const keys: string[] = [];
+  const keys: string[] = ['budget.per_run', 'budget.per_day', 'budget.per_project', 'budget.per_agent.<agent>', 'budget.on_exceed', 'budget.require_confirm_over'];
   keys.push(
     'run.<agent@version>.model',
     'run.<agent@version>.mode',
@@ -390,6 +400,8 @@ export function devicePropertyToConfigName(property: DeviceConfigProperty): stri
 
 export function configKeyStorageHint(parsed: ParsedConfigKey): string {
   switch (parsed.scope) {
+    case 'budget':
+      return `budget.${parsed.property}`;
     case 'run':
       if (parsed.property === 'tier') {
         return `model.tiers.${parsed.agent}:${parsed.version}.${parsed.tier}`;
