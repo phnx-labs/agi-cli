@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.23.126
+
+- **The Lead answers again when its session's account can no longer sign in (#4266).** A resumed Lead session stays on the account home that created it. When that account's sign-in died (`Failed to authenticate: OAuth session expired and could not be refreshed`), every turn failed and the host kept the same process, and a restart resumed the same session on the same account, so the Lead never answered again. On zion that was 839 failed turns, with no answer from Dec 22 until this release. Now a turn that fails to sign in stops that process, starts a fresh session from the brief and `memory.md`, on whichever account `agents run` picks for a new session,, and sends the same message again in the same turn. A fresh session that also cannot sign in reports the error; it is not retried again. Source: `cli/src/lib/lead/host.ts`.
+
 ## 1.23.125
 
 - **Tagging the session that made a page reaches that session (#4259).** On share.getrush.ai the page's owner can now @-mention the agent session that published it; Rush offers it as `<agent>+<session id>`, shown as "On <host>, now" while this machine follows the page. The daemon, which already follows the pages of live sessions, claims each such mention at once by replying in the thread as the session's agent ("Queued for your session on <host>. It answers here when it is next free."), so Rush does not start a cloud run for it, then types the comment into the session at its next prompt. A mention more than 8 s old, or one whose claim is refused, is left to Rush and not typed, so the owner never gets two answers; a claim that got no answer (a timeout or a 5xx) is typed, since it may have landed. The claim is recognized by its text, so it never reads as the session answering. The events stream now sends `x-share-session` and `x-share-agent`. A mention of anyone else is still neither claimed nor typed. Source: `cli/src/lib/daemon/page-comments-service.ts`.
