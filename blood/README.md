@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
+`config list` for this machine, `repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` when stdout is not a terminal, and `view --json`.
 
 The npm package does not include this binary yet.
@@ -39,17 +39,17 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   over before printing. Terminal discovery belongs to the caller because the service PATH and macOS
   Automation grants can differ. The picker, terminal hyperlinks and a mismatch between caller
   and daemon home, locale or time zone settings also hand over.
-- When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
-  `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
-  for the current process so neither roster nor device reads spend another deadline on the socket.
-  A child has a different PID and can still talk to the daemon.
-  Config listing and device settings stay in TypeScript because they can migrate device files.
-  Listing also resolves project budgets and reads the spend ledger.
+  `config list` gathers run defaults, user settings, this machine's device settings, the daemon's services file,
+  rule presets and spend caps, including those in `agents.yaml` files above the working directory.
   `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
   `plugins` finds plugins in the system, user, extra and project repos and checks each harness's plugin directory
   and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
   `mcp` reads the central server files, `agents.yaml` and each installed version's own config: JSON, JSONC, YAML
   and TOML. A terminal on stdout goes to TypeScript, whose spinner draws on stderr there.
+- When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
+  `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
+  for the current process so neither roster nor device reads spend another deadline on the socket.
+  A child has a different PID and can still talk to the daemon.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
 
@@ -74,6 +74,11 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   no servers, which is what `JSON.parse` leads TypeScript to. Goose's YAML config always lands in that second case.
 - `mcp` and `plugins` send numeric, non-ASCII and `Object.prototype` names to TypeScript: JavaScript orders the
   first, `localeCompare` orders the second, and the third find a server on every object.
+- `config list` goes to TypeScript whenever TypeScript would first move device settings to their new homes:
+  an `auto-launch.json` or `ignored.json`, a device doc with `agents`, `isolatedAgents`, `defaultBrowserProfile`
+  or an empty `config`, a `config` under `fleet.devices`, `fleet.discovery`, `fleet.ignored`, `hosts`, or an
+  account scoped to a device. It also goes there once the spend ledger has a line, because today's spend needs
+  the local date and Blood has no time zone, and with `--device`, which reads another machine's settings.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

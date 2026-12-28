@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const [mode, binary] = process.argv.slice(2);
@@ -46,7 +46,12 @@ function build() {
 
   put('.agents/agents.yaml', [
     'agents:', '  claude: 2.1.100', '  codex: 0.130.0',
-    'config:', '  interactiveHost: alder', '  summarizerEnabled: false', '  leadModel: sonnet',
+    'config:', '  interactiveHost: alder', '  summarizerEnabled: false', '  leadModel: sonnet', '  autoPool: all',
+    '  defaultBrowserDevice: alder', '  updatesAuto: true', '  updatesAgentAuto.codex: false', '  menubarAutoUpdate: true',
+    '  menubarMenuTabOrder: [sessions, home, projects, bogus, home]', '  menubarMenuPinnedProjects: [Rush, "Ops, west"]',
+    '  menubarMenuWorkingRowsShown: 3', '  menubarStatusbarGoalCountdown: true', '  menubarMenuDefaultProject: null',
+    'budget:', '  currency: USD', '  per_day: 25', '  per_run: -1', '  require_confirm_over: 5.5', '  per_agent:', '    claude: 10', '    "2": 1',
+    'fleet:', '  defaults:', '    config:', '      browserTaskIdleMinutes: 30', '      tmuxEnabled: false',
     'run:', '  defaults:', '    "claude:*":', '      model: best', '      mode: auto',
     'model:', '  tiers:', '    "claude:*":', '      best: example-model-large',
     'mcp:', '  notes:', '    command: notes-server', '    transport: stdio',
@@ -118,6 +123,11 @@ function build() {
   put('.agents/.history/versions/hermes/0.12.0/home/.hermes/config.yaml',
     'model: example\nmcp_servers:\n  files:\n    command: npx\n    args: ["-y", "@example/files-server", "/srv/data"]\n');
   put('.agents/.history/versions/goose/1.40.0/home/.config/goose/config.yaml', 'extensions:\n  files:\n    cmd: npx\n');
+  put('.agents/devices/alder/agents.yaml', 'projectRoot: /srv/src\nconfig:\n  maxAgents: 4\n  tmuxEnabled: true\n  notes: [rack two, "gpu: none"]\n  browserViewer: chrome\n  formFactor: laptop\n  menubarEnabled: false\n  role: worker\n');
+  put('.agents/devices/birch/agents.yaml', 'config:\n  role: worker\n');
+  put('.agents/daemon/services.yaml', 'logLevel: DEBUG\nservices:\n  device-probe: false\n  tmux-reap: true\n  session-title: false\n');
+  put('.agents/.history/version-resources.json', { claude: { '2.1.100': { rulesPreset: 'strict', skills: [] }, '2.1.99': {} } });
+  put('work/app/agents.yaml', 'budget:\n  per_project: 100\n  on_exceed: warn\n  per_agent:\n    codex: 3\n');
   put('work/app/.agents/mcp/local.yaml', 'name: local\ntransport: stdio\ncommand: ./bin/local-server\n');
   mkdirSync(join(home, 'work/app/src'), { recursive: true });
 }
@@ -129,11 +139,12 @@ const env = (extra = {}) => ({
 const CASES = [
   ['plugins', 'list', '--json'], ['plugins', 'list'], ['plugins', 'ls'],
   ['mcp', 'list', '--json'], ['mcp', 'list'], ['mcp', 'ls', 'grok'], ['mcp', 'list', '-a', 'hermes', '--json'],
+  ['config', 'list'], ['config', 'list', '--json'],
 ];
 const NARROW = { COLUMNS: '70', FORCE_COLOR: '1' };
 const RUNS = [];
 for (const args of CASES) for (const extra of [undefined, NARROW]) RUNS.push({ args, extra, dir: '' });
-for (const args of [['plugins', 'list'], ['mcp', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
+for (const args of [['plugins', 'list'], ['mcp', 'list', '--json'], ['config', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
 const key = ({ args, extra, dir }) => `${dir ? `${dir}: ` : ''}${extra ? 'narrow ' : ''}${args.join(' ')}`;
 
 if (mode === '--build') {
@@ -163,6 +174,12 @@ if (mode === '--build') {
   handoff(['plugins', 'list', '--marketplaces']);
   handoff(['mcp', 'list', 'claude@latest']);
   handoff(['mcp', 'list', 'Claude']);
+  handoff(['config', 'list', '--device', 'alder']);
+  put('.agents/.history/devices/auto-launch.json', { devices: {} });
+  handoff(['config', 'list']);
+  rmSync(join(home, '.agents/.history/devices/auto-launch.json'));
+  put('.agents/.history/spend/ledger.jsonl', '{"costUsd":0.5,"day":"2026-01-01"}\n');
+  handoff(['config', 'list', '--json']);
   put('.agents/.history/versions/codex/0.130.0/home/.codex/config.toml', '[[profiles]]\nname = "a"\n');
   handoff(['mcp', 'list', '--json']);
   chmodSync(join(home, '.agents'), 0o755);
