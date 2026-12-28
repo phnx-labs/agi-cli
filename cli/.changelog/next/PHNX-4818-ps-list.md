@@ -1,0 +1,1 @@
+- **`agents ps` can read the complete roster from the daemon (PHNX-4818).** The list uses the existing 15-second freshness limit. Named devices, `--max-age 0` and installations without a compatible daemon still gather in the CLI. Source: `cli/src/commands/ps-roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.

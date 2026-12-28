@@ -396,20 +396,22 @@ async function describeEmptyActiveDiscovery(
   return `No active agent sessions found, but discovery was degraded: ${parts.join('; ')}.`;
 }
 
-export async function renderActiveSessions(
-  asJson: boolean,
-  waitingOnly = false,
-  opts: {
-    local?: boolean;
-    hosts?: string[];
-    bookmarksOnly?: boolean;
-    statuses?: LiveStatusFilter[];
-    includeLead?: boolean;
-    maxAgeMs?: number;
-  } = {},
-): Promise<void> {
+interface PsListOptions {
+  local?: boolean;
+  hosts?: string[];
+  bookmarksOnly?: boolean;
+  statuses?: LiveStatusFilter[];
+  includeLead?: boolean;
+  maxAgeMs?: number;
+  json?: boolean;
+  waitingOnly?: boolean;
+}
+
+export async function gatherPsRoster(opts: PsListOptions) {
   const self = machineId();
-  const gathered = await gatherActiveSessions(opts);
+  const warnings: string[] = [];
+  const gathered = await gatherActiveSessions({ ...opts, onWarning: message => warnings.push(message) });
+  gathered.sessions = gathered.sessions.map(row => ({ ...row }));
   if (!opts.includeLead) gathered.sessions = withoutLeadSessions(gathered.sessions);
   const { remoteDeviceCount, remoteSkipped, remoteDiscoveryFailed } = gathered;
   backfillActiveRowsFromIndex(gathered.sessions);
@@ -420,27 +422,61 @@ export async function renderActiveSessions(
     ? merged.filter((session) => opts.statuses!.some((status) => matchesLiveStatus(session, status)))
     : merged.filter(isRunningLiveSession);
   const sessions = statusFiltered;
+  const local = sessions.filter(s => sessionProcessIsLocal(s, self));
+  if (opts.json) await enrichTmuxLocators(local);
+  else if (sessions.length) await enrichLocalLocators(local);
 
-  if (asJson) {
-    await enrichTmuxLocators(sessions.filter(s => sessionProcessIsLocal(s, self)));
-    process.stdout.write(JSON.stringify(serializeActiveSessionsForJson(sessions), null, 2) + '\n');
-    if (waitingOnly && sessions.some(isAwaitingUser)) process.exitCode = 1;
+  const machines = new Set(sessions.map(s => machineKeyFor(s, self)));
+  const hasCloud = machines.delete(CLOUD_MACHINE_KEY);
+  const diagnostics = {
+    capturedAt: gathered.capturedAt, remoteDeviceCount, remoteSkipped, remoteDiscoveryFailed, warnings,
+    machineCount: machines.size, hasCloud, awaitingUser: sessions.some(isAwaitingUser),
+  };
+  if (opts.json) return { ...diagnostics, json: true as const, sessions: serializeActiveSessionsForJson(sessions) };
+  const emptyMessage = !sessions.length && !opts.waitingOnly
+    ? await describeEmptyActiveDiscovery(opts, remoteSkipped, remoteDiscoveryFailed)
+    : undefined;
+  return { ...diagnostics, json: false as const, sessions, emptyMessage };
+}
+
+async function readPsRoster(opts: PsListOptions) {
+  if (!opts.hosts?.length && opts.maxAgeMs !== 0 && process.env.AGENTS_SESSIONS_FORCE_REFRESH !== '1'
+    && process.env.AGENTS_SESSIONS_LOCAL !== '1') {
+    const { callDaemon, DaemonRpcError } = await import('../lib/feed/hub-server.js');
+    try {
+      return await callDaemon<Awaited<ReturnType<typeof gatherPsRoster>>>('ps.list', { ...opts });
+    } catch (error) {
+      if (!(error instanceof DaemonRpcError && (error.code === 'DAEMON_UNAVAILABLE' || error.code === 'METHOD_NOT_FOUND'))) throw error;
+    }
+  }
+  return gatherPsRoster(opts);
+}
+
+export async function renderActiveSessions(
+  asJson: boolean,
+  waitingOnly = false,
+  opts: PsListOptions = {},
+): Promise<void> {
+  const roster = await readPsRoster({ ...opts, json: asJson, waitingOnly });
+  for (const warning of roster.warnings) process.stderr.write(chalk.gray(warning));
+  if (waitingOnly && roster.awaitingUser) process.exitCode = 1;
+  if (roster.json) {
+    process.stdout.write(JSON.stringify(roster.sessions, null, 2) + '\n');
     return;
   }
 
+  const { sessions, remoteDeviceCount, machineCount: realMachines, hasCloud } = roster;
   if (sessions.length === 0) {
     if (waitingOnly) {
       console.log(chalk.gray('No sessions waiting on input.'));
       return;
     }
-    console.log(chalk.gray(await describeEmptyActiveDiscovery(opts, remoteSkipped, remoteDiscoveryFailed)));
+    console.log(chalk.gray(roster.emptyMessage));
     if (!opts.local && !opts.hosts?.length && remoteDeviceCount === 0) printCrossMachineTip();
     return;
   }
 
-  await enrichLocalLocators(sessions.filter(s => sessionProcessIsLocal(s, self)));
-
-  const grouped = groupSessionsByMachine(sessions, self);
+  const grouped = groupSessionsByMachine(sessions, machineId());
   let firstMachine = true;
   for (const mg of grouped.machines) {
     if (!firstMachine) console.log();
@@ -450,27 +486,26 @@ export async function renderActiveSessions(
   }
 
   const parts = groupTally(sessions).split(' · ').filter(Boolean);
-  const realMachines = grouped.machines.filter((m) => m.machine !== CLOUD_MACHINE_KEY).length;
-  const hasCloud = grouped.machines.some((m) => m.machine === CLOUD_MACHINE_KEY);
   const machineWord = realMachines === 1 ? 'machine' : 'machines';
   const cloudNote = hasCloud ? ' + cloud' : '';
   console.log(chalk.gray(`\n${sessions.length} active (${parts.join(', ')}) across ${realMachines} ${machineWord}${cloudNote}.`));
 
   if (!opts.local && !opts.hosts?.length && remoteDeviceCount === 0) printCrossMachineTip();
-
-  if (waitingOnly && sessions.some(isAwaitingUser)) process.exitCode = 1;
 }
 
-export type LiveStatusFilter =
-  | 'working'
-  | 'idle'
-  | 'waiting'
-  | 'orphaned'
-  | 'crashed'
-  | 'closed'
-  | 'abandoned'
-  | 'queued'
-  | 'unknown';
+export const PS_STATUSES = [
+  'working',
+  'idle',
+  'waiting',
+  'orphaned',
+  'crashed',
+  'closed',
+  'abandoned',
+  'queued',
+  'unknown',
+] as const;
+
+export type LiveStatusFilter = typeof PS_STATUSES[number];
 
 export function matchesLiveStatus(session: ActiveSession, status: LiveStatusFilter): boolean {
   if (status === 'working') return session.activity === 'working' || (!session.activity && session.status === 'running');

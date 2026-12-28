@@ -2031,9 +2031,10 @@ export function filterActiveSessionsByHostScope(
 }
 
 export async function gatherActiveSessions(
-  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean; maxAgeMs?: number } = {},
+  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean; maxAgeMs?: number; onWarning?: (message: string) => void } = {},
 ): Promise<{
   sessions: ActiveSession[];
+  capturedAt?: number;
   remoteDeviceCount: number;
   remoteSkipped?: string[];
   remoteDiscoveryFailed?: boolean;
@@ -2049,7 +2050,7 @@ export async function gatherActiveSessions(
 
     const self = machineId();
     for (const s of loaded.sessions) if (!s.machine) s.machine = self;
-    return { sessions: loaded.sessions, remoteDeviceCount: 0 };
+    return { sessions: loaded.sessions, capturedAt: loaded.capturedAt, remoteDeviceCount: 0 };
   }
 
   if (!opts.local && !scoped) {
@@ -2057,10 +2058,11 @@ export async function gatherActiveSessions(
     const loaded = await loadFleetActiveSessions({
       forceRefresh,
       maxAgeMs: opts.maxAgeMs,
-      gather: () => gatherActiveSessionsLive({ local: false }, forceRefresh ? 0 : opts.maxAgeMs),
+      gather: () => gatherActiveSessionsLive(opts, forceRefresh ? 0 : opts.maxAgeMs),
     });
     return {
       sessions: loaded.sessions,
+      capturedAt: loaded.capturedAt,
       remoteDeviceCount: loaded.remoteDeviceCount,
       remoteSkipped: loaded.remoteSkipped,
       remoteDiscoveryFailed: loaded.remoteDiscoveryFailed,
@@ -2071,7 +2073,7 @@ export async function gatherActiveSessions(
 }
 
 async function gatherActiveSessionsLive(
-  opts: { local?: boolean; hosts?: string[] } = {},
+  opts: { local?: boolean; hosts?: string[]; onWarning?: (message: string) => void } = {},
   peerMaxAgeMs?: number,
 ): Promise<{
   sessions: ActiveSession[];
@@ -2094,7 +2096,7 @@ async function gatherActiveSessionsLive(
   if (!opts.local) {
     const remoteHosts = remoteHostsToDial(opts.hosts, self);
     if (!opts.hosts?.length || (remoteHosts && remoteHosts.length > 0)) {
-      const remote = await gatherRemoteActive(remoteHosts, { maxAgeMs: peerMaxAgeMs });
+      const remote = await gatherRemoteActive(remoteHosts, { maxAgeMs: peerMaxAgeMs, onWarning: opts.onWarning });
       capturedAt = remote.capturedAt;
       remoteDeviceCount = remote.deviceCount;
       remoteSkipped = remote.skipped;

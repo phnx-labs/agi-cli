@@ -40,6 +40,7 @@ export async function gatherRemoteActive(
   hosts?: string[],
   opts?: {
     quiet?: boolean;
+    onWarning?: (message: string) => void;
     earlyExit?: { isDefinitive: (item: ActiveSession, machine: string) => boolean };
     maxAgeMs?: number;
   },
@@ -50,6 +51,7 @@ export async function gatherRemoteActive(
     hosts,
     parse: parseRemoteActive,
     quiet: opts?.quiet,
+    onWarning: opts?.onWarning,
     earlyExit: opts?.earlyExit,
     maxAgeMs: opts?.maxAgeMs,
   });

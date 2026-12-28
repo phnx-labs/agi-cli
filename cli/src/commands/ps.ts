@@ -1,7 +1,7 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import { setHelpSections } from '../lib/help.js';
-import { runLiveRoster, type LiveStatusFilter, type LiveStatusFlags } from './ps-roster.js';
+import { PS_STATUSES, runLiveRoster, type LiveStatusFilter, type LiveStatusFlags } from './ps-roster.js';
 import { computeLocalMetadataMatches, serializeResolvedSessionsJson } from '../lib/session/selection.js';
 import { NO_FANOUT_ENV } from '../lib/session/remote-active.js';
 import { registerSessionsStopCommand } from './sessions-stop.js';
@@ -10,17 +10,7 @@ import { registerFocusCommand } from './focus.js';
 import { registerDetachCommand } from './detach.js';
 import { registerSessionsWatchCommand } from './sessions-watch.js';
 
-export const PS_STATUSES: readonly LiveStatusFilter[] = [
-  'working',
-  'idle',
-  'waiting',
-  'orphaned',
-  'crashed',
-  'closed',
-  'abandoned',
-  'queued',
-  'unknown',
-];
+export { PS_STATUSES };
 
 interface PsOptions {
   json?: boolean;
