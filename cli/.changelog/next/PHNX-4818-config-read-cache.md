@@ -1,1 +1,0 @@
-- **`agents devices list` reads `agents.yaml` once instead of once per setting per device (PHNX-4818).** Config reads that must not migrate skipped the in-process cache, so the file was parsed again for every setting. They now share it. Source: `cli/src/lib/state.ts`.
