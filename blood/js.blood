@@ -1,0 +1,222 @@
+namespace js
+
+pub fn number_text(v: f64) -> str {
+    if v == 0.0 { return "0" }
+    if v != v || v - v != 0.0 { return "null" }
+    let raw = "$v"
+    let negative = raw.starts_with("-")
+    let body = if negative { raw[1..raw.len()].clone() } else { raw.clone() }
+    let mantissa = body.clone()
+    let exponent: i64 = 0
+    if (try body.find("e")) is .Ok(at) {
+        mantissa = body[0..at].clone()
+        exponent = std.num.parse_i64(body[at + 1..body.len()].clone()) ?? 0
+    }
+    let whole = mantissa.clone()
+    let fraction = ""
+    if (try mantissa.find(".")) is .Ok(at) {
+        whole = mantissa[0..at].clone()
+        fraction = mantissa[at + 1..mantissa.len()].clone()
+    }
+    if fraction == "0" { fraction = "" }
+    let digits = "$whole$fraction"
+    let point = whole.len().to_i64() + exponent
+    let lead: u64 = 0
+    while lead + 1 < digits.len() && digits.byte(lead) == '0' { lead += 1 }
+    digits = digits[lead..digits.len()].clone()
+    point -= lead.to_i64()
+    while digits.len() > 1 && digits.ends_with("0") { digits = digits[0..digits.len() - 1].clone() }
+    let out = if negative { "-" } else { "" }
+    let n = digits.len().to_i64()
+    if point > 21 || point < -5 {
+        out.push(digits[0..1].clone())
+        if n > 1 {
+            out.push(".")
+            out.push(digits[1..digits.len()].clone())
+        }
+        let e = point - 1
+        out.push(if e < 0 { "e" } else { "e+" })
+        out.push("$e")
+    } else if point >= n {
+        out.push(digits)
+        out.push(std.text.repeat("0", (point - n).to_u64()))
+    } else if point > 0 {
+        out.push(digits[0..point.to_u64()].clone())
+        out.push(".")
+        out.push(digits[point.to_u64()..digits.len()].clone())
+    } else {
+        out.push("0.")
+        out.push(std.text.repeat("0", (0 - point).to_u64()))
+        out.push(digits)
+    }
+    out
+}
+
+pub fn number(v: f64) -> std.json.Value {
+    let text = number_text(v)
+    if text == "null" { return .Null }
+    .Number { value: std.json.Number { text: text } }
+}
+
+priv fn index_key(key: str) -> Option<u64> {
+    if key.len() == 0 || key.len() > 10 || (key.len() > 1 && key.byte(0) == '0') { return .None }
+    let bytes: [u8] = key
+    for b in bytes { if !std.text.is_ascii_digit(b) { return .None } }
+    let n = std.num.parse_u64(key) ?? std.u64.MAX
+    if n < 4294967295 { .Some(n) } else { .None }
+}
+
+pub fn canonical(v: std.json.Value) -> std.json.Value {
+    match v {
+        .Number { value } => number(std.num.parse_f64(value.text) ?? 0.0),
+        .List { items } => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..items.len() { out.push(canonical(items.get(i))) }
+            list(out)
+        },
+        .Object { keys, values } => {
+            let out = Object.new()
+            for i in 0..keys.len() { out.set(keys.get(i), canonical(values.get(i))) }
+            out.finish()
+        },
+        .Null | .Bool { .. } | .Str { .. } => v.clone(),
+    }
+}
+
+pub fn list(items: Vec<std.json.Value>) -> std.json.Value {
+    let out = std.buf.new<std.json.Value>()
+    for item in items { out.push(item.clone()) }
+    .List { items: out }
+}
+
+pub fn text(s: str) -> std.json.Value { .Str { value: s.clone() } }
+
+pub struct Object { keys: Vec<str>, values: Vec<std.json.Value> }
+
+pub fn Object.new() -> Object { Object { keys: [], values: [] } }
+
+pub fn Object.spread(v: std.json.Value) -> Object {
+    let out = Object.new()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() { out.set(keys.get(i), values.get(i)) }
+    }
+    out
+}
+
+pub fn Object.set(mut o: Object, key: str, value: std.json.Value) {
+    for i in 0..o.keys.len() {
+        if o.keys[i] == key {
+            o.values[i] = value.clone()
+            return
+        }
+    }
+    o.keys.push(key.clone())
+    o.values.push(value.clone())
+}
+
+pub fn Object.finish(o: Object) -> std.json.Value {
+    let indexed: Vec<(u64, u64)> = []
+    for i in 0..o.keys.len() {
+        if index_key(o.keys[i]) is .Some(n) { indexed.push((n, i)) }
+    }
+    indexed.sort_by { (a: (u64, u64), b: (u64, u64)) -> std.Ordering => a.0.cmp(b.0) }
+    let out = std.json.object()
+    for pair in indexed { out.push(o.keys[pair.1], o.values[pair.1]) }
+    for i in 0..o.keys.len() {
+        if index_key(o.keys[i]) is .None { out.push(o.keys[i], o.values[i]) }
+    }
+    std.json.ObjectBuilder.finish(move out)
+}
+
+pub fn get(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if v.get_view(key) is .Some(found) { .Some(found.to_owned()) } else { .None }
+}
+
+pub fn get_text(v: std.json.Value, key: str) -> Option<str> {
+    if v.get_view(key) is .Some(found) { found.as_str() } else { .None }
+}
+
+pub fn get_number(v: std.json.Value, key: str) -> Option<f64> {
+    if v.get_view(key) is .Some(found) { found.as_f64() } else { .None }
+}
+
+pub fn is_bool(v: std.json.Value, key: str, want: bool) -> bool {
+    if v.get_view(key) is .Some(found) { (found.as_bool() ?? !want) == want } else { false }
+}
+
+pub fn get_present(v: std.json.Value, key: str) -> Option<std.json.Value> {
+    if get(v, key) is .Some(found) { if found.is_null() { .None } else { .Some(found) } } else { .None }
+}
+
+pub fn stringify_pretty(v: std.json.Value) -> str {
+    std.json.format_pretty(v.encode()) ?? "null"
+}
+
+priv const PUNCTUATION: str = "\t\n\r _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
+
+priv fn collation_weight(b: u8) -> u64 {
+    if std.text.is_ascii_alnum(b) { return std.text.ascii_lower(b).to_u64() + 100 }
+    if b >= 128 { return b.to_u64() + 300 }
+    for i in 0..PUNCTUATION.len() { if PUNCTUATION.byte(i) == b { return i + 1 } }
+    0
+}
+
+pub fn compare_names(a: str, b: str) -> std.Ordering {
+    let n = std.num.min(a.len(), b.len())
+    for i in 0..n {
+        let x = collation_weight(a.byte(i))
+        let y = collation_weight(b.byte(i))
+        if x != y { return x.cmp(y) }
+    }
+    if a.len() != b.len() { return a.len().cmp(b.len()) }
+    for i in 0..n {
+        if a.byte(i) != b.byte(i) { return b.byte(i).cmp(a.byte(i)) }
+    }
+    .Equal
+}
+
+pub fn parse(text: str) -> Option<std.json.Value> {
+    if (try std.json.Value.parse(text)) is .Ok(v) { .Some(canonical(v)) } else { .None }
+}
+
+pub fn get_trimmed(v: std.json.Value, key: str) -> Option<str> {
+    let text = (get_text(v, key) ?? "").trim().clone()
+    if text.len() > 0 { .Some(text) } else { .None }
+}
+
+pub fn member(v: std.json.Value, key: str) -> std.json.Value { get(v, key) ?? .Null }
+
+pub fn text_or_null(s: Option<str>) -> std.json.Value { if s is .Some(t) { text(t) } else { .Null } }
+
+pub fn bool(b: bool) -> std.json.Value { .Bool { value: b } }
+
+pub fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items: xs } { for i in 0..xs.len() { out.push(xs.get(i).clone()) } }
+    out
+}
+
+pub fn entries(v: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    if v is .Object { keys, values } { for i in 0..keys.len() { out.push((keys.get(i).clone(), values.get(i).clone())) } }
+    out
+}
+
+pub fn date(v: std.json.Value) -> Option<i64> {
+    if v.as_f64() is .Some(n) { return .Some((if n < 1000000000000.0 { n * 1000.0 } else { n }).to_i64()) }
+    let Option.Some(s) = v.as_str() else { return .None }
+    if s.len() == 0 { return .None }
+    if (try std.num.parse_f64(s)) is .Ok(n) { return date(number(n)) }
+    if (try std.time.parse_rfc3339(s)) is .Ok(t) { .Some(t.ns / 1000000) } else { .None }
+}
+
+pub fn iso(ms: i64) -> str {
+    let t = std.time.utc(std.time.Timestamp { ns: ms * 1000000 })
+    "${std.time.format_civil(t, "%Y-%m-%dT%H:%M:%S")}.${pad3(ms % 1000)}Z"
+}
+
+priv fn pad3(n: i64) -> str { if n < 10 { "00$n" } else if n < 100 { "0$n" } else { "$n" } }
+
+pub fn iso_or_null(ms: Option<i64>) -> std.json.Value { if ms is .Some(t) { text(iso(t)) } else { .Null } }
+
+pub fn one_of(value: str, all: Vec<str>) -> bool { all.contains(value) }

@@ -1,0 +1,446 @@
+namespace accounts
+
+pub struct World {
+    look: identity.Lookup,
+    meta: std.json.Value,
+    auth: std.json.Value,
+    usage: std.json.Value,
+    machine: str,
+    role: str,
+    now: i64,
+    harnesses: Vec<harness.Harness>,
+    installed: Map<str, Vec<str>>,
+}
+
+pub fn World.load() -> World needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { store.Fatal } {
+    let meta = store.read_machine_meta()?
+    let machine = store.machine_id()
+    let own = js.get_text(store.device_config(machine)?, "role")
+    let role = own ?? js.get_text(store.fleet_defaults(meta), "role") ?? ""
+    let now = std.sys.Clock.wall().ns / 1000000
+    let harnesses = harness.all()
+    let installed: Map<str, Vec<str>> = Map.new()
+    for h in harnesses { let _ = installed.insert(h.id.clone(), installs.versions(h, meta)?) }
+    World {
+        look: identity.Lookup {
+            meta: meta.clone(), last_active: cache("last-active.json"), now: now, keychain: .None, known: Map.new(), stores: Map.new(),
+        },
+        meta: meta, auth: js.member(cache(".auth-health.json"), "entries"), usage: cache("claude-usage.json"),
+        machine: machine, role: role, now: now, harnesses: harnesses, installed: installed,
+    }
+}
+
+priv fn cache(name: str) -> std.json.Value needs { std.sys.Fs, std.sys.Env } {
+    js.parse((store.read_optional(store.agents_path(".cache/$name")) ?? .None) ?? "") ?? std.json.Value.Null
+}
+
+pub fn World.versions(w: World, id: str) -> Vec<str> { (w.installed.lookup(id) ?? []).clone() }
+
+pub fn World.health(w: World, id: str, version: str) -> std.json.Value { js.member(w.auth, "${w.machine}:$id:$version") }
+
+pub fn World.usage_of(w: World, a: identity.Account) -> usage.Usage {
+    if a.lookup_key() is .Some(key) { usage.read(w.usage, key, w.now) } else { usage.Usage { snapshot: .None, missing: false } }
+}
+
+pub fn saved(meta: std.json.Value) -> Vec<std.json.Value> {
+    let merged = js.Object.new()
+    for key in ["accounts", "deviceAccounts"] {
+        for e in js.entries(js.member(js.member(meta, key), "native")) { merged.set(e.0, e.1) }
+    }
+    let out: Vec<std.json.Value> = []
+    for e in js.entries(merged.finish()) { out.push(e.1.clone()) }
+    out
+}
+
+pub fn slot_of(meta: std.json.Value, id: str) -> std.json.Value { js.member(js.member(js.member(meta, "deviceAccounts"), "slots"), id) }
+
+pub fn home_of(meta: std.json.Value, id: str) -> Option<str> { js.get_text(js.member(js.member(meta, "deviceAccounts"), "homes"), id) }
+
+pub fn identity_parts(meta: std.json.Value, agent: str, email: str) -> std.json.Value {
+    let found: Vec<str> = []
+    for a in saved(meta) {
+        let owner = std.text.lower((js.get_text(a, "identityLabel") ?? "").trim().clone())
+        if (js.get_text(a, "agent") ?? "") == agent && owner == std.text.lower(email.trim().clone()) { found.push(js.get_text(a, "identityKey") ?? "") }
+    }
+    if found.len() != 1 || !found[0].starts_with("$agent:") { return .Null }
+    let out = js.Object.new()
+    let parts = found[0][agent.len() + 1..found[0].len()].clone()
+    for part in parts.split(":") {
+        let at = part.find("=") ?? return .Null
+        if at == 0 || at + 1 == part.len() { return .Null }
+        out.set(part[0..at].clone(), js.text(part[at + 1..part.len()].clone()))
+    }
+    out.finish()
+}
+
+priv struct Home { label: str, signed_in: bool }
+
+priv struct Row { h: harness.Harness, key: str, email: Option<str>, homes: Vec<Home>, saved: std.json.Value }
+
+priv fn Row.name(r: Row) -> Option<str> { js.get_text(r.saved, "name") }
+priv fn Row.shown(r: Row) -> str { r.email.clone() ?? r.name() ?? r.key.clone() }
+
+priv fn Row.is_default(r: Row, meta: std.json.Value) -> bool {
+    if js.get(js.member(js.member(meta, "accounts"), "defaults"), r.h.id) is .Some(chosen) {
+        let ref = chosen.as_str() ?? ""
+        return !r.saved.is_null() && (r.name() == .Some(ref.clone()) || js.get_text(r.saved, "id") == .Some(ref))
+    }
+    let Option.Some(label) = installs.default_of(meta, "agents", r.h.id) else { return false }
+    label.len() > 0 && (r.homes.any { home => home.label == label })
+}
+
+priv fn native_rows(mut w: World) -> Vec<Row> needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { store.Fatal } {
+    let rows: Vec<Row> = []
+    let known = saved(w.meta)
+    for h in w.harnesses.clone() {
+        if h.credentials.len() == 0 { continue }
+        for label in w.versions(h.id) {
+            let home = installs.home(h.id, label)
+            let a = identity.read(mut w.look, h, home)?
+            let key = a.key.clone() ?? std.text.lower(a.email.clone() ?? "")
+            if key.len() == 0 { continue }
+            let here = Home { label: label.clone(), signed_in: identity.launchable(mut w.look, h, home, a)? }
+            let at = rows.len()
+            for i in 0..rows.len() { if rows[i].h.id == h.id && rows[i].key == key { at = i } }
+            if at == rows.len() { rows.push(Row { h: h.clone(), key: key.clone(), email: .None, homes: [], saved: .Null }) }
+            if rows[at].email is .None { rows[at].email = a.email }
+            rows[at].homes.push(here)
+        }
+    }
+    for account in known {
+        let agent = js.get_text(account, "agent") ?? ""
+        let key = js.get_text(account, "identityKey") ?? ""
+        let at = rows.len()
+        for i in 0..rows.len() { if rows[i].h.id == agent && rows[i].key == key { at = i } }
+        if at == rows.len() {
+            for h in w.harnesses { if h.id == agent { rows.push(Row { h: h.clone(), key: key.clone(), email: .None, homes: [], saved: .Null }) } }
+            if at == rows.len() { continue }
+        }
+        if !rows[at].saved.is_null() { continue }
+        rows[at].saved = account.clone()
+        if rows[at].email is .None { rows[at].email = js.get_text(account, "identityLabel") }
+    }
+    let meta = w.meta
+    let out: Vec<(Row, bool)> = []
+    for r in rows {
+        let row = r.clone()
+        row.homes.sort_by { (a: Home, b: Home) -> std.Ordering => js.compare_names(a.label, b.label) }
+        out.push((row, r.is_default(meta)))
+    }
+    out.sort_by { (a: (Row, bool), b: (Row, bool)) -> std.Ordering =>
+        let by_harness = js.compare_names(a.0.h.id, b.0.h.id)
+        if a.0.h.id != b.0.h.id { by_harness }
+        else if (a.0.name() is .Some(_)) != (b.0.name() is .Some(_)) { if a.0.name() is .Some(_) { .Less } else { .Greater } }
+        else if a.1 != b.1 { if a.1 { .Less } else { .Greater } }
+        else { js.compare_names(a.0.shown(), b.0.shown()) }
+    }
+    let sorted: Vec<Row> = []
+    for p in out { sorted.push(p.0.clone()) }
+    sorted
+}
+
+pub fn native(mut w: World) -> Vec<(str, std.json.Value)>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+    fails { store.Fatal }
+{
+    let rows = native_rows(mut w)?
+    let fleet = fleet_verdicts(w)
+    let out: Vec<(str, std.json.Value)> = []
+    for r in rows { out.push((r.h.id.clone(), native_row(mut w, r, fleet)?)) }
+    out
+}
+
+priv fn native_row(mut w: World, r: Row, fleet: Fleet) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+    fails { store.Fatal }
+{
+    let id = js.get_text(r.saved, "id")
+    let provisioning = js.get_text(r.saved, "provisioning") ?? if r.h.per_device { "per-device" } else { "portable" }
+    let recorded: Option<str> = if id is .Some(i) { home_of(w.meta, i) } else { .None }
+    let here: Option<Home> = .None
+    for home in r.homes { if recorded == .Some(home.label.clone()) { here = .Some(home.clone()) } }
+    if here is .None { for home in r.homes { if home.signed_in && here is .None { here = .Some(home.clone()) } } }
+    if here is .None && r.homes.len() > 0 { here = .Some(r.homes[0].clone()) }
+    let label: Option<str> = if here is .Some(home) { .Some(home.label.clone()) } else { .None }
+
+    let slot: std.json.Value = if id is .Some(i) { slot_of(w.meta, i) } else { .Null }
+    let slot_dir = js.get_text(slot, "slotDir")
+    let folder: Option<str> = if slot_dir is .Some(_) { slot_dir.clone() } else if label is .Some(l) { .Some(installs.home(r.h.id, l)) } else { .None }
+    let account = identity.Account.none()
+    if folder is .Some(d) { account = identity.read(mut w.look, r.h, d)? }
+    let signed_in = if here is .Some(home) { home.signed_in } else { false }
+    if slot_dir is .Some(d) { signed_in = identity.launchable(mut w.look, r.h, d, account)? }
+
+    let checked: std.json.Value = .Null
+    if !slot.is_null() { checked = w.health(r.h.id, "slot:${id ?? ""}") }
+    if checked.is_null() { if label is .Some(l) { checked = w.health(r.h.id, l) } }
+    checked = proven(checked, w.now)
+    let mine = observe(w, r, provisioning, slot, checked, signed_in)
+    let owner = if id is .Some(i) { "${r.h.id}:$i" } else { fleet.labels.lookup("${r.h.id}:${r.shown()}") ?? "" }
+    let devices: Vec<Verdict> = []
+    for v in fleet.seen { if v.owner == owner && v.device != mine.device {
+        devices = without(devices, v.device)
+        devices.push(v.clone())
+    } }
+    devices.push(mine)
+    devices.sort_by { (a: Verdict, b: Verdict) -> std.Ordering => js.compare_names(a.device, b.device) }
+
+    let quota: Option<usage.Quota> = .None
+    let seen = usage.Usage { snapshot: .None, missing: false }
+    if label is .Some(l) {
+        let a = identity.read(mut w.look, r.h, installs.home(r.h.id, l))?
+        for other in w.versions(r.h.id) {
+            let b = identity.read(mut w.look, r.h, installs.home(r.h.id, other))?
+            if b.signed_in && b.lookup_key() == a.lookup_key() { seen = w.usage_of(a) }
+        }
+        quota = .Some(usage.quota(seen, a.status, w.now))
+    }
+    if seen.snapshot is .None && !slot.is_null() && account.signed_in {
+        seen = if account.lookup_key() is .Some(_) { w.usage_of(account) } else { usage.Usage { snapshot: .None, missing: true } }
+        quota = .Some(usage.quota(seen, account.status, w.now))
+    }
+    let verdict = overall(devices, provisioning, quota)
+    let state = if quota is .Some(q) { q.status ?? "" } else { "" }
+    if (state == "rate_limited" || state == "out_of_credits") && js.one_of(verdict, ["live", "unverified", "no_evidence"]) { verdict = "rate_limited" }
+
+    let newest: Option<str> = .None
+    for v in devices { if v.checked is .Some(at) {
+        if newest is .None || (js.date(js.text(at)) ?? 0) > (js.date(js.text(newest ?? "")) ?? 0) { newest = .Some(at.clone()) }
+    } }
+    let shown: Vec<std.json.Value> = []
+    for v in devices {
+        let d = js.Object.new()
+        d.set("device", js.text(v.device))
+        d.set("authMode", js.text(v.mode))
+        d.set("verdict", js.text(v.verdict))
+        shown.push(d.finish())
+    }
+    let paused = js.get_present(r.saved, "pausedAt") is .Some(_)
+    let out = js.Object.new()
+    out.set("kind", js.text("native"))
+    out.set("id", js.text(id ?? r.key))
+    out.set("harness", js.text(r.h.id))
+    out.set("name", js.text_or_null(r.name()))
+    out.set("identityLabel", js.text(r.shown()))
+    out.set("isDefault", js.bool(r.is_default(w.meta)))
+    out.set("provisioning", js.text(provisioning))
+    out.set("verdict", js.text(verdict))
+    out.set("checkedAt", js.text_or_null(newest))
+    out.set("devices", js.list(shown))
+    out.set("usage", if quota is .Some(q) { q.json() } else { .Null })
+    if seen.snapshot is .Some(s) { out.set("usageSnapshot", s.json) }
+    if seen.missing { out.set("usageError", js.text(usage.NOT_COLLECTED)) }
+    let plan: Option<str> = if seen.snapshot is .Some(s) { s.plan } else { .None }
+    out.set("plan", js.text_or_null(if plan is .Some(_) { plan } else { account.plan }))
+    out.set("token", js.text(token_fact(mut w, r.h, folder)?))
+    out.set("lastAuth", js.text(last_auth(checked, w.now)))
+    out.set("fix", if paused { .Null } else { js.text_or_null(fix(w, r, verdict, label, provisioning, slot)) })
+    if paused { out.set("paused", js.bool(true)) }
+    out.finish()
+}
+
+priv struct Verdict { owner: str, device: str, mode: str, verdict: str, checked: Option<str> }
+
+priv struct Fleet { seen: Vec<Verdict>, labels: Map<str, str> }
+
+priv fn without(all: Vec<Verdict>, device: str) -> Vec<Verdict> {
+    let out: Vec<Verdict> = []
+    for v in all { if v.device != device { out.push(v.clone()) } }
+    out
+}
+
+priv fn proven(health: std.json.Value, now: i64) -> std.json.Value {
+    let ran = (js.get_number(health, "runOkAt") ?? 0.0).to_i64()
+    if (js.get_text(health, "verdict") ?? "") != "unverified" || ran == 0 || now - ran >= 86400000 { return health.clone() }
+    let out = js.Object.spread(health)
+    out.set("verdict", js.text("live"))
+    out.set("checkedAt", js.number(ran.to_f64()))
+    out.set("detail", js.text("run ok"))
+    out.finish()
+}
+
+priv fn observe(w: World, r: Row, provisioning: str, slot: std.json.Value, checked: std.json.Value, signed_in: bool) -> Verdict {
+    let slot_at = js.date(js.member(slot, "checkedAt"))
+    let check_at = js.get_number(checked, "checkedAt")
+    let prefer_slot = !slot.is_null() && (checked.is_null() || (slot_at is .Some(_) && (check_at is .None || (slot_at ?? 0).to_f64() >= (check_at ?? 0.0))))
+    let raw = js.get_text(if prefer_slot { slot } else { checked }, "verdict") ?? "unconfigured"
+    let absent = if signed_in { "no_evidence" } else { "missing" }
+    let mode = if r.h.id.len() > 0 && provisioning == "per-device" { "per-device" } else if headed(w) { "native" } else { "durable" }
+    if prefer_slot { if js.get_text(slot, "authMode") is .Some(m) { if m.len() > 0 { mode = m } } }
+    let at: Option<str> = .None
+    if prefer_slot { at = js.get_text(slot, "checkedAt") } else if check_at is .Some(ms) { at = .Some(js.iso(ms.to_i64())) }
+    Verdict { owner: "", device: w.machine.clone(), mode: mode, verdict: if raw == "unconfigured" || raw == "error" { absent } else { raw }, checked: at }
+}
+
+priv fn headed(w: World) -> bool { w.role == "personal" || w.role == "desktop" }
+
+priv fn overall(devices: Vec<Verdict>, provisioning: str, quota: Option<usage.Quota>) -> str {
+    let measured = if quota is .Some(q) { q.used is .Some(_) } else { false }
+    for want in ["revoked", "expired", "rate_limited", "live", "unverified", "no_evidence"] {
+        if want == "rate_limited" && measured { continue }
+        if (devices.any { v => v.verdict == want }) { return want.clone() }
+    }
+    if provisioning == "per-device" { "per-device" } else { "missing" }
+}
+
+priv fn fleet_verdicts(w: World) -> Fleet needs { std.sys.Fs, std.sys.Env } {
+    let out = Fleet { seen: [], labels: Map.new() }
+    let names = installs.list(store.agents_path("devices"))
+    names.sort_by { (a: (str, bool), b: (str, bool)) -> std.Ordering => js.compare_names(a.0, b.0) }
+    for entry in names {
+        if !entry.1 { continue }
+        let Option.Some(text) = store.read_optional(store.agents_path("devices/${entry.0}/daemon-state.json")) ?? .None else { continue }
+        let state = js.parse(text) ?? continue
+        if !valid_state(state, entry.0) { continue }
+        for row in js.items(js.member(js.member(state, "accounts"), "rows")) {
+            let id = js.get_text(row, "harness") ?? ""
+            let mode = js.get_text(row, "authMode") ?? ""
+            let verdict = js.get_text(row, "verdict") ?? ""
+            if !(w.harnesses.any { h => h.id == id }) || !js.one_of(mode, ["native", "durable", "per-device"]) { continue }
+            if !js.one_of(verdict, ["live", "expired", "revoked", "rate_limited", "unverified", "no_evidence", "missing"]) { continue }
+            let checked = js.get_text(row, "checkedAt")
+            let owner = "$id:${js.get_text(row, "accountId") ?? ""}"
+            let label = js.get_text(row, "identityLabel") ?? ""
+            if label.len() > 0 { let _ = out.labels.insert("$id:$label", owner.clone()) }
+            out.seen.push(Verdict { owner: owner, device: entry.0.clone(), mode: mode, verdict: verdict, checked: checked })
+        }
+    }
+    out
+}
+
+priv fn valid_state(state: std.json.Value, device: str) -> bool {
+    if (js.get_number(state, "version") ?? 0.0) != 1.0 || (js.get_text(state, "device") ?? "") != device { return false }
+    let auth = js.get(state, "auth")
+    if auth is .Some(a) { if !js.one_of(js.get_text(a, "status") ?? "", ["ready", "missing", "invalid"]) { return false } }
+    if js.get(state, "usage") is .Some(u) { if !js.member(u, "rows").is_object() { return false } }
+    for part in [("sessions", "rows"), ("accounts", "rows"), ("usageHistory", "peaks")] {
+        if js.get(state, part.0) is .Some(v) { if !js.member(v, part.1).is_array() { return false } }
+    }
+    if js.get(js.member(state, "accounts"), "native") is .Some(v) { if !v.is_array() { return false } }
+    if js.get(state, "ownerNotify") is .Some(v) {
+        if js.member(v, "signedIn").as_bool() is .None || js.member(v, "deviceToken").as_bool() is .None { return false }
+    }
+    if js.get(state, "receivedAt") is .Some(v) { if v.as_f64() is .None { return false } }
+    true
+}
+
+priv fn token_fact(mut w: World, h: harness.Harness, folder: Option<str>) -> str
+    needs { std.sys.Fs, std.sys.Process, std.sys.Clock }
+    fails { store.Fatal }
+{
+    let Option.Some(dir) = folder else { return "no token" }
+    if h.id != "claude" { return if identity.has_credential(mut w.look, h, dir)? { "credential present" } else { "no token" } }
+    if proc.stat("$dir/.claude/.oauth_token") is .Some(s) {
+        let token = (store.read_optional("$dir/.claude/.oauth_token") ?? .None) ?? ""
+        let scheme = if token.trim().starts_with("sk-ant-oat01") { "sk-ant-oat01" } else if token.trim().starts_with("sk-ant") { "sk-ant" } else { "token" }
+        return "$scheme (${day(s.modified)})"
+    }
+    if proc.stat("$dir/.claude/.credentials.json") is .Some(s) { return "native login (${day(s.modified)})" }
+    "no token"
+}
+
+priv fn day(t: std.time.Timestamp) -> str needs { std.sys.Clock } {
+    let at = std.time.local(t) ?? std.time.utc(t)
+    "${std.time.month_short(at.date.month)} ${at.date.day.to_i64()}"
+}
+
+priv fn last_auth(health: std.json.Value, now: i64) -> str needs { std.sys.Clock } {
+    let at = (js.get_number(health, "checkedAt") ?? 0.0).to_i64()
+    let t = std.time.Timestamp { ns: at * 1000000 }
+    let detail = js.get_text(health, "detail") ?? ""
+    let why = if detail.len() > 0 { " $detail" } else { "" }
+    let clock = std.time.format_civil(std.time.local(t) ?? std.time.utc(t), "%H:%M")
+    match js.get_text(health, "verdict") ?? "" {
+        "live" => "last used ok ${age(now - at)}",
+        "revoked" | "expired" => "last auth failure$why ${day(t)} $clock",
+        "rate_limited" => "rate-limited$why (${day(t)} $clock)",
+        _ => "not used on this box yet",
+    }
+}
+
+priv fn age(ms: i64) -> str {
+    let seconds = if ms < 0 { 0 } else { (ms + 500) / 1000 }
+    if seconds < 60 { return "${seconds}s ago" }
+    let minutes = (seconds + 30) / 60
+    if minutes < 60 { return "${minutes}m ago" }
+    let hours = (minutes + 30) / 60
+    if hours < 24 { "${hours}h ago" } else { "${(hours + 12) / 24}d ago" }
+}
+
+priv fn fix(w: World, r: Row, verdict: str, label: Option<str>, provisioning: str, slot: std.json.Value) -> Option<str> {
+    if js.one_of(verdict, ["live", "rate_limited", "unverified", "no_evidence"]) { return .None }
+    let id = r.h.id
+    if provisioning == "per-device" || verdict == "per-device" { return .Some(r.h.login_hint()) }
+    let name = r.name() ?? ""
+    if name.len() > 0 {
+        if !headed(w) {
+            let role = if w.role.len() > 0 { w.role } else { "unmarked" }
+            return .Some("$id#$name: this device is a worker (role $role) and never runs an interactive login. Add the account on your personal device with `agents accounts add $id $name`; workers are provisioned from the durable credential automatically ($id: ${r.h.provisioning()}). To mark this box as your interactive seat: agents devices config ${w.machine} role personal.")
+        }
+        return .Some(if slot.is_null() { "agents accounts add $id $name" } else { "agents accounts login $id#$name" })
+    }
+    let version = label ?? ""
+    if version.len() == 0 || !r.h.isolated { return .Some(r.h.login_hint()) }
+    if id == "claude" { return .Some("agents run claude@$version, then /login") }
+    .Some(if r.h.login.len() > 0 { "agents run $id@$version -- ${r.h.login}" } else { "agents run $id@$version" })
+}
+
+pub struct Provider { id: str, name: str, provider: str, serves: Vec<str>, present: bool }
+
+pub fn providers() -> Vec<Provider>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+    fails { secrets.Unavailable, store.Fatal }
+{
+    if installs.exists(store.agents_path("accounts.yaml")) {
+        fail store.Fatal { message: "not ported: moving accounts.yaml into the secrets store", code: 3 }
+    }
+    let out: Vec<Provider> = []
+    let items: Vec<str> = []
+    let listed = js.items(secrets.ask("bundles.listBundles", .None)?)
+    for bundle in listed {
+        let vars = js.member(bundle, "vars")
+        let id = literal(vars, "ACCOUNT_ID")
+        let provider = literal(vars, "PROVIDER")
+        let auth = literal(vars, "AUTH_TYPE")
+        if id.len() == 0 || provider.len() == 0 || !js.one_of(auth, ["api-key", "setup-token", "bearer-token"]) { continue }
+        let name = js.get_text(bundle, "name") ?? ""
+        let Option.Some(serves) = harness.provider_harnesses(provider, auth) else {
+            fail store.Fatal { message: "Provider '$provider' does not support $auth accounts." }
+        }
+        let item = "agents-cli.secrets.$name.${if auth == "api-key" { "API_KEY" } else { "TOKEN" }}"
+        items.push(item)
+        out.push(Provider { id: id, name: name, provider: provider, serves: serves, present: false })
+    }
+    let present = secrets.ask_each("index.hasKeychainToken", items)?
+    for i in 0..out.len() { out[i].present = present[i].as_bool() ?? false }
+    out.sort_by { (a: Provider, b: Provider) -> std.Ordering => js.compare_names(a.name, b.name) }
+    out
+}
+
+priv fn literal(vars: std.json.Value, name: str) -> str {
+    let raw = js.member(vars, name)
+    if js.get_text(raw, "value") is .Some(v) { return v }
+    let text = raw.as_str() ?? ""
+    for scheme in ["keychain:", "env:", "file:", "exec:"] { if text.starts_with(scheme) && text.len() > scheme.len() { return "" } }
+    text
+}
+
+pub fn Provider.json(p: Provider, meta: std.json.Value, id: str) -> std.json.Value {
+    let chosen = js.get_text(js.member(js.member(meta, "accounts"), "defaults"), id)
+    let out = js.Object.new()
+    out.set("kind", js.text("provider"))
+    out.set("id", js.text(p.id))
+    out.set("harness", js.text(id))
+    out.set("name", js.text(p.name))
+    out.set("identityLabel", js.text(p.provider))
+    out.set("isDefault", js.bool(chosen == .Some(p.name.clone()) || chosen == .Some(p.id.clone())))
+    out.set("provisioning", js.text("portable"))
+    out.set("verdict", js.text(if p.present { "ready" } else { "missing" }))
+    out.set("checkedAt", .Null)
+    out.set("devices", js.list([]))
+    out.set("usage", .Null)
+    out.set("token", js.text(if p.present { "api key (present)" } else { "no key" }))
+    out.set("lastAuth", js.text("not used on this box yet"))
+    out.set("fix", if p.present { .Null } else { js.text("agents accounts set-key ${p.name}") })
+    out.finish()
+}

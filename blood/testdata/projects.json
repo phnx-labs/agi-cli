@@ -1,0 +1,37 @@
+[
+  {
+    "name": "atlas",
+    "aliases": [
+      "old-atlas"
+    ],
+    "description": "Maps é and more",
+    "root": "/srv/atlas",
+    "repo": "example/atlas",
+    "goals": [
+      {
+        "objective": "Ship it",
+        "measure": "users >= 10"
+      }
+    ],
+    "docs": [
+      "README.md"
+    ],
+    "dispatch": {
+      "maxAgents": 16,
+      "host": "alder"
+    }
+  },
+  {
+    "name": "beacon",
+    "aliases": [
+      "atlas"
+    ],
+    "defaultPath": "/srv/a-path-long-enough-that-the-table-has-to-cut-it-somewhere/beacon",
+    "repos": [
+      {
+        "slug": "example/beacon",
+        "subpath": "web"
+      }
+    ]
+  }
+]

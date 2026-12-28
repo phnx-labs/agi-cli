@@ -1,0 +1,30 @@
+namespace devices
+
+test "sizes round half up, as toFixed does" {
+    let gib = 1073741824.0
+    let cases: Vec<(f64, str)> = [
+        (0.0, "0B"), (1023.0, "1023B"), (1536.0, "2K"), (1.25 * gib, "1.3G"), (2.0 * gib, "2G"), (99.95 * gib, "100G"), (100.5 * gib, "101G"),
+    ]
+    for c in cases { assert bytes_text(.Some(c.0)) == c.1 }
+    assert bytes_text(.None) == "—"
+}
+
+test "headroom ignores memory pressure once 16 GiB are free" {
+    let gib = 1073741824.0
+    for c in [(8.0f64, "loaded"), (16.0f64, "idle")] {
+        let h = js.Object.new()
+        h.set("reachable", .Bool { value: true })
+        h.set("loadPercent", js.number(3.0))
+        h.set("memPercent", js.number(90.0))
+        h.set("memFreeBytes", js.number(c.0 * gib))
+        h.set("diskFreeBytes", js.number(50.0 * gib))
+        assert headroom(h.finish()) == c.1
+    }
+}
+
+test "a row gives up its description, then its role" {
+    let paint = term.Paint { on: false }
+    assert fit_row("name", "  worker", "a build machine", 40, paint) == "name  worker  a build machine"
+    assert fit_row("name", "  worker", "a build machine", 20, paint) == "name  worker  a bui…"
+    assert fit_row("name", "  worker", "a build machine", 10, paint) == "name"
+}

@@ -1,0 +1,444 @@
+namespace devices
+
+@derive(std.Copy)
+pub struct Options { json: bool = false, stats: bool = true, full: bool = false }
+
+priv const KEYS: [(str, bool); 20] = [
+    ("browserViewer", true), ("defaultBrowserProfile", true), ("maxAgents", false), ("daemonEnabled", true),
+    ("tmuxEnabled", true), ("browserRemoteControl", true), ("browserTaskIdleMinutes", true), ("notes", false),
+    ("description", false), ("sshUser", false), ("sshAuth", false), ("sshBundle", false),
+    ("sshBundleKey", false), ("sshIdentityFile", false), ("platform", false), ("role", false),
+    ("autoLaunchEnabled", false), ("autoLaunchPreferred", false), ("formFactor", false), ("menubarEnabled", true),
+]
+
+priv struct Device {
+    name: str,
+    stored: std.json.Value,
+    profile: std.json.Value,
+    own: std.json.Value,
+    role: Option<str>,
+    description: Option<str>,
+    enabled: bool,
+    health: Option<std.json.Value>,
+}
+
+priv fn config_value(own: std.json.Value, fleet: std.json.Value, key: str) -> Option<std.json.Value> {
+    if js.get(own, key) is .Some(v) { .Some(v) } else { js.get(fleet, key) }
+}
+
+priv fn resolve(stored: std.json.Value, own: std.json.Value, fleet: std.json.Value) -> std.json.Value {
+    let auth = js.get(stored, "auth") ?? std.json.Value.Null
+    let changed = false
+    let picked = js.Object.new()
+    for pair in [("platform", "platform"), ("sshUser", "user")] {
+        let was = js.get(stored, pair.1)
+        let now = js.get_present(merged(own, fleet), pair.0)
+        if now is .None { now = was.clone() }
+        if now != was { changed = true }
+        if now is .Some(v) { picked.set(pair.1, v) }
+    }
+    let ssh = js.Object.new()
+    for pair in [("sshAuth", "method"), ("sshIdentityFile", "identityFile"), ("sshBundle", "bundle"), ("sshBundleKey", "bundleKey")] {
+        let was = js.get(auth, pair.1)
+        let now = js.get_present(merged(own, fleet), pair.0)
+        if now is .None { now = was.clone() }
+        if now != was { changed = true }
+        if now is .Some(v) { ssh.set(pair.1, v) }
+    }
+    if !changed { return stored.clone() }
+    let out = js.Object.spread(stored)
+    let chosen = picked.finish()
+    if js.get(chosen, "platform") is .Some(p) {
+        out.set("platform", p)
+        out.set("shell", js.text(if (p.as_str() ?? "") == "windows" { "powershell" } else { "posix" }))
+    }
+    if js.get(chosen, "user") is .Some(u) { out.set("user", u) }
+    out.set("auth", ssh.finish())
+    out.finish()
+}
+
+priv fn merged(own: std.json.Value, fleet: std.json.Value) -> std.json.Value {
+    let out = js.Object.spread(fleet)
+    if own is .Object { keys, values } {
+        for i in 0..keys.len() { out.set(keys.get(i), values.get(i)) }
+    }
+    out.finish()
+}
+
+priv fn host_name(profile: std.json.Value) -> Option<str> {
+    let address = js.get(profile, "address") ?? std.json.Value.Null
+    if js.get_text(address, "dnsName") is .Some(dns) { .Some(dns) } else { js.get_text(address, "ip") }
+}
+
+priv fn is_ssh_target(target: str) -> bool {
+    if target.starts_with("-") { return false }
+    let parts = target.split("@")
+    if parts.len() > 2 { return false }
+    for part in parts {
+        if part.len() == 0 { return false }
+        let bytes: [u8] = part
+        for b in bytes {
+            if !(std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '-') { return false }
+        }
+    }
+    true
+}
+
+priv fn is_probeable(d: Device) -> bool {
+    if js.get_present(d.stored, "tailscale") is .Some(tail) {
+        if !js.is_bool(tail, "online", true) { return false }
+    }
+    let .Some(host) = host_name(d.profile) else { return false }
+    let user = js.get_text(d.profile, "user") ?? ""
+    is_ssh_target(if user.len() > 0 { "$user@$host" } else { host })
+}
+
+pub fn headroom(health: std.json.Value) -> str {
+    if !js.is_bool(health, "reachable", true) { return "unknown" }
+    let gib = 1073741824.0
+    if js.get_number(health, "diskFreeBytes") is .Some(free) { if free < 20.0 * gib { return "disk-low" } }
+    let load = js.get_number(health, "loadPercent")
+    let mem = js.get_number(health, "memPercent")
+    if load.is_none() && mem.is_none() { return "unknown" }
+    if js.get_number(health, "memFreeBytes") is .Some(free) { if free >= 16.0 * gib { mem = .None } }
+    let worst = if load.is_none() && mem.is_none() { 0.0 }
+        else { std.num.max(load ?? -1e300, mem ?? -1e300) }
+    if worst < 15.0 { "idle" } else if worst < 40.0 { "light" } else if worst < 75.0 { "busy" } else { "loaded" }
+}
+
+priv fn pool_skips(all: Vec<Device>, workers_only: bool) -> Vec<Option<str>> {
+    let roles: Map<str, str> = Map.new()
+    let off: Set<str> = Set.new()
+    for d in all {
+        if d.role is .Some(role) { let _ = roles.insert(store.normalize_host(d.name), role.clone()) }
+        if !d.enabled { let _ = off.insert(store.normalize_host(d.name)) }
+    }
+    let marked = all.any { d => (roles.lookup(store.normalize_host(d.name)) ?? "") == "worker" }
+    all.map { d =>
+        let host = store.normalize_host(d.name)
+        let role = roles.lookup(host) ?? ""
+        if off.contains(host) { Option.Some("off") }
+        else if role == "personal" || role == "desktop" { Option.Some(role) }
+        else if workers_only && marked && role != "worker" { Option.Some("not-a-worker") }
+        else { Option<str>.None }
+    }
+}
+
+priv fn skip_reason(pool: Option<str>, d: Device) -> Option<str> {
+    if pool is .Some(reason) { return .Some(reason.clone()) }
+    let tail = js.get(d.stored, "tailscale") ?? std.json.Value.Null
+    if js.is_bool(tail, "online", false) { return .Some("offline") }
+    if d.health is .Some(health) {
+        if !js.is_bool(health, "reachable", true) { return .Some("unreachable") }
+        let room = headroom(health)
+        if room == "loaded" || room == "disk-low" { return .Some(room) }
+    }
+    .None
+}
+
+priv fn to_json(d: Device, pool: Option<str>, interactive: Option<str>, me: str) -> std.json.Value {
+    let out = js.Object.spread(d.profile)
+    out.set("interactive", .Bool { value: (interactive ?? "") == d.name })
+    if d.role is .Some(role) { out.set("role", js.text(role)) }
+    if d.description is .Some(s) { out.set("description", js.text(s)) }
+    out.set("autoPool", .Bool { value: pool.is_none() })
+    out.set("autoSkip", if skip_reason(pool, d) is .Some(why) { js.text(why) } else { std.json.Value.Null })
+    let config = js.Object.new()
+    for key in KEYS {
+        if key.1 && d.name != me { continue }
+        if js.get(d.own, key.0) is .Some(v) { config.set(key.0, v) }
+    }
+    if config.keys.len() > 0 { out.set("config", config.finish()) }
+    if d.health is .Some(health) {
+        let h = js.Object.spread(health)
+        h.set("headroom", js.text(headroom(health)))
+        out.set("health", h.finish())
+    }
+    out.finish()
+}
+
+pub fn list(options: Options)
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { store.Fatal, daemon.Error, std.sys.IoError }
+{
+    let path = "${std.sys.Env.var("AGENTS_DEVICES_DIR") ?? store.agents_path(".history/devices")}/registry.json"
+    let raw = store.read_optional(path)? ?? "{}"
+    let registry = try { js.canonical(std.json.Value.parse(raw)?) } catch {
+        std.json.Bad { .. } => fail store.Fatal { message: "Device registry corrupted at $path. Inspect and restore from backup." },
+    }
+    let paint = term.Paint.detect()
+    if registry.len() == 0 {
+        std.sys.Stdio.write_out(if options.json { "[]\n" } else {
+            "${paint.gray("No devices. Run 'agents devices sync' or 'agents devices add <name> <user@host>'.")}\n"
+        })?
+        return
+    }
+    let meta = store.read_meta()
+    let fleet = store.fleet_defaults(meta)
+    let user_config = js.get(meta, "config") ?? std.json.Value.Null
+    let interactive = js.get_text(user_config, "interactiveHost")
+    let me = store.machine_id()
+    let all: Vec<Device> = []
+    if registry is .Object { keys, values } {
+        for i in 0..keys.len() { all.push(read_device(keys.get(i), values.get(i), fleet)?) }
+    }
+    all.sort_by { (a: Device, b: Device) -> std.Ordering => std.text.cmp(a.name, b.name) }
+    let age: Option<f64> = .None
+    if options.stats { age = read_health(mut all)? }
+    let pools = pool_skips(all, (js.get_text(user_config, "autoPool") ?? "") != "all")
+    if options.json {
+        let rows: Vec<std.json.Value> = []
+        for i in 0..all.len() { rows.push(to_json(all[i], pools[i], interactive, me)) }
+        std.sys.Stdio.write_out("${js.stringify_pretty(js.list(rows))}\n")?
+        return
+    }
+    let out = "${paint.bold("Devices (${all.len()})")}\n"
+    let ignored = ignored_count(meta)?
+    if options.stats { out.push(table(all, me, interactive, options.full, terminal_width(), ignored, paint)) }
+    else { for d in all { out.push("${summary(d, me, interactive, paint)}\n") } }
+    if age is .Some(at) {
+        let now = (std.sys.Clock.wall().ns / 1000000).to_f64()
+        out.push("${paint.gray("  updated ${checked_age(now - at)} — pass --refresh (--live) for a live probe")}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+}
+
+priv fn read_device(name: str, stored: std.json.Value, fleet: std.json.Value) -> Device
+    needs { std.sys.Fs, std.sys.Env } fails { store.Fatal }
+{
+    let own = store.device_config(name)?
+    let role = js.get_present(own, "role")
+    if role is .None { role = js.get(fleet, "role") }
+    let role_text = if role is .Some(r) { r.as_str() ?? "" } else { "" }
+    let enabled = js.get_present(own, "autoLaunchEnabled")
+    if enabled is .None { enabled = js.get(fleet, "autoLaunchEnabled") }
+    let described = config_value(own, fleet, "description")
+    let description = if described is .Some(v) { v.as_str() ?? "" } else { "" }
+    Device {
+        name: name.clone(),
+        stored: stored.clone(),
+        profile: resolve(stored, own, fleet),
+        role: if role_text == "worker" || role_text == "personal" || role_text == "desktop" { .Some(role_text) } else { .None },
+        description: if description.len() > 0 { .Some(description) } else { .None },
+        enabled: if enabled is .Some(v) { v.as_bool() ?? true } else { true },
+        own: own,
+        health: .None,
+    }
+}
+
+priv fn read_health(mut all: Vec<Device>) -> Option<f64>
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { daemon.Error }
+{
+    let names: Vec<std.json.Value> = []
+    for d in all { if is_probeable(d) { names.push(js.text(d.name)) } }
+    let params = js.Object.new()
+    params.set("devices", js.list(names))
+    let result = daemon.call("fleet.list", params.finish())?
+    let stats = js.get(result, "stats") ?? std.json.Value.Null
+    for d in mut all { d.health = js.get(stats, d.name) }
+    if js.is_bool(result, "servedFromCache", true) { js.get_number(result, "oldestFetchedAt") } else { .None }
+}
+
+priv fn summary(d: Device, me: str, interactive: Option<str>, paint: term.Paint) -> str {
+    let is_me = d.name == me
+    let tail = js.get_present(d.profile, "tailscale")
+    let state = online_state(d.profile, .None)
+    let relayed = if tail is .Some(t) { !js.is_bool(t, "direct", true) } else { false }
+    let role = d.role ?? ""
+    let padded = term.pad_end(d.name, 16)
+    let user = js.get_text(d.profile, "user") ?? ""
+    let out = if is_me { "${paint.cyan("▸ ")}${paint.bold(paint.cyan(padded))}" } else { "  ${paint.bold(padded)}" }
+    out.push(" ${term.pad_end(js.get_text(d.profile, "platform") ?? "undefined", 8)} ")
+    if user.len() > 0 { out.push("$user@") }
+    out.push(host_name(d.profile) ?? paint.gray("no address"))
+    out.push("  ${if state == "online" { paint.green(state) } else { paint.gray(state) }}")
+    if state == "online" && relayed { out.push(paint.yellow(" (relayed)")) }
+    if is_me { out.push(paint.cyan("  ← this machine")) }
+    if (interactive ?? "") == d.name && role != "personal" { out.push(paint.yellow("  ★ interactive")) }
+    out.push(role_tag(role, paint))
+    out
+}
+
+priv fn ignored_count(meta: std.json.Value) -> u64
+    needs { std.sys.Fs, std.sys.Env } fails { store.Fatal }
+{
+    let names: Set<str> = Set.new()
+    let docs: Vec<std.json.Value> = [meta.clone()]
+    for doc in store.device_documents()? { docs.push(doc.clone()) }
+    for doc in docs {
+        let fleet = js.get(doc, "fleet") ?? std.json.Value.Null
+        if js.get(fleet, "ignored") is .Some(entries) {
+            if entries is .List { items } {
+                for i in 0..items.len() {
+                    if js.get_text(items.get(i), "name") is .Some(name) { let _ = names.insert(name) }
+                }
+            }
+        }
+    }
+    names.len()
+}
+
+priv fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
+    let raw: u64 = 100
+    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
+    if set > 0 { raw = set }
+    else {
+        let out = std.os.from_raw(1)
+        if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
+        let _ = std.os.into_raw(move out)
+    }
+    std.num.max(60, std.num.min(200, raw))
+}
+
+priv fn half_up(v: f64) -> f64 { std.f64.floor(v + 0.5) }
+
+priv fn round(v: f64) -> str { js.number_text(half_up(v)) }
+
+pub fn bytes_text(bytes: Option<f64>) -> str {
+    let .Some(v) = bytes else { return "—" }
+    if v < 0.0 { return "—" }
+    let units = ["B", "K", "M", "G", "T", "P"]
+    let i: u64 = 0
+    while v >= 1024.0 && i < 5 {
+        v = v / 1024.0
+        i += 1
+    }
+    let shown = if v >= 100.0 || i <= 1 { round(v) } else { js.number_text(std.f64.floor(v * 10.0 + 0.5) / 10.0) }
+    "$shown${units[i]}"
+}
+
+priv fn checked_age(ms: f64) -> str {
+    let secs = std.num.max(0.0, half_up(ms / 1000.0))
+    if secs < 60.0 { return "${js.number_text(secs)}s ago" }
+    let mins = half_up(secs / 60.0)
+    if mins < 60.0 { return "${js.number_text(mins)}m ago" }
+    let hours = half_up(mins / 60.0)
+    if hours < 24.0 { return "${js.number_text(hours)}h ago" }
+    "${round(hours / 24.0)}d ago"
+}
+
+priv fn percent_cell(v: Option<f64>, width: u64, paint: term.Paint) -> str {
+    let .Some(p) = v else { return paint.gray(term.pad_start("—", width)) }
+    let s = term.pad_start("${round(p)}%", width)
+    if p < 40.0 { paint.green(s) } else if p < 75.0 { paint.yellow(s) } else { paint.red(s) }
+}
+
+priv fn spec_text(health: std.json.Value) -> str {
+    let cores = js.get_number(health, "ncpu") ?? 0.0
+    if cores == 0.0 { return "—" }
+    "${js.number_text(cores)}c ${bytes_text(js.get_number(health, "memTotalBytes"))} ${bytes_text(js.get_number(health, "diskTotalBytes"))}"
+}
+
+priv fn spec_cell(health: std.json.Value, width: u64, paint: term.Paint) -> str {
+    let s = spec_text(health)
+    let padded = term.pad_end(s, width)
+    if s == "—" { paint.gray(padded) } else { paint.green_bright(padded) }
+}
+
+priv fn badge(room: str, paint: term.Paint) -> str {
+    if room == "idle" { paint.green("○ idle") }
+    else if room == "light" { paint.green("● light") }
+    else if room == "busy" { paint.yellow("● busy") }
+    else if room == "loaded" { paint.red("● loaded") }
+    else if room == "disk-low" { paint.red("● disk low") }
+    else { paint.gray("· —") }
+}
+
+priv fn fit_row(fixed: str, role: str, description: str, width: u64, paint: term.Paint) -> str {
+    let used = term.width(fixed) + term.width(role)
+    let tail = if description.len() == 0 { "" } else { "  ${paint.gray(description)}" }
+    let total = used + term.width(tail)
+    if total > width && tail.len() > 0 {
+        let over = total - width
+        let have = term.width(description)
+        tail = if have > over { "  ${paint.gray(term.truncate(description, have - over))}" } else { "" }
+    }
+    let kept = if used + term.width(tail) > width { "" } else { role.clone() }
+    "$fixed$kept$tail"
+}
+
+priv fn table(all: Vec<Device>, me: str, interactive: Option<str>, full: bool, width: u64, ignored: u64, paint: term.Paint) -> str {
+    let none = std.json.Value.Null
+    let spec_width: u64 = 12
+    for d in all { spec_width = std.num.max(spec_width, term.width(spec_text(d.health ?? none))) }
+    let out = "  ${paint.gray(term.pad_end("device", 16))}${paint.gray(term.pad_end("platform", 8))} "
+    out.push("${paint.gray(term.pad_end("spec", spec_width))}${paint.gray(" load")}${paint.gray("   mem")}${paint.gray(" disk")}")
+    if full { out.push("  ${paint.gray(term.pad_end("free/total", 12))}") }
+    out.push("  ${paint.gray("headroom")}  ${paint.gray("role")}  ${paint.gray("description")}\n")
+    let reachable: u64 = 0
+    let cores = 0.0
+    let mem_total = 0.0
+    let mem_free = 0.0
+    let disk_free = 0.0
+    for d in all {
+        let health = d.health ?? none
+        let is_up = js.is_bool(health, "reachable", true)
+        if is_up {
+            reachable += 1
+            cores += js.get_number(health, "ncpu") ?? 0.0
+            mem_total += js.get_number(health, "memTotalBytes") ?? 0.0
+            mem_free += js.get_number(health, "memFreeBytes") ?? 0.0
+            disk_free += js.get_number(health, "diskFreeBytes") ?? 0.0
+        }
+        out.push(table_row(d, me, interactive, full, spec_width, width, paint))
+        out.push("\n")
+    }
+    if reachable > 0 {
+        let share = if mem_total > 0.0 { round(mem_free / mem_total * 100.0) } else { "0" }
+        let plural = if reachable == 1 { "" } else { "s" }
+        out.push(paint.gray("  Fleet capacity: ${js.number_text(cores)} cores · ${bytes_text(.Some(mem_free))} free / ${bytes_text(.Some(mem_total))} RAM ($share% free) · ${bytes_text(.Some(disk_free))} disk free across $reachable reachable device$plural"))
+        out.push("\n")
+    }
+    if ignored > 0 {
+        let plural = if ignored == 1 { "" } else { "s" }
+        out.push(paint.gray("  $ignored ignored node$plural not listed — 'agents devices list --ignored'"))
+        out.push("\n")
+    }
+    out
+}
+
+priv fn table_row(d: Device, me: str, interactive: Option<str>, full: bool, spec_width: u64, width: u64, paint: term.Paint) -> str {
+    let is_me = d.name == me
+    let health = d.health ?? std.json.Value.Null
+    let role = d.role ?? ""
+    let label = term.pad_end(d.name, 16)
+    let row = if is_me { "${paint.cyan("▸ ")}${paint.bold(paint.cyan(label))}" } else { "  ${paint.bold(label)}" }
+    row.push("${term.pad_end(js.get_text(d.profile, "platform") ?? "undefined", 8)} ${spec_cell(health, spec_width, paint)}")
+    let tag = role_tag(role, paint)
+    let description = d.description ?? ""
+    if online_state(d.profile, d.health) == "offline" {
+        row.push("  ${paint.gray("offline")}")
+        return fit_row(row, tag, description, width, paint)
+    }
+    for cell in [("loadPercent", 5u64), ("memPercent", 6u64), ("diskUsedPercent", 5u64)] {
+        row.push(percent_cell(js.get_number(health, cell.0), cell.1, paint))
+    }
+    if full {
+        let total = js.get_number(health, "memTotalBytes") ?? 0.0
+        row.push(if js.is_bool(health, "reachable", true) && total > 0.0 {
+            "  ${term.pad_end("${bytes_text(js.get_number(health, "memFreeBytes"))}/${bytes_text(.Some(total))}", 12)}"
+        } else { "  ${paint.gray(term.pad_end("—", 12))}" })
+    }
+    row.push("  ${badge(headroom(health), paint)}")
+    let tail = js.get(d.profile, "tailscale") ?? std.json.Value.Null
+    if !is_me && js.is_bool(tail, "online", true) && !js.is_bool(tail, "direct", true) { row.push(paint.yellow(" relay")) }
+    if is_me { row.push(paint.cyan("  ← this machine")) }
+    if (interactive ?? "") == d.name && role != "personal" { row.push(paint.yellow("  ★ interactive")) }
+    fit_row(row, tag, description, width, paint)
+}
+
+priv fn online_state(profile: std.json.Value, health: Option<std.json.Value>) -> str {
+    let is_up = if health is .Some(h) { js.is_bool(h, "reachable", true) }
+        else if js.get_present(profile, "reachability") is .Some(r) { js.is_bool(r, "reachable", true) }
+        else if js.get_present(profile, "tailscale") is .Some(t) { js.is_bool(t, "online", true) }
+        else { return "unknown" }
+    if is_up { "online" } else { "offline" }
+}
+
+priv fn role_tag(role: str, paint: term.Paint) -> str {
+    if role == "worker" { paint.green("  worker") }
+    else if role == "personal" { paint.yellow("  personal") }
+    else if role == "desktop" { paint.cyan("  desktop") }
+    else { "" }
+}

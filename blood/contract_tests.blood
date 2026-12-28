@@ -1,0 +1,48 @@
+namespace agents
+
+priv fn run(line: str) -> (str, str, u8) needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Tty, std.sys.Process }
+    fails { std.Malformed, store.Fatal, daemon.Error, std.sys.IoError }
+{
+    provide {
+        std.sys.Stdio.Capture,
+        std.sys.Env.Fixed(std.sys.EnvMap.from([("HOME", "testdata/home"), ("AGENTS_SYNC_MACHINE_ID", "alder")])?)
+    } {
+        let code = dispatch(line.split(" "))?
+        (std.sys.Stdio.Capture.stdout_text()?, std.sys.Stdio.Capture.stderr_text()?, code)
+    }
+}
+
+test "projects list keeps the fields and order the CLI prints" {
+    provide { std.sys.Host } {
+        let got = run("projects list --json")?
+        assert got.0 == std.sys.Fs.read_text("testdata/projects.json")?
+        assert got.1 == "agents: warning: project alias \"atlas\" on \"beacon\" is the name of the live project \"atlas\"; ignoring it\n"
+    }
+}
+
+test "projects list cuts a long path" {
+    provide { std.sys.Host } {
+        assert run("projects list")?.0.contains("/srv/a-path-long-enough-that-the-table-has-to-c… example/beacon")
+    }
+}
+
+test "devices list layers a device's config over the fleet's and its registry entry" {
+    provide { std.sys.Host } {
+        assert run("devices list --json --no-stats")?.0 == std.sys.Fs.read_text("testdata/devices.json")?
+    }
+}
+
+test "devices list without stats reports the last known state" {
+    provide { std.sys.Host } {
+        let out = run("devices list --no-stats")?.0
+        assert out.contains("▸ alder            macos    192.0.2.10  offline  ← this machine  personal\n")
+        assert out.contains("  birch            linux    builder@birch.example.test  online (relayed)  worker\n")
+    }
+}
+
+test "an uncovered path exits 3 and prints nothing on stdout" {
+    provide { std.sys.Host } {
+        let got = run("view")?
+        assert got.0 == "" && got.2 == 3
+    }
+}

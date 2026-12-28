@@ -1,0 +1,84 @@
+namespace harness
+
+pub struct Harness {
+    id: str,
+    command: str,
+    package: str = "",
+    legacy_package: str = "",
+    config: str,
+    sessions: str = "",
+    session_ext: str = "",
+    credentials: Vec<str> = [],
+    isolated: bool = false,
+    slots: bool = false,
+    per_device: bool = true,
+    login: str = "",
+    worker_hint: str = "",
+}
+
+pub fn all() -> Vec<Harness> {
+    [
+        Harness { id: "claude", command: "claude", package: "@anthropic-ai/claude-code", config: ".claude", sessions: ".claude/projects", session_ext: ".jsonl",
+            credentials: [".claude/.claude.json", ".claude.json"], isolated: true, slots: true, per_device: false,
+            worker_hint: "a setup-token minted during add" },
+        Harness { id: "codex", command: "codex", package: "@openai/codex", config: ".codex", sessions: ".codex/sessions", session_ext: ".jsonl",
+            credentials: [".codex/auth.json"], isolated: true, slots: true, per_device: false, login: "login",
+            worker_hint: api_key_hint("OPENAI_API_KEY", "codex") },
+        Harness { id: "cursor", command: "cursor-agent", config: ".cursor", credentials: [".cursor/auth.json"], isolated: true, per_device: false,
+            worker_hint: "the CURSOR_API_KEY collected by add (--api-key)" },
+        Harness { id: "opencode", command: "opencode", package: "@opencode/cli", legacy_package: "opencode-ai", config: ".opencode",
+            credentials: [".local/share/opencode/auth.json"], isolated: true, slots: true, per_device: false, login: "auth login",
+            worker_hint: "a provider API key collected by add (--api-key)" },
+        Harness { id: "openclaw", command: "openclaw", package: "openclaw", config: ".openclaw" },
+        Harness { id: "copilot", command: "copilot", package: "@github/copilot", config: ".copilot", sessions: ".copilot/session-state", session_ext: ".jsonl",
+            isolated: true, slots: true },
+        Harness { id: "amp", command: "amp", package: "@sourcegraph/amp", config: ".config/amp" },
+        Harness { id: "goose", command: "goose", config: ".config/goose" },
+        Harness { id: "antigravity", command: "agy", config: ".gemini/antigravity-cli", credentials: [".gemini/antigravity-cli/antigravity-oauth-token"] },
+        Harness { id: "grok", command: "grok", config: ".grok", sessions: ".grok/sessions", session_ext: ".json", credentials: [".grok/auth.json"],
+            isolated: true, slots: true, per_device: false, login: "login --device-auth", worker_hint: api_key_hint("XAI_API_KEY", "grok") },
+        Harness { id: "kimi", command: "kimi", package: "@moonshot-ai/kimi-code", config: ".kimi-code", credentials: [".kimi-code/credentials/kimi-code.json"],
+            isolated: true, slots: true },
+        Harness { id: "droid", command: "droid", config: ".factory", sessions: ".factory/sessions", session_ext: ".jsonl", credentials: [".factory/auth.v2.file"],
+            per_device: false, worker_hint: "the FACTORY_API_KEY collected by add (--api-key)" },
+        Harness { id: "hermes", command: "hermes", config: ".hermes" },
+        Harness { id: "muse", command: "muse", config: ".config/muse", sessions: ".local/share/muse/sessions", session_ext: ".jsonl",
+            credentials: [".config/muse/auth.json"], isolated: true, slots: true },
+        Harness { id: "warp", command: "warp", config: ".warp" },
+    ]
+}
+
+priv fn api_key_hint(name: str, id: str) -> str {
+    "the $name collected by add (--api-key), or per-device login on each worker (--per-device; run `agents run $id --device <box>` there and complete its native login)"
+}
+
+pub fn Harness.shares_binary(h: Harness) -> bool { h.id == "droid" || h.id == "muse" || h.id == "warp" }
+
+pub fn Harness.provisioning(h: Harness) -> str {
+    if h.worker_hint.len() > 0 { return h.worker_hint.clone() }
+    "${h.id} has no portable credential — it logs in per box (run `agents run ${h.id} --device <box>` on the worker and complete its native login)"
+}
+
+pub fn Harness.login_hint(h: Harness) -> str {
+    if h.id == "claude" { return "claude, then /login" }
+    if h.login.len() > 0 { "${h.command} ${h.login}" } else { h.command.clone() }
+}
+
+pub fn provider_harnesses(provider: str, auth: str) -> Option<Vec<str>> {
+    let row: (Vec<str>, Vec<str>) = match std.text.lower(provider) {
+        "anthropic" => (["api-key", "setup-token"], ["claude"]),
+        "cursor" => (["api-key"], ["cursor"]),
+        "openrouter" => (["api-key"], ["claude", "codex", "opencode"]),
+        "deepinfra" | "ollama" => (["api-key"], ["codex"]),
+        "openai" => (["api-key"], ["codex", "opencode"]),
+        "xai" => (["api-key"], ["claude", "grok"]),
+        "google" => (["api-key"], ["antigravity"]),
+        "opencode" => (["api-key"], ["opencode"]),
+        "proxy" | "litellm" | "vllm" => (["api-key", "bearer-token"], ["claude", "codex"]),
+        "truefoundry" => (["api-key", "bearer-token"], ["claude"]),
+        "bedrock" => (["bearer-token"], ["claude"]),
+        "foundry" => (["api-key"], ["claude"]),
+        _ => return .None,
+    }
+    if row.0.contains(auth) { .Some(row.1.clone()) } else { .None }
+}
