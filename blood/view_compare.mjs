@@ -252,7 +252,7 @@ fs.writeSync(4, mode === 'noise' ? 'not json' : JSON.stringify(answer));
 }
 
 function listing(dir) {
-  return fs.readdirSync(dir, { recursive: true }).sort().map((name) => { const s = fs.lstatSync(path.join(dir, name)); return `${name} ${s.size} ${s.mtimeMs} ${s.mode}`; }).join('\n');
+  return fs.readdirSync(dir, { recursive: true }).sort().map((name) => { const s = fs.lstatSync(path.join(dir, name), { throwIfNoEntry: false }); return s && `${name} ${s.size} ${s.mtimeMs} ${s.mode}`; }).join('\n');
 }
 
 function differences(a, b, at = '$', out = []) {

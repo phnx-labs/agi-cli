@@ -1,7 +1,7 @@
 namespace store
 
 @derive(std.Show)
-pub struct Fatal { message: str, code: u8 = 1 }
+pub struct Fatal { message: str }
 
 pub fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "" }
 
