@@ -61,6 +61,10 @@ rl.on('line', async (line) => {
   turns++;
   if (!inited) { inited = true; out({ type: 'system', subtype: 'init', model: 'claude-sonnet-test', tools: ['Bash'] }); }
   if (content.includes('CRASH')) process.exit(3);
+  if (resume && process.env.FAKE_LEAD_RESUME_SIGN_IN_FAILS) {
+    out({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate: OAuth session expired and could not be refreshed' });
+    return;
+  }
   if (content.includes('SLOW')) {
     interrupted = false;
     await new Promise((r) => setTimeout(r, Number(process.env.FAKE_LEAD_BOOT_MS ?? 0)));
