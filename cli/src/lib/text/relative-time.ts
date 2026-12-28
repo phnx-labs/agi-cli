@@ -1,15 +1,12 @@
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function calendarLabel(thenMs: number, nowMs: number, zone: 'local' | 'UTC' = 'local'): string {
+function calendarLabel(thenMs: number, nowMs: number): string {
   const d = new Date(thenMs);
-  const now = new Date(nowMs);
-  const utc = zone === 'UTC';
-  const year = utc ? d.getUTCFullYear() : d.getFullYear();
-  const label = `${MONTHS[utc ? d.getUTCMonth() : d.getMonth()]} ${utc ? d.getUTCDate() : d.getDate()}`;
-  return year === (utc ? now.getUTCFullYear() : now.getFullYear())
+  const label = `${MONTHS[d.getMonth()]} ${d.getDate()}`;
+  return d.getFullYear() === new Date(nowMs).getFullYear()
     ? label
-    : `${label} '${String(year).slice(-2)}`;
+    : `${label} '${String(d.getFullYear()).slice(-2)}`;
 }
 
 export function formatRelativeTime(isoTimestamp: string): string {
@@ -30,7 +27,7 @@ export function formatRelativeTime(isoTimestamp: string): string {
   return calendarLabel(then, now);
 }
 
-export function formatCompactAge(isoTimestamp: string, zone: 'local' | 'UTC' = 'local'): string {
+export function formatCompactAge(isoTimestamp: string): string {
   const now = Date.now();
   const then = new Date(isoTimestamp).getTime();
   if (isNaN(then)) return isoTimestamp;
@@ -44,7 +41,7 @@ export function formatCompactAge(isoTimestamp: string, zone: 'local' | 'UTC' = '
   if (diffMin < 60) return `${diffMin}m`;
   if (diffHrs < 24) return `${diffHrs}h`;
   if (diffDays < 7) return `${diffDays}d`;
-  return calendarLabel(then, now, zone);
+  return calendarLabel(then, now);
 }
 
 const SPAN_MIN_MS = 60_000;

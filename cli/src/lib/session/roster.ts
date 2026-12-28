@@ -179,9 +179,9 @@ function locatorBadge(s: ActiveSession, paint = chalk): string {
 
 function activeTimeCell(s: ActiveSession): string {
   const parts: string[] = [];
-  if (s.startedAtMs) parts.push(`created ${formatCompactAge(new Date(s.startedAtMs).toISOString(), 'UTC')}`);
-  if (s.activity === 'working' && s.quietSinceMs != null) parts.push(`quiet ${formatCompactAge(new Date(s.quietSinceMs).toISOString(), 'UTC')}`);
-  else if (s.lastActivityMs) parts.push(`idle ${formatCompactAge(new Date(s.lastActivityMs).toISOString(), 'UTC')}`);
+  if (s.startedAtMs) parts.push(`created ${formatCompactAge(new Date(s.startedAtMs).toISOString())}`);
+  if (s.activity === 'working' && s.quietSinceMs != null) parts.push(`quiet ${formatCompactAge(new Date(s.quietSinceMs).toISOString())}`);
+  else if (s.lastActivityMs) parts.push(`idle ${formatCompactAge(new Date(s.lastActivityMs).toISOString())}`);
   return parts.join(' · ');
 }
 
@@ -375,8 +375,8 @@ export function groupTally(sessions: ActiveSession[]): string {
   return parts.join(' · ');
 }
 
-export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean, home: unknown) {
-  if (home !== (process.env.HOME ?? null)) return { needsCaller: true };
+export function projectPsRoster(roster: Awaited<ReturnType<typeof gatherPsRoster>>, json: boolean, color: boolean, home: unknown, tz: unknown) {
+  if (home !== (process.env.HOME ?? null) || tz !== (process.env.TZ ?? null)) return { needsCaller: true };
   const { sessions, ...info } = roster;
   const self = machineId();
   if (sessions.some(s => sessionProcessIsLocal(s, self) && (
