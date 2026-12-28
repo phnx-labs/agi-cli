@@ -1,0 +1,101 @@
+/// Terminal text: color, and column widths by the same table as `cli/src/lib/text/width.ts`.
+namespace term
+
+/// Whether output is colored.
+@derive(std.Copy)
+pub struct Paint { on: bool }
+
+/// Color when stdout is a terminal, unless `FORCE_COLOR` says otherwise.
+pub fn Paint.detect() -> Paint needs { std.sys.Env, std.sys.Stdio } {
+    if std.sys.Env.var("FORCE_COLOR") is .Some(v) { return Paint { on: v != "0" && v != "false" } }
+    Paint { on: std.sys.Stdio.is_tty(1) && (std.sys.Env.var("TERM") ?? "") != "dumb" }
+}
+
+priv fn wrap(p: Paint, open: str, close: str, s: str) -> str {
+    if p.on && s.len() > 0 { "\x1b[${open}m$s\x1b[${close}m" } else { s.clone() }
+}
+/// Bold text.
+pub fn Paint.bold(p: Paint, s: str) -> str { wrap(p, "1", "22", s) }
+/// Dimmed text.
+pub fn Paint.dim(p: Paint, s: str) -> str { wrap(p, "2", "22", s) }
+/// Gray text.
+pub fn Paint.gray(p: Paint, s: str) -> str { wrap(p, "90", "39", s) }
+/// Red text.
+pub fn Paint.red(p: Paint, s: str) -> str { wrap(p, "31", "39", s) }
+/// Green text.
+pub fn Paint.green(p: Paint, s: str) -> str { wrap(p, "32", "39", s) }
+/// Bright green text.
+pub fn Paint.green_bright(p: Paint, s: str) -> str { wrap(p, "92", "39", s) }
+/// Yellow text.
+pub fn Paint.yellow(p: Paint, s: str) -> str { wrap(p, "33", "39", s) }
+/// Cyan text.
+pub fn Paint.cyan(p: Paint, s: str) -> str { wrap(p, "36", "39", s) }
+
+/// The columns character `c` takes.
+pub fn char_width(c: u32) -> u64 {
+    if c == 0 || (c >= 0x300 && c <= 0x36f) || c == 0x200b || c == 0x200d || (c >= 0xfe00 && c <= 0xfe0f) { return 0 }
+    let wide = (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+        (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) ||
+        (c >= 0xffe0 && c <= 0xffe6) || (c >= 0x1f300 && c <= 0x1faff) || (c >= 0x20000 && c <= 0x3fffd)
+    if wide { 2 } else { 1 }
+}
+
+/// The columns `s` takes, skipping color codes.
+pub fn width(s: str) -> u64 {
+    let total: u64 = 0
+    let in_code = false
+    for c in s.chars() {
+        if in_code { in_code = c != 109 }
+        else if c == 27 { in_code = true }
+        else { total += char_width(c) }
+    }
+    total
+}
+
+/// `s` cut to `max` columns, the last of them `…`.
+pub fn truncate(s: str, max: u64) -> str {
+    if max == 0 { return "" }
+    if width(s) <= max { return s.clone() }
+    let out = ""
+    let used: u64 = 0
+    for c in s.chars() {
+        let w = char_width(c)
+        if used + w > max - 1 { break }
+        out.push_scalar(c)
+        used += w
+    }
+    out.push("…")
+    out
+}
+
+/// The UTF-16 length JavaScript's `length`, `padEnd` and `padStart` count.
+pub fn js_len(s: str) -> u64 {
+    let n: u64 = 0
+    for c in s.chars() { n += if c > 0xffff { 2 } else { 1 } }
+    n
+}
+/// `s.padEnd(n)`.
+pub fn pad_end(s: str, n: u64) -> str {
+    let have = js_len(s)
+    if have >= n { s.clone() } else { "$s${std.text.repeat(" ", n - have)}" }
+}
+/// `s.padStart(n)`.
+pub fn pad_start(s: str, n: u64) -> str {
+    let have = js_len(s)
+    if have >= n { s.clone() } else { "${std.text.repeat(" ", n - have)}$s" }
+}
+
+/// `s` cut to `max` UTF-16 units, the last of them `…`.
+pub fn js_truncate(s: str, max: u64) -> str {
+    if js_len(s) <= max { return s.clone() }
+    let out = ""
+    let used: u64 = 0
+    for c in s.chars() {
+        let w: u64 = if c > 0xffff { 2 } else { 1 }
+        if used + w > max - 1 { break }
+        out.push_scalar(c)
+        used += w
+    }
+    out.push("…")
+    out
+}

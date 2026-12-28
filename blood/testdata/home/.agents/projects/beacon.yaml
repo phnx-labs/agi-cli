@@ -1,0 +1,6 @@
+aliases:
+  - atlas
+repos:
+  - slug: example/beacon
+    subpath: web
+defaultPath: /srv/a-path-long-enough-that-the-table-has-to-cut-it-somewhere/beacon

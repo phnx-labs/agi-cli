@@ -1,0 +1,145 @@
+/// Files under `~/.agents` that the read commands share: YAML and JSON as JavaScript would load
+/// them, the central `agents.yaml` layers and each device's document.
+namespace store
+
+/// A failure whose message the user sees; the command exits 1.
+@derive(std.Show)
+pub struct Fatal { message: str }
+
+/// The user's home, as `process.env.HOME`.
+pub fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "" }
+
+/// `~/.agents/<rest>`.
+pub fn agents_path(rest: str) -> str needs { std.sys.Env } { "${home()}/.agents/$rest" }
+
+/// This machine's fleet name.
+pub fn machine_id() -> str needs { std.sys.Env } {
+    let set = std.sys.Env.var("AGENTS_SYNC_MACHINE_ID") ?? ""
+    normalize_host(if set.len() > 0 { set } else { std.sys.Env.hostname() ?? "" })
+}
+
+/// `raw` as a fleet name: its first label, lowercased, with other characters as `-`.
+pub fn normalize_host(raw: str) -> str {
+    let label = raw.split(".")[0].trim()
+    let out = ""
+    for c in label.chars() {
+        if c < 128 && (std.text.is_ascii_alnum(c.to_u8()) || c == 45 || c == 95) {
+            let b = c.to_u8()
+            out.push_byte(std.text.ascii_lower(b))
+        } else { out.push(if c > 65535 { "--" } else { "-" }) }
+    }
+    if out.len() == 0 { "unknown" } else { out }
+}
+
+/// The text of the file at `path`, or `.None` when there is none.
+pub fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } fails { Fatal } {
+    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+        std.sys.IoError { kind, .. } => if kind is .NotFound { .None } else { fail Fatal { message: "cannot read $path: ${kind.message()}" } },
+        std.Malformed { .. } => fail Fatal { message: "cannot read $path: not UTF-8" },
+    }
+}
+
+/// A YAML 1.2 document as the JSON value `yaml.parse` gives JavaScript; an empty one is `null`.
+pub fn parse_yaml(text: str) -> std.json.Value fails { yaml.Error } {
+    let doc = yaml.parse_with(text, yaml.Options { allow_duplicate_keys: false, validate_aliases: true })?
+    let .Some(root) = doc.root_id() else { return .Null }
+    yaml_value(doc, root)
+}
+
+priv fn yaml_value(doc: yaml.Doc, at: yaml.NodeId) -> std.json.Value {
+    let id = doc.resolve(at) ?? at
+    match doc.kind(id) {
+        .Map => {
+            let out = js.Object.new()
+            for i in 0..doc.pair_count(id) {
+                let .Some(k) = doc.at(id, i * 2) else { break }
+                let .Some(v) = doc.at(id, i * 2 + 1) else { break }
+                out.set(key_text(yaml_value(doc, k)), yaml_value(doc, v))
+            }
+            out.finish()
+        },
+        .Seq => {
+            let out: Vec<std.json.Value> = []
+            for i in 0..doc.child_count(id) {
+                let .Some(v) = doc.at(id, i) else { break }
+                out.push(yaml_value(doc, v))
+            }
+            js.list(out)
+        },
+        .Doc | .Scalar | .Alias => scalar(doc, id),
+    }
+}
+
+priv fn scalar(doc: yaml.Doc, id: yaml.NodeId) -> std.json.Value {
+    if doc.is_null(id) { return .Null }
+    if doc.as_bool(id) is .Some(b) { return .Bool { value: b } }
+    if doc.as_i64(id) is .Some(n) { return js.number(n.to_f64()) }
+    if doc.as_f64(id) is .Some(f) { return js.number(f) }
+    js.text(doc.as_str(id) ?? "")
+}
+
+priv fn key_text(k: std.json.Value) -> str {
+    match k {
+        .Str { value } => value.clone(),
+        .Null => "",
+        .Bool { .. } | .Number { .. } | .List { .. } | .Object { .. } => k.encode(),
+    }
+}
+
+/// `~/.agents/agents.yaml` over `~/.agents/.system/agents.yaml`, key by key. A layer that is
+/// missing or unreadable counts as empty.
+pub fn read_meta() -> std.json.Value needs { std.sys.Fs, std.sys.Env } {
+    let out = js.Object.new()
+    for name in [".system/agents.yaml", "agents.yaml"] {
+        let raw = read_optional(agents_path(name)) ?? .None
+        let .Some(text) = raw else { continue }
+        let layer = parse_yaml(text) ?? std.json.Value.Null
+        if layer is .Object { keys, values } {
+            for i in 0..keys.len() { out.set(keys.get(i), values.get(i)) }
+        }
+    }
+    out.finish()
+}
+
+/// `fleet.defaults.config` of `meta`: the values every device falls back to.
+pub fn fleet_defaults(meta: std.json.Value) -> std.json.Value {
+    let fleet = js.get(meta, "fleet") ?? std.json.Value.Null
+    let defaults = js.get(fleet, "defaults") ?? std.json.Value.Null
+    let config = js.get(defaults, "config") ?? std.json.Value.Null
+    if config.is_object() { config } else { std.json.ObjectBuilder.finish(std.json.object()) }
+}
+
+/// The document of every device under `~/.agents/devices`.
+pub fn device_documents() -> Vec<std.json.Value> needs { std.sys.Fs, std.sys.Env } fails { Fatal } {
+    let out: Vec<std.json.Value> = []
+    for entry in std.sys.Fs.list(agents_path("devices")) ?? [] {
+        if entry.kind is .Dir { out.push(device_document(entry.name)?) }
+    }
+    out
+}
+
+/// The `config:` block of `~/.agents/devices/<device>/agents.yaml`, `null` when it has none.
+pub fn device_config(device: str) -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { Fatal } {
+    let .Some(config) = js.get(device_document(device)?, "config") else { return .Null }
+    if !config.is_object() { fail corrupted(document_path(device), "config: must be a mapping") }
+    config
+}
+
+priv fn document_path(device: str) -> str needs { std.sys.Env } { agents_path("devices/$device/agents.yaml") }
+
+/// `~/.agents/devices/<device>/agents.yaml`, `null` when it is missing or empty.
+priv fn device_document(device: str) -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { Fatal } {
+    let path = document_path(device)
+    let .Some(text) = read_optional(path)? else { return .Null }
+    let doc = try { parse_yaml(text)? } catch {
+        yaml.Error { msg, .. } => fail corrupted(path, msg),
+    }
+    if doc.is_null() { return .Null }
+    if doc.is_array() { fail corrupted(path, "expected a YAML map, got a list") }
+    if !doc.is_object() { fail corrupted(path, "expected a YAML map, got ${doc.encode()}") }
+    doc
+}
+
+priv fn corrupted(path: str, detail: str) -> Fatal {
+    Fatal { message: "Device config corrupted at $path: $detail. Inspect and restore from backup." }
+}

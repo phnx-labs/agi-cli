@@ -1,0 +1,22 @@
+namespace js
+
+test "numbers print as JavaScript prints them" {
+    let cases: Vec<(f64, str)> = [
+        (1.0, "1"), (0.1, "0.1"), (-0.0, "0"), (13.076923076923077, "13.076923076923077"),
+        (100000000.0, "100000000"), (0.000001, "0.000001"), (1e-7, "1e-7"), (-2.5e-9, "-2.5e-9"),
+        (123456789012345680000.0, "123456789012345680000"), (1e21, "1e+21"), (1.5e300, "1.5e+300"),
+        (5e-324, "5e-324"), (0.00012, "0.00012"),
+    ]
+    for c in cases { assert number_text(c.0) == c.1 }
+}
+
+test "objects follow JavaScript key order" {
+    let v = canonical(std.json.Value.parse("{\"b\":1.0,\"10\":2,\"a\":[],\"2\":3,\"b\":4}")?)
+    assert v.encode() == "{\"2\":3,\"10\":2,\"b\":4,\"a\":[]}"
+}
+
+test "names sort as localeCompare sorts them" {
+    let names: Vec<str> = ["Zed", "a.b", "a-b", "a_b", "ab", "A", "a", "a1", "zed"]
+    names.sort_by { (a: str, b: str) -> std.Ordering => compare_names(a, b) }
+    assert std.text.join(names, " ") == "a A a_b a-b a.b a1 ab zed Zed"
+}

@@ -1,0 +1,4 @@
+config:
+  role: personal
+  menubarEnabled: true
+  description: desk machine

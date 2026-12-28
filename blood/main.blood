@@ -1,0 +1,82 @@
+/// The `agents` command line: argv dispatch and exit codes for the ported commands.
+namespace agents
+
+/// The CLI release this port tracks.
+pub const VERSION: str = "1.23.127"
+
+/// Runs `args`; anything outside the trial says so rather than guessing.
+priv fn dispatch(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    fails { store.Fatal, daemon.Error, std.sys.IoError }
+{
+    let line = std.text.join(args, " ")
+    if line == "--version" || line == "-V" {
+        std.sys.Stdio.write_out("$VERSION\n")?
+        return 0
+    }
+    if args.len() >= 2 && args[0] == "projects" && args[1] == "list" {
+        let flags = parse(args, 2, ["--json", "--with-agents"])?
+        if flags.contains("--with-agents") { return unported("projects list --with-agents") }
+        projects.list(flags.contains("--json"))?
+        return 0
+    }
+    if args.len() >= 1 && (args[0] == "devices" || args[0] == "fleet") {
+        if args.len() == 1 {
+            devices.list(devices.Options {})?
+            return 0
+        }
+        if args[1] == "list" || args[1] == "ls" {
+            let flags = parse(args, 2, ["--json", "--no-stats", "--full", "--refresh", "--live", "--all"])?
+            for flag in ["--refresh", "--live", "--all"] {
+                if flags.contains(flag) { return unported("devices list $flag") }
+            }
+            devices.list(devices.Options {
+                json: flags.contains("--json"), stats: !flags.contains("--no-stats"), full: flags.contains("--full"),
+            })?
+            return 0
+        }
+    }
+    unported(line)
+}
+
+/// The flags in `args` from `from` on, `-f` as `--full`; commander's error for anything else.
+priv fn parse(args: Vec<str>, from: u64, known: Vec<str>) -> Set<str> fails { store.Fatal } {
+    let flags: Set<str> = Set.new()
+    let extra: Vec<str> = []
+    for i in from..args.len() {
+        let a = if args[i] == "-f" { "--full" } else { args[i].clone() }
+        if known.contains(a) { let _ = flags.insert(a) }
+        else if a.starts_with("-") && a.len() > 1 { fail store.Fatal { message: "error: unknown option '${args[i]}'" } }
+        else { extra.push(a) }
+    }
+    if extra.len() > 0 {
+        fail store.Fatal {
+            message: "error: too many arguments for 'list'. Expected 0 arguments but got ${extra.len()}: ${std.text.join(extra, ", ")}.",
+        }
+    }
+    flags
+}
+
+/// Exit 3 marks a path the trial does not cover, so a caller never mistakes it for an answer.
+priv fn unported(what: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("agents (blood trial): not ported: $what")
+    3
+}
+
+/// The program entry.
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try { dispatch(std.os.args())? } catch {
+            store.Fatal { message } => {
+                std.sys.Stdio.eprintln(message)
+                1
+            },
+            daemon.Error.Unavailable => unported("probing devices without the daemon"),
+            daemon.Error.Refused { message } => {
+                std.sys.Stdio.eprintln(message)
+                1
+            },
+            std.sys.IoError { .. } => 1,
+        }
+    }
+}

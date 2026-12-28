@@ -1,0 +1,6 @@
+/// `agents`: a trial port of three read-only agents-cli commands (PHNX-4818).
+Package {
+    name: "agents"
+    entry: "agents.main"
+    deps: [Dep { name: "yaml", source: .Blood, caps: [] }]
+}
