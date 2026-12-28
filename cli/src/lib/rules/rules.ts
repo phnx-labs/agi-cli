@@ -29,28 +29,6 @@ function isSyncableRuleMarkdown(filename: string): boolean {
   return filename.endsWith('.md') && filename !== RULES_DOC_FILENAME;
 }
 
-const RULES_SUBDIRS = ['default', 'presets'] as const;
-
-function listRuleMarkdownFiles(rulesDir: string): string[] {
-  const files: string[] = [];
-
-  const readDir = (dir: string, prefix: string) => {
-    if (!fs.existsSync(dir)) return;
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && isSyncableRuleMarkdown(entry.name)) {
-        files.push(prefix ? `${prefix}/${entry.name}` : entry.name);
-      }
-    }
-  };
-
-  readDir(rulesDir, '');
-  for (const sub of RULES_SUBDIRS) {
-    readDir(path.join(rulesDir, sub), sub);
-  }
-
-  return files.sort();
-}
-
 export function getCentralRulesFileName(agentId: AgentId): string {
   const agent = AGENTS[agentId];
   const instrFile = agent.instructionsFile;
@@ -169,49 +147,6 @@ export function getInstructionsContent(agentId: AgentId, scope: InstructionsScop
   } catch {
     return null;
   }
-}
-
-export function installInstructionsCentrally(
-  repoPath: string,
-  filesToInstall?: string[]
-): { installed: string[]; errors: string[] } {
-  const installed: string[] = [];
-  const errors: string[] = [];
-
-  const centralDir = getUserRulesDir();
-  if (!fs.existsSync(centralDir)) {
-    fs.mkdirSync(centralDir, { recursive: true });
-  }
-
-  const rulesDir = path.join(repoPath, 'rules');
-  if (!fs.existsSync(rulesDir)) {
-    return { installed, errors };
-  }
-
-  try {
-    const files = filesToInstall ?? listRuleMarkdownFiles(rulesDir);
-    for (const file of files) {
-      if (!isSyncableRuleMarkdown(path.basename(file))) continue;
-
-      const sourcePath = path.join(rulesDir, file);
-      const stat = fs.statSync(sourcePath);
-      if (!stat.isFile()) continue;
-
-      const targetPath = path.join(centralDir, file);
-      fs.mkdirSync(path.dirname(targetPath), { recursive: true });
-
-      try {
-        fs.copyFileSync(sourcePath, targetPath);
-        installed.push(file);
-      } catch (err) {
-        errors.push(`${file}: ${(err as Error).message}`);
-      }
-    }
-  } catch (err) {
-    errors.push(`Failed to read rules directory: ${(err as Error).message}`);
-  }
-
-  return { installed, errors };
 }
 
 export function listCentralRules(): string[] {
