@@ -5,7 +5,7 @@ areas:
   - prefix: cli/src/
     companion: true
     related: true
-    checks: [typecheck]
+    checks: [typecheck, blood-parity]
   - prefix: cli/scripts/
     companion: true
   - prefix: cli/
@@ -21,19 +21,6 @@ areas:
     checks: [workflow-policy]
 
 groups:
-  - id: blood-parity
-    when:
-      - cli/src/commands/projects.ts
-      - cli/src/commands/ssh.ts
-      - cli/src/lib/projects.ts
-      - cli/src/lib/devices/registry.ts
-      - cli/src/lib/devices/resolve-profile.ts
-      - cli/src/lib/devices/pool.ts
-      - cli/src/lib/device-config.ts
-      - cli/src/lib/machine-id.ts
-      - cli/src/lib/format.ts
-    checks: [blood]
-
   - id: shared-config-state
     when:
       - cli/src/lib/state.ts

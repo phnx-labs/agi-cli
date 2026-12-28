@@ -296,15 +296,22 @@ describe('selectImpact policy', () => {
 
   test.each([
     'cli/src/lib/devices/pool.ts',
-    'cli/src/lib/projects.ts',
-    'cli/src/commands/ssh.ts',
-  ])('a change to %s, whose output Blood must match, runs the Blood check', (file) => {
-    expect(selectImpact({ files: [file], repoRoot: REPO, related: false }).checks).toContain('blood');
+    'cli/src/lib/project-root.ts',
+    'cli/src/commands/webhook.ts',
+  ])('a change to %s runs the Bun-only parity check, not the Blood compiler', (file) => {
+    const plan = selectImpact({ files: [file], repoRoot: REPO, related: false });
+    expect(plan.checks).toContain('blood-parity');
+    expect(plan.checks).not.toContain('blood');
+    expect(commandsForPlan(plan, REPO)).toContainEqual({ cwd: REPO, cmd: ['bash', 'blood/scripts/parity.sh'] });
+    expect(installCommandsForPlan(plan, REPO)).toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] }]);
   });
 
-  test('an unrelated CLI change leaves the Blood check out', () => {
-    expect(selectImpact({ files: ['cli/src/commands/webhook.ts'], repoRoot: REPO, related: false }).checks)
-      .not.toContain('blood');
+  test('a change to both runs parity once, inside the Blood check', () => {
+    const plan = selectImpact({ files: ['blood/view.blood', 'cli/src/lib/projects.ts'], repoRoot: REPO, related: false });
+    expect(plan.checks).toEqual(expect.arrayContaining(['blood', 'blood-parity']));
+    const commands = commandsForPlan(plan, REPO).map((c) => c.cmd.join(' '));
+    expect(commands).toContain('bash blood/scripts/check.sh');
+    expect(commands).not.toContain('bash blood/scripts/parity.sh');
   });
 
   test('a group with no budget keeps the default, so the ceiling only rises where declared', () => {
@@ -759,7 +766,7 @@ describe('commandsForPlan', () => {
       const broad = select(files);
       expect(broad.budget_sec).toBe(420);
       expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files].sort());
-      expect(broad.checks).toEqual(['typecheck']);
+      expect(broad.checks).toEqual(['blood-parity', 'typecheck']);
       expect(broad.suite).toBe('selected');
       expect(select(files, false).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       writeFixture(root, 'scripts/extra.test.ts', '');

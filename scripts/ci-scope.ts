@@ -770,6 +770,9 @@ export function commandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[
       case 'blood':
         out.push({ cwd: repoRoot, cmd: ['bash', 'blood/scripts/check.sh'] });
         break;
+      case 'blood-parity':
+        if (!plan.checks.includes('blood')) out.push({ cwd: repoRoot, cmd: ['bash', 'blood/scripts/parity.sh'] });
+        break;
       case 'impact-tests':
         out.push({ cwd: repoRoot, cmd: ['bun', 'test', 'scripts/ci-scope.test.ts'] });
         break;
@@ -787,7 +790,7 @@ export function installCommandsForPlan(plan: ImpactPlan, repoRoot: string): RunC
   const out: RunCommand[] = [];
   const needsCli = plan.suite === 'cli-full'
     || plan.tests.some((t) => t.file.startsWith('cli/'))
-    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench', 'blood'].includes(c));
+    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench', 'blood', 'blood-parity'].includes(c));
   if (needsCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
   if (plan.checks.includes('session-tracker')) {
     out.push({
