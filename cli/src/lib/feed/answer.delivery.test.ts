@@ -17,7 +17,7 @@ import { reconcileAttention } from './attention.js';
 import { readTabDelivery } from './tab-delivery.js';
 import { isOpenQuestionBlock, resolveAnswerRoute } from '../answer-router.js';
 import { groupBlocksByOutcome } from '../feed-outcome.js';
-import { enqueue, mailboxDir, readBox } from '../mailbox.js';
+import { enqueue, mailboxDir, readBox, sweepExpired } from '../mailbox.js';
 import { resetPullRequestStatusCache } from './pr-status.js';
 import {
   answerOwnerIsLocal, checkAnswerDelivery, claimAndRouteAttentionAnswer, classifyReceipt,
@@ -475,6 +475,52 @@ describe('stranded-claim replay is bound to the ask and the rail', () => {
       if (!same) expect(result.reason).toContain(JSON.stringify(text));
       expect(readBox(box)).toMatchObject([{ text, msgId, state }]);
     }
+  });
+
+  it.each(['swept', 'not yet swept'])('answers again when the stranded message has expired and is %s', async state => {
+    const feedRoot = dir('feed');
+    const mailboxRoot = dir('mail');
+    const session = parkedSession('expired');
+    const block = questionBlock('expired');
+    publishBlock(block, feedRoot);
+    const attentionKey = reconcileAttention({ block, session, nowMs: Date.now() })!.key;
+    const attempt = strandClaim(block.blockId, feedRoot, STRANDED_CLAIM_MS + 5_000);
+    const box = mailboxDir('expired', mailboxRoot);
+    enqueue(box, { to: 'expired', text: 'Yes, continue.', blockId: block.blockId, generation: block.ts, attempt, ttlSeconds: 0.001 });
+    await new Promise(resolve => setTimeout(resolve, 10));
+    if (state === 'swept') expect(sweepExpired(box, 'expired', new Date(), feedRoot)).toBe(1);
+
+    const common = { attentionKey, operator: { verified: false, label: 'op' }, feedRoot, mailboxRoot, sessions: [session] };
+    const first = await claimAndRouteAttentionAnswer({ ...common, text: 'No, stop' });
+    expect(first).toMatchObject({ status: 'delivered', receipt: { status: 'queued' } });
+    const second = await claimAndRouteAttentionAnswer({ ...common, text: 'No, stop' });
+    expect(second).toMatchObject({ status: 'already_answered', receipt: { msgId: first.receipt!.msgId } });
+    expect(readBox(box)).toMatchObject([
+      { text: 'Yes, continue.', state: 'consumed', dropped: 'expired' },
+      { text: 'No, stop', state: 'inbox' },
+    ]);
+  });
+
+  it("lets a person answer again when the agent never read their first answer and it expired", async () => {
+    const feedRoot = dir('feed');
+    const mailboxRoot = dir('mail');
+    const session = parkedSession('unread');
+    const block = questionBlock('unread');
+    publishBlock(block, feedRoot);
+    const attentionKey = reconcileAttention({ block, session, nowMs: Date.now() })!.key;
+    const common = { attentionKey, operator: { verified: false, label: 'op' }, feedRoot, mailboxRoot, sessions: [session] };
+    expect((await claimAndRouteAttentionAnswer({ ...common, text: 'first' })).status).toBe('delivered');
+
+    const held = readBlock(block.blockId, feedRoot)!;
+    const answeredAt = strandClaim(block.blockId, feedRoot, 25 * 3_600_000);
+    publishBlock({ ...held, ...(held.answer ? { answer: { ...held.answer, answeredAt } } : {}) }, feedRoot);
+    const box = mailboxDir('unread', mailboxRoot);
+    expect(sweepExpired(box, 'unread', new Date(Date.now() + 25 * 3_600_000), feedRoot)).toBe(1);
+
+    const retry = await claimAndRouteAttentionAnswer({ ...common, text: 'second' });
+    expect(retry).toMatchObject({ status: 'delivered', receipt: { status: 'queued' } });
+    expect((await claimAndRouteAttentionAnswer({ ...common, text: 'third' })).status).toBe('already_answered');
+    expect(readBox(box).filter(msg => !msg.dropped).map(msg => msg.text)).toEqual(['second']);
   });
 
   it("does not mistake an OLD question's queued message for this question's delivery", async () => {

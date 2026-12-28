@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { getActiveSessions, type ActiveSession } from '../session/active.js';
 import { resolveAnswerRoute, resumeArgv, type AnswerRoute } from '../answer-router.js';
-import { enqueue, mailboxDir, readBox, type StoredMessage } from '../mailbox.js';
+import { enqueue, mailboxDir, readBox, sweepExpired, type StoredMessage } from '../mailbox.js';
 import { backendCarriesPaste, injectIntoTerminal } from '../terminal/index.js';
 import { verifyOperatorIdentity } from '../operator.js';
 import { machineId, normalizeHost } from '../machine-id.js';
@@ -324,8 +324,10 @@ async function claimOrReconcile(
   if (receipt) return { adopted: false, lost: heldClaimResult(block, attentionKey, host, existing, receipt) };
 
   if (stranded && replayable) {
-    const recovered = readBox(mailboxDir(block.mailboxId, mailboxRoot))
-      .find(msg => msg.blockId === block.blockId && msg.generation === generation);
+    const box = mailboxDir(block.mailboxId, mailboxRoot);
+    sweepExpired(box, block.mailboxId, new Date(nowMs), root);
+    const recovered = readBox(box)
+      .find(msg => !msg.dropped && msg.blockId === block.blockId && msg.generation === generation);
     if (recovered) return { claim: existing, recovered, adopted: false };
     const adopted = adoptStrandedClaim(block, existing, operator, verified, root);
     if (adopted) return { claim: adopted, adopted: true };
@@ -350,10 +352,10 @@ async function deliverMailbox(
     return {
       alreadyAnswered: different,
       receipt: {
-        msgId: existing.msgId, status: existing.dropped ? 'dropped' : existing.state === 'consumed' ? 'consumed' : 'queued',
+        msgId: existing.msgId, status: existing.state === 'consumed' ? 'consumed' : 'queued',
         at: existing.ts, from: existing.from, ...origin,
       },
-      reason: existing.dropped ? 'The earlier mailbox message was dropped.' : different
+      reason: different
         ? `The mailbox already has ${JSON.stringify(existing.text)} (${existing.state}). Your answer was not sent.`
         : 'Re-used the message a stranded claim had already enqueued.',
     };
