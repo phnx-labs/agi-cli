@@ -439,6 +439,17 @@ describe('legacy meta.yaml migration: lock-safe, commit-free write (PHNX-3968)',
     expect(fs.existsSync(path.join(agentsDir(), '.system', 'meta.yaml'))).toBe(false);
   });
 
+  it('a non-migrating read leaves the legacy file for the next read to migrate', async () => {
+    const { readMeta } = await freshState();
+
+    expect(readMeta({ migrate: false }).agents).toEqual({ claude: '2.1.0' });
+    expect(fs.existsSync(path.join(agentsDir(), '.system', 'meta.yaml'))).toBe(true);
+
+    readMeta();
+    expect(fs.existsSync(path.join(agentsDir(), '.system', 'meta.yaml'))).toBe(false);
+    expect(fs.existsSync(path.join(agentsDir(), 'agents.yaml'))).toBe(true);
+  });
+
   it('readMeta migrating INSIDE a held meta lock spawns no git and does not deadlock', async () => {
     const { readMeta, withMetaLock } = await freshState();
     const commitCount = () => git(['rev-list', '--all', '--count']).trim();
