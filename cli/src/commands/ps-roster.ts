@@ -1,6 +1,4 @@
-import * as path from 'path';
 import chalk from 'chalk';
-import { sessionDisplayAgent, linkUrl } from '@phnx-labs/sessions-cli/reader';
 import {
   sessionProcessIsLocal,
   serializeActiveSessionsForJson,
@@ -8,14 +6,15 @@ import {
 } from '../lib/session/active.js';
 import { enumerateGhosttyTabs, assignGhosttyTabs, type GhosttySurface } from '../lib/session/ghostty-tabs.js';
 import { mapPanesToTargets, listClients } from '../lib/tmux/session.js';
-import { resolveViewingIn, viewingInLabel } from '../lib/session/viewing-in.js';
+import { resolveViewingIn } from '../lib/session/viewing-in.js';
 import { machineId } from '../lib/session/sync/config.js';
-import { CLOUD_MACHINE_KEY, machineKeyFor, readPsRoster, type LiveStatusFilter, type PsListOptions } from '../lib/session/roster.js';
-import { stringWidth, truncateToWidth, padToWidth, terminalWidth } from '../lib/text/width.js';
-import { formatCompactAge } from '../lib/text/relative-time.js';
-import { colorAgent } from '../lib/agents.js';
-import { cleanPreview, formatTodoCompact, shortCwd, signalBadges, statusColor } from '../lib/session/presentation.js';
-import { githubRepoUrlFromCwd } from './sessions-picker.js';
+import {
+  CLOUD_MACHINE_KEY, readPsRoster, groupSessionsByMachine, groupTally, renderActiveRowLines, shortWindowLabel,
+  type LiveStatusFilter, type PsListOptions, type ActiveSessionsLayout, type MachineGroup,
+} from '../lib/session/roster.js';
+import { terminalWidth } from '../lib/text/width.js';
+import { shortCwd } from '../lib/session/presentation.js';
+export { formatActiveRowDescription, groupActiveSessions, groupSessionsByMachine, ownerLabel, renderActiveRowLines } from '../lib/session/roster.js';
 import { isInteractiveTerminal } from './utils.js';
 
 export interface LiveStatusFlags {
@@ -31,256 +30,8 @@ export interface LiveStatusFlags {
   unknown?: boolean;
 }
 
-export function formatActiveRowDescription(s: ActiveSession): string {
-  const parts: string[] = [];
-  const pushText = (t?: string) => {
-    const c = t ? cleanPreview(t) : '';
-    if (c) parts.push(c);
-  };
-  if (s.context === 'teams' && s.teamName) pushText(s.teamName);
-  if (s.label) pushText(s.label);
-  const project = s.cwd ? path.basename(s.cwd) : '';
-  if (project && project !== s.label && project !== s.teamName) {
-    const label = cleanPreview(project);
-    const repoUrl = githubRepoUrlFromCwd(s.cwd);
-    parts.push(repoUrl ? linkUrl(repoUrl, label) : label);
-  }
-  const todo = formatTodoCompact(s.todos);
-  if (todo) parts.push(todo);
-
-  if (s.preview) {
-    pushText(s.preview);
-  } else if (!s.label && s.topic) {
-    pushText(s.topic);
-  }
-  return parts.filter(Boolean).join(' · ');
-}
-
-function activityLabel(s: ActiveSession): string {
-  if (s.status === 'closed' || s.status === 'abandoned') return s.status;
-  if (s.status === 'crashed') return 'crashed';
-  if (s.status === 'orphaned') return 'orphan';
-  if (s.activity === 'waiting_input') return 'waiting';
-  if (s.activity === 'working') return 'working';
-  if (s.activity === 'idle') return 'idle';
-  return s.status === 'input_required' ? 'waiting' : s.status;
-}
-
-function locatorBadge(s: ActiveSession): string {
-  const p = s.provenance;
-  const parts: string[] = [];
-  if (p?.transport === 'ssh') parts.push(chalk.red(p.origin ? `ssh←${p.origin.device}` : 'ssh'));
-  if (p?.mux?.kind === 'tmux' && (s.tmuxTarget || p.mux.pane)) {
-    parts.push(chalk.green(s.tmuxTarget ?? p.mux.pane!));
-    const label = viewingInLabel(s);
-    if (label) parts.push(chalk.gray(label === 'detached' ? label : `viewing in ${label}`));
-  } else if (p?.mux?.kind === 'screen') {
-    parts.push(chalk.green('screen'));
-  }
-  if (s.ghosttyTab != null) parts.push(chalk.green(`tab ${s.ghosttyTab}`));
-  if (s.context === 'cloud') {
-    const bits = [s.cloudProvider, s.cloudTaskId ? s.cloudTaskId.slice(0, 12) : undefined].filter(Boolean);
-    if (bits.length) parts.push(chalk.dim(bits.join(' · ')));
-  } else if (typeof s.pid === 'number' && s.pid > 0) {
-    parts.push(chalk.dim(`${s.machine ? `${s.machine}:` : ''}pid ${s.pid}`));
-  }
-  return parts.join(' ');
-}
-
-function activeTimeCell(s: ActiveSession): string {
-  const parts: string[] = [];
-  if (s.startedAtMs) parts.push(`created ${formatCompactAge(new Date(s.startedAtMs).toISOString())}`);
-  if (s.activity === 'working' && s.quietSinceMs != null) parts.push(`quiet ${formatCompactAge(new Date(s.quietSinceMs).toISOString())}`);
-  else if (s.lastActivityMs) parts.push(`idle ${formatCompactAge(new Date(s.lastActivityMs).toISOString())}`);
-  return parts.join(' · ');
-}
-
-const ROW_ID_W = 9;
-const ROW_AGENT_W = 8;
-const ROW_VERSION_W = 8;
-const ROW_STATUS_W = 9;
-const ROW_OWNER_W = 9;
-
-function fitCell(content: string, room: number): string {
-  if (room <= 0) return '';
-  return stringWidth(content) <= room ? content : truncateToWidth(content, room);
-}
-
-export function renderActiveRowLines(s: ActiveSession, indent: string, termW: number): string[] {
-  const idCol = chalk.dim(padToWidth((s.sessionId?.slice(0, 8)) ?? '-', ROW_ID_W));
-  const shownKind = sessionDisplayAgent({ agent: s.kind, harness: s.harness });
-  const kindCol = colorAgent(shownKind)(padToWidth(truncateToWidth(shownKind, ROW_AGENT_W), ROW_AGENT_W + 1));
-  const versionCol = chalk.gray(padToWidth(truncateToWidth(s.version ?? '', ROW_VERSION_W), ROW_VERSION_W + 1));
-  const statusCol = statusColor(s.status)(padToWidth(truncateToWidth(activityLabel(s), ROW_STATUS_W - 1), ROW_STATUS_W));
-  const ownerCol = chalk.cyan(padToWidth(truncateToWidth(ownerLabel(s), ROW_OWNER_W - 1), ROW_OWNER_W));
-  const fixedCols = idCol + kindCol + versionCol + statusCol + ownerCol;
-  const fixedW = stringWidth(indent) + ROW_ID_W + (ROW_AGENT_W + 1) + (ROW_VERSION_W + 1) + ROW_STATUS_W + ROW_OWNER_W;
-  const remaining = Math.max(0, termW - fixedW - 1);
-
-  const fork = s.pidCount && s.pidCount > 1 ? chalk.dim(`×${s.pidCount} `) : '';
-  const badgesCell = fitCell(fork + signalBadges(s), remaining);
-  const badgesW = stringWidth(badgesCell);
-  const timeRoom = Math.max(0, remaining - (badgesW ? badgesW + 2 : 0));
-  const timeCell = chalk.gray(truncateToWidth(activeTimeCell(s), timeRoom));
-  let right = timeCell;
-  if (badgesCell) right += (stringWidth(timeCell) ? '  ' : '') + badgesCell;
-  let line1 = indent + fixedCols + right;
-  if (stringWidth(line1) > termW) line1 = truncateToWidth(line1, termW);
-  const lines = [line1];
-
-  const contIndent = indent + ' '.repeat(ROW_ID_W);
-  const desc = formatActiveRowDescription(s);
-  const loc = locatorBadge(s);
-  if (desc || loc) {
-    const room2 = Math.max(0, termW - stringWidth(contIndent) - 2);
-    const locCell = fitCell(loc, room2);
-    const locW = stringWidth(locCell);
-    const descRoom = Math.max(0, room2 - (locW ? locW + 2 : 0));
-    const descCell = chalk.white(fitCell(desc || '-', descRoom));
-    let line2 = contIndent + chalk.dim('└ ') + descCell;
-    if (locCell) line2 += '  ' + locCell;
-    if (stringWidth(line2) > termW) line2 = truncateToWidth(line2, termW);
-    lines.push(line2);
-  }
-
-  const important = s.importantMessage;
-  if (important && (important.kind === 'question' || important.kind === 'needs_you')) {
-    const glyph = important.kind === 'question' ? '? ' : '! ';
-    const room3 = Math.max(0, termW - stringWidth(contIndent) - 2 - glyph.length);
-    const msgCell = fitCell(cleanPreview(important.text), room3);
-    if (msgCell) {
-      let line3 = contIndent + chalk.dim(glyph + msgCell);
-      if (stringWidth(line3) > termW) line3 = truncateToWidth(line3, termW);
-      lines.push(line3);
-    }
-  }
-  return lines;
-}
-
 function printActiveRow(s: ActiveSession, indent: string): void {
   for (const line of renderActiveRowLines(s, indent, terminalWidth())) console.log(line);
-}
-
-export function ownerLabel(s: ActiveSession): string {
-  const owner = s.owner;
-  if (!owner || owner.startsWith('UNRESOLVED@')) return '-';
-  const at = owner.indexOf('@');
-  return at > 0 ? owner.slice(0, at) : owner;
-}
-
-function shortWindowLabel(windowId: string): string {
-  const m = windowId.match(/-(\d+)$/);
-  return m ? `ext-pid ${m[1]}` : `win ${windowId.slice(0, 8)}`;
-}
-
-interface ActiveSessionsLayout {
-  workspaces: Array<{
-    key: string;
-    total: number;
-    windows: Array<{ windowId: string; sessions: ActiveSession[] }>;
-    flat: ActiveSession[];
-  }>;
-}
-
-export function groupActiveSessions(sessions: ActiveSession[]): ActiveSessionsLayout {
-  const byWorkspace = new Map<string, ActiveSession[]>();
-  for (const s of sessions) {
-    const key = s.cwd ?? (s.context === 'cloud' ? '__cloud__' : '__unknown__');
-    const list = byWorkspace.get(key) || [];
-    list.push(s);
-    byWorkspace.set(key, list);
-  }
-  const sortedKeys = Array.from(byWorkspace.keys()).sort((a, b) => {
-    const aCount = byWorkspace.get(a)!.length;
-    const bCount = byWorkspace.get(b)!.length;
-    if (aCount !== bCount) return bCount - aCount;
-    return a.localeCompare(b);
-  });
-  const workspaces = sortedKeys.map((key) => {
-    const group = byWorkspace.get(key)!;
-    const windowedSessions: ActiveSession[] = [];
-    const flat: ActiveSession[] = [];
-    for (const s of group) {
-      if (s.context === 'terminal' && s.windowId) windowedSessions.push(s);
-      else flat.push(s);
-    }
-    const byWindow = new Map<string, ActiveSession[]>();
-    for (const s of windowedSessions) {
-      const list = byWindow.get(s.windowId!) || [];
-      list.push(s);
-      byWindow.set(s.windowId!, list);
-    }
-    const windowKeys = Array.from(byWindow.keys()).sort((a, b) => {
-      const aStart = Math.min(...byWindow.get(a)!.map(s => s.startedAtMs ?? Infinity));
-      const bStart = Math.min(...byWindow.get(b)!.map(s => s.startedAtMs ?? Infinity));
-      return aStart - bStart;
-    });
-    return {
-      key,
-      total: group.length,
-      windows: windowKeys.map((wid) => ({ windowId: wid, sessions: byWindow.get(wid)! })),
-      flat,
-    };
-  });
-  return { workspaces };
-}
-
-interface MachineGroup {
-  machine: string;
-  isLocal: boolean;
-  total: number;
-  layout: ActiveSessionsLayout;
-}
-
-interface MachineGroupedLayout {
-  machines: MachineGroup[];
-}
-
-export function groupSessionsByMachine(sessions: ActiveSession[], localMachine: string): MachineGroupedLayout {
-  const byMachine = new Map<string, ActiveSession[]>();
-  for (const s of sessions) {
-    const key = machineKeyFor(s, localMachine);
-    (byMachine.get(key) ?? byMachine.set(key, []).get(key)!).push(s);
-  }
-  const keys = Array.from(byMachine.keys()).sort((a, b) => {
-    if (a === localMachine) return -1;
-    if (b === localMachine) return 1;
-    if (a === CLOUD_MACHINE_KEY) return 1;
-    if (b === CLOUD_MACHINE_KEY) return -1;
-    const ac = byMachine.get(a)!.length, bc = byMachine.get(b)!.length;
-    if (ac !== bc) return bc - ac;
-    return a.localeCompare(b);
-  });
-  const machines = keys.map((machine) => ({
-    machine,
-    isLocal: machine === localMachine,
-    total: byMachine.get(machine)!.length,
-    layout: groupActiveSessions(byMachine.get(machine)!),
-  }));
-  return { machines };
-}
-
-function groupTally(sessions: ActiveSession[]): string {
-  const running = sessions.filter(s => s.status === 'running').length;
-  const idle = sessions.filter(s => s.status === 'idle').length;
-  const waiting = sessions.filter(s => s.status === 'input_required').length;
-  const queued = sessions.filter(s => s.status === 'queued').length;
-  const closed = sessions.filter(s => s.status === 'closed').length;
-  const abandoned = sessions.filter(s => s.status === 'abandoned').length;
-  const orphaned = sessions.filter(s => s.status === 'orphaned').length;
-  const crashed = sessions.filter(s => s.status === 'crashed').length;
-  const unknown = sessions.filter(s => s.status === 'unknown').length;
-  const parts: string[] = [];
-  if (running) parts.push(`${running} running`);
-  if (idle) parts.push(`${idle} idle`);
-  if (waiting) parts.push(`${waiting} waiting`);
-  if (queued) parts.push(`${queued} queued`);
-  if (closed) parts.push(`${closed} closed`);
-  if (abandoned) parts.push(`${abandoned} abandoned`);
-  if (orphaned) parts.push(`${orphaned} orphaned`);
-  if (crashed) parts.push(`${crashed} crashed`);
-  if (unknown) parts.push(`${unknown} unknown`);
-  return parts.join(' · ');
 }
 
 function renderWorkspaceLayout(layout: ActiveSessionsLayout, base: string, machineKey?: string): void {

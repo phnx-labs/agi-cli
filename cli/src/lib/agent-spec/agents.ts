@@ -780,10 +780,10 @@ export function isAgentHardDeprecated(agent: AgentId): boolean {
 }
 
 
-export function colorAgent(agentId: string): (s: string) => string {
+export function colorAgent(agentId: string, paint = chalk): (s: string) => string {
   const agent = AGENTS[agentId as AgentId];
-  if (!agent) return chalk.white;
-  return chalk[agent.color];
+  if (!agent) return paint.white;
+  return paint[agent.color];
 }
 
 export function agentLabel(agentId: string): string {

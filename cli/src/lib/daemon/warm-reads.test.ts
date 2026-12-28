@@ -161,6 +161,19 @@ describe('the fleet fan-out through the real daemon socket', () => {
     expect(reads.size).toBe(2);
   });
 
+  it('projects the same roster for compatible callers and refuses unknown versions', async () => {
+    writeActiveSessionsCache('fleet', [{
+      machine: 'unit-a', kind: 'codex', status: 'idle', context: 'headless', pid: process.pid, pidAlive: true,
+    }]);
+    const list = warmReadMethods(new WarmReads())['ps.list'];
+    const environment = ['HOME', 'LANG', 'LC_ALL', 'LC_COLLATE', 'LC_MESSAGES', 'LC_CTYPE', 'TZ'].map(k => process.env[k] ?? null);
+    const params = { projection: 'list-v1', environment };
+    expect(await list(params)).toMatchObject({ machines: [{ machine: 'unit-a', total: 1 }] });
+    expect(await list({ ...params, json: true })).toMatchObject({ sessions: [{ viewingIn: null, project: 'other' }] });
+    expect(await list({ ...params, environment: [] })).toEqual({ needsCaller: true });
+    await expect(list({ projection: 'future' })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
+  });
+
   it('shares only simultaneous roster gathers with the same options', async () => {
     writeActiveSessionsCache('fleet', [], { remoteDeviceCount: 2 });
     const list = warmReadMethods(new WarmReads())['ps.list'];

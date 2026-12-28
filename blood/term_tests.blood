@@ -5,3 +5,15 @@ test "forced color reads a decimal prefix and lets Node resolve invalid levels" 
     for value in ["", "true", "01", " 2x"] { assert forced(value) == Option.Some(true) }
     for value in ["-1", "none"] { assert forced(value) is .None }
 }
+
+test "width and clipping strip only complete TypeScript SGR and OSC 8 sequences" {
+    provide { std.sys.Host } {
+        let cases = std.json.Value.parse(std.sys.Fs.read_text("testdata/width.json")?)?
+        for item in js.items(cases) {
+            let input = js.get_text(item, "input") ?? ""
+            assert width(input).to_f64() == (js.get_number(item, "width") ?? -1.0)
+            assert truncate(input, 4) == (js.get_text(item, "short") ?? "")
+            assert truncate(input, 100) == (js.get_text(item, "long") ?? "")
+        }
+    }
+}

@@ -1,7 +1,7 @@
 namespace daemon
 
 @derive(std.Show)
-pub enum Error { Unavailable, Refused { message: str } }
+pub enum Error { TimedOut, Unavailable, Refused { message: str } }
 
 priv const DEADLINE: u64 = 20000000000
 
@@ -15,7 +15,7 @@ pub fn call(method: str, params: std.json.Value) -> std.json.Value
     request.set("method", js.text(method))
     request.set("params", params)
     let line = try { exchange("${request.finish().encode()}\n")? } catch {
-        std.sys.IoError { .. } => fail Error.Unavailable,
+        std.sys.IoError { kind, .. } => if kind is .TimedOut { fail Error.TimedOut } else { fail Error.Unavailable },
     }
     let reply = std.json.Value.parse(line) catch {
         std.json.Bad { .. } => fail .Refused { message: "$method: the daemon answered a line that is not JSON" },

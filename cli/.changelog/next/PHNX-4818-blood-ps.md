@@ -1,0 +1,1 @@
+- **Preview of Blood session lists (PHNX-4818).** The experimental Blood build can display text and JSON rosters from a compatible daemon. This binary is not yet shipped in the npm package. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.

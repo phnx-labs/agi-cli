@@ -101,7 +101,10 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);
       if (!maxAgeMs || params.hosts !== undefined) throw new DaemonRpcError('INVALID_PARAMS', 'forced and scoped reads run in the CLI');
-      const { gatherPsRoster, PS_STATUSES } = await import('../session/roster.js');
+      if (params.projection !== undefined && params.projection !== 'list-v1') {
+        throw new DaemonRpcError('INVALID_PARAMS', 'unknown ps projection');
+      }
+      const { gatherPsRoster, projectPsRoster, PS_STATUSES } = await import('../session/roster.js');
       const statuses = stringList(params.statuses, 'statuses')?.map(value => {
         const status = PS_STATUSES.find(s => s === value);
         if (!status) throw new DaemonRpcError('INVALID_PARAMS', 'unknown ps status');
@@ -116,17 +119,19 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
         includeLead: params.includeLead === true,
       };
       const key = JSON.stringify(options);
-      const current = pending.get(key);
-      if (current) return (await current.refresh()).value;
-      const read = new WarmRead(async () => {
-        const value = await gatherPsRoster(options);
-        return { value, capturedAt: value.capturedAt ?? Date.now() };
-      });
-      pending.set(key, read);
+      let read = pending.get(key);
+      if (!read) {
+        read = new WarmRead(async () => {
+          const value = await gatherPsRoster(options);
+          return { value, capturedAt: value.capturedAt ?? Date.now() };
+        });
+        pending.set(key, read);
+      }
       try {
-        return (await read.refresh()).value;
+        const { value } = await read.refresh();
+        return params.projection === 'list-v1' ? projectPsRoster(value, options.json, params.color === true, params.environment) : value;
       } finally {
-        pending.delete(key);
+        if (pending.get(key) === read) pending.delete(key);
       }
     },
     'fleet.fanout': async (params) => {

@@ -17,13 +17,36 @@ priv fn forced(value: str) -> Option<bool> {
 }
 
 pub fn needs_node() -> bool needs { std.sys.Env } {
+    if std.sys.Env.var("TEAMCITY_VERSION") is .Some(_) { return true }
+    if std.sys.Env.var("TF_BUILD") is .Some(_) && std.sys.Env.var("AGENT_NAME") is .Some(_) { return true }
     let Option.Some(v) = std.sys.Env.var("FORCE_COLOR") else { return false }
     std.sys.Env.var("NO_COLOR") is .Some(_) || forced(v) is .None
 }
 
 pub fn Paint.detect() -> Paint needs { std.sys.Env, std.sys.Stdio } {
     if std.sys.Env.var("FORCE_COLOR") is .Some(v) { return Paint { on: forced(v) ?? false } }
-    Paint { on: std.sys.Stdio.is_tty(1) && (std.sys.Env.var("TERM") ?? "") != "dumb" }
+    Paint { on: std.sys.Stdio.is_tty(1) && tty_color() }
+}
+
+priv fn tty_color() -> bool needs { std.sys.Env } {
+    let name = std.sys.Env.var("TERM") ?? ""
+    if name == "dumb" { return false }
+    if std.sys.Env.var("CI") is .Some(_) {
+        for key in ["GITHUB_ACTIONS", "GITEA_ACTIONS", "CIRCLECI", "TRAVIS", "APPVEYOR", "GITLAB_CI", "BUILDKITE", "DRONE"] {
+            if std.sys.Env.var(key) is .Some(_) { return true }
+        }
+        return (std.sys.Env.var("CI_NAME") ?? "") == "codeship"
+    }
+    if name == "wezterm" || std.sys.Env.var("COLORTERM") is .Some(_) { return true }
+    if js.one_of(std.sys.Env.var("TERM_PROGRAM") ?? "", ["iTerm.app", "Apple_Terminal"]) { return true }
+    let lower = std.text.lower(name)
+    for prefix in ["screen", "xterm", "vt100", "vt220", "rxvt"] {
+        if lower.starts_with(prefix) { return true }
+    }
+    for part in ["color", "ansi", "cygwin", "linux"] {
+        if lower.contains(part) { return true }
+    }
+    lower.ends_with("-256")
 }
 
 priv fn wrap(p: Paint, open: str, close: str, s: str) -> str {
@@ -46,23 +69,63 @@ pub fn char_width(c: u32) -> u64 {
     if wide { 2 } else { 1 }
 }
 
+priv fn escape_end(chars: Vec<std.text.Char>, start: u64, osc: bool) -> u64 {
+    let n = chars.len()
+    let i = start + 1
+    if !osc {
+        if i >= n || chars[i] != 91 { return start }
+        i += 1
+        while i < n && ((chars[i] >= 48 && chars[i] <= 57) || chars[i] == 59) { i += 1 }
+        return if i < n && chars[i] == 109 { i + 1 } else { start }
+    }
+    if i + 2 >= n || chars[i] != 93 || chars[i + 1] != 56 || chars[i + 2] != 59 { return start }
+    i += 3
+    while i < n && chars[i] != 59 { i += 1 }
+    i += 1
+    while i < n {
+        if chars[i] == 7 { return i + 1 }
+        if chars[i] == 27 && i + 1 < n && chars[i + 1] == 92 { return i + 2 }
+        if chars[i] == 10 || chars[i] == 13 || chars[i] == 0x2028 || chars[i] == 0x2029 { break }
+        i += 1
+    }
+    start
+}
+
+priv fn strip(s: str, osc: bool) -> str {
+    if !s.contains("\x1b") { return s.clone() }
+    let chars: Vec<std.text.Char> = []
+    for c in s.chars() { chars.push(c) }
+    let out = ""
+    let i: u64 = 0
+    while i < chars.len() {
+        if chars[i] == 27 {
+            let end = escape_end(chars, i, osc)
+            if end > i {
+                i = end
+                continue
+            }
+        }
+        out.push_scalar(chars[i])
+        i += 1
+    }
+    out
+}
+
+priv fn plain(s: str) -> str { strip(strip(s, true), false) }
+
 pub fn width(s: str) -> u64 {
     let total: u64 = 0
-    let in_code = false
-    for c in s.chars() {
-        if in_code { in_code = c != 109 }
-        else if c == 27 { in_code = true }
-        else { total += char_width(c) }
-    }
+    for c in plain(s).chars() { total += char_width(c) }
     total
 }
 
 pub fn truncate(s: str, max: u64) -> str {
     if max == 0 { return "" }
-    if width(s) <= max { return s.clone() }
+    let text = plain(s)
+    if width(text) <= max { return text }
     let out = ""
     let used: u64 = 0
-    for c in s.chars() {
+    for c in text.chars() {
         let w = char_width(c)
         if used + w > max - 1 { break }
         out.push_scalar(c)
@@ -98,4 +161,25 @@ pub fn js_truncate(s: str, max: u64) -> str {
     }
     out.push("…")
     out
+}
+
+pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
+    let raw: u64 = 100
+    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
+    if set > 0 { raw = set }
+    else {
+        let out = std.os.from_raw(1)
+        if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
+        let _ = std.os.into_raw(move out)
+    }
+    std.num.max(60, std.num.min(200, raw))
+}
+pub fn Paint.magenta(p: Paint, s: str) -> str { wrap(p, "35", "39", s) }
+pub fn Paint.white(p: Paint, s: str) -> str { wrap(p, "37", "39", s) }
+
+pub fn Paint.gray_lines(p: Paint, s: str) -> str {
+    if !p.on || s == "" { return s.clone() }
+    let parts: Vec<str> = []
+    for line in s.split("\n") { parts.push("\x1b[90m${line}\x1b[39m") }
+    std.text.join(parts, "\n")
 }

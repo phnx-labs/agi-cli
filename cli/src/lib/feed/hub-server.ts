@@ -324,6 +324,9 @@ export function callDaemon<T>(
   params: Record<string, unknown> = {},
   options: { endpoint?: string; timeoutMs?: number } = {},
 ): Promise<T> {
+  if (process.env.AGENTS_DAEMON_TIMEOUT_PID === String(process.pid)) {
+    return Promise.reject(new DaemonRpcError('DAEMON_UNAVAILABLE', 'the daemon already timed out in this process'));
+  }
   return new Promise<T>((resolve, reject) => {
     const socket = net.createConnection(options.endpoint ?? feedHubEndpoint());
     let settled = false;
