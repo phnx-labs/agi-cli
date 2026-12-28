@@ -5,7 +5,7 @@ import { writeStdoutFlushed } from '../lib/stdout.js';
 import { connectHost, ensureHost, requireProjectDef, sendRequest } from '../lib/lead/client.js';
 import { runConfirm } from '../lib/lead/act.js';
 import { ConfirmError } from '../lib/lead/confirm.js';
-import { leadModel } from '../lib/lead/harness.js';
+import { leadAccount, leadModel } from '../lib/lead/harness.js';
 import { LeadSpeaker } from '../lib/lead/speak.js';
 import { statusFromFiles, type LeadStatus } from '../lib/lead/host.js';
 import { leadPaths, listLeadProjects } from '../lib/lead/paths.js';
@@ -184,7 +184,7 @@ function parseVoice(raw: string | undefined): number | undefined {
 
 async function liveStatus(project: string): Promise<LeadStatus> {
   const socket = await connectHost(project);
-  if (!socket) return statusFromFiles(project, leadPaths(project), leadModel());
+  if (!socket) return statusFromFiles(project, leadPaths(project), leadModel(), leadAccount());
   let status: LeadStatus | null = null;
   await sendRequest(socket, { op: 'status' }, (obj) => { status = obj as unknown as LeadStatus; });
   if (!status) throw new Error(`The Lead host for '${project}' closed without a status.`);
@@ -194,7 +194,7 @@ async function liveStatus(project: string): Promise<LeadStatus> {
 function renderStatus(s: LeadStatus): string {
   const ctx = s.contextPct === null ? '' : ` · context ${s.contextPct}%`;
   const session = s.session ? s.session.slice(0, 8) : 'none';
-  return `${chalk.bold(s.project)}  ${s.state}  session ${session}  ${s.turns} turns  model ${s.model}${ctx}${s.busy ? '  (busy)' : ''}`;
+  return `${chalk.bold(s.project)}  ${s.state}  session ${session}  ${s.turns} turns  model ${s.model}${s.account ? `  account ${s.account}` : ''}${ctx}${s.busy ? '  (busy)' : ''}`;
 }
 
 export function registerLeadCommand(program: Command): void {
@@ -231,6 +231,8 @@ export function registerLeadCommand(program: Command): void {
       - Every action goes through a confirm token, which expires after 10 minutes; confirm runs the exact
         agents argv the Lead queued (agents feed answer, agents send, agents run, agents ps stop, agents projects prs …).
       - The model is the lead.model setting (default sonnet): agents config set lead.model <model>.
+      - The account is the lead.account setting: agents config set lead.account <name> runs the Lead on
+        claude#<name>; unset, each session takes the account rotation picks.
       - --speak reads ELEVENLABS_API_KEY from the secrets bundle lead.voice.bundle (default elevenlabs) and plays
         each finished sentence with afplay (macOS) or ffplay; a voice failure is one stderr line, never a failed turn.
     `,

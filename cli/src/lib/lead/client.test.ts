@@ -11,6 +11,8 @@ describe('Lead host lifecycle', () => {
     expect(hostNeedsRestart({ version: '1.2.2', model: 'sonnet' }, want)).toBe(true);
     expect(hostNeedsRestart({ version: '1.2.3', model: 'haiku' }, want)).toBe(true);
     expect(hostNeedsRestart(null, want)).toBe(true);
+    expect(hostNeedsRestart({ version: '1.2.3', model: 'sonnet' }, { ...want, account: 'work' })).toBe(true);
+    expect(hostNeedsRestart({ version: '1.2.3', model: 'sonnet', account: 'work' }, { ...want, account: 'work' })).toBe(false);
   });
 
   it('refuses a lock held by a live process and takes over a dead one', () => {

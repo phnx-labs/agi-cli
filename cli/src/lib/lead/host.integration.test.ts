@@ -492,3 +492,46 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(status!.memory[0]).toContain('remembered');
   });
 });
+
+describe('Lead host pinned to an account by lead.account', () => {
+  const project = 'demo-account';
+  let pinned: LeadHost;
+  let pinnedPaths: LeadPaths;
+  let pinnedLog: string;
+
+  beforeAll(async () => {
+    pinnedLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lead-account-')), 'harness.ndjson');
+    pinnedPaths = ensureLeadDir(project);
+    pinned = new LeadHost({
+      project,
+      def: { ...DEF, name: project },
+      paths: pinnedPaths,
+      model: 'sonnet',
+      account: 'work',
+      version: '9.9.9-test',
+      harness: (args) => ({ command: process.execPath, args: [FAKE_CLAUDE, ...args] }),
+      feed: null,
+      childEnv: { PATH: process.env.PATH, HOME: process.env.HOME, FAKE_LEAD_LOG: pinnedLog, FAKE_LEAD_SOCKET: pinnedPaths.socket },
+      fetchTickets: async () => [],
+      fetchPrs: async () => [],
+    });
+    await pinned.start();
+  });
+
+  afterAll(async () => {
+    await pinned.shutdown();
+  });
+
+  it('launches every session on claude#<account> and reports the account in the record and status', async () => {
+    const socket = await connectHost(project);
+    const events: LeadEvent[] = [];
+    await sendRequest(socket!, { op: 'ask', text: 'hello there' }, (e) => events.push(e as unknown as LeadEvent));
+    expect(done(events).text).toBeTruthy();
+    const launch = fs.readFileSync(pinnedLog, 'utf-8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.argv);
+    expect(launch.argv.slice(0, 2)).toEqual(['run', 'claude#work']);
+    expect(readHostRecord(pinnedPaths)).toMatchObject({ model: 'sonnet', account: 'work' });
+    let status: LeadStatus | null = null;
+    await sendRequest((await connectHost(project))!, { op: 'status' }, (s) => { status = s as unknown as LeadStatus; });
+    expect(status).toMatchObject({ project, model: 'sonnet', account: 'work' });
+  });
+});

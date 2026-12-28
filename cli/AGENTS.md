@@ -1381,6 +1381,7 @@ agents config set summarizer.enabled on
 agents config set summarizer.baseUrl http://localhost:11434
 agents config set summarizer.model qwen2.5:3b
 agents config set lead.model sonnet
+agents config set lead.account work
 agents config set lead.voice.bundle elevenlabs
 ```
 

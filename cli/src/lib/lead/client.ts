@@ -6,7 +6,7 @@ import { getCliLaunch } from '../cli-entry.js';
 import { loadProjectDef } from '../projects.js';
 import { ensureLeadDir, leadPaths, type LeadPaths } from './paths.js';
 import { LeadHost, readHostRecord, type LeadRequest } from './host.js';
-import { agentsCliLaunch, cliVersion, leadModel } from './harness.js';
+import { agentsCliLaunch, cliVersion, leadAccount, leadModel } from './harness.js';
 import { appendLog } from './store.js';
 
 export const HOST_START_TIMEOUT_MS = 15_000;
@@ -43,11 +43,13 @@ async function waitForExit(pid: number, timeoutMs: number): Promise<void> {
   throw new Error(`The old Lead host (pid ${pid}) did not exit within ${timeoutMs / 1000}s.`);
 }
 
-export function hostNeedsRestart(record: { version: string; model: string } | null, want: { version: string; model: string }): boolean {
-  return record === null || record.version !== want.version || record.model !== want.model;
+type HostWant = { version: string; model: string; account?: string };
+
+export function hostNeedsRestart(record: HostWant | null, want: HostWant): boolean {
+  return record === null || record.version !== want.version || record.model !== want.model || record.account !== want.account;
 }
 
-export async function ensureHost(project: string, want = { version: cliVersion(), model: leadModel() }): Promise<net.Socket> {
+export async function ensureHost(project: string, want: HostWant = { version: cliVersion(), model: leadModel(), account: leadAccount() }): Promise<net.Socket> {
   const paths = ensureLeadDir(project);
   const existing = await connect(paths);
   if (existing) {
@@ -99,6 +101,7 @@ export async function runLeadHost(project: string): Promise<number> {
     def,
     paths,
     model: leadModel(),
+    account: leadAccount(),
     version: cliVersion(),
     harness: agentsCliLaunch,
     feed: agentsCliLaunch(['feed', 'watch', '--json']),

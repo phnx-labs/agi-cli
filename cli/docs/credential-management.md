@@ -587,7 +587,7 @@ rotating one — RUSH-2360) and the harness launches with no credential. A
 though, would drop to Claude Code's own "Select login method" screen — an
 interactive OAuth on a headless box that the worker path never reads and never
 syncs, so Anthropic re-prompts every run (the operator-visible re-login loop).
-`claudeWorkerLoginTrapPreflight`
+`claudeLoginTrapPreflight`
 ([`harness/adapters/claude.ts`](../src/lib/harness/adapters/claude.ts), called from
 `spawnAgentLeased` beside `codexSandboxPreflight`) refuses that interactive run
 **before spawn** with the real fix — pin a live account (`agents run claude#<name>`),
@@ -607,6 +607,28 @@ which is the primary dispatched trap; a directly-named `--device <unmarked-box>`
 bootstrap-window residual of the original PHNX-3502 surface, not a regression.
 Naming *which* account was selected at dispatch (the `accounts=balanced` banner) is
 tracked under PHNX-3940.
+
+**A headed Mac's native login is unreachable from an SSH session.** Claude keeps a
+macOS native login in the login keychain, and a process descended from an SSH login
+(`agents ssh <mac> …`, or a Lead host an SSH caller started) cannot open it:
+`security show-keychain-info` answers "User interaction is not allowed". Claude then
+reads the blank `.credentials.json` beside the keychain item and reports `Failed to
+authenticate: OAuth session expired and could not be refreshed`, for a login that
+signs in fine from the desktop session (zion, 2026-12-28: `trp`, `work`, `icloud` and
+`gmail` failed over SSH and answered `ok` from a `gui/<uid>` launchd job). The same
+preflight refuses such a run before spawn on a headed box when no token reaches the
+child, headless included, and names the fixes: run from the desktop session, `security
+unlock-keychain` in that shell, or pin a setup-token account (`claude#<name>`). It does
+not fall back to the account's setup-token on its own (invariant 7).
+
+**A run's sign-in result is the account's verdict on this box.** `spawnAgent` reads the
+run's own output: a Claude run that could not sign in (`error:"authentication_failed"`
+in its stream, which Claude can still report as completed, or the sign-in text on a
+non-zero exit) exits non-zero and is recorded `revoked` with `source: run` for its
+account and version, so rotation skips it for `AUTH_PROBE_MAX_AGE_MS`; a probe that
+proves nothing (`unverified`) does not erase it in that window, one that proves the token
+live does. Only a run that exits 0 without that failure is recorded `live`. A refused preflight records nothing:
+a locked keychain says nothing about the account.
 
 **Account → slot at spawn (PHNX-3940 T5).** The role rule still chooses *which
 kind* of credential is injected. The slot chooses *whose* credential. When a run

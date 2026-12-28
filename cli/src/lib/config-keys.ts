@@ -101,7 +101,7 @@ export interface ParsedSummarizerConfigKey {
 
 export interface ParsedLeadConfigKey {
   scope: 'lead';
-  property: 'model' | 'voice.bundle';
+  property: 'model' | 'account' | 'voice.bundle';
 }
 
 export interface ParsedUpdatesConfigKey {
@@ -220,6 +220,7 @@ export function parseConfigKey(key: string): ParsedConfigKey {
   }
 
   if (raw === 'lead.model') return { scope: 'lead', property: 'model' };
+  if (raw === 'lead.account') return { scope: 'lead', property: 'account' };
   if (raw === 'lead.voice.bundle') return { scope: 'lead', property: 'voice.bundle' };
 
   if (raw === 'menubar.enabled') return { scope: 'menubar', property: 'enabled' };
@@ -278,7 +279,7 @@ export function parseConfigKey(key: string): ParsedConfigKey {
     throw new Error(`Invalid summarizer config key '${key}'. Use summarizer.enabled, summarizer.baseUrl, or summarizer.model.`);
   }
   if (raw.startsWith('lead.')) {
-    throw new Error(`Invalid lead config key '${key}'. Use lead.model or lead.voice.bundle.`);
+    throw new Error(`Invalid lead config key '${key}'. Use lead.model, lead.account or lead.voice.bundle.`);
   }
   if (raw.startsWith('updates.')) {
     throw new Error(`Invalid updates config key '${key}'. Use updates.auto or updates.<agent>.auto.`);
@@ -352,6 +353,7 @@ export function listKnownConfigKeys(): string[] {
     'updates.auto',
     'updates.<agent>.auto',
     'lead.model',
+    'lead.account',
     'lead.voice.bundle',
   );
   keys.push(...MENUBAR_CONFIG_KEYS);
@@ -421,7 +423,7 @@ export function configKeyStorageHint(parsed: ParsedConfigKey): string {
         ? `config.updatesAgentAuto.${parsed.agent} (central agents.yaml; syncs fleet-wide)`
         : 'config.updatesAuto (central agents.yaml; syncs fleet-wide)';
     case 'lead':
-      return `config.${parsed.property === 'model' ? 'leadModel' : 'leadVoiceBundle'} (central agents.yaml; syncs fleet-wide)`;
+      return `config.${{ model: 'leadModel', account: 'leadAccount', 'voice.bundle': 'leadVoiceBundle' }[parsed.property]} (central agents.yaml; syncs fleet-wide)`;
     case 'menubar':
       if (parsed.property === 'enabled') return 'devices/<self>/agents.yaml config.menubarEnabled';
       return `config.menubar${parsed.section === 'menu' ? 'Menu' : parsed.section === 'statusbar' ? 'Statusbar' : ''}${parsed.property.charAt(0).toUpperCase()}${parsed.property.slice(1)} (central agents.yaml; syncs fleet-wide)`;

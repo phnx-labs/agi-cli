@@ -17,7 +17,6 @@ import type { RotateResult } from '../lib/accounting/rotate.js';
 import { AGENTS, resolveAgentName, isAgentHardDeprecated, hardDeprecationError } from '../lib/agents.js';
 import { parseAgentVersionSpec } from '../lib/agent-spec/agents.js';
 import { recordDispatchedRun } from '../lib/audit/log.js';
-import { recordRunAuthOutcome } from '../lib/auth-health.js';
 import { maybeShowStarNudge } from '../lib/star-nudge.js';
 import { warnUnpushedWork, shouldWarnUnpushed } from '../lib/warn-unpushed.js';
 import { warnOrphanedOpenPr } from '../lib/pr-land-detach.js';
@@ -2716,15 +2715,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           await warnOrphanedOpenPr(cwd);
         }
         recordDispatchedRun({ agent: ranAgent, version: ranVersion ?? 'unknown', mode, cwd, exitCode });
-        if (exitCode === 0) {
-          recordRunAuthOutcome({
-            agent: ranAgent,
-            accountId: execOptions.accountId ?? null,
-            version: ranVersion ?? null,
-            home: execHome ?? null,
-            outcome: { ok: true },
-          });
-        }
         if (exitCode === 0) maybeShowStarNudge({ quiet: options.json || options.quiet });
         process.exit(exitCode);
       } catch (err) {

@@ -30,6 +30,7 @@ import { mailboxDir, isValidMailboxId } from './mailbox.js';
 import { composeWin32CommandLine } from './platform/index.js';
 import { isTmuxInstalled } from './tmux/binary.js';
 import { isHeadedDeviceRole, isTmuxEnabled, selfConfiguredDeviceRole } from './device-config.js';
+import { recordRunAuthOutcome } from './auth-health.js';
 import { machineId } from './machine-id.js';
 import { shellQuote } from './ssh-exec.js';
 import { codexEditWritableRoots, codexPolicyArgs } from './codex-policy.js';
@@ -39,7 +40,7 @@ import { applyAddDirs } from './add-dir.js';
 import { applyActiveRulesPresetAtRun } from './rules/run-sync.js';
 import { applySystemResourcesAtRun } from './system-run-sync.js';
 import { resolveHarnessAdapter, stripForeignConfigDir } from './harness/index.js';
-import { claudeWorkerLoginTrapPreflight } from './harness/adapters/claude.js';
+import { claudeLoginKeychainLocked, claudeLoginTrapPreflight } from './harness/adapters/claude.js';
 import { resolveConfigVersion } from './harness/exec-config-version.js';
 import { getAccountInfo } from './agents.js';
 import {
@@ -1344,6 +1345,11 @@ async function spawnAgent(options: ExecOptions): Promise<SpawnResult> {
       ? await spawnAgentLeased(observedOptions)
       : await withInstallationLease(options.agent, version, () => spawnAgentLeased(observedOptions));
     observeTranscript();
+    const outcome = { agent: options.agent, accountId: options.accountId ?? null, version: version ?? null, home: options.execHome ?? null };
+    if (options.agent === 'claude' && claudeRunSignInFailed(result)) {
+      recordRunAuthOutcome({ ...outcome, outcome: { ok: false, verdict: 'revoked', detail: 'a run could not sign in' } });
+      return { ...result, exitCode: result.exitCode || 1 };
+    }
     if (options.agent === 'claude' && modelKey) {
       const refusal = parseClaudeModelRefusal(`${result.stderr}\n${result.stdout}`);
       if (refusal) {
@@ -1351,6 +1357,7 @@ async function spawnAgent(options: ExecOptions): Promise<SpawnResult> {
         return { ...result, exitCode: result.exitCode || 1 };
       }
     }
+    if (result.exitCode === 0) recordRunAuthOutcome({ ...outcome, outcome: { ok: true } });
     return result;
   } finally { if (observer) clearInterval(observer); }
 }
@@ -1392,21 +1399,25 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
   // Headed Claude uses native OAuth only; workers require the selected slot's durable setup token and never open interactive login.
   if (options.agent === 'claude') {
     const { versionHome } = resolveExecConfigHome(options);
-    const hasWorkerCredential =
-      Boolean(options.env?.CLAUDE_CODE_OAUTH_TOKEN) ||
-      (versionHome ? resolveClaudeSetupToken(versionHome) !== null : false);
-    const loginTrap = claudeWorkerLoginTrapPreflight({
+    const deviceRole = selfConfiguredDeviceRole();
+    const headed = isHeadedDeviceRole(deviceRole);
+    const loginKeychainLocked = headed && claudeLoginKeychainLocked();
+    const hasWorkerCredential = headed
+      ? loginKeychainLocked && Boolean(buildExecEnv(options).CLAUDE_CODE_OAUTH_TOKEN)
+      : Boolean(options.env?.CLAUDE_CODE_OAUTH_TOKEN) || (versionHome ? resolveClaudeSetupToken(versionHome) !== null : false);
+    const loginTrap = claudeLoginTrapPreflight({
       agent: options.agent,
       interactive,
-      deviceRole: selfConfiguredDeviceRole(),
+      deviceRole,
       hasWorkerCredential,
+      loginKeychainLocked,
       machine: machineId(),
     });
     if (loginTrap) {
       process.stderr.write(`\x1b[31m${loginTrap}\x1b[0m\n`);
       return { exitCode: 1, stdout: '', stderr: loginTrap };
     }
-    if (hasWorkerCredential && versionHome && !isHeadedDeviceRole(selfConfiguredDeviceRole())) {
+    if (hasWorkerCredential && versionHome && !headed) {
       seedClaudeWorkerHomeIdentity(versionHome);
     }
   }
@@ -1804,6 +1815,11 @@ export function detectAuthFailureEvent(logText: string, agent: AgentId): boolean
     }
   }
   return false;
+}
+
+export function claudeRunSignInFailed(result: { exitCode: number; stdout: string; stderr: string }): boolean {
+  if (detectAuthFailureEvent(result.stdout, 'claude')) return true;
+  return result.exitCode !== 0 && detectAuthFailure(`${result.stderr}\n${result.stdout}`);
 }
 
 export interface FallbackEntry {

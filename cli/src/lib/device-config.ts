@@ -147,6 +147,15 @@ export const CONFIG_KEYS: readonly ConfigKeySpec[] = [
       'until `agents lead stop` or the next context rotation.',
   },
   {
+    name: 'lead.account',
+    yamlKey: 'leadAccount',
+    scope: 'user',
+    type: 'string',
+    description:
+      'Claude account the per-project Lead runs on, launched as `agents run claude#<account>`; unset, each Lead ' +
+      'session takes the account rotation picks. Read when the Lead host starts; changing it restarts the host.',
+  },
+  {
     name: 'lead.voice.bundle',
     yamlKey: 'leadVoiceBundle',
     scope: 'user',

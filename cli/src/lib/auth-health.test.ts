@@ -10,6 +10,7 @@ import {
   classifyHttpStatus,
   groupFleetAuthInstalls,
   mergeAuthHealthEntries,
+  AUTH_PROBE_MAX_AGE_MS,
   provenAuthHealth,
   RUN_PROOF_MAX_AGE_MS,
   authTargetKey,
@@ -199,6 +200,13 @@ describe('mergeAuthHealthEntries', () => {
     const gone = mergeAuthHealthEntries({ k: again }, { k: { verdict: 'unconfigured' as const, checkedAt: 4_000 } }).k;
     expect(gone.runOkAt).toBeUndefined();
     expect(mergeAuthHealthEntries({ k: gone }, { k: { ...probe, checkedAt: 5_000 } }).k.runOkAt).toBeUndefined();
+  });
+  it('a probe with no evidence does not erase a fresh run that could not sign in', () => {
+    const failed = { verdict: 'revoked' as const, checkedAt: 1_000, source: 'run' as const, detail: 'a run could not sign in' };
+    const probe = { verdict: 'unverified' as const, checkedAt: 2_000, source: 'probe' as const, detail: 'usage unavailable (headless)' };
+    expect(mergeAuthHealthEntries({ k: failed }, { k: probe }).k).toEqual(failed);
+    expect(mergeAuthHealthEntries({ k: failed }, { k: { ...probe, checkedAt: 1_000 + AUTH_PROBE_MAX_AGE_MS } }).k.verdict).toBe('unverified');
+    expect(mergeAuthHealthEntries({ k: failed }, { k: { ...probe, verdict: 'live' as const } }).k.verdict).toBe('live');
   });
   it('an error on a brand-new key is still recorded (nothing prior to keep)', () => {
     expect(mergeAuthHealthEntries({}, { k: { verdict: 'error' as const, checkedAt: 200 } }).k.verdict).toBe('error');

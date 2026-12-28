@@ -30,6 +30,11 @@ export function leadModel(): string {
   return typeof value === 'string' && value.length > 0 ? value : String(configKeySpec('lead.model').defaultValue);
 }
 
+export function leadAccount(): string | undefined {
+  const value = getConfigValue('lead.account').value;
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+}
+
 export function cliVersion(): string {
   const pkg = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'package.json');
   return (JSON.parse(fs.readFileSync(pkg, 'utf-8')) as { version: string }).version;
@@ -95,12 +100,12 @@ export function workerEnv(source: NodeJS.ProcessEnv, leadRootDir: string): NodeJ
   return env;
 }
 
-export function leadRunArgs(project: string, model: string, start: LeadSessionStart, paths: LeadPaths): string[] {
+export function leadRunArgs(project: string, model: string, start: LeadSessionStart, paths: LeadPaths, account?: string): string[] {
   const session = start.mode === 'fresh'
     ? ['--session-id', start.sessionId, '--name', `lead-${project}`]
     : ['--resume', start.sessionId];
   return [
-    'run', 'claude', '--headless', '--quiet',
+    'run', account ? `claude#${account}` : 'claude', '--headless', '--quiet',
     '--cwd', paths.dir,
     '--model', model,
     '--effort', LEAD_EFFORT,
