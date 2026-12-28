@@ -2,11 +2,12 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
-import { spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resolveGrokFallbackBinary, resolveHookSelection } from './versions.js';
 import { resolveGrokCurrentBinary } from './store.js';
 
+const bunExecPath = execFileSync('bun', ['--print', 'process.execPath'], { encoding: 'utf8' }).trim();
 const tempDirs: string[] = [];
 
 function makeTempHome(): string {
@@ -21,20 +22,9 @@ afterEach(() => {
   }
 });
 
-function nodeExecPath(): string {
-  if (!('bun' in process.versions)) return process.execPath;
-  const binary = process.platform === 'win32' ? 'node.exe' : 'node';
-  for (const dir of (process.env.PATH ?? '').split(path.delimiter)) {
-    const candidate = path.join(dir, binary);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return binary;
-}
-
 function runVersionSync(home: string, expression: string): unknown {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { listInstalledVersions, syncResourcesToVersion, buildRepoScopedSelection, getVersionHomePath, getBinaryPath } from ${JSON.stringify(moduleUrl)};
     import { registerHooksToSettings } from ${JSON.stringify(pathToFileURL(path.resolve('src/lib/hooks/install.ts')).href)};
     const home = ${JSON.stringify(home)};
@@ -51,8 +41,7 @@ function runVersionSync(home: string, expression: string): unknown {
 
 function runReconcile(home: string, agent: string, installedVersion: string): string {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { reconcileStaleLatestDir } from ${JSON.stringify(moduleUrl)};
     (async () => {
       const result = await reconcileStaleLatestDir(${JSON.stringify(agent)}, ${JSON.stringify(installedVersion)});
@@ -121,8 +110,7 @@ describe('reconcileStaleLatestDir', () => {
 
 function runReconcileForAgent(home: string, agent: string, fakeBinDir: string): void {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { reconcileStaleLatestForAgent } from ${JSON.stringify(moduleUrl)};
     (async () => { await reconcileStaleLatestForAgent(${JSON.stringify(agent)}); })();
   `], {
@@ -185,8 +173,7 @@ function grokBinaryDir(home: string, version: string): string {
 function runPredicates(expression: string): unknown {
   const versionsUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
   const agentsUrl = pathToFileURL(path.resolve('src/lib/agents.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { isGlobalBinaryAgent } from ${JSON.stringify(versionsUrl)};
     import { isSelfUpdatingAgent } from ${JSON.stringify(agentsUrl)};
     console.log(JSON.stringify(${expression}));
@@ -654,8 +641,7 @@ describe('version resource sync path handling', () => {
 
     const versionsUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
     const profilesUrl = pathToFileURL(path.resolve('src/lib/resource-profiles.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { getAvailableResources } from ${JSON.stringify(versionsUrl)};
       import { setActiveResourceProfile, upsertResourceProfilePreset } from ${JSON.stringify(profilesUrl)};
       const home = ${JSON.stringify(home)};
@@ -684,8 +670,7 @@ describe('version resource sync path handling', () => {
 
     const versionsUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
     const profilesUrl = pathToFileURL(path.resolve('src/lib/resource-profiles.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { getAvailableResources } from ${JSON.stringify(versionsUrl)};
       import { setActiveResourceProfile, upsertResourceProfilePreset } from ${JSON.stringify(profilesUrl)};
       upsertResourceProfilePreset('work', { plugins: ['agents'], skills: ['user:reviews'] });
@@ -719,8 +704,7 @@ describe('version resource sync path handling', () => {
 
     const versionsUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
     const profilesUrl = pathToFileURL(path.resolve('src/lib/resource-profiles.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { getAvailableResources } from ${JSON.stringify(versionsUrl)};
       import { setActiveResourceProfile, upsertResourceProfilePreset } from ${JSON.stringify(profilesUrl)};
       const project = ${JSON.stringify(project)};
@@ -814,8 +798,7 @@ describe('version resource sync path handling', () => {
 
 function runInstallVersion(home: string, agent: string, version: string, extraPathDir?: string): { ok: boolean; error?: string; result?: { success: boolean; installedVersion?: string; error?: string } } {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { installVersion } from ${JSON.stringify(moduleUrl)};
     (async () => {
       try {
@@ -869,8 +852,7 @@ function runInstallVersionWithScript(
 ): { ok: boolean; error?: string; result?: { success: boolean; installedVersion?: string; error?: string } } {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
   const agentsUrl = pathToFileURL(path.resolve('src/lib/agents.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { installVersion } from ${JSON.stringify(moduleUrl)};
     import { AGENTS } from ${JSON.stringify(agentsUrl)};
     (async () => {
@@ -1199,8 +1181,7 @@ describe('resolveGrokFallbackBinary (RUSH-2459)', () => {
 
 function runResolveAlias(home: string, agent: string, raw: string | undefined): string | null {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { resolveVersionAlias } from ${JSON.stringify(moduleUrl)};
     const r = resolveVersionAlias(${JSON.stringify(agent)}, ${JSON.stringify(raw ?? null)});
     console.log(JSON.stringify({ v: r === undefined ? null : r }));
@@ -1279,8 +1260,7 @@ describe('resolveVersionAliasLoose — @any', () => {
   it('treats "any" like "default": no version constraint (undefined)', () => {
     const home = makeTempHome();
     const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { resolveVersionAlias, resolveVersionAliasLoose } from ${JSON.stringify(moduleUrl)};
       console.log(JSON.stringify({
         strictAny: resolveVersionAlias('claude', 'any') ?? null,
@@ -1296,8 +1276,7 @@ describe('resolveVersionAliasLoose — @any', () => {
 describe('buildRepoScopedSelection — agents sync <agent> --repo <name>', () => {
   function runBuildScoped(home: string, repo: string): { skills?: string[]; memory?: string[] | 'all' } {
     const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { buildRepoScopedSelection } from ${JSON.stringify(moduleUrl)};
       const home = ${JSON.stringify(home)};
       console.log(JSON.stringify(buildRepoScopedSelection(${JSON.stringify(repo)}, home)));
@@ -1385,8 +1364,7 @@ describe('unionResourceSelections + mergeRepoScopedSelections — interactive mu
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   function evalExpr(home: string, expr: string): any {
     const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import * as V from ${JSON.stringify(moduleUrl)};
       const home = ${JSON.stringify(home)};
       console.log(JSON.stringify(${expr}));
@@ -1456,8 +1434,7 @@ function makeClaudeVersion(home: string, version: string, opts: { realBinary: bo
 
 function runNamedExport(home: string, importName: string, callExpr: string): unknown {
   const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-  const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-  const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+  const child = spawnSync(bunExecPath, ['-e', `
     import { ${importName} } from ${JSON.stringify(moduleUrl)};
     const home = ${JSON.stringify(home)};
     console.log(JSON.stringify(${callExpr}));
@@ -1517,8 +1494,7 @@ describe('removeVersion — default reassignment when removing the pinned defaul
 
   function runRemoveScenario(home: string, defaultVersion: string, versionToRemove: string): { removed: boolean; defaultAfter: string | null } {
     const moduleUrl = pathToFileURL(path.resolve('src/lib/installations/versions.ts')).href;
-    const tsxBin = path.resolve('node_modules/tsx/dist/cli.mjs');
-    const child = spawnSync(nodeExecPath(), [tsxBin, '--input-type=module', '-e', `
+      const child = spawnSync(bunExecPath, ['-e', `
       import { setGlobalDefault, getGlobalDefault, removeVersion } from ${JSON.stringify(moduleUrl)};
       setGlobalDefault('claude', ${JSON.stringify(defaultVersion)});
       const removed = removeVersion('claude', ${JSON.stringify(versionToRemove)});

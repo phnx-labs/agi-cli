@@ -599,7 +599,7 @@ Examples:
     .allowExcessArguments()
     .action(() => {
       console.error(chalk.red('"agents hooks prune" moved.'));
-      console.error(chalk.gray('Use:  agents prune cleanup hooks   (or `agents prune cleanup` for everything)'));
+      console.error(chalk.gray('Use:  agents doctor --fix hooks   (or `agents doctor --fix` for everything)'));
       process.exit(1);
     });
 

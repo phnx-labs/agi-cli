@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as state from '../lib/state.js';
 import { addProfile, applyFromSecrets } from './profiles.js';
-import { buildFork, buildEdit, hasEditFlags, forkNeedsWizard, addNeedsWizard, connectionTestGate } from './harness.js';
+import { buildFork, buildEdit, hasEditFlags, addNeedsWizard, connectionTestGate } from './harness.js';
 import { profileExists, readProfile, writeProfile, type Profile } from '../lib/profiles.js';
 import {
   getKeychainTokenSync,
@@ -128,7 +128,7 @@ describe('buildFork — one verb over two kinds of source', () => {
   });
 });
 
-describe('buildEdit — pure builder for `agents harness edit`', () => {
+describe('buildEdit — pure builder for `agents harness add`', () => {
   beforeEach(async () => {
     await addProfile('deepseek-flash', { host: 'claude', model: 'deepseek/deepseek-v4-flash-0731', version: '2.1.170' }, 'Harness');
   });
@@ -197,23 +197,7 @@ describe('hasEditFlags — zero-flags detection', () => {
   });
 });
 
-describe('forkNeedsWizard / addNeedsWizard — when the interactive wizard should take over', () => {
-  it('fork needs the wizard when source or name is missing', () => {
-    expect(forkNeedsWizard(undefined, undefined, {})).toBe(true);
-    expect(forkNeedsWizard('claude', undefined, {})).toBe(true);
-    expect(forkNeedsWizard(undefined, 'x', {})).toBe(true);
-  });
-
-  it('fork needs the wizard when forking a native host without --model', () => {
-    expect(forkNeedsWizard('claude', 'x', {})).toBe(true);
-    expect(forkNeedsWizard('claude', 'x', { model: 'gpt-x' })).toBe(false);
-  });
-
-  it('fork does not need the wizard when copying an existing harness with no --model (inherits)', async () => {
-    await addProfile('deepseek', { host: 'claude', model: 'deepseek/deepseek-v4-flash-0731' }, 'Harness');
-    expect(forkNeedsWizard('deepseek', 'deepseek-copy', {})).toBe(false);
-  });
-
+describe('addNeedsWizard', () => {
   it('add needs the wizard with no name', () => {
     expect(addNeedsWizard(undefined, {})).toBe(true);
   });

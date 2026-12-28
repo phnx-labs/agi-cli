@@ -464,26 +464,6 @@ export function editProfile(source: Profile, opts: ForkProfileOptions = {}): Pro
   return edited;
 }
 
-export function renameProfile(oldName: string, newName: string): void {
-  validateProfileName(newName);
-  if (!profileExists(oldName)) {
-    throw new Error(`Profile '${oldName}' not found.`);
-  }
-  if (profileExists(newName)) {
-    throw new Error(`Profile '${newName}' already exists; remove it first.`);
-  }
-  const profile = readProfile(oldName);
-  profile.name = newName;
-  writeProfile(profile);
-  deleteProfile(oldName);
-  for (const other of listProfiles()) {
-    if (other.name !== newName && other.forkedFrom === oldName) {
-      other.forkedFrom = newName;
-      writeProfile(other);
-    }
-  }
-}
-
 export function resolveProfileEnv(profile: Profile): Record<string, string> {
 
 
@@ -493,7 +473,7 @@ export function resolveProfileEnv(profile: Profile): Record<string, string> {
       throw new Error(
         `Harness '${profile.name}' references account '${profile.account}', which does not exist on this device. ` +
         `Accounts are per-machine; pick one from 'agents accounts list' and repoint with ` +
-        `'agents harness edit ${profile.name} --account <name>', or add it with 'agents accounts add'.`,
+        `'agents harness add ${profile.name} --account <name>', or add it with 'agents accounts add'.`,
       );
     }
     const account = resolveCredentialAccount(profile.account, profile.host.agent, profile.provider);
@@ -511,8 +491,8 @@ export function resolveProfileEnv(profile: Profile): Record<string, string> {
       throw new Error(
         `Harness '${profile.name}' needs a ${profile.provider ?? 'provider'} key, but its keychain item ` +
         `'${profile.auth.keychainItem}' is missing on this device. Store one with ` +
-        `'agents harness edit ${profile.name} --auth-provider ${profile.provider ?? '<provider>'}' ` +
-        `(or --from-secrets <bundle>:<key>), or bind an account with 'agents harness edit ${profile.name} --account <name>'.`,
+        `'agents harness add ${profile.name} --auth-provider ${profile.provider ?? '<provider>'}' ` +
+        `(or --from-secrets <bundle>:<key>), or bind an account with 'agents harness add ${profile.name} --account <name>'.`,
       );
     }
     env[profile.auth.envVar] = token;

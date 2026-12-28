@@ -193,11 +193,12 @@ describe('PHNX-4227 batch A removed dead and duplicate groups', () => {
     }
   });
 
-  it('trash lives under prune, the run-log viewer under events, and daemon drops webhooks/funnel', async () => {
+  it('trash recovery lives under remove, the run-log viewer under events, and daemon drops webhooks/funnel', async () => {
     const program = await buildFullCommandTree();
     const sub = (parent: string) => program.commands.find((c) => c.name() === parent)?.commands ?? [];
-    const trash = sub('prune').find((c) => c.name() === 'trash');
-    expect(trash?.commands.map((c) => c.name()).sort()).toEqual(['empty', 'list', 'restore']);
+    const remove = program.commands.find((c) => c.name() === 'remove');
+    expect(remove?.options.some((option) => option.long === '--restore')).toBe(true);
+    expect(program.commands.some((c) => c.name() === 'prune')).toBe(false);
     expect(sub('events').map((c) => c.name())).toContain('logs');
     const daemon = sub('daemon').map((c) => c.name());
     expect(daemon).not.toContain('webhooks');

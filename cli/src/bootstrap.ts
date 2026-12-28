@@ -815,7 +815,8 @@ if (helpAllRequested) {
 
 const isReadOnlyUpdatePreview =
   !isDocumentationRequest &&
-  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'update' && passedArgs.includes('--check')) ||
+  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'add' && passedArgs.includes('--update') && passedArgs.includes('--check')) ||
+   (passedArgs.find((arg) => !arg.startsWith('-')) === 'doctor' && passedArgs.includes('--fix')) ||
    passedArgs.find((arg) => !arg.startsWith('-')) === 'menubar' ||
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 

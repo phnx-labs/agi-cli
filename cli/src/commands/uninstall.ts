@@ -94,7 +94,7 @@ function printResult(result: UninstallResult, cleanedPath: boolean): void {
 
 export function registerUninstallCommands(program: Command): void {
   const cmd = program
-    .command('uninstall')
+    .command('uninstall', { hidden: true })
     .description('Completely remove agents-cli and restore your original agent configs. Reverses `agents setup`.')
     .option('--purge', 'Hard-delete ~/.agents (installed versions, sessions, secrets metadata) instead of moving it aside')
     .option('--dry-run', 'Show exactly what would change without modifying anything')

@@ -1,6 +1,6 @@
 
 import chalk from 'chalk';
-import { assertValidSshTarget, sshStream } from '../ssh-exec.js';
+import { assertValidSshTarget, sshExec, sshStream } from '../ssh-exec.js';
 import { resolveHost, resolveHostByCap } from './registry.js';
 import { sshTargetFor, hostIdentityArgs, type Host } from './types.js';
 import { dispatchAgentsCommand, withActorEnv } from './dispatch.js';
@@ -50,7 +50,7 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
       !f.includes('-y'),
   },
   inspect: { render: true },
-  doctor: { render: true },
+  doctor: { render: true, interactiveWhen: (args) => args.includes('--fix') && !args.includes('--yes') && !args.includes('-y') && !args.includes('--dry-run') },
   check: {},
   list: {},
   usage: {},
@@ -72,10 +72,10 @@ export const REMOTE_PASSTHROUGH: Record<string, RemoteSpec> = {
   subagents: {},
   models: {},
   defaults: {},
-  update: {},
+  add: {},
   teams: {},
   send: {},
-  prune: {},
+  remove: {},
   restore: {},
   worktree: {},
   events: {},
@@ -88,7 +88,6 @@ export const OWN_HOST_COMMANDS = new Set([
   'run',
   'exec',
   'harness',
-  'harnesses',
   'ps',
   'feed',
   'accounts',
@@ -185,8 +184,31 @@ function isFleetAllSentinel(
   );
 }
 
+function installModeRequirement(args: string[]): { probe: string[]; token: string; label: string } | undefined {
+  const group = args[0];
+  const flag = group === 'add' ? ['--update', '--import'].find((flag) => args.includes(flag))
+    : group === 'remove' && args.includes('--restore') ? '--restore'
+    : group === 'doctor' && args.includes('--fix') ? '--fix' : undefined;
+  if (flag) return { probe: [group, '--help'], token: flag, label: `${group} ${flag}` };
+  if (group === 'config' && args.some((arg) => arg.startsWith('budget.'))) {
+    return { probe: ['config', '--help'], token: 'budget.', label: 'config budget keys' };
+  }
+  return undefined;
+}
+
+function upgradeHint(label: string): string {
+  return `Run agents upgrade on this device before using ${label}.`;
+}
+
+function installationTextOutput(args: string[]): boolean {
+  return (args[0] === 'doctor' && args.includes('--fix')) ||
+    (args[0] === 'add' && args.includes('--import')) ||
+    (args[0] === 'remove' && (!args.includes('--restore') || args.slice(1).some((arg) => !arg.startsWith('-'))));
+}
+
 function buildFleetForwardedArgs(allArgs: string[]): string[] {
   const stripped = stripRoutingFlags(allArgs, STRIP_SPECS);
+  if (installationTextOutput(stripped)) return stripped.filter((arg) => arg !== '--json');
   if (!stripped.includes('--json')) stripped.push('--json');
   return stripped;
 }
@@ -354,12 +376,17 @@ export async function runFleetPassthrough(
     async (target) => {
       const cmd = ['agents', ...forwarded];
       const isSelf = target.device.name.toLowerCase() === self.toLowerCase() || isSelfHost(target.device.name);
-      const res = isSelf ? localRunner(cmd) : runner(target.device, cmd);
+      const requirement = installModeRequirement(forwarded);
+      if (!isSelf && requirement) {
+        const probe = runner(target.device, ['agents', ...requirement.probe], { timeoutMs: 10_000 });
+        if (probe.code !== 0 || !probe.stdout.includes(requirement.token)) throw new Error(upgradeHint(requirement.label));
+      }
+      const res = isSelf ? localRunner(cmd, { timeoutMs: 120_000 }) : runner(target.device, cmd, { timeoutMs: 120_000 });
       if (res.code !== 0) {
         const detail = (res.stderr || res.stdout || 'unreachable').trim().slice(0, 200);
         throw new Error(detail || 'unreachable');
       }
-      return safeJsonParse(res.stdout);
+      return installationTextOutput(forwarded) ? { output: res.stdout.trim() } : safeJsonParse(res.stdout);
     },
     { perDeviceTimeoutMs: 120_000 },
   );
@@ -531,6 +558,15 @@ export function streamAgentsOnHost(
   const target = opts.target ?? sshTargetFor(host);
   const remoteOs = opts.remoteOs ?? resolveRemoteOsSync(host.name);
   const env = withActorEnv({ ...opts.extraEnv, AGENTS_FLEET_REMOTE: '1' });
+  const requirement = installModeRequirement(forwardedArgs);
+  if (requirement) {
+    const probeCommand = buildRemoteAgentsInvocation(requirement.probe, opts.remoteCwd, remoteOs, env);
+    const probe = sshExec(target, probeCommand, { ...passthroughSshOptions(host, false), timeoutMs: 10_000 });
+    if (probe.code !== 0 || !probe.stdout.includes(requirement.token)) {
+      console.error(`${host.name}: ${upgradeHint(requirement.label)}`);
+      return 1;
+    }
+  }
   const remoteCmd = buildRemoteAgentsInvocation(forwardedArgs, opts.remoteCwd, remoteOs, env);
   const code = sshStream(target, remoteCmd, passthroughSshOptions(host, !!opts.interactive));
   if (code === 255) {

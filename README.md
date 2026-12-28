@@ -77,7 +77,7 @@ stays put).
 
 **Learn (concepts):** [Loop + graph engineering](https://agi-cli.sh/learn/loop-and-graph-engineering) · [Teams as graph engineering](https://agi-cli.sh/learn/teams-graph-engineering) · [Sessions · index + cross-device](https://agi-cli.sh/learn/sessions-index) · [Distributed fleet execution](https://agi-cli.sh/learn/distributed-fleet). Also: [harness engineering](https://agi-cli.sh/learn/harness-engineering) · [visual longform](https://share.agents-cli.sh/muqsitnawaz/agents-loop-and-graph-engineering).
 
-Already installed? `agents upgrade` updates agi-cli itself to the latest version (`agents upgrade 1.2.3` for a specific version or dist-tag, `-y` to skip the confirm prompt). The command is `upgrade` on every platform -- do not reach for `agents update`, which updates an installed **agent harness**, not agi-cli.
+Already installed? `agents upgrade` updates agi-cli itself to the latest version (`agents upgrade 1.2.3` for a specific version or dist-tag, `-y` to skip the confirm prompt). The command is `upgrade` on every platform -- do not reach for `agents add --update`, which updates an installed **agent harness**, not agi-cli.
 
 Source: [github.com/phnx-labs/agi-cli](https://github.com/phnx-labs/agi-cli)
 
@@ -719,7 +719,7 @@ the command that fixes it (offline → `check the box`, config drift or a stark 
 `agents fleet apply --device <box>`, version skew → `agents upgrade --fleet`), then quiet per-device
 rows grouped by OS (macOS / Linux / Windows) showing just `name · capacity · load/mem ·
 version`, with this machine flagged `▸ … ← this machine`. A healthy fleet reads in a few
-lines; orphaned versions are demoted to a one-line `agents prune` nudge in the footer.
+lines; orphaned versions are demoted to a one-line `agents remove` nudge in the footer.
 
 Pass `--verbose` for the full per-device grid — the **Auth column** (which agent accounts
 are actually logged in, per device, read from the auth-health cache — no network), plus
@@ -1095,8 +1095,8 @@ known on another device is not necessarily logged in here.
 
 Agents checks for updates to safely managed harness installations automatically.
 Disable this globally or per harness with `agents config set updates.auto false`
-or `agents config set updates.codex.auto false`. Use `agents update codex --check`
-to inspect eligibility without installing, or `agents update codex` to update
+or `agents config set updates.codex.auto false`. Use `agents add --update codex --check`
+to inspect eligibility without installing, or `agents add --update codex` to update
 that harness's installations. Running sessions and deliberately pinned
 installations are protected. See [installation and update policy](cli/docs/version-management.md).
 
@@ -1344,7 +1344,7 @@ Two repos with the same shape, different roles:
 
 See [docs/concepts.md](cli/docs/concepts.md) for the full mental model: DotAgents repos, resource kinds, and how resolution works end-to-end.
 
-Other useful commands: `agents doctor` checks CLI availability and resource sync drift, `agents view` shows per-account quota/rate-limit data for installed agents, `agents config budget` shows cross-vendor spend caps and current spend-to-cap (and enforces pre-flight estimates + a hard-cap kill-switch on every run — see [docs/observability.md](cli/docs/observability.md#budget-guardrails-agents-budget)), `agents import` adopts an existing unmanaged install, `agents prune trash` lists, restores (`agents prune trash restore <agent>@<version>`) and empties (`agents prune trash empty --older-than 30d`) soft-deleted version directories, and `agents subagents` installs reusable subagent definitions for parent-agent workflows.
+Other useful commands: `agents doctor` checks CLI availability and resource drift; `agents doctor --fix --dry-run` previews orphan and duplicate-version cleanup, and `--yes` confirms it. `agents config list` shows spend caps and current spend; `agents config set budget.per_day 50` sets a cap. `agents add --import <agent>` adopts an unmanaged install. `agents remove --restore` lists trash (`--json` is supported); append `<agent>@<version>` to restore the newest copy. Trashed data is retained until manually deleted.
 
 ---
 
@@ -1479,7 +1479,7 @@ round trip through `api.phoenix.so`). See [Secrets](#secrets) for full usage.
 
 Which DotAgents resources each agent CLI can load. Source of truth: [src/lib/agent-spec/agents.ts](cli/src/lib/agent-spec/agents.ts) (`capabilities`); gates use `supports(agent, cap, version)` from [src/lib/capabilities.ts](cli/src/lib/capabilities.ts). Full matrix also in [docs/concepts.md](cli/docs/concepts.md).
 
-> **Gemini CLI is hard-deprecated.** Google retired it for free, Pro, and Ultra tiers on **June 18, 2026** (announced at Google I/O 2026); the `gemini` command no longer serves requests on those tiers. agi-cli keeps the legacy `gemini` id only so old sessions/config can still be read. `agents add gemini`, `agents import gemini`, and `agents sync gemini` fail and point to **Antigravity CLI** (`antigravity`), Google's official successor — see [the transition notice](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
+> **Gemini CLI is hard-deprecated.** Google retired it for free, Pro, and Ultra tiers on **June 18, 2026** (announced at Google I/O 2026); the `gemini` command no longer serves requests on those tiers. agi-cli keeps the legacy `gemini` id only so old sessions/config can still be read. `agents add gemini`, `agents add --import gemini`, and `agents sync gemini` fail and point to **Antigravity CLI** (`antigravity`), Google's official successor — see [the transition notice](https://developers.googleblog.com/an-important-update-transitioning-gemini-cli-to-antigravity-cli/).
 
 | Agent | Versions | Hooks | MCP | Permissions | Skills | Commands | Plugins | Subagents | Rules |
 |-------|----------|-------|-----|-------------|--------|----------|---------|-----------|-------|

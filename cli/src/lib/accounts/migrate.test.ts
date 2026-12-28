@@ -4,10 +4,8 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import {
   applyAccountMigration,
-  formatMigrationPlan,
   planAccountMigration,
   rekeyAntigravitySlotIdentities,
-  type AccountMigrationPlan,
 } from './migrate.js';
 import {
   createInstallation,
@@ -22,7 +20,7 @@ import { getDB } from '../session/db.js';
 import { readSlots, recordSlot, slotDir } from './slots.js';
 import { addNativeAccount, bindAccount, listNativeAccounts, removeAccount, unbindAccount } from '../account-registry.js';
 import { getHistoryDir, getVersionsDir, readMeta, updateMeta } from '../state.js';
-import { restoreVersion } from '../../commands/prune-trash.js';
+import { restoreVersion } from '../../commands/remove-trash.js';
 
 const suffix = `t7${Date.now().toString(36)}`;
 const labels = {
@@ -266,49 +264,6 @@ describe('accounts migrate (PHNX-3940 T7)', () => {
     expect(ours.canonical).toBe(labels.gmailNew);
     expect(ours.counts.keep).toBe(1);
     expect(ours.actions.some((a) => a.kind === 'defer' && a.label === labels.gmailNew)).toBe(true);
-    const text = formatMigrationPlan(plan);
-    expect(text).toContain('1 install');
-    expect(text).not.toMatch(/→ 0 install/);
-    expect(text).toContain(`canonical claude@${labels.gmailNew} busy`);
-  });
-
-  it('formatMigrationPlan names a deferred canonical as the kept busy install', () => {
-    const plan: AccountMigrationPlan = {
-      at: '2026-09-06T00:00:00.000Z',
-      totals: { installations: 10, keep: 1, slots: 7, trash: 1, deferred: 2, skipped: 0 },
-      harnesses: [{
-        agent: 'claude',
-        canonical: '2.1.260',
-        defaultBefore: '2.1.260',
-        inventory: [],
-        counts: { installations: 10, keep: 1, slots: 7, trash: 1, deferred: 2, skipped: 0 },
-        actions: [
-          {
-            kind: 'defer',
-            label: '2.1.260',
-            release: '2.1.260',
-            reason: 'installation is busy (live process or launch lease)',
-            sessionCount: 0,
-            pathMoves: [],
-          },
-          {
-            kind: 'defer',
-            label: '2.1.219',
-            release: '2.1.219',
-            reason: 'installation is busy (live process or launch lease)',
-            sessionCount: 0,
-            pathMoves: [],
-          },
-        ],
-      }],
-    };
-    const text = formatMigrationPlan(plan);
-    expect(text).toBe(
-      'claude: 10 installations → 1 install + 7 slots + 1 trashed + 2 deferred (canonical claude@2.1.260 busy)\n'
-      + '  defer     claude@2.1.260  installation is busy (live process or launch lease)\n'
-      + '  defer     claude@2.1.219  installation is busy (live process or launch lease)\n'
-      + 'totals: 10 installations → 1 install + 7 slots + 1 trashed + 2 deferred',
-    );
   });
 
   it('a busy home is deferred and never moved', async () => {
@@ -324,7 +279,7 @@ describe('accounts migrate (PHNX-3940 T7)', () => {
     expect(live).toEqual([labels.icloud, labels.gmailNew].sort());
   });
 
-  it('agents prune trash restore reverses one trashed home', async () => {
+  it('agents remove --restore reverses one trashed home', async () => {
     prevDefault = fixtureFleet().prevDefault;
     await applyAccountMigration(['claude'], { isActive: async () => false });
     expect(fs.existsSync(getVersionDir('claude', labels.emptyDefault))).toBe(false);

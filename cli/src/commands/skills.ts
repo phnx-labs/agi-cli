@@ -490,7 +490,7 @@ Examples:
     .allowExcessArguments()
     .action(() => {
       console.error(chalk.red('"agents skills prune" moved.'));
-      console.error(chalk.gray('Use:  agents prune cleanup skills   (or `agents prune cleanup` for everything)'));
+      console.error(chalk.gray('Use:  agents doctor --fix skills   (or `agents doctor --fix` for everything)'));
       process.exit(1);
     });
 
