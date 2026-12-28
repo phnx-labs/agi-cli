@@ -286,12 +286,25 @@ describe('selectImpact policy', () => {
     expect(plan.budget_sec).toBeGreaterThan(IMPACT_BUDGET_SEC);
   });
 
-  test('a Blood change runs the Blood check and no CLI install', () => {
+  test('a Blood change runs the Blood check with the CLI installed, since it compares TypeScript too', () => {
     const plan = selectImpact({ files: ['blood/view.blood'], repoRoot: REPO });
     expect(plan.unmapped).toEqual([]);
     expect(plan.checks).toEqual(['blood']);
     expect(commandsForPlan(plan, REPO)).toEqual([{ cwd: REPO, cmd: ['bash', 'blood/scripts/check.sh'] }]);
-    expect(installCommandsForPlan(plan, REPO)).toEqual([]);
+    expect(installCommandsForPlan(plan, REPO)).toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] }]);
+  });
+
+  test.each([
+    'cli/src/lib/devices/pool.ts',
+    'cli/src/lib/projects.ts',
+    'cli/src/commands/ssh.ts',
+  ])('a change to %s, whose output Blood must match, runs the Blood check', (file) => {
+    expect(selectImpact({ files: [file], repoRoot: REPO, related: false }).checks).toContain('blood');
+  });
+
+  test('an unrelated CLI change leaves the Blood check out', () => {
+    expect(selectImpact({ files: ['cli/src/commands/webhook.ts'], repoRoot: REPO, related: false }).checks)
+      .not.toContain('blood');
   });
 
   test('a group with no budget keeps the default, so the ceiling only rises where declared', () => {
@@ -885,6 +898,7 @@ test('the executable writes GitHub outputs from NUL-delimited git paths', () => 
       unmapped: 'false',
       reused: 'false',
       suite: 'selected',
+      blood: 'false',
       tree: '',
       policy_digest: loadOwnershipManifest() && (selectImpact({
         files: ['packages/session-tracker/src/index.ts', 'cli/docs/README.md'],

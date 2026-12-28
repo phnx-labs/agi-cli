@@ -60,3 +60,10 @@ node blood/contract.mjs "node $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
 ```
 
 `cli/dist/index.js` has to be built first (`cd cli && bun run build`).
+
+CI runs `check.sh` in the required `Tests / test` check when a pull request changes `blood/` or a TypeScript file
+whose output the Blood tests pin (the `blood-parity` group in `cli/ci/test-ownership.yaml`), and on an arm64 Mac
+after such a change reaches `main` (`.github/workflows/blood-macos.yml`). `check.sh` starts with `scripts/parity.sh`,
+which runs the TypeScript CLI from source against a copy of `testdata/home` and fails when it no longer prints what
+`testdata/` and the Blood tests expect. That needs `cli/node_modules` (`bun install --cwd cli`). The compiler and
+the locked package are cached by `scripts/toolchain.sh` and `package.lock`.

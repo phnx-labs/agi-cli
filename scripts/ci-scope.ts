@@ -787,7 +787,7 @@ export function installCommandsForPlan(plan: ImpactPlan, repoRoot: string): RunC
   const out: RunCommand[] = [];
   const needsCli = plan.suite === 'cli-full'
     || plan.tests.some((t) => t.file.startsWith('cli/'))
-    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench'].includes(c));
+    || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench', 'blood'].includes(c));
   if (needsCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
   if (plan.checks.includes('session-tracker')) {
     out.push({
@@ -966,6 +966,7 @@ function main(): void {
     unmapped: String(plan.unmapped.length > 0),
     reused: String(reused),
     suite: plan.suite,
+    blood: String(plan.checks.includes('blood')),
     tree: plan.candidate_tree_sha,
     policy_digest: plan.policy_digest,
   };
