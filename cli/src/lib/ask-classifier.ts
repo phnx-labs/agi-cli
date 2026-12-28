@@ -150,6 +150,7 @@ export function suppressStallBlock(block: OpenBlock, root?: string, mailboxRoot?
     return { blockId: block.blockId, class: c.class, rule: c.rule, autoAnswer: c.autoAnswer, suppressed: false };
   }
 
+  let event = 'feed.stall.enqueue.failed';
   try {
     const msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), {
       to: block.mailboxId,
@@ -157,12 +158,14 @@ export function suppressStallBlock(block: OpenBlock, root?: string, mailboxRoot?
       from: 'stall-suppression',
       blockId: block.blockId,
     });
+    event = 'feed.stall.receipt.failed';
     recordMessageReceipt(
       block.blockId,
       { msgId, status: 'queued', at: new Date().toISOString(), from: 'stall-suppression' },
       root,
     );
   } catch {
+    console.warn(JSON.stringify({ event, blockId: block.blockId }));
   }
 
   removeBlock(block.blockId, root);

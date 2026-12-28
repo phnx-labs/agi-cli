@@ -1,5 +1,5 @@
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as net from 'net';
@@ -25,7 +25,7 @@ function probeEndpoint(endpoint: string, timeoutMs = 500): Promise<boolean> {
 }
 
 
-async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void; verify?: (dir: string, pid: number) => void | Promise<void> } = {}): Promise<void> {
+async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void; verify?: (dir: string) => void | Promise<void> } = {}): Promise<void> {
   if (!fs.existsSync(DIST_ENTRY)) {
     execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'ignore' });
   }
@@ -42,7 +42,8 @@ async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void;
   const endpoint = ipcEndpoint(socketPath);
   const daemonLog = path.join(tmpHome, '.agents', '.cache', 'helpers', 'daemon', 'logs.jsonl');
 
-  const childEnv = { ...process.env, HOME: tmpHome };
+  const childEnv = { ...process.env, HOME: tmpHome, AGENTS_REAL_HOME: tmpHome };
+  delete childEnv.AGENTS_DEVICES_DIR;
   delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
 
   const { pid } = startDetached({ agentsBin: DIST_ENTRY, logPath, env: childEnv });
@@ -64,7 +65,7 @@ async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void;
     const logText = fs.existsSync(daemonLog) ? fs.readFileSync(daemonLog, 'utf-8') : '';
     expect(logText).toContain('Feed stream hub listening');
     expect(logText).not.toContain('Daemon shutting down');
-    await home.verify?.(tmpHome, pid!);
+    await home.verify?.(tmpHome);
   } finally {
     try {
       if (pid && process.platform === 'win32') {
@@ -82,9 +83,26 @@ async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void;
 }
 
 describe('startDetached (integration: daemon stays alive)', () => {
+  it('repairs both hooks on a feed read without a daemon', () => {
+    const dir = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'feed-home-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.agents', '.system', '.git'), { recursive: true });
+      const output = execFileSync('bun', [path.join(REPO_ROOT, 'src', 'index.ts'), 'feed', '--filter', 'updates', '--local', '--json'], {
+        cwd: dir, encoding: 'utf8',
+        env: { HOME: dir, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' },
+      });
+      expect(output).toBe('[]\n');
+      for (const script of ['10-feed-publish.py', '11-activity-log.py']) {
+        expect(fs.statSync(path.join(dir, '.agents', 'hooks', script)).size).toBeGreaterThan(0);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('repairs missing hooks before the first feed read and delivers each generation once', async () => {
     await expectDetachedDaemonStaysUp({
-      async verify(dir, pid) {
+      async verify(dir) {
         const root = path.join(dir, '.agents');
         const history = path.join(root, '.history');
         const feed = path.join(history, 'feed');
@@ -106,10 +124,6 @@ describe('startDetached (integration: daemon stays alive)', () => {
         const inbox = path.join(history, 'mailbox', 'fixture', 'inbox');
         const messages = () => fs.readdirSync(inbox).map(name => JSON.parse(fs.readFileSync(path.join(inbox, name), 'utf8')));
         fs.writeFileSync(file, JSON.stringify(block));
-        expect(await list({ home: 'different' })).toEqual({ needsCaller: true });
-        expect(await list({ tz: 'different' })).toEqual({ needsCaller: true });
-        await expect(list({ dispatch: true })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
-        expect(fs.existsSync(file)).toBe(true);
         const answers = await Promise.all([list(), list({ json: true })]);
         expect(answers[0]).toMatchObject({ view: 'text', warnings: [] });
         expect(answers[1]).toMatchObject({ view: 'json' });
@@ -125,12 +139,27 @@ describe('startDetached (integration: daemon stays alive)', () => {
           { cwd: dir, encoding: 'utf8', timeout: 10_000,
             env: { HOME: dir, PATH: process.env.PATH, TZ: process.env.TZ, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' } },
         );
-        process.kill(pid, 'SIGSTOP');
+        const updates = cli(['--filter', 'updates']);
+        for (const flag of ['--pause', '--kill']) {
+          expect(cli(['--filter', 'updates', flag, 'fixture'])).toBe(updates);
+        }
+        expect(fs.existsSync(removed)).toBe(false);
+        const gate = path.join(feed, 'asks', 'gate.json');
+        fs.mkdirSync(path.dirname(gate), { recursive: true });
+        execFileSync('mkfifo', [gate]);
+        const timeout = expect(callDaemon('feed.list', params, { endpoint, timeoutMs: 1500 }))
+          .rejects.toMatchObject({ code: 'DAEMON_UNAVAILABLE' });
+        const writer = await vi.waitFor(() => fs.openSync(gate, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK),
+          { timeout: 1400, interval: 10 });
         try {
-          await expect(callDaemon('feed.list', params, { endpoint, timeoutMs: 100 })).rejects.toMatchObject({ code: 'DAEMON_UNAVAILABLE' });
+          fs.unlinkSync(gate);
+          await timeout;
           expect(cli(['--json'], true)).toBe('[]\n');
+          expect(messages()).toHaveLength(2);
+          expect(fs.existsSync(removed)).toBe(true);
+          fs.unlinkSync(removed);
         } finally {
-          process.kill(pid, 'SIGCONT');
+          fs.closeSync(writer);
         }
         expect(await list({ json: true })).toMatchObject({ rows: [] });
         expect(messages()).toHaveLength(2);

@@ -10,7 +10,7 @@ import { getFeedDir } from '../state.js';
 import { clearLiveSignalsCacheForTest, computeLiveSignals, type ActiveSession } from '../session/active.js';
 import type { SessionWatchRow } from '../session/remote/watch.js';
 import { blockIdForSession, listBlocks, readBlock } from './feed.js';
-import { prepareLocalFeedBlocks } from '../../commands/feed.js';
+import { prepareLocalFeedBlocks } from './list.js';
 import { reconcileAttention } from './attention.js';
 import { AttentionNotifyService } from '../daemon/attention-notify-service.js';
 import { FeedWatchState, projectSessionEnvelope, type FeedWatchEnvelope } from './watch.js';

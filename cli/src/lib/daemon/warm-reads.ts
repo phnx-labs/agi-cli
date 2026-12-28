@@ -128,7 +128,7 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
         filter: resolveFeedFilter(params.filter as string | undefined), project: params.project as string | undefined,
         flat: params.flat === true, all: params.all === true, local: params.local === true, json: params.json === true,
       };
-      return shareGather(feeds, options, () => gatherFeed(options));
+      return shareGather(feeds, options, () => gatherFeed(options, 'daemon'));
     },
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);

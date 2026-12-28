@@ -77,8 +77,11 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
   const agentsDir = getAgentsDir();
   const alreadyConfigured = isGitRepo(agentsDir);
 
+  if (alreadyConfigured && !options.force && options.suppressFooter) return;
+  const { repairFeedHooks } = await import('../lib/feed/hooks.js');
+  for (const warning of repairFeedHooks()) console.error(chalk.yellow(`Feed hook setup warning: ${warning}`));
+
   if (alreadyConfigured && !options.force) {
-    if (options.suppressFooter) return;
     await registerUrlSchemeIfMissing();
     await (options.runHub ?? runSetupHub)();
     return;
