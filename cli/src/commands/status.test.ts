@@ -88,6 +88,14 @@ describe('agents sync --status', () => {
     expect(stdout).toBe('');
     expect(stderr).toContain("'agents sync status' was removed; use 'agents sync --status'.");
   });
+
+  it('names itself whatever the flag order, so `agents sync --json status` never reaches a repo named status', () => {
+    const home = guardedHome();
+    const { stdout, stderr, status } = run(['sync', '--json', 'status'], home);
+    expect(status).toBe(1);
+    expect(stdout).toBe('');
+    expect(stderr).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+  });
 });
 
 describe('the retired top-level `agents status`', () => {

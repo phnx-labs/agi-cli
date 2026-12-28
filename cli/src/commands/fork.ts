@@ -13,7 +13,8 @@ import { loadSessionPreviewDigest } from '../lib/session/preview-digest.js';
 import { notFoundByIdMessage } from '../lib/session/presentation.js';
 import { fetchPeerPreviewDigest, fetchPeerSessionRow } from '../lib/session/remote/remote-list.js';
 import { metadataResolveOutcome, resolveSessionMetadataValue, resolveSessionQuery, selectorAllowsEarlyExit } from '../lib/session/selection.js';
-import { transcriptOnPeerOf } from './sessions-picker.js';
+import { sanitizeRemoteDigest, transcriptOnPeerOf } from './sessions-picker.js';
+import { sanitizeForTerminal } from '@phnx-labs/sessions-cli/reader';
 
 interface ForkOptions {
   name?: string;
@@ -82,21 +83,17 @@ export async function resolveForkSource(query: string): Promise<ForkSource | { e
       chalk.gray('  Missing or too old? Install it: agents setup tools --tool sessions'),
     ] };
   }
-  const text = (key: string) => (typeof row[key] === 'string' ? row[key] as string : undefined);
+  const card = sanitizeRemoteDigest(digest);
+  if (!card) {
+    return { errorLines: [
+      chalk.red(`Session ${session.shortId} is on ${peer}, but its sessions CLI answered with a preview this agents-cli cannot read.`),
+      chalk.gray(`  Update the sessions CLI on both machines: agents setup tools --tool sessions`),
+    ] };
+  }
+  const text = (key: string) => (typeof row[key] === 'string' ? sanitizeForTerminal(row[key] as string) : undefined);
   return {
     session: { ...session, machine: peer, cwd: text('cwd') ?? session.cwd, ticketId: text('ticketId') ?? session.ticketId, label: text('label') ?? session.label },
-    digest: peerForkDigest(digest),
-  };
-}
-
-export function peerForkDigest(raw: Record<string, unknown>): ForkSource['digest'] {
-  const changes = raw.changes;
-  const counts = changes && typeof changes === 'object' && !Array.isArray(changes) ? changes as Record<string, unknown> : undefined;
-  return {
-    lastAssistant: typeof raw.lastAssistant === 'string' ? raw.lastAssistant : undefined,
-    changes: counts && typeof counts.created === 'number' && typeof counts.modified === 'number' && typeof counts.deleted === 'number'
-      ? { created: counts.created, modified: counts.modified, deleted: counts.deleted }
-      : undefined,
+    digest: { lastAssistant: card.lastAssistant, changes: card.changes },
   };
 }
 

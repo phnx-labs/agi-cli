@@ -646,11 +646,12 @@ describe('remote preview — fetched peer digest fills the pane', () => {
 });
 
 describe('sanitizeRemoteDigest — version-skew and shape defense', () => {
-  it('rejects a non-object and a digest with the wrong schemaVersion', () => {
+  it('rejects a non-object or a wrong schemaVersion, and strips NUL so a fork launch argument cannot carry one', () => {
     expect(sanitizeRemoteDigest(undefined)).toBeUndefined();
     expect(sanitizeRemoteDigest('nope')).toBeUndefined();
     expect(sanitizeRemoteDigest([])).toBeUndefined();
     expect(sanitizeRemoteDigest({ schemaVersion: 2 })).toBeUndefined();
+    expect(sanitizeRemoteDigest({ schemaVersion: 1, lastAssistant: 'hello\u0000world' })?.lastAssistant).toBe('helloworld');
   });
 
   it('coerces malformed fields instead of throwing', () => {

@@ -45,6 +45,7 @@ import { addHostOption } from '../lib/hosts/option.js';
 import { syncRepoGit, adoptUserRepoIfNeeded, recordUserRepoRemote, resolveUserRepoRemoteUrl } from '../lib/git.js';
 import { getSystemAgentsDir, getUserAgentsDir, readMeta, resolveExtraRepoDir } from '../lib/state.js';
 import { runSyncStatus } from './status.js';
+import { removedCommandMessage } from '../lib/startup/removed-commands.js';
 import { setHelpSections } from '../lib/help.js';
 import { pruneRepoRemovals, type RepoRemovalReport } from '../lib/sync-delete.js';
 
@@ -212,6 +213,12 @@ export function registerSyncCommand(program: Command): void {
     .option('--status', 'Report what is drifted, missing, or behind instead of syncing, then offer to reconcile it (--yes reconciles without asking; --json prints the UnifiedSyncStatus contract)', false)
     .option('--delete', 'Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept', false)
     .action(async (agentSpec: string | undefined, repo: string | undefined, opts: SyncOpts, command: Command) => {
+      const retired = agentSpec ? removedCommandMessage(['sync', agentSpec]) : undefined;
+      if (retired) {
+        console.error(chalk.red(retired));
+        process.exitCode = 1;
+        return;
+      }
       if (opts.status) {
         const extra = command.options
           .filter((o) => !STATUS_OPTIONS.has(o.attributeName()) && command.getOptionValueSource(o.attributeName()) === 'cli')
