@@ -55,4 +55,16 @@ describe('cross-version branch-push exclusion', () => {
     expect(result.out).toContain('release/1.2.4');
     expect(result.out).toContain('release/1.3.0-pre.1');
   });
+
+  it('ignores a pre-release branch whose version is on npm, and still rejects a published stable one', () => {
+    const repo = fixture();
+    git(repo, 'push', 'origin', 'HEAD:refs/heads/release/1.24.0-pre.1');
+    const published = guard(repo);
+    expect(published.status, published.out).toBe(0);
+    git(repo, 'push', 'origin', 'HEAD:refs/heads/release/1.23.127');
+    const stable = guard(repo);
+    expect(stable.status).not.toBe(0);
+    expect(stable.out).toContain('release/1.23.127');
+    expect(stable.out).not.toContain('1.24.0-pre.1');
+  });
 });

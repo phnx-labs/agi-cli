@@ -59,6 +59,8 @@ Immediately before the first branch push, the operator path holds the repository
 release lease and re-checks current npm versions, tags, exact-shape release branches,
 and canonical open PRs. A release that started or completed during local preparation
 therefore invalidates the stale plan instead of racing another version onto `latest`.
+A pre-release PR is closed unmerged, so its branch stays; it stops counting as in flight
+once npm lists its version. A stable branch counts until its PR merges and deletes it.
 
 Build, test, install, and release scripts are the entry points. They own stamping,
 packaging, attestation, and clean-install verification; hand-rolled substitutes are
