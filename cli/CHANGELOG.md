@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.2-pre.1
+
+- **Preview of Blood session lists (PHNX-4818).** The experimental Blood build can display text and JSON rosters from a compatible daemon. This binary is not yet shipped in the npm package. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
+
+- **`agents feed` reads the inbox through the daemon (PHNX-4818).** The daemon repairs missing feed and activity hooks on startup. Setup and fallback reads with an absent or outdated daemon also repair hooks. Daemon-served reads leave hooks alone. Without a compatible daemon, the CLI still gathers the feed and resolves stalls locally. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/feed/hooks.ts`, `cli/src/lib/daemon/daemon.ts`.
+
+- **`agents ps` can read the complete roster from the daemon (PHNX-4818).** The list uses the existing 15-second freshness limit. Named devices, `--max-age 0` and installations without a compatible daemon still gather in the CLI. Source: `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
+
+- **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
+
 ## 1.24.1
 
 - **The daemon's history backfill keeps its limits and finishes every session (PHNX-4818).** In 1.24.0 a large Claude or Codex transcript read in slices could keep more than the 5 MiB / 10,000-call tool evidence cap, a tick could read past its 20 MiB budget, a later append could drop the limit marker, and sessions sharing one transcript stayed queued forever. Now every append keeps the cap and its marker, a tick never reads past its budget, each session records its own scan (schema v57), archived and path-less sessions are skipped, and the backfill keeps the tool calls of a transcript that disappears. A broken `services.yaml` now runs the daemon at the info log level, and the warning names the fix: correct the file's permissions when it cannot be read, edit it to keep its settings, or start a new file with `agents config unset daemon.logLevel`, which keeps the old one as `services.yaml.broken-<time>`. Source: `cli/src/lib/session/tool-store.ts`, `cli/src/lib/session/tool-index.ts`, `cli/src/lib/session/db.ts`, `cli/src/lib/daemon-services.ts`.
