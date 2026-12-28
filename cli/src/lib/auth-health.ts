@@ -146,7 +146,7 @@ export function isDeadVerdict(verdict: AuthVerdict): boolean {
 }
 
 /**
- * A host's rolled-up auth state for the `fleet status` Auth column.
+ * A host's rolled-up auth state for the `devices list --health` Auth column.
  *
  * The four display buckets are deliberately finer-grained than
  * {@link VerdictSummary}'s live/bad/warn: they separate "present but this agent
@@ -378,7 +378,7 @@ const FRESH_USAGE_VERDICT_MAX_AGE_MS = 20 * 60_000;
  * the caller must assert this box holds a LOCAL credential for the account
  * (`signedIn`) — a fleet-imported snapshot proves the shared token works, not
  * that THIS box can authenticate, so an unsigned home never derives `live`;
- * and a `forceLive` caller (`agents devices ping --strict`) skips derivation
+ * and a `forceLive` caller (`agents doctor --devices --refresh`) skips derivation
  * entirely, because its contract is a real request that can surface `revoked`
  * within seconds, not minutes. Returns null when there is no admissible fresh
  * evidence — the caller then live-probes as before.

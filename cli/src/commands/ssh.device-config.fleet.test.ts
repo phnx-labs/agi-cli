@@ -66,60 +66,66 @@ describe('devices config --fleet (fleet-wide defaults layer)', () => {
   });
 });
 
-describe('devices role', () => {
-  it('a fleet-default worker role reaches a doc-less device in autoPoolWorkers', () => {
+describe('devices config <name> role', () => {
+  it('a fleet-default worker role reaches a doc-less device, and the set reports the --device auto pool', () => {
     guardedHome();
     addDevice('mac-mini', 'muqsit@192.0.2.2');
     addDevice('yosemite-s0', 'muqsit@192.0.2.3');
 
     expect(run(['devices', 'config', '--fleet', 'role', 'worker']).status).toBe(0);
 
-    const setRole = run(['devices', 'role', 'yosemite-s0', 'worker', '--json']);
+    const setRole = run(['devices', 'config', 'yosemite-s0', 'role', 'worker']);
     expect(setRole.status, setRole.stderr).toBe(0);
-    const parsed = JSON.parse(setRole.stdout) as { autoPoolWorkers: string[] };
-    expect(parsed.autoPoolWorkers).toContain('yosemite-s0');
-    expect(parsed.autoPoolWorkers).toContain('mac-mini');
+    expect(setRole.stdout).toMatch(/--device auto` now picks only from: .*mac-mini/);
+    expect(setRole.stdout).toContain('yosemite-s0');
+    expect(deviceDoc('yosemite-s0')).toContain('role: worker');
 
-    const text = run(['devices', 'role', 'yosemite-s0', 'worker']);
-    expect(text.status, text.stderr).toBe(0);
-    expect(text.stdout).toContain('mac-mini');
+    const asJson = JSON.parse(run(['devices', 'config', 'yosemite-s0', 'role', '--json']).stdout);
+    expect(asJson).toEqual({ device: 'yosemite-s0', key: 'role', value: 'worker', source: 'device' });
+
+    const cleared = run(['devices', 'config', 'yosemite-s0', 'role', '--unset']);
+    expect(cleared.status, cleared.stderr).toBe(0);
+    expect(cleared.stdout).toContain('--device auto');
+    expect(deviceDoc('yosemite-s0')).not.toContain('role: worker');
+
+    const bad = run(['devices', 'config', 'yosemite-s0', 'role', 'boss']);
+    expect(bad.status).toBe(1);
   });
 });
 
-describe('devices describe (RUSH-3062 surface)', () => {
-  it('describe: sets, reads back, unsets — and shares one store with `devices config`', () => {
+describe('devices config <name> description (RUSH-3062 surface)', () => {
+  it('sets, reads back, and unsets the one-line description', () => {
     guardedHome();
     addDevice('mac-mini', 'muqsit@192.0.2.2');
 
-    const set = run(['devices', 'describe', 'mac-mini', 'signing + notarize box']);
+    const set = run(['devices', 'config', 'mac-mini', 'description', 'signing + notarize box']);
     expect(set.status, set.stderr).toBe(0);
     expect(set.stdout).toContain('description');
     expect(deviceDoc('mac-mini')).toContain('description: signing + notarize box');
 
     const viaConfig = JSON.parse(run(['devices', 'config', 'mac-mini', 'description', '--json']).stdout);
     expect(viaConfig).toEqual({ device: 'mac-mini', key: 'description', value: 'signing + notarize box', source: 'device' });
-    expect(JSON.parse(run(['devices', 'describe', 'mac-mini', '--json']).stdout)).toEqual(viaConfig);
 
-    expect(run(['devices', 'describe', 'mac-mini', 'gpu', 'box', '-', 'cuda', '12.4']).status).toBe(0);
+    expect(run(['devices', 'config', 'mac-mini', 'description', 'gpu', 'box', '-', 'cuda', '12.4']).status).toBe(0);
     expect(deviceDoc('mac-mini')).toContain('description: gpu box - cuda 12.4');
 
-    const unset = run(['devices', 'describe', 'mac-mini', '--unset']);
+    const unset = run(['devices', 'config', 'mac-mini', 'description', '--unset']);
     expect(unset.status, unset.stderr).toBe(0);
     expect(deviceDoc('mac-mini')).not.toContain('description:');
 
-    const unknown = run(['devices', 'describe', 'zoin', 'nope']);
+    const unknown = run(['devices', 'config', 'zoin', 'description', 'nope']);
     expect(unknown.status).toBe(1);
     expect(unknown.stderr).toMatch(/Unknown device 'zoin'/);
 
-    const tooLong = run(['devices', 'describe', 'mac-mini', 'x'.repeat(81)]);
+    const tooLong = run(['devices', 'config', 'mac-mini', 'description', 'x'.repeat(81)]);
     expect(tooLong.status).toBe(1);
     expect(tooLong.stderr).toContain('at most 80 characters');
   });
 
-  it('end-to-end: describe + ignore reach both the human table and --json', () => {
+  it('end-to-end: description + ignore reach both the human table and --json', () => {
     guardedHome();
     addDevice('mac-mini', 'muqsit@192.0.2.2');
-    expect(run(['devices', 'describe', 'mac-mini', 'signing box']).status).toBe(0);
+    expect(run(['devices', 'config', 'mac-mini', 'description', 'signing box']).status).toBe(0);
     expect(run(['devices', 'ignore', 'old-laptop']).status).toBe(0);
 
     const json = run(['devices', 'list', '--json']);
@@ -140,7 +146,7 @@ describe('devices describe (RUSH-3062 surface)', () => {
     expect(plain).toMatch(/device\s+platform\s+spec\s+load\s+mem\s+disk\s+headroom/);
     expect(plain).toContain('signing box');
     expect(plain).toContain('disk free');
-    expect(plain).toContain("1 ignored node not listed — 'agents devices ignored'");
+    expect(plain).toContain("1 ignored node not listed — 'agents devices list --ignored'");
     expect(plain).toMatch(/\d+c \d+(\.\d+)?[KMGTP] \d+(\.\d+)?[KMGTP]/);
   });
 });

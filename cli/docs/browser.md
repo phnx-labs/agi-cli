@@ -65,7 +65,7 @@ same stored keys.
 - **`agents browser` is gone**, with no alias or forwarder. Running it exits 1 naming the standalone binary by its path on PATH, and the shell alias or function that routes a bare `browser` back to agents when a scan of the shell rc files finds one (PHNX-4641).
 - **No fleet `--device` resolution for drive verbs.** The standalone binds a
   device at `browser start --device <alias>` and resolves the alias itself
-  (fleet devices become ssh aliases once `agents devices render --write` has
+  (fleet devices become ssh aliases once `agents devices sync` has
   written `~/.ssh/config.d/agents` and `~/.ssh/config` includes it).
 - **No events pipe.** The engine records every action in its own task history
   (`~/.agents/.history/browser/history.db`); agents-cli writes no browser

@@ -70,10 +70,10 @@ Automatic placement draws from a **pool**, not from every online box. Mark what 
 device is for, once, from any machine:
 
 ```
-agents devices role yosemite-s0 worker    # agents run here
-agents devices role yosemite-s1 worker    # …and here
-agents devices role zion personal         # your laptop — keep agents off it
-agents devices role                       # who is marked what, and what auto would pick
+agents devices config worker-1 role worker      # agents run here (prints the pool auto now picks from)
+agents devices config worker-2 role worker      # …and here
+agents devices config laptop role personal      # your laptop: keep agents off it
+agents devices list                             # who is marked what
 ```
 
 | Fleet state | `--device auto` picks from |
@@ -420,7 +420,7 @@ SSH:
 
 | What a relay-broker provides | What we use instead |
 |---|---|
-| connection registry (name → address) | the `agents devices` registry (`devices sync` / `devices add`), plus an optional `hosts:` overlay in `agents.yaml` (`name → {address, user, caps}`) |
+| connection registry (name → address) | the `agents devices` registry (`devices sync` / `devices register`), plus an optional `hosts:` overlay in `agents.yaml` (`name → {address, user, caps}`) |
 | heartbeat / "is it online?" | checked **lazily, on dispatch** — one SSH probe to the *one* host you're targeting, never a fleet-wide poll |
 | NAT traversal | whatever already makes the address reachable — LAN, or a tailnet/VPN you happen to run. Out of scope for agents-cli. |
 | SSH key distribution / rotation | the existing `ssh-keys` bundle / your own `~/.ssh` |
@@ -441,7 +441,7 @@ VPN that not every host needs. The registry is the source of truth; Tailscale is
 optional way an `address` becomes reachable. `agents devices sync` reads
 `tailscale status --json` on request to *prefill* the registry (in a terminal you
 pick which nodes to keep; `agents devices ignore` dismisses one), and
-`agents devices add <name> <user@host>` registers a box Tailscale has never seen.
+`agents devices register <name> <user@host>` registers a box Tailscale has never seen.
 
 ## What the field actually does (and where we can be better)
 
@@ -656,7 +656,7 @@ agents run <agent> ["<task>"] --device <device>
 The fleet is the `agents devices` registry — the machines *you* own, with the
 metadata a driver agent needs to choose one. Discovery is explicit: `agents devices
 sync` reads `tailscale status` when you run it and you choose which nodes to keep;
-`agents devices add <name> <target>` registers anything else. Dispatch contacts only
+`agents devices register <name> <target>` registers anything else. Dispatch contacts only
 the device you name (or the one `auto` picks). This matches how the work actually
 flows — you (or your driver agent) name a machine; we resolve its metadata and SSH
 to it.
@@ -680,12 +680,12 @@ The overlay is read through `readMeta` (`Meta.hosts`, plus each device's own
 `devices/<name>/agents.yaml` `hosts:` block). The registry itself is managed with
 `agents devices`:
 
-- `agents devices add <name> <target> [--platform …]` / `agents devices remove <name>`
+- `agents devices register <name> <target> [--platform …]` / `agents devices remove <name>`
   — write or drop an entry; `agents devices sync` prefills from Tailscale.
 - `agents devices list [--json]` — print the registry (platform, spec, live
   headroom, role, description). `agents devices show <name>` prints one profile.
-- `agents devices status` / `agents devices ping` — fleet reachability and auth
-  health. Before each dispatch, `ensureHostReady` runs its own lazy, single-host
+- `agents devices list --health` / `agents doctor --devices --refresh` — fleet
+  reachability and live sign-in. Before each dispatch, `ensureHostReady` runs its own lazy, single-host
   probe: reachable? remote `agents --version` + `agents view --json` (which agents
   are installed) — never a fleet poll.
 
@@ -895,7 +895,7 @@ answers all of it.
 1. **Reachable** — an unreachable box, or one whose probe exceeds 20 seconds,
    fails loud.
 2. **agents-cli present** — the probe runs `agents --version`; if absent, dispatch
-   fails loud naming `agents devices update` (no automatic bootstrap).
+   fails loud naming `agents upgrade --all` (no automatic bootstrap).
 3. **Agent installed** — remote `agents view --json` (fallback: `agents list`)
    confirms the requested harness exists. A **concrete version pin**
    (`agents run codex@0.145.0 --device <box>`) is checked against that listing and
@@ -973,7 +973,7 @@ implementation.
   register; dispatch contacts only the targeted host.
 - **No Tailscale dependency.** A tailnet is a fine transport if you use one, and
   `agents devices sync` uses its peer list to prefill the registry, but dispatch
-  does not require it — `agents devices add` registers any SSH address, and SSH to
+  does not require it — `agents devices register` registers any SSH address, and SSH to
   an address is the whole contract.
 - **No provisioning engine.** crabbox already leases across Hetzner/AWS/Azure/GCP/
   e2b/modal/…. Rent a box with it, register the box with `agents devices add`, then use

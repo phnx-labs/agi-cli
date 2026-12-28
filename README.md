@@ -88,7 +88,7 @@ Also available as `ag` -- all commands work with both `agents` and `ag`.
 - [Run any agent](#run-any-agent)
 - [Sessions across agents](#sessions-across-agents)
 - [Control the fleet](#control-the-fleet)
-- [Sync the fleet](#sync-the-fleet)
+- [Keep the fleet current](#keep-the-fleet-current)
 - [Pin versions per project](#pin-versions-per-project)
 - [Run open models through Claude Code](#run-open-models-through-claude-code-experimental)
 - [Run on your own machines](#run-on-your-own-machines)
@@ -519,36 +519,19 @@ clients render. Reference: [cli/docs/lead.md](cli/docs/lead.md).
 
 ---
 
-## Sync the fleet
+## Keep the fleet current
 
-<p align="center">
-  <img src="assets/fleet-sync.svg" alt="agents fleet apply: reconcile every device to one profile from agents.yaml — install missing agents and sync config. Native logins stay on the machine that minted them." width="100%" />
-</p>
-
-
-One machine is set up the way you like it. Make every other machine match -- same agents installed, same config -- in one command. Native OAuth logins stay on the box that minted them; portable provider accounts move only via `agents accounts sync`.
-
-```yaml
-# agents.yaml -- add a fleet: block
-fleet:
-  devices: all              # every online registered device (minus this one)
-  defaults:
-    agents: [claude@latest, codex@latest, antigravity@latest]
-    sync: [user]            # config scopes to reconcile
-    login: sync             # surface needs-login; never copies native OAuth
-```
+One machine is set up the way you like it. Bring the others along with the commands you already use, fanned out with `--device all` or `--all`:
 
 ```bash
-agents fleet apply --plan                 # device x dimension matrix; changes nothing
-agents fleet apply                        # reconcile the fleet (confirms first; -y to skip)
-agents fleet apply --device yosemite-s0   # scope to one device
-agents fleet apply --only agents,config   # limit dimensions (agents, config, login)
-agents fleet apply --no-login             # skip login propagation
+agents upgrade --all                      # roll the latest agents-cli out to every online device, then verify each box
+agents sync --device all                  # make every device's agent homes match its resources
+agents add claude@latest --device all     # install a harness everywhere
+agents ssh --all uname -a                 # any command on every online device, one result row each
+agents view --device all                  # what each box can run: harnesses, versions, ready accounts
 ```
 
-`agents fleet apply` probes every target over the existing SSH transport, then reconciles it to the profile: installs missing agents, upgrades `agi-cli`, syncs the named config scopes, and **propagates logins** so a host signed in once seeds the fleet -- turning "6 hosts x 8 harnesses = 48 OAuth flows" into one. Portable credential files (claude, codex, grok, kimi, opencode, droid, antigravity) stream to each target over encrypted SSH stdin, never shell-interpolated, and land at `0600`. **Honest boundary:** macOS keychain-bound tokens (claude, antigravity on a Mac target) can't be extracted -- those surface as a one-time manual login, never faked. `--plan` / `--dry-run` shows the full matrix without touching anything.
-
-See [docs/fleet.md](cli/docs/fleet.md) for the manifest schema and reconcile semantics.
+Native OAuth logins stay on the box that minted them; portable provider accounts move only via `agents accounts sync`, and workers get their durable credential from the account bundle.
 
 ---
 
@@ -637,7 +620,7 @@ Dispatch any read-only or config command -- and `agents run` itself -- to anothe
 
 ```bash
 # Enroll a machine by hand (Tailscale nodes register with `agents devices sync`, below)
-agents devices add gpu-box me@gpu-box.example.com
+agents devices register gpu-box me@gpu-box.example.com
 agents devices show gpu-box             # the resolved profile: address, user, auth
 
 # Run there instead of locally
@@ -648,6 +631,7 @@ agents run claude --device auto "…"                      # affinity-pick host 
 agents run claude --device auto "…"                        # same — auto is a host value, not a harness name
 agents view kimi --device all                            # fan out across every registered device (grouped-by-OS roster)
 agents insights output --device all                      # per-device burn vs shipped output across the fleet
+agents view --device all                                 # every box: harnesses, versions, which accounts are ready
 agents view --device all --json                          # machine-readable fleet inventory
 agents events logs                      # list dispatched runs + terminal status, pick one
 agents ps stop <id>                     # terminate a hung/detached run
@@ -666,20 +650,16 @@ agents doctor claude@latest --device mac-mini  # diagnose newest claude on mac-m
 agents doctor --devices                 # readiness matrix for every registered device
 agents doctor --devices --json          # machine-readable fleet readiness
 agents doctor --device mac-mini         # same matrix, scoped to one device
-agents fleet status                     # online/offline rollup + NEEDS ATTENTION + OS-grouped rows (cache-first)
-agents fleet status --verbose           # full per-device auth/CLI/sync/version grid
-agents fleet status --live              # force a live resource probe (alias of --refresh)
-agents fleet status --json --strict     # scriptable fleet health gate
-agents fleet worktrees                  # held agent worktrees by bucket: stranded (unmerged) · dirty · undeterminable
-agents fleet worktrees --fleet          # aggregate the held set across every online device
-agents fleet worktrees --push           # publish stranded on-no-remote branches (recovers work; never deletes)
-agents devices harnesses                # per device: agent@version · account · signed · quota · ready
-agents devices accounts                 # same, one row per account (which harnesses share it)
-agents devices harnesses --agents claude,codex --json   # scoped, machine-readable
+agents doctor --devices --refresh       # plus a real request for every account on every device
+agents devices list --health            # online/offline rollup + NEEDS ATTENTION + OS-grouped rows (cache-first)
+agents devices list --health --verbose  # full per-device auth/CLI/sync/version grid
+agents devices list --health --live     # force a live resource probe (alias of --refresh)
+agents devices list --health --json --strict   # scriptable fleet health gate
+agents accounts list --fleet            # one row per account, one column per device
 agents doctor --check --devices         # CI drift gate across every registered device
 
 # Your Tailscale fleet, auto-discovered
-agents devices sync                     # ingest `tailscale status`
+agents devices sync                     # ingest `tailscale status`, write ~/.ssh/config.d/agents
 agents devices ignore ipad              # sync the dismissal via agents.yaml fleet.discovery
 agents repos push user                    # carry device decisions to the other machines
 agents repos pull user                    # pull and reconcile them into this machine's registry
@@ -687,8 +667,10 @@ agents devices list                     # spec (cores/RAM/disk) + load/mem/disk 
 agents devices list --live              # force a live probe of every device (alias of --refresh)
 agents devices list --full              # add per-device free/total RAM detail
 agents devices list --no-stats          # instant: names/addresses only, skip the probe
-agents devices describe mac-mini "signing + notarize box"   # one-line purpose, synced + shown in the list
-agents devices ignored                  # dismissed nodes — when, and which machine dismissed them
+agents devices config mac-mini description "signing + notarize box"   # one-line purpose, synced + shown in the list
+agents devices config mac-mini role worker   # --device auto places agents only on marked workers
+agents devices list --ignored           # dismissed nodes — when, and which machine dismissed them
+agents devices register ipad            # undo a dismissal
 agents devices config zion interactive.host zion   # the device agents show YOU artifacts on (★ in the list)
 agents devices config mac-mini agents.max-concurrent 4   # per-device settings; bare `devices config <name>` opens a menu (TTY)
 agents devices config --fleet agents.max-concurrent 2    # fleet-wide default every device inherits
@@ -713,10 +695,10 @@ this machine locally plus any device missing from the cache; pass `--refresh` (o
 shorter `--live`) to force a full live probe of every box. Cache-served output notes its
 age (`updated 2m ago — pass --refresh (--live) for a live probe`).
 
-`agents fleet status` answers "is my fleet OK?" at a glance: a one-line rollup
+`agents devices list --health` answers "is my fleet OK?" at a glance: a one-line rollup
 (`● N online · ○ M offline`), a short **NEEDS ATTENTION** list where every item names
 the command that fixes it (offline → `check the box`, config drift or a stark CLI gap →
-`agents fleet apply --device <box>`, version skew → `agents upgrade --fleet`), then quiet per-device
+`agents sync --device <box>`, version skew → `agents upgrade --all`), then quiet per-device
 rows grouped by OS (macOS / Linux / Windows) showing just `name · capacity · load/mem ·
 version`, with this machine flagged `▸ … ← this machine`. A healthy fleet reads in a few
 lines; orphaned versions are demoted to a one-line `agents remove` nudge in the footer.
@@ -727,19 +709,15 @@ the CLI-readiness and sync-drift columns. The Auth column has four buckets so it
 cries wolf: `●live` (verified), `·present` (signed in but the agent has no live-probe
 endpoint — e.g. codex/grok — benign), `◐degraded` (soft/self-healing: expired-but-refreshing,
 rate-limited), and `○revoked` (server rejected — re-login now). Only `○` means a real
-re-login is needed. Run `agents fleet ping` to force a live re-verification across the fleet.
+re-login is needed. Run `agents doctor --devices --refresh` to force a live re-verification across the fleet.
 
-`agents devices harnesses` answers "what can each box actually run right now?" — one row
-per installed `agent@version` across the fleet with its **account**, **signed-in**,
-**quota** (highest usage-window utilization; `*` = from the cached snapshot), and a single
-**ready** verdict (signed in AND not rate-limited). It SSH-probes each online device
-(bounded, so one unreachable box can't stall the glance) and reuses the daemon-warmed usage
-cache, so it never blocks on a per-account network fetch — pass `--refresh` (`--live`) for a
-live quota read. `agents devices accounts` is the same data through the **identity lens**:
-one row per account, collapsing the installs that share it (e.g. five claude versions on one
-email) and naming which harnesses use it — the fast way to see which accounts are logged in
-and healthy across every machine. Scope either with `--agents <csv>` / `--device <csv>`, and
-add `--json` for the machine-readable per-host rows.
+`agents view --device all` answers "what can each box actually run right now?" — per
+device, one row per installed harness with its version count and whether a run can start
+(signed in AND not rate-limited), naming the ready accounts or the reason none is. It reads
+each box's own `agents view --json` over SSH (bounded, so one unreachable box can't stall
+the glance) and the daemon-warmed usage cache; `--json` gives the full per-device payload.
+`agents accounts list --fleet` is the same question through the **identity lens**: one row
+per account, one column per device.
 
 **Devices** (`agents devices`) are your machines: Tailscale nodes ingested by `agents devices sync` plus any added by hand, in one registry that every `--device` flag resolves against. On `--device` runs every `agents run` option is either forwarded (`--effort --env --timeout …`), rejected loud (`--secrets` never crosses SSH implicitly), or consumed locally — nothing silently drops. See [docs/concepts.md](cli/docs/concepts.md#devices-placement-and-projects).
 

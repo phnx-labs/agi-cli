@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 37,
-  "commands": 222,
+  "commands": 206,
   "root": {
     "name": "agents",
     "path": "",
@@ -2331,10 +2331,8 @@
     {
       "name": "devices",
       "path": "devices",
-      "aliases": [
-        "fleet"
-      ],
-      "description": "Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.",
+      "aliases": [],
+      "description": "Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale.",
       "args": [],
       "options": [
         {
@@ -2348,287 +2346,8 @@
           "negate": false
         }
       ],
-      "examples": "Discover & register:\n  agents devices sync            # pick which tailscale nodes to keep (TTY)\n  agents devices sync --yes      # register all non-ignored nodes\n  agents devices ignore ipad165  # dismiss a node so it's never re-suggested\n  agents devices ignored         # list dismissed nodes (when / which machine)\n\nInspect:\n  agents devices list            # what's registered (★ = interactive host)\n  agents devices status          # live reachability + load\n  agents devices ping            # quick liveness probe\n  agents devices lease list      # disposable crabbox devices available for reuse\n\nConfigure a device:\n  agents devices config mac-mini                       # settings menu (TTY) / print (piped)\n  agents devices config mac-mini agents.max-concurrent 4\n  agents devices config mac-mini notes \"runs the releases\"\n  agents devices config win-mini ssh.auth password\n  agents devices config worker ssh.identity-file ~/.ssh/worker_ed25519\n  agents devices disable mac-mini                       # leave the auto-placement pool (auto-launch.enabled off)\n  agents devices enable mac-mini                        # rejoin it\n  agents devices describe mark-1 \"gpu box — cuda 12.4\"  # one-line purpose, shown in the list\n  agents devices config mac-mini interactive.host zion # where agents show YOU artifacts\n  agents devices render --write  # write ~/.ssh/config.d/agents include\n\nFleet operations:\n  agents fleet update              # roll out latest agents-cli everywhere\n  agents fleet run uname -a        # run a command on every online device",
-      "notes": "`agents fleet` is an alias for `agents devices` — same subcommands.",
+      "examples": "Discover & register:\n  agents devices sync            # pick which tailscale nodes to keep (TTY); writes ~/.ssh/config.d/agents\n  agents devices sync --yes      # register all non-ignored nodes\n  agents devices register box user@box.example  # add a machine tailscale does not know\n  agents devices ignore ipad165  # dismiss a node so it's never re-suggested\n  agents devices register ipad165               # undo a dismissal\n  agents devices list --ignored  # list dismissed nodes (when / which machine)\n\nInspect:\n  agents devices list            # what's registered (★ = interactive host)\n  agents devices list --health   # online/offline rollup + what needs attention\n  agents devices lease list      # disposable crabbox devices available for reuse\n\nConfigure a device:\n  agents devices config mac-mini                       # settings menu (TTY) / print (piped)\n  agents devices config mac-mini role worker           # where --device auto may place agents\n  agents devices config mark-1 description \"gpu box\"   # one-line purpose, shown in the list\n  agents devices config mac-mini agents.max-concurrent 4\n  agents devices disable mac-mini                       # leave the auto-placement pool (auto-launch.enabled off)\n  agents devices enable mac-mini                        # rejoin it\n\nAcross the fleet:\n  agents upgrade --all             # roll out the latest agents-cli everywhere\n  agents ssh --all uname -a        # run a command on every online device\n  agents view --device all         # every box: installed harnesses, accounts, usage\n  agents doctor --devices --refresh  # live sign-in check for every account on every box",
       "subcommands": [
-        {
-          "name": "accounts",
-          "path": "devices accounts",
-          "aliases": [],
-          "description": "Per device, one row per account: which harnesses share it, signed-in, quota, and ready. The identity lens on `agents devices harnesses`.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON (per-host account groups)",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--agents <csv>",
-              "description": "only these agents (comma-separated)",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <csv>",
-              "description": "only these devices (comma-separated); default: every online box",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--refresh",
-              "description": "fetch live quota instead of the cached snapshot (slower)",
-              "long": "--refresh",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--live",
-              "description": "alias of --refresh",
-              "long": "--live",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--local",
-              "description": "this host only: emit THIS box's account groups",
-              "long": "--local",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents devices accounts                  # every box: account · agents · signed · quota · ready\nagents devices accounts --device mac-mini\nagents devices accounts --json           # machine-readable, per-host account groups",
-          "notes": "Collapses the installs that share one account (e.g. five claude versions on one\nemail) into a single row. Use `agents devices harnesses` for the per-install view.",
-          "subcommands": []
-        },
-        {
-          "name": "add",
-          "path": "devices add",
-          "aliases": [],
-          "description": "Add a device manually (target is user@host or host).",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "target",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--platform <platform>",
-              "description": "windows | linux | macos",
-              "long": "--platform",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "apply",
-          "path": "devices apply",
-          "aliases": [],
-          "description": "Reconcile the fleet to a declared profile: install agents and sync config.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-f, --file <path>",
-              "description": "Manifest file carrying a fleet: block (default: agents.yaml)",
-              "short": "-f",
-              "long": "--file",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--plan",
-              "description": "Show the reconcile plan and exit (no changes)",
-              "long": "--plan",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--dry-run",
-              "description": "Alias for --plan",
-              "long": "--dry-run",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip the confirmation prompt",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <name>",
-              "description": "Scope the apply to a single device",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--agent <specs...>",
-              "description": "Override the roster for targeted device(s): install these specs instead of the manifest's. Use `claude@all` to replicate every version installed on this machine.",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": true,
-              "negate": false
-            },
-            {
-              "flags": "--only <dims>",
-              "description": "Limit to dimensions: comma list of agents,config,login",
-              "long": "--only",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-login",
-              "description": "Deprecated no-op: native logins are always device-local",
-              "long": "--no-login",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--provision-secrets",
-              "description": "Push the manifest's declared secrets bundles to each device (OFF by default; moves credential values over SSH, and only to a device whose host key is already pinned)",
-              "long": "--provision-secrets",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--force",
-              "description": "With --provision-secrets: re-push a bundle the device already has",
-              "long": "--force",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# Preview the fleet reconcile\nagents fleet apply --plan\n\n# Reconcile every device to the profile\nagents fleet apply -y\n\n# One device only\nagents fleet apply --device yosemite-s1 -y\n\n# Replicate every claude version on this machine onto a fresh box\nagents fleet apply --agent claude@all --device yosemite-s0 -y",
-          "subcommands": []
-        },
-        {
-          "name": "capture",
-          "path": "devices capture",
-          "aliases": [],
-          "description": "Snapshot the live environment (roster names, agents, browser, secret-bundle names) into agents.yaml fleet:.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--dry-run",
-              "description": "print the fleet: block that would be written, and exit",
-              "long": "--dry-run",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--from-pins",
-              "description": "record THIS machine's pinned agents (peer pins are machine-local and never sync)",
-              "long": "--from-pins",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <name>",
-              "description": "capture a single device",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
         {
           "name": "config",
           "path": "devices config",
@@ -2693,61 +2412,8 @@
               "negate": false
             }
           ],
-          "examples": "agents devices config mac-mini                            # settings menu (TTY) / print config (piped)\nagents devices config mac-mini agents.max-concurrent 4    # cap concurrent agents on mac-mini\nagents devices config mac-mini auto-launch.enabled        # read the effective value back\nagents devices config mac-mini auto-launch.enabled --unset # inherit the fleet default again\nagents devices config --fleet auto-launch.enabled off     # fleet-wide default (all devices)\nagents devices config --fleet agents.max-concurrent 2     # every box caps at 2 unless it overrides\nagents devices config --fleet                             # print the fleet defaults layer\nagents devices config mac-mini notes \"runs the releases\"  # append an operator note\nagents devices config win-mini ssh.auth password          # password auth…\nagents devices config win-mini ssh.bundle muqsit          # …from this secrets bundle\nagents devices config worker ssh.identity-file ~/.ssh/worker_ed25519\nagents devices config mac-mini role worker                 # same as `agents devices role mac-mini worker`\nagents devices config mac-mini auto-launch.enabled off    # exclude from AGI EXT auto-launch\nagents devices config mac-mini auto-launch.preferred on   # boost in auto-launch ranking\nagents devices config zion interactive.host zion          # user scope: where agents show YOU artifacts\nagents devices config mac-mini --json                     # machine-readable, per-key source",
-          "notes": "Keys: role (worker|personal), see 'agents devices role',\ndescription (one line saying what the box is for — see\n'agents devices describe'; renders in the devices list tail),\nagents.max-concurrent, daemon.enabled,\ntmux.enabled, browser.remote-control,\nbrowser.task-idle-minutes, browser.profile,\nnotes, ssh.user, ssh.auth (key|password), ssh.bundle, ssh.bundle-key,\nssh.identity-file, platform (windows|linux|macos|unknown),\nauto-launch.enabled, auto-launch.preferred — plus the user-scope\ninteractive.host (stored centrally; the device name is syntax only).\n\nThree layers, read in order — built-in default < fleet default\n(--fleet, central fleet.defaults.config) < per-device value\n(devices/<name>/agents.yaml config:). Both files are tracked and sync\nwith 'agents repos push/pull'; per-device files are conflict-free because\neach machine writes only its own folder. --unset removes the value at\nthe targeted layer, so a device key falls back to the fleet default.\n\nBooleans take on/off (or true/false). 'notes' appends one entry per\ninvocation. ssh.* / platform / user overlay the discovered registry\nprofile at dial time. daemon.enabled takes effect\nwhen the daemon reloads or restarts on that device. Machine-local keys\n(daemon.enabled, tmux.enabled, browser.remote-control,\nbrowser.task-idle-minutes, browser.profile) can only be read or set on\nthe device itself; --fleet still writes a fleet-wide default those boxes\ninherit until they override.\n\nconfigure, note, set, set-interactive, prefer, and unprefer are deleted;\nuse this command directly (auto-launch.preferred, interactive.host, or\nany other key). enable/disable stay as first-class sugar over\nauto-launch.enabled.",
-          "subcommands": []
-        },
-        {
-          "name": "describe",
-          "path": "devices describe",
-          "aliases": [],
-          "description": "Show or set the one-line description of what a device is FOR (\"gpu box — cuda 12.4\"). Rendered as the tail column of `agents devices list` and synced fleet-wide. Same key as `agents devices config <name> description` — one store, two names.",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "text",
-              "required": false,
-              "variadic": true,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--unset",
-              "description": "remove the description (the device falls back to the fleet default / unset)",
-              "long": "--unset",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents devices describe mark-1 \"gpu box — cuda 12.4\"  # set it (80 chars, one line)\nagents devices describe mark-1                        # read it back\nagents devices describe mark-1 --unset                # remove it\nagents devices describe mark-1 --json                 # machine-readable\nagents devices config mark-1 description \"gpu box\"    # equivalent — same store",
-          "notes": "The description is the device-scope 'description' config key: stored in\nthe tracked per-device doc (devices/<name>/agents.yaml config: block),\nsynced fleet-wide with 'agents repos push/pull', and rendered as the tail\ncolumn of 'agents devices list'. It replaces on each set — for appended\nlong-form scratch use 'agents devices config <name> notes \"…\"'.",
+          "examples": "agents devices config mac-mini                            # settings menu (TTY) / print config (piped)\nagents devices config mac-mini agents.max-concurrent 4    # cap concurrent agents on mac-mini\nagents devices config mac-mini auto-launch.enabled        # read the effective value back\nagents devices config mac-mini auto-launch.enabled --unset # inherit the fleet default again\nagents devices config --fleet auto-launch.enabled off     # fleet-wide default (all devices)\nagents devices config --fleet agents.max-concurrent 2     # every box caps at 2 unless it overrides\nagents devices config --fleet                             # print the fleet defaults layer\nagents devices config mac-mini notes \"runs the releases\"  # append an operator note\nagents devices config win-mini ssh.auth password          # password auth…\nagents devices config win-mini ssh.bundle muqsit          # …from this secrets bundle\nagents devices config worker ssh.identity-file ~/.ssh/worker_ed25519\nagents devices config mac-mini role worker                 # where --device auto may place agents (--unset clears it)\nagents devices config mark-1 description \"gpu box — cuda 12.4\"  # one line, shown in the devices list\nagents devices config mac-mini auto-launch.enabled off    # exclude from AGI EXT auto-launch\nagents devices config mac-mini auto-launch.preferred on   # boost in auto-launch ranking\nagents devices config zion interactive.host zion          # user scope: where agents show YOU artifacts\nagents devices config mac-mini --json                     # machine-readable, per-key source",
+          "notes": "Keys: role (worker|personal|desktop; marking any device worker makes\n--device auto pick only the marked workers, and personal/desktop boxes\nare never picked; --unset clears it), description (one line saying\nwhat the box is for, 80 characters, shown in the devices list),\nagents.max-concurrent, daemon.enabled,\ntmux.enabled, browser.remote-control,\nbrowser.task-idle-minutes, browser.profile,\nnotes, ssh.user, ssh.auth (key|password), ssh.bundle, ssh.bundle-key,\nssh.identity-file, platform (windows|linux|macos|unknown),\nauto-launch.enabled, auto-launch.preferred — plus the user-scope\ninteractive.host (stored centrally; the device name is syntax only).\n\nThree layers, read in order — built-in default < fleet default\n(--fleet, central fleet.defaults.config) < per-device value\n(devices/<name>/agents.yaml config:). Both files are tracked and sync\nwith 'agents repos push/pull'; per-device files are conflict-free because\neach machine writes only its own folder. --unset removes the value at\nthe targeted layer, so a device key falls back to the fleet default.\n\nBooleans take on/off (or true/false). 'notes' appends one entry per\ninvocation. ssh.* / platform / user overlay the discovered registry\nprofile at dial time. daemon.enabled takes effect\nwhen the daemon reloads or restarts on that device. Machine-local keys\n(daemon.enabled, tmux.enabled, browser.remote-control,\nbrowser.task-idle-minutes, browser.profile) can only be read or set on\nthe device itself; --fleet still writes a fleet-wide default those boxes\ninherit until they override.\n\nconfigure, note, set, set-interactive, prefer, and unprefer are deleted;\nuse this command directly (auto-launch.preferred, interactive.host, or\nany other key). enable/disable stay as first-class sugar over\nauto-launch.enabled.",
           "subcommands": []
         },
         {
@@ -2805,82 +2471,6 @@
           "subcommands": []
         },
         {
-          "name": "harnesses",
-          "path": "devices harnesses",
-          "aliases": [],
-          "description": "Per device, one row per installed agent@version: account, signed-in, quota, and a single ready verdict. SSH-probes each online box.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON (per-host rows)",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--agents <csv>",
-              "description": "only these agents (comma-separated)",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--device <csv>",
-              "description": "only these devices (comma-separated); default: every online box",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--refresh",
-              "description": "fetch live quota instead of the cached snapshot (slower)",
-              "long": "--refresh",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--live",
-              "description": "alias of --refresh",
-              "long": "--live",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--local",
-              "description": "this host only: emit THIS box's rows (the per-host worker the fan-out reads over ssh)",
-              "long": "--local",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents devices harnesses                 # every box: agent@version · account · signed · quota · ready\nagents devices harnesses --agents claude,codex   # just these harnesses\nagents devices harnesses --device zion   # one box\nagents devices harnesses --refresh       # live quota (bypass the cached snapshot)\nagents devices harnesses --json          # machine-readable, per-host rows",
-          "notes": "\"ready\" = signed in AND not rate-limited — usable for a run right now.\nQuota is the cached usage snapshot (the daemon warms it); --refresh fetches live.\nUse `agents devices accounts` for the same data grouped by account.",
-          "subcommands": []
-        },
-        {
           "name": "ignore",
           "path": "devices ignore",
           "aliases": [],
@@ -2905,37 +2495,6 @@
               "negate": false
             }
           ],
-          "subcommands": []
-        },
-        {
-          "name": "ignored",
-          "path": "devices ignored",
-          "aliases": [],
-          "description": "List dismissed tailscale nodes — what was dismissed, when, and on which machine.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents devices ignored          # what was dismissed, when, and on which machine\nagents devices ignored --json   # machine-readable [{ name, ignoredAt, ignoredOn }]\nagents devices unignore old-laptop   # undo a dismissal",
-          "notes": "Dismissals live in each box's tracked device doc\n(devices/<host>/agents.yaml fleet.ignored) and sync with 'agents repos\npush/pull'; the effective list is their cross-box union, so a node\ndismissed on one box stays dismissed everywhere without the boxes ever\nrewriting one shared file. An ignored node is not a device — it never\nenters the registry, so 'agents devices list' never shows it; this command\nis where dismissals are visible.",
           "subcommands": []
         },
         {
@@ -3106,12 +2665,12 @@
           "aliases": [
             "ls"
           ],
-          "description": "List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description.",
+          "description": "List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description. --health adds the fleet health rollup; --ignored lists dismissed nodes.",
           "args": [],
           "options": [
             {
               "flags": "--json",
-              "description": "output effective device profiles, config, and health as a JSON array",
+              "description": "output effective device profiles, config, and health as a JSON array (with --health: the health report; with --ignored: the dismissals)",
               "long": "--json",
               "required": false,
               "optional": false,
@@ -3165,6 +2724,51 @@
               "negate": false
             },
             {
+              "flags": "--health",
+              "description": "fleet health at a glance: online/offline rollup and a NEEDS ATTENTION list, each with its fix command",
+              "long": "--health",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--verbose",
+              "description": "with --health: the full per-device auth/CLI/sync/version grid",
+              "long": "--verbose",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--strict",
+              "description": "with --health: exit non-zero when any device has drift or is unreachable",
+              "long": "--strict",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--local",
+              "description": "this machine only: print THIS host's status row (resource stats + live-agent workload) — what the health rollup reads from each peer over ssh",
+              "long": "--local",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--ignored",
+              "description": "list dismissed tailscale nodes — what was dismissed, when, and on which machine",
+              "long": "--ignored",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "-h, --help",
               "description": "Show help",
               "short": "-h",
@@ -3175,6 +2779,8 @@
               "negate": false
             }
           ],
+          "examples": "agents devices list                    # devices, spec, load/mem/disk, role, description\nagents devices list --health           # what is offline, drifted, or signed out, with the fix\nagents devices list --health --verbose # the full auth/CLI/sync/version grid\nagents devices list --health --strict  # exit 1 when anything needs attention (CI / scripts)\nagents devices list --ignored          # dismissed nodes; 'agents devices register <name>' undoes one\nagents devices list --json             # machine-readable profiles + config + health",
+          "notes": "Dismissals live in each box's tracked device doc\n(devices/<host>/agents.yaml fleet.ignored) and sync with 'agents repo\npush/pull'; the effective list is their cross-box union. An ignored\nnode never enters the registry, so only --ignored shows it.",
           "subcommands": []
         },
         {
@@ -3216,75 +2822,34 @@
           "subcommands": []
         },
         {
-          "name": "ping",
-          "path": "devices ping",
-          "aliases": [],
-          "description": "Live auth health: complete a real request for every agent account across the fleet (unlike the cached \"signed in\" flag). Writes the shared auth-health cache read by `agents view` and `fleet status`.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--local",
-              "description": "probe only this host (used internally for fan-out)",
-              "long": "--local",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--verbose",
-              "description": "show a per-account breakdown, not just the per-host rollup",
-              "long": "--verbose",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--strict",
-              "description": "exit non-zero when any account is revoked (expired is soft — it self-refreshes)",
-              "long": "--strict",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
           "name": "register",
           "path": "devices register",
           "aliases": [],
-          "description": "Register a discovered node and record the approval in this box's device doc (fleet.discovery), unioned fleet-wide.",
+          "description": "Register a device: a discovered tailscale node by name, or any machine by address with [target] (user@host or host). Clears a dismissal made with `ignore`, and records the approval in this box's device doc (fleet.discovery), unioned fleet-wide.",
           "args": [
             {
               "name": "name",
               "required": true,
               "variadic": false,
               "description": ""
+            },
+            {
+              "name": "target",
+              "required": false,
+              "variadic": false,
+              "description": ""
             }
           ],
           "options": [
+            {
+              "flags": "--platform <platform>",
+              "description": "windows | linux | macos (with [target]; default: probed on first dial)",
+              "long": "--platform",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
             {
               "flags": "-h, --help",
               "description": "Show help",
@@ -3296,6 +2861,7 @@
               "negate": false
             }
           ],
+          "examples": "agents devices register mac-mini                    # a node 'agents devices sync' discovered\nagents devices register lab user@lab.example.com    # a machine tailscale does not know\nagents devices register win --platform windows admin@10.0.0.7\nagents devices register old-laptop                  # undo 'agents devices ignore old-laptop'",
           "subcommands": []
         },
         {
@@ -3310,115 +2876,6 @@
               "name": "name",
               "required": true,
               "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "render",
-          "path": "devices render",
-          "aliases": [],
-          "description": "Render the registry to ssh_config. Prints to stdout, or use --write to update ~/.ssh/config.d/agents.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--write",
-              "description": "write to ~/.ssh/config.d/agents instead of printing",
-              "long": "--write",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "role",
-          "path": "devices role",
-          "aliases": [],
-          "description": "Show or set what a device is for: worker (agents run here), personal (you sit here), or desktop (a headed always-on box — the release/credential home). Personal and desktop are never picked automatically. Marking any device worker makes `--device auto` an allowlist over the marked workers.",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "role",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--clear",
-              "description": "remove the mark, returning the device to unmarked",
-              "long": "--clear",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents devices role                          # who is marked what, and what --device auto would pick\nagents devices role yosemite-s0 worker       # agents spin up here\nagents devices role yosemite-s1 worker       # …and here; auto now rotates over these two only\nagents devices role zion personal            # your laptop — keep automatic placement off it\nagents devices role mac-mini desktop         # headed always-on box — also kept out of auto placement\nagents devices role yosemite-s0 --clear      # unmark\nagents devices role --json                   # machine-readable",
-          "notes": "Roles live in that device's tracked per-device doc\n(devices/<name>/agents.yaml config.role) and travel with\n'agents repos push/pull', so a mark set on one box is the whole fleet's\nanswer.\n\nEffect on '--device auto' (agents run, teams, agents ssh auto, and the AGI\nEXT launch commands, which all resolve placement through the CLI):\n  no device marked   -> every online device, as before\n  any worker marked  -> ONLY the marked workers\n  personal / desktop -> never picked, under either state\n\nTurn the allowlist off with 'agents config set auto.pool all'; personal and\ndesktop boxes stay excluded, since that is what the mark is for.",
-          "subcommands": []
-        },
-        {
-          "name": "run",
-          "path": "devices run",
-          "aliases": [],
-          "description": "Run a command on every online registered device. Offline devices are skipped. Alias surface: agents fleet run …",
-          "args": [
-            {
-              "name": "cmd",
-              "required": true,
-              "variadic": true,
               "description": ""
             }
           ],
@@ -3464,196 +2921,10 @@
           "subcommands": []
         },
         {
-          "name": "snapshot",
-          "path": "devices snapshot",
-          "aliases": [],
-          "description": "One-process poll snapshot: install inventory + active sessions (optional feed/sync). Not the sync-status command — use `agents sync --status` for drift.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-D, --device <name>",
-              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
-              "short": "-D",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--remote-cwd <dir>",
-              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
-              "long": "--remote-cwd",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-tty",
-              "description": "Force non-interactive output for --device runs even from a terminal.",
-              "long": "--no-tty",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--any",
-              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
-              "long": "--any",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Emit the machine-readable FleetSnapshot contract (version 1)",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--all-hosts",
-              "description": "Include remote devices in the sessions gather (same fan-out as `sessions --active`; default is this machine only)",
-              "long": "--all-hosts",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--with-feed",
-              "description": "Include open feed-block summary (needs-you count + compact rows)",
-              "long": "--with-feed",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--with-sync",
-              "description": "Include UnifiedSyncStatus (same engine as `agents sync --status`; opt-in)",
-              "long": "--with-sync",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--agent <name>",
-              "description": "Restrict inventory to one agent (e.g. claude)",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# One-shot inventory + local active sessions (JSON)\nagents devices snapshot --json\n\n# Same, plus open feed blocks for needs-you polls\nagents devices snapshot --json --with-feed\n\n# Fleet-wide active sessions (matches sessions --active scope)\nagents devices snapshot --json --all-hosts\n\n# Inventory for one harness only (an AGI EXT-style usage poll)\nagents devices snapshot --json --agent claude\n\n# Run the whole snapshot on another device\nagents devices snapshot --json --device build-box",
-          "subcommands": []
-        },
-        {
-          "name": "status",
-          "path": "devices status",
-          "aliases": [],
-          "description": "Fleet health at a glance: online/offline rollup, a NEEDS ATTENTION list (each with its fix command), and quiet per-device rows grouped by OS. Use --verbose for the full auth/CLI/sync grid.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--strict",
-              "description": "exit non-zero when any device has drift or is unreachable",
-              "long": "--strict",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-stats",
-              "description": "skip the live resource probe",
-              "long": "--no-stats",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--refresh",
-              "description": "force a live probe of every device, bypassing the cache",
-              "long": "--refresh",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--live",
-              "description": "alias of --refresh (shorter to type)",
-              "long": "--live",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--local",
-              "description": "this machine only: print THIS host's status row (resource stats + live-agent workload). The publish endpoint the fleet-status read-union reads over ssh.",
-              "long": "--local",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--verbose",
-              "description": "show the full per-device auth/CLI/sync/version grid instead of the summary",
-              "long": "--verbose",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
           "name": "sync",
           "path": "devices sync",
           "aliases": [],
-          "description": "Ingest `tailscale status --json` into device profiles. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.",
+          "description": "Ingest `tailscale status --json` into device profiles and write the ~/.ssh/config.d/agents include. In a terminal, opens a checkbox to register/unregister nodes; with --yes, registers every non-ignored node.",
           "args": [],
           "options": [
             {
@@ -3676,145 +2947,6 @@
               "negate": false
             }
           ],
-          "subcommands": []
-        },
-        {
-          "name": "unignore",
-          "path": "devices unignore",
-          "aliases": [],
-          "description": "Undo `ignore`: allow a node to be discovered and registered again.",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "update",
-          "path": "devices update",
-          "aliases": [],
-          "description": "Roll out agents-cli to every online registered device (`agents upgrade --yes` on each), then verify each box actually runs the new version. Offline devices are skipped.",
-          "args": [
-            {
-              "name": "version",
-              "required": false,
-              "variadic": false,
-              "description": "Target version or dist-tag (default: latest)"
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "worktrees",
-          "path": "devices worktrees",
-          "aliases": [],
-          "description": "Surface the held set of agent worktrees the sweep only counts, broken into buckets: unmerged-commits (real stranded work), uncommitted-changes, undeterminable. Read-only; --push publishes stranded branches.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "emit the structured held set (device, repo, worktree, branch, reason, age, size) for machine callers / fleet aggregation",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--home <dir>",
-              "description": "search root to discover repos under (default: $HOME)",
-              "long": "--home",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--repo <path>",
-              "description": "scope to a single repo root instead of discovering",
-              "long": "--repo",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--bucket <name>",
-              "description": "show only one bucket: unmerged-commits | uncommitted-changes | undeterminable",
-              "long": "--bucket",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--fleet",
-              "description": "fan out across every online device and aggregate the held set fleet-wide",
-              "long": "--fleet",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--push",
-              "description": "PUBLISH each unmerged-commits branch that is on no remote (the safe recovery action); never deletes",
-              "long": "--push",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--yes",
-              "description": "skip the confirmation prompt for --push",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "Inspect the residue:\n  agents fleet worktrees                       # this box, grouped by bucket\n  agents fleet worktrees --bucket unmerged-commits\n  agents fleet worktrees --json               # structured, for scripts\n\nFleet-wide:\n  agents fleet worktrees --fleet              # aggregate every online device\n  agents fleet run 'agents fleet worktrees --json'  # per-device composition\n\nRecover stranded work (never deletes):\n  agents fleet worktrees --push               # publish on-no-remote branches",
-          "notes": "The nightly worktree-sweep (phnx-labs/.agents) reclaims merged worktrees and HOLDS the rest, reporting only a count. This surfaces that held set. unmerged-commits is the one that matters — a branch with commits on no remote is the PHNX-2951/PHNX-2732 stranded-work class; --push makes it visible. --push and --fleet are mutually exclusive (recovery is per-device on purpose).",
           "subcommands": []
         }
       ]
@@ -3990,7 +3122,7 @@
         },
         {
           "flags": "--refresh",
-          "description": "Bypass the cached overview snapshot: recompute the bare `doctor --json` overview live and refresh the shared cache that the menu-bar and other pollers read",
+          "description": "Recompute live instead of reading caches: the bare `doctor --json` overview (refreshing the shared cache the menu bar and other pollers read) plus a real request for every agent account on this box; with --devices, that live sign-in check runs on every device, writes the shared auth-health cache `agents view` reads, and exits 1 when an account is revoked",
           "long": "--refresh",
           "required": false,
           "optional": false,
@@ -4018,7 +3150,7 @@
           "negate": false
         }
       ],
-      "examples": "agents doctor --fix --dry-run\nagents doctor --fix versions --yes\nagents doctor --fix accounts --dry-run\nagents doctor --fix accounts --yes\n\n# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
+      "examples": "agents doctor --fix --dry-run\nagents doctor --fix versions --yes\nagents doctor --fix accounts --dry-run\nagents doctor --fix accounts --yes\n\n# Overview: CLI availability + sync status + orphans across all defaults\nagents doctor\n\n# Machine-readable overview (served from a ~90s cache for pollers like the\n# menu-bar helper); --refresh recomputes live and refreshes that cache\nagents doctor --json\nagents doctor --json --refresh\n\n# Full per-resource report for the active default\nagents doctor claude@default\n\n# All installed versions of one agent\nagents doctor antigravity\n\n# Pin to a specific installed version\nagents doctor codex@0.117.0\n\n# Inspect only rules and hooks, with full diffs\nagents doctor claude@default --kind rules,hooks --diff\n\n# Fix every gap across all installed versions (the one fixer)\nagents sync claude@all\n\n# Fix just one version\nagents sync claude@2.1.207\n\n# Fleet: agent readiness + cross-device divergence (missing plugins/skills,\n# agent-version gaps, .agents/.system repo drift) vs this machine\nagents doctor --devices\n\n# Fleet: also complete a real request for every account on every device\nagents doctor --devices --refresh\n\n# CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean\nagents doctor --check\nagents doctor --check --quiet          # just the verdict line\nagents doctor --check --json           # machine-readable, for scripting\nagents doctor --check --devices        # gate every registered device\nagents doctor --check || { echo \"resources drifted — run 'agents sync <agent>@all'\"; exit 1; }",
       "subcommands": []
     },
     {
@@ -10792,11 +9924,11 @@
       "name": "ssh",
       "path": "ssh",
       "aliases": [],
-      "description": "Connect to a registered device. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).",
+      "description": "Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).",
       "args": [
         {
           "name": "name",
-          "required": true,
+          "required": false,
           "variadic": false,
           "description": ""
         },
@@ -10813,6 +9945,15 @@
           "description": "run a JSON array of argv tokens with exact per-token fidelity (no shell splitting)",
           "long": "--argv",
           "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--all",
+          "description": "run the command on every online registered device (this one included) and print one row per device; offline devices are skipped",
+          "long": "--all",
+          "required": false,
           "optional": false,
           "variadic": false,
           "negate": false
@@ -12550,7 +11691,7 @@
       "name": "upgrade",
       "path": "upgrade",
       "aliases": [],
-      "description": "Upgrade agents-cli to the latest version (or a specific [version])",
+      "description": "Upgrade agents-cli to the latest version (or a specific [version]); --all rolls it out to every online registered device and verifies each one",
       "args": [
         {
           "name": "version",
@@ -12571,6 +11712,15 @@
           "negate": false
         },
         {
+          "flags": "--all",
+          "description": "Run `agents upgrade --yes [version]` on every online registered device (this one included), then verify what `agents` resolves to on each",
+          "long": "--all",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "-h, --help",
           "description": "Show help",
           "short": "-h",
@@ -12581,6 +11731,8 @@
           "negate": false
         }
       ],
+      "examples": "agents upgrade                 # this machine, with a confirmation prompt\nagents upgrade --yes           # this machine, non-interactive\nagents upgrade --all           # every online device, then verify each box\nagents upgrade --all 1.23.130  # pin the version the fleet rolls to",
+      "notes": "With --all, after each upgrade the rollout asks the box what 'agents'\nresolves to and what version that copy reports. A box that upgraded with\nexit 0 but still resolves to another install (a stale copy in a second\nnode prefix, a Homebrew shim, a hand-made link earlier on PATH) is\nreported 'stale' with its resolved path, counted as not upgraded, and\nmakes the command exit non-zero; 'agents doctor' names it. A box whose\nprobe cannot answer (no POSIX shell, e.g. Windows) is reported\n'unverified'. Offline devices are skipped.",
       "subcommands": []
     },
     {

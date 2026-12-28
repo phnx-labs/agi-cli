@@ -232,6 +232,44 @@ export async function probePoolSignals(
   return signals;
 }
 
+export function viewHasReadyAgent(view: string): boolean {
+  let rows: unknown;
+  try {
+    rows = JSON.parse(view);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(rows)) return false;
+  return rows.some((row: { agent?: unknown }) =>
+    typeof row?.agent === 'string' && viewAgentAccountEligibility(view, row.agent).signedIn === true);
+}
+
+export async function probeAnyAgentReady(pool: string[]): Promise<Map<string, boolean>> {
+  const self = normalizeHost(localMachineId());
+  const { lookup, profiles } = resolvePoolProfiles(pool);
+  const remote = profiles.filter((d) => normalizeHost(d.name) !== self);
+  const usagePayload = remote.length > 0 ? JSON.stringify(buildFleetStatePayload({ usageOnly: true })) : '';
+  const [selfReady, probed] = await Promise.all([
+    profiles.length > remote.length
+      ? import('../devices/harness-inventory.js').then(async (m) => (await m.collectLocalHarnessInventory()).some((row) => row.ready))
+      : Promise.resolve(false),
+    Promise.all(remote.map(async (d) => [d.name, await probeRemoteReady(d, usagePayload)] as const)),
+  ]);
+  const byName = new Map(probed);
+  const out = new Map<string, boolean>();
+  for (const name of pool) {
+    const d = lookup(name);
+    if (!d) continue;
+    if (normalizeHost(d.name) === self) {
+      out.set(name, selfReady);
+      continue;
+    }
+    const entry = byName.get(d.name);
+    out.set(name, !!entry?.answered && !!entry.version && viewHasReadyAgent(entry.view));
+  }
+  return out;
+}
+
 export async function refreshPlacementSnapshot(pool: string[], now: number = Date.now()): Promise<number | null> {
   if (!placementDemandIsRecent(readPlacementSnapshot(), now)) return null;
   const self = normalizeHost(localMachineId());

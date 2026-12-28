@@ -1,9 +1,11 @@
 import { type DeviceProfile, type DeviceRegistry } from './registry.js';
 import { resolveDeviceProfile } from './resolve-profile.js';
 
+export const SSH_CONFIG_MANAGED_MARK = '# Managed by `agents devices`';
+
 const HEADER = [
-  '# Managed by `agents devices` — do not edit by hand.',
-  '# Regenerate with: agents devices render',
+  `${SSH_CONFIG_MANAGED_MARK} — do not edit by hand.`,
+  '# Regenerate with: agents devices sync',
   '# Include from ~/.ssh/config with:  Include config.d/agents',
 ].join('\n');
 

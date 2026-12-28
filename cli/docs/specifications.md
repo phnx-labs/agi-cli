@@ -86,7 +86,7 @@ state, or sit next to credentials, and have no normative contract today:
    cross-teammate seam is unguarded by any requirement.
 3. **`cloud`** (`commands/cloud.ts`) — dispatches to external infrastructure whose state
    lives off this machine entirely.
-4. **`sync` / `sync --status` / `devices apply`** — the fleet-reconciliation trio that
+4. **`sync` / `sync --status` / `sync --device all`** — the fleet-reconciliation trio that
    mutates every installed version's config on every machine.
 
 Adding a normative section to this document MUST move its surface into the

@@ -55,7 +55,7 @@ modules:
   only `--host` (`ssh://[user@]host`, or a bare `user@host` or ssh alias); it has
   no `--device` and no fleet registry. The `--device` → `--host` rewrite that
   `agents secrets` used to do went with that command (PHNX-4227). Fleet devices
-  become ssh aliases once `agents devices render --write` has written
+  become ssh aliases once `agents devices sync` has written
   `~/.ssh/config.d/agents` and `~/.ssh/config` includes it, so
   `secrets export <bundle> --host <device>` then works with a device name.
 - **Accounts.** `agents accounts` reads and writes provider/native credentials

@@ -50,10 +50,10 @@ describe('command index generation', () => {
     expect(create!.description.length).toBeGreaterThan(0);
   });
 
-  it('records commander aliases without duplicating the group (devices/fleet)', async () => {
+  it('records commander aliases without duplicating the command (plugins add/install)', async () => {
     const nodes = await tree();
-    expect(nodes.filter((n) => n.name === 'fleet')).toHaveLength(0);
-    expect(find(nodes, 'devices')?.aliases).toContain('fleet');
+    expect(nodes.filter((n) => n.name === 'plugins install')).toHaveLength(0);
+    expect(find(nodes, 'plugins add')?.aliases).toContain('install');
   });
 
   it('excludes the inline aliases/tombstones registered in src/index.ts', async () => {
