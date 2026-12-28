@@ -99,3 +99,43 @@ describe('dependency cache on the required check (R1)', () => {
       .toBeLessThan(TESTS_YML.indexOf('- name: Selected proof'));
   });
 });
+
+describe('Blood toolchain cache on the required check (R1)', () => {
+  const workflow = Bun.YAML.parse(TESTS_YML) as any;
+  const step = (job: string, name: string) =>
+    workflow.jobs[job].steps.find((s: { name?: string }) => s.name === name);
+  const key = "blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/scripts/toolchain.sh', 'blood/package.lock') }}";
+
+  test('restores only when the plan selected the Blood check, keyed on the pin', () => {
+    const restore = step('test', 'Restore the Blood toolchain');
+    expect(restore.if).toBe("steps.plan.outputs.blood == 'true' && steps.reuse.outputs.reused != 'true'");
+    expect(restore.with.key).toBe(key);
+    expect(restore.with['restore-keys']).toBeUndefined();
+  });
+
+  test('main warms the same key without downloading it when it already exists', () => {
+    const warm = step('warm-dep-cache', 'Restore the Blood toolchain');
+    expect(warm.with.key).toBe(key);
+    expect(warm.with.path).toBe(step('test', 'Restore the Blood toolchain').with.path);
+    expect(warm.with['lookup-only']).toBe(true);
+  });
+});
+
+describe('Blood on macOS after merge', () => {
+  const mac = Bun.YAML.parse(readFileSync(join(import.meta.dir, 'blood-macos.yml'), 'utf8')) as any;
+
+  test('runs on main pushes, never on a pull request, and is not part of the required check', () => {
+    expect(mac.on.push.branches).toEqual(['main']);
+    expect(mac.on.pull_request).toBeUndefined();
+    expect(TESTS_YML).not.toContain('blood-macos');
+  });
+
+  test('plans on Linux with ci-scope and runs check.sh on an arm64 Mac only when Blood is selected', () => {
+    expect(mac.jobs.plan['runs-on']).toBe('ubuntu-latest');
+    expect(mac.jobs.plan.steps.map((s: { run?: string }) => s.run ?? '').join('\n')).toContain('bun scripts/ci-scope.ts');
+    expect(mac.jobs.check['runs-on']).toBe('macos-15');
+    expect(mac.jobs.check.if).toBe("needs.plan.outputs.blood == 'true'");
+    expect(mac.jobs.check.steps.map((s: { run?: string }) => s.run ?? '')).toContain('blood/scripts/check.sh');
+    for (const job of ['plan', 'check']) expect(mac.jobs[job].permissions).toEqual({ contents: 'read' });
+  });
+});

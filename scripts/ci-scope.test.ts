@@ -287,12 +287,33 @@ describe('selectImpact policy', () => {
     expect(plan.budget_sec).toBeGreaterThan(IMPACT_BUDGET_SEC);
   });
 
-  test('a Blood change runs the Blood check and no CLI install', () => {
+  test('a Blood change runs the Blood check with the CLI sources installed but not built, since parity runs them from source', () => {
     const plan = selectImpact({ files: ['blood/view.blood'], repoRoot: REPO });
     expect(plan.unmapped).toEqual([]);
     expect(plan.checks).toEqual(['blood']);
     expect(commandsForPlan(plan, REPO)).toEqual([{ cwd: REPO, cmd: ['bash', 'blood/scripts/check.sh'] }]);
-    expect(installCommandsForPlan(plan, REPO)).toEqual([]);
+    expect(installCommandsForPlan(plan, REPO))
+      .toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'] }]);
+  });
+
+  test.each([
+    'cli/src/lib/devices/pool.ts',
+    'cli/src/lib/project-root.ts',
+    'cli/src/commands/webhook.ts',
+  ])('a change to %s runs the Bun-only parity check, not the Blood compiler', (file) => {
+    const plan = selectImpact({ files: [file], repoRoot: REPO, related: false });
+    expect(plan.checks).toContain('blood-parity');
+    expect(plan.checks).not.toContain('blood');
+    expect(commandsForPlan(plan, REPO)).toContainEqual({ cwd: REPO, cmd: ['bash', 'blood/scripts/parity.sh'] });
+    expect(installCommandsForPlan(plan, REPO)).toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] }]);
+  });
+
+  test('a change to both runs parity once, inside the Blood check', () => {
+    const plan = selectImpact({ files: ['blood/view.blood', 'cli/src/lib/projects.ts'], repoRoot: REPO, related: false });
+    expect(plan.checks).toEqual(expect.arrayContaining(['blood', 'blood-parity']));
+    const commands = commandsForPlan(plan, REPO).map((c) => c.cmd.join(' '));
+    expect(commands).toContain('bash blood/scripts/check.sh');
+    expect(commands).not.toContain('bash blood/scripts/parity.sh');
   });
 
   test('a group with no budget keeps the default, so the ceiling only rises where declared', () => {
@@ -748,7 +769,7 @@ describe('commandsForPlan', () => {
       const broad = select(files.slice(0, 119));
       expect(broad.budget_sec).toBe(420);
       expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files.slice(0, 119), layering].sort());
-      expect(broad.checks).toEqual(['typecheck']);
+      expect(broad.checks).toEqual(['blood-parity', 'typecheck']);
       expect(broad.suite).toBe('selected');
       expect(select(files, false).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       writeFixture(root, 'scripts/extra.test.ts', '');
@@ -887,6 +908,7 @@ test('the executable writes GitHub outputs from NUL-delimited git paths', () => 
       unmapped: 'false',
       reused: 'false',
       suite: 'selected',
+      blood: 'false',
       tree: '',
       policy_digest: loadOwnershipManifest() && (selectImpact({
         files: ['packages/session-tracker/src/index.ts', 'cli/docs/README.md'],

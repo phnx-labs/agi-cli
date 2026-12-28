@@ -5,7 +5,7 @@ areas:
   - prefix: cli/src/
     companion: true
     related: true
-    checks: [typecheck]
+    checks: [typecheck, blood-parity]
   - prefix: cli/scripts/
     companion: true
   - prefix: cli/

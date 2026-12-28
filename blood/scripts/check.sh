@@ -2,6 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+scripts/parity.sh
 BLOOD="$(scripts/toolchain.sh)"
 "$BLOOD" pkg fetch
 "$BLOOD" check
