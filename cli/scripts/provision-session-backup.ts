@@ -16,7 +16,6 @@ const USAGE = `Provision or redeploy the managed session-backup Worker + R2 buck
 
 Options:
   --bundle <name>   secrets bundle holding the Cloudflare API token (default ${DEFAULT_CF_BUNDLE})
-  --token <token>   Cloudflare API token (else read from --bundle)
   --account <id>    Cloudflare account id (else read from the bundle, or prompted)
   --worker <name>   Worker name (default ${DEFAULT_SESSIONS_WORKER_NAME})
   --bucket <name>   R2 bucket name (default ${DEFAULT_SESSIONS_BUCKET_NAME})
@@ -27,7 +26,6 @@ Idempotent: re-running redeploys the current Worker template in place.`;
 const { values } = parseArgs({
   options: {
     bundle: { type: 'string', default: DEFAULT_CF_BUNDLE },
-    token: { type: 'string' },
     account: { type: 'string' },
     worker: { type: 'string', default: DEFAULT_SESSIONS_WORKER_NAME },
     bucket: { type: 'string', default: DEFAULT_SESSIONS_BUCKET_NAME },
@@ -42,8 +40,8 @@ if (values.help) {
 }
 
 try {
-  const creds = readCloudflareCreds(values.bundle, { apiToken: values.token, accountId: values.account });
-  let accountId = values.account ?? creds.accountId;
+  const creds = readCloudflareCreds(values.bundle, values.account);
+  let { accountId } = creds;
   if (!accountId && process.stdin.isTTY) {
     const { input } = await import('@inquirer/prompts');
     accountId = await input({ message: 'Cloudflare account id' });
