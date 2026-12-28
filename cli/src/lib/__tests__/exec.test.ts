@@ -4,6 +4,7 @@ import {
   resolveInteractive,
   buildExecEnv,
   buildFallbackPrompt,
+  buildReplayPrompt,
   detectRateLimit,
   AGENT_COMMANDS,
   parseExecEnv,
@@ -1192,6 +1193,14 @@ describeExec('detectRateLimit', () => {
     ['empty stderr', ''],
   ])('does not match %s', (_label, text) => {
     expect(detectRateLimit(text)).toBe(false);
+  });
+});
+
+describeExec('buildReplayPrompt', () => {
+  it('replays a session with the prompt after a blank line, or alone when there is no prompt', () => {
+    expect(buildReplayPrompt('abc', 'fix the test')).toBe('/continue abc\n\nfix the test');
+    expect(buildReplayPrompt('abc')).toBe('/continue abc');
+    expect(buildReplayPrompt('abc', '  \n')).toBe('/continue abc');
   });
 });
 

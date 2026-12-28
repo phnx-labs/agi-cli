@@ -73,6 +73,7 @@ const AGENT_NAMES: Record<string, string> = Object.fromEntries(
 );
 
 interface DoctorOptions {
+  teams?: boolean;
   refresh?: boolean;
   json?: boolean;
   diff?: boolean;
@@ -271,7 +272,7 @@ async function resolveFleetTargets(opts: DoctorOptions): Promise<FleetTarget[]> 
 }
 
 async function probeFleetTarget(target: FleetTarget): Promise<DeviceDoctorResult> {
-  const forwarded = ['teams', 'doctor', '--json'];
+  const forwarded = ['doctor', '--teams', '--json'];
   const isWin = /^win/i.test((target.os ?? '').trim());
   const remoteCmd = buildRemoteAgentsInvocation(
     forwarded,
@@ -284,7 +285,7 @@ async function probeFleetTarget(target: FleetTarget): Promise<DeviceDoctorResult
     return {
       name: target.name,
       online: false,
-      error: isWin
+      error: /unknown option.*--teams/i.test(res.stderr) ? 'Run agents upgrade on this device to check teammate availability' : isWin
         ? diagnoseWindowsSshFailure(res.stderr, res.timedOut)
         : res.timedOut ? 'timed out' : (res.stderr || `exit ${res.code ?? 'unknown'}`),
       agents: {},
@@ -763,7 +764,7 @@ export function computeVerdict(report: VersionResourceReport): DoctorVerdict {
     issues.push({
       severity: 'warning', category: 'source-behind', subject: b.label,
       impact: `${b.behind} commit${b.behind === 1 ? '' : 's'} behind ${b.branch}; you're running stale config`,
-      fix: `agents repo pull ${b.alias}`,
+      fix: `agents repos pull ${b.alias}`,
       text: `source ${b.label} ${b.behind} commit${b.behind === 1 ? '' : 's'} behind ${b.branch}`, color: 'yellow',
     });
   }
@@ -912,7 +913,7 @@ export function computeOverviewHealth(
     issues.push({
       severity: 'warning', category: 'source-behind', subject: label,
       impact: `${m.behind} commit${m.behind === 1 ? '' : 's'} behind ${m.branch}; you're running stale config`,
-      fix: `agents repo pull ${m.alias}`,
+      fix: `agents repos pull ${m.alias}`,
       text: `${label} ${m.behind} behind`, color: 'yellow',
     });
   }
@@ -1107,7 +1108,7 @@ function runCheckGate(opts: DoctorOptions, cwd: string): void {
     if (drift.staleCount > 0 || drift.neverSyncedCount > 0 || drift.unwiredHookVersions > 0 || drift.brokenHookRuntimeVersions > 0) {
       hints.push('`agents sync <agent>@all` (or `agents sync <agent>@<version>`)');
     }
-    if (drift.sourceBehind.length > 0) hints.push('`agents repo pull <alias>` for a source layer behind origin');
+    if (drift.sourceBehind.length > 0) hints.push('`agents repos pull <alias>` for a source layer behind origin');
     console.error(chalk.gray(`\nReconcile with ${hints.join('; ')}.`));
   }
 
@@ -1203,7 +1204,7 @@ async function runDevicesCheck(opts: DoctorOptions, cwd: string): Promise<void> 
         : [`${d.stale} stale`, `${d.neverSynced} never-synced`].filter((p) => !p.startsWith('0 ')).join(', ');
       console.error(`  ${chalk.yellow(d.device.padEnd(18))} ${detail || 'drift'}`);
     }
-    console.error(chalk.gray('\nReconcile each device with `agents sync <agent>@all` or `agents repo pull user`.'));
+    console.error(chalk.gray('\nReconcile each device with `agents sync <agent>@all` or `agents repos pull user`.'));
   }
   process.exit(1);
 }
@@ -1213,6 +1214,7 @@ export function registerDoctorCommand(program: Command): void {
   const doctorCmd = addHostOption(program.command('doctor [target]'))
     .description('Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).')
     .option('--json', 'Output machine-readable JSON')
+    .option('--teams', 'Check local teammate availability and sign-in hints')
     .option('--diff', 'In target mode, include unified diffs for divergent files')
     .option('--kind <kinds>', 'Restrict to comma-separated resource kinds (commands,skills,hooks,rules,mcp,permissions,subagents,plugins,memory)')
     .option('--cwd <path>', 'Resolution cwd for project layer detection (default: process.cwd())')
@@ -1268,6 +1270,30 @@ export function registerDoctorCommand(program: Command): void {
   });
 
   doctorCmd.action(async (target: string | undefined, opts: DoctorOptions) => {
+    if (opts.teams) {
+      const data = await collectTeamsDoctorData();
+
+      if (opts.json) {
+        console.log(JSON.stringify(data, null, 2));
+        return;
+      }
+      console.log(chalk.bold('Who can join a team:'));
+      for (const [name, entry] of Object.entries(data)) {
+        const pretty = AGENTS[name as AgentId]?.name ?? name;
+        if (entry.installed) {
+          const { signedIn, running: isRunning } = entry;
+          const hint = isRunning
+            ? chalk.gray('in use')
+            : signedIn
+              ? chalk.gray('signed in')
+              : chalk.gray('sign-in unverified');
+          console.log(`  ${chalk.green('ready')}  ${pretty.padEnd(10)} ${chalk.gray(entry.path || '')}  ${hint}`);
+        } else {
+          console.log(`  ${chalk.red('no   ')}  ${pretty.padEnd(10)} ${chalk.gray(entry.error || 'not installed')}`);
+        }
+      }
+      return;
+    }
       const cwd = opts.cwd ? opts.cwd : process.cwd();
 
       if (opts.check) {

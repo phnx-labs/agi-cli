@@ -2249,6 +2249,7 @@ export class AgentManager {
     | { kind: 'none' }
     | { kind: 'ambiguous'; matches: string[] }
   > {
+    if (!ref.trim()) return { kind: 'none' };
     const agents = await this.listByTask(taskName);
     const byName = agents.find((a) => a.name === ref);
     if (byName) return { kind: 'ok', agentId: byName.agentId };
@@ -2285,13 +2286,14 @@ export class AgentManager {
     return all.filter(a => a.taskName === taskName);
   }
 
-  async purgeByTask(taskName: string, opts?: { keepLogs?: boolean }): Promise<string[]> {
+  async purgeByTask(taskName: string, opts?: { keepLogs?: boolean; agentId?: string }): Promise<string[]> {
     await this.initialize();
     const roster = await this.listByTask(taskName);
     const purged: string[] = [];
     const base = this.agentsDir || (await getAgentsDir());
 
     for (const agent of roster) {
+      if (opts?.agentId && agent.agentId !== opts.agentId) continue;
       this.agents.delete(agent.agentId);
       const agentDir = path.join(base, agent.agentId);
       try {

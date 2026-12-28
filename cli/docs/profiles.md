@@ -12,9 +12,9 @@ Named bundles of host CLI, endpoint, model, and a durable account reference — 
 
 ## Overview
 
-A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repo push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness edit <name> --account <name>` repair.
+A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repos push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness edit <name> --account <name>` repair.
 
-A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repo push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
+A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repos push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
 
 Built-in presets cover the top open-weight models via OpenRouter (one shared key) and native CLI providers (xAI, Google). Custom profiles work with any OpenAI-compatible endpoint: Ollama, vLLM, LiteLLM Proxy. Profile YAML files live under `~/.agents/profiles/` and are resolved by name at `agents run` time.
 
@@ -40,7 +40,7 @@ The model is written to the host's model env var — `OPENCODE_MODEL` for openco
 
 `agents harness list` shows three groups: your custom harnesses, the addable built-in presets, and the native harness registry. `agents harness view <name>` and `agents harness remove <name>` round it out.
 
-A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repo push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
+A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repos push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
 
 ### Forking a harness (`agents harness fork`)
 
@@ -326,41 +326,6 @@ agents harness remove kimi
 # To fully remove the key too:
 agents accounts remove openrouter
 ```
-
-### 7. Run a profile on a leased box
-
-```bash
-agents run deepseek "summarize this repo" --lease hetzner
-agents run deepseek "summarize this repo" --box warm-one
-```
-
-Leased profile runs install the profile's `host.agent` on the disposable box and
-materialize a temporary profile there for the duration of the run. Profiles with
-their own API key, such as OpenRouter-backed `kimi` and `deepseek`, ship that
-profile auth only; the base runtime's local OAuth credential is copied only when
-the profile has no auth env of its own. `--box <slug>` targets an existing warm
-crabbox box instead of provisioning a disposable lease, so the same box can serve
-profile runs from different repositories and remains running after the command.
-
-`--lease` is reuse-first against one shared `default` pool across repositories:
-before leasing a new box it looks for a warm box with the same network mode that
-`crabbox status` reports SSH-ready, and reuses it instead of paying for one warm
-box per repo. If the pool is empty, the newly warmed box is kept after the run so
-the next caller can reuse it. Each concurrent run copies the synced checkout into its own
-`~/workspaces/<repo>-<run>` directory, then launches there; callers share compute,
-not a working tree, agent home, or credential file. Switching repositories therefore pays a re-sync latency in
-exchange for the lower idle-compute cost.
-
-The generic `.crabbox.yaml` `profile:` key still scopes repo sandbox/CI scripts.
-To opt `agents run --lease` into a dedicated hot-box pool, add a separate lease
-label explicitly:
-
-```yaml
-leaseProfile: private-hot-box
-```
-
-`--fresh` opts out of reuse entirely: it always provisions a brand-new box and
-tears it down after the run.
 
 ## See Also
 

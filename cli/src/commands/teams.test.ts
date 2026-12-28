@@ -113,6 +113,18 @@ function run(
   return { stdout: r.stdout ?? '', stderr: r.stderr ?? '', status: r.status, error: r.error, home };
 }
 
+function seedStopped(home: string, names: string[]) {
+  for (const name of names) {
+    const dir = path.join(home, '.agents', '.history', 'teams', 'agents', name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({
+      agent_id: name, name, task_name: 'sample', agent_type: 'codex', status: 'stopped',
+      prompt: 'example', started_at: new Date().toISOString(),
+    }));
+    fs.writeFileSync(path.join(dir, 'stdout.log'), 'saved');
+  }
+}
+
 describe('teams list output modes', () => {
   it('keeps piped stdout human-readable unless --json is passed', () => {
     const { stdout, status } = run(['teams', 'list']);
@@ -125,6 +137,29 @@ describe('teams list output modes', () => {
     const { stdout, status } = run(['teams', 'list', '--json']);
     expect(status).toBe(0);
     expect(JSON.parse(stdout)).toEqual({ teams: [] });
+  });
+
+  it('lists live teammates separately from the team registry', () => {
+    const { stdout, status } = run(['teams', 'list', '--active', '--json']);
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ agents: [] });
+  });
+
+  it('never treats an empty reference as a prefix matching the only teammate', () => {
+    const result = run(['teams', 'disband', 'sample', ''], home => seedStopped(home, ['one']));
+    expect(result.status).toBe(2);
+    expect(fs.existsSync(path.join(result.home, '.agents', '.history', 'teams', 'agents', 'one', 'meta.json'))).toBe(true);
+  });
+
+  it('disbands just the named stopped teammate while keeping their logs', () => {
+    const result = run(['teams', 'disband', 'sample', 'one', '--keep-logs', '--json'], home => {
+      seedStopped(home, ['one', 'two']);
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const base = path.join(result.home, '.agents', '.history', 'teams', 'agents');
+    expect(fs.existsSync(path.join(base, 'one', 'meta.json'))).toBe(false);
+    expect(fs.readFileSync(path.join(base, 'one', 'stdout.log'), 'utf8')).toBe('saved');
+    expect(fs.existsSync(path.join(base, 'two', 'meta.json'))).toBe(true);
   });
 
   it('builds list rows from cached teammate metadata', async () => {

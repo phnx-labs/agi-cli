@@ -32,31 +32,6 @@ in `~/.agents/agents.yaml` > `rush`.
 | `antigravity` | `antigravity` | Gemini Managed Agents Interactions API (remote sandbox). |
 | `cursor` | `cursor` | Cursor Cloud Agents v1 REST API (repo-backed or no-repo agent). |
 
-### Dispatch from `agents run` — the `--cloud` placement
-
-The same dispatch is a placement on `agents run`
-([#2066](https://github.com/phnx-labs/agents-cli/pull/2066)):
-
-```bash
-agents run claude "fix the flaky e2e" --cloud --repo acme/example
-agents run codex "add parser tests" --cloud --cloud-env env_a1b2c3
-agents run cursor "fix the flaky parser test" --cloud --repo acme/example
-agents run claude "…" --where cloud:codex   # one-door spelling (+ provider)
-```
-
-`--cloud` sits beside `--device` and `--lease` as one of three run
-placements (local, machine, cloud) and is mutually exclusive with them. It
-accepts `--provider`, `--repo` (repeatable), `--branch`, `--cloud-env` (run's
-`--env` stays the KEY=VAL passthrough), `--timeout`, `--model`, `--no-follow`,
-and `--json`; local-run flags (`--loop`, `--resume`, `--secrets`, `--terminal`,
-`--cwd`, account strategy, …) are rejected, not silently dropped. Agents with
-no native cloud (kimi, grok, opencode, …) fail loud with the capable
-list unless `--provider` is given. Both surfaces call the shared dispatch core
-(`executeCloudDispatch` in `src/lib/cloud/dispatch.ts` via
-`src/commands/run-cloud.ts`), so tracking, streaming, and the budget
-kill-switch are identical to `agents cloud run`. See
-[concepts.md](concepts.md#devices-placement-and-projects) for the placement model.
-
 ### Pre-provisioned targets (env / computer)
 
 Two of the clouds don't clone a repo per dispatch — they run *inside* something

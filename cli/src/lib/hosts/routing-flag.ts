@@ -149,6 +149,9 @@ export function flagValue(args: string[], long: string, short?: string): string 
 
 export function commandOwnsDeviceFlag(args: string[]): boolean {
   const { routing, leaf } = scanArgv(args);
+  if (leaf?.parent?.name() === 'repos' && leaf.name() === 'pull') {
+    return args.some(a => a === '--project' || a.startsWith('--project='));
+  }
   if (!leaf || !routing.some((r) => r.spec.long === 'device' && r.value !== undefined)) return false;
   return leaf.options.some((o) => o.long === '--device' && !isRouterDeviceOption(o));
 }

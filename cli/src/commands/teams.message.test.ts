@@ -10,6 +10,7 @@ describe('decideTeamMessageRoute', () => {
   it.each([AgentStatus.COMPLETED, AgentStatus.FAILED, AgentStatus.STOPPED])(
     '%s + message -> resume',
     (status) => {
+      expect(decideTeamMessageRoute(status, false)).toEqual({ kind: 'resume' });
       expect(decideTeamMessageRoute(status, true)).toEqual({ kind: 'resume' });
     },
   );
@@ -19,7 +20,7 @@ describe('decideTeamMessageRoute', () => {
     expect(decideTeamMessageRoute(AgentStatus.PENDING, false)).toEqual({ kind: 'not-started' });
   });
 
-  it.each([AgentStatus.RUNNING, AgentStatus.COMPLETED, AgentStatus.FAILED, AgentStatus.STOPPED])(
+  it.each([AgentStatus.RUNNING])(
     '%s + no message -> need-message',
     (status) => {
       expect(decideTeamMessageRoute(status, false)).toEqual({ kind: 'need-message' });

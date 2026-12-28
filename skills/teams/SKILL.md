@@ -38,9 +38,9 @@ agents teams start my-feature --watch
 | `start` | Launch pending teammates | `agents teams start my-team --watch` |
 | `status` | Check who's working | `agents teams status my-team` |
 | `logs` | Read teammate output | `agents teams logs my-team frontend` |
-| `remove` | Remove a teammate | `agents teams remove my-team frontend` |
+| `disband` | Remove one stopped teammate | `agents teams disband my-team frontend` |
 | `disband` | Stop all and remove | `agents teams disband my-team` |
-| `doctor` | Check installed agents | `agents teams doctor` |
+| `doctor --teams` | Check installed agents | `agents doctor --teams` |
 
 ## DAG Dependencies
 
@@ -197,5 +197,5 @@ Check spend-to-cap any time with `agents budget`.
 
 ```
 teams c  = create    teams a  = add       teams s  = status
-teams rm = remove    teams d  = disband   teams ls = list
+teams d  = disband   teams ls = list
 ```

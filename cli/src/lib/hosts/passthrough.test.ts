@@ -189,14 +189,13 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
     expect(process.argv).toEqual(['node', 'agents', 'view']);
   });
 
-  it('routes repos/repo --device to a non-self target (the RUSH-1691 repro path)', async () => {
+  it('routes repos --device to a non-self target (the RUSH-1691 repro path)', async () => {
     process.env.AGENTS_SYNC_MACHINE_ID = 'mybox';
-    for (const cmd of ['repos', 'repo'] as const) {
-      const result = await maybeRunOnHost(cmd, [cmd, 'list', '--device', '--evil']);
-      expect(result).toBe(true);
-      expect(process.exitCode).toBeGreaterThan(0);
-      process.exitCode = 0;
-    }
+    const cmd = 'repos';
+    const result = await maybeRunOnHost(cmd, [cmd, 'list', '--device', '--evil']);
+    expect(result).toBe(true);
+    expect(process.exitCode).toBeGreaterThan(0);
+    process.exitCode = 0;
   });
 
   it('falls through for OWN_HOST multi-host aggregators (feed handles --device itself)', async () => {
