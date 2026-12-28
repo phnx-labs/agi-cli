@@ -1861,6 +1861,11 @@ interface FallbackOptions extends ExecOptions {
   dispatchSink?: { agent?: AgentId; version?: string };
 }
 
+export function buildReplayPrompt(sessionId: string, prompt?: string): string {
+  const directive = `/continue ${sessionId}`;
+  return prompt?.trim() ? `${directive}\n\n${prompt}` : directive;
+}
+
 export function buildFallbackPrompt(
   prevAgent: AgentId,
   prevSessionId: string | undefined,
@@ -1868,7 +1873,7 @@ export function buildFallbackPrompt(
   originalPrompt: string,
 ): string {
   if (nextAgent === 'claude' && prevSessionId) {
-    return `/continue ${prevSessionId}`;
+    return buildReplayPrompt(prevSessionId);
   }
   const lines: string[] = [
     `The previous ${prevAgent} session was interrupted by a rate limit.`,

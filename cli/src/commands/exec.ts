@@ -1131,7 +1131,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       }
 
       const [
-        { buildExecCommand, parseExecEnv, execAgent, runWithFallback, normalizeMode, resolveMode, implicitModeFor, headlessPlanStallCommand, nativeResume, resolveInteractive, inferredInteractiveWithoutTty },
+        { buildExecCommand, buildReplayPrompt, parseExecEnv, execAgent, runWithFallback, normalizeMode, resolveMode, implicitModeFor, headlessPlanStallCommand, nativeResume, resolveInteractive, inferredInteractiveWithoutTty },
         { ALL_AGENT_IDS, ACCOUNT_INSPECTION_AGENT_IDS, agentLabel, supportsAccountInspection },
         { profileExists, readProfile, resolveProfileForRun },
         { readAndResolveBundleEnv, describeBundle, remoteResolveEnv },
@@ -1403,7 +1403,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           const replay = await confirm({ message: `${resolvedRecoveryTarget.reason}. Start a new conversation using this transcript?`, default: false }).catch(() => false);
           if (!replay) return;
           if (!prompt?.trim()) forceInteractive = true;
-          prompt = [`/continue ${session.id}`, prompt?.trim() ? prompt : undefined].filter(Boolean).join('\n\n');
+          prompt = buildReplayPrompt(session.id, prompt);
           if (!options.quiet) process.stderr.write(chalk.gray(`Resuming ${agent} ${session.shortId} (/continue replay)\n`));
         }
       }
