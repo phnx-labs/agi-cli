@@ -103,7 +103,6 @@ export const COMMAND_LOADERS: Record<string, ModuleLoader[]> = {
   devices: [loadSsh],
   fleet: [loadSsh],
   repos: [loadRepo],
-  repo: [loadRepo],
   setup: [loadSetup],
   uninstall: [loadUninstall],
   upgrade: [loadUpgrade],

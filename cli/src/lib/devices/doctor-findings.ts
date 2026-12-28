@@ -231,11 +231,11 @@ export function remediationFor(finding: DoctorFinding): string {
     case 'orphan':
       return 'agents prune cleanup --all';
     case 'repo-behind':
-      return `agents repo pull ${finding.version ?? 'user'}`;
+      return `agents repos pull ${finding.version ?? 'user'}`;
     case 'repo-drift':
-      return `agents repo pull ${version ?? 'user'}`;
+      return `agents repos pull ${version ?? 'user'}`;
     case 'fleet-resource-gap':
-      return 'agents repo pull user (or upgrade agents-cli if it ships in .system)';
+      return 'agents repos pull user (or upgrade agents-cli if it ships in .system)';
     case 'version-skew':
       return idLabel ? `agents add ${idLabel}` : 'agents add <agent>@<version>';
     case 'duplicate-hook':

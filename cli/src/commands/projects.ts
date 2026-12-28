@@ -576,15 +576,15 @@ export function registerProjectsCommands(program: Command): void {
 
   setHelpSections(projects, {
     examples: `
-      agents projects import --from-linear  # the projects you actually track
+      agents projects add --from-linear  # the projects you actually track
       agents projects add rush --repo phnx-labs/rush --path apps/web
       agents projects add rush --root ~/src/rush --dir ~/src/rush-infra  # bind another dir
-      agents projects set rush --add-dir ~/.agents/.system  # bind one more
-      agents projects set rush --rm-dir ~/src/rush-infra    # unbind it again
+      agents projects edit rush --add-dir ~/.agents/.system  # bind one more
+      agents projects edit rush --rm-dir ~/src/rush-infra    # unbind it again
       agents projects list                 # definitions only (no session scan)
       agents projects list --with-agents   # opt-in local active counts
       agents projects list --json          # machine-readable defs (AGI EXT uses this)
-      echo '{...}' | agents projects save --json  # create/update one def from stdin
+      agents projects edit sample --json < sample.json  # create/update one def from stdin
       agents projects remove rush --json   # machine-readable removal
       agents projects status              # every project, across the whole fleet
       agents projects status rush         # one project (same body as view)
@@ -595,7 +595,7 @@ export function registerProjectsCommands(program: Command): void {
     `,
     notes: `
       Definitions are hand-editable YAML in ~/.agents/projects/ and sync across
-      machines with 'agents repo push user' / 'agents repo pull user'. AGI EXT
+      machines with 'agents repos push user' / 'agents repos pull user'. AGI EXT
       reads and writes only through these commands — never
       ~/.agents/factory/projects.json.
 
@@ -649,7 +649,8 @@ export function registerProjectsCommands(program: Command): void {
     });
 
   projects
-    .command('add <name>')
+    .command('add [name]')
+    .option('--from-linear', 'Import the workspace\'s Linear projects')
     .description('Define a project. Infers root and repo from the current git repo when not given.')
     .option('--root <path>', 'Repo / monorepo root (defaults to the current git repo root)')
     .option('--path <subdir>', 'Default cwd for agents (a monorepo subdir)')
@@ -661,9 +662,14 @@ export function registerProjectsCommands(program: Command): void {
     .option('--force', 'Overwrite an existing definition')
     .action(
       async (
-        name: string,
-        opts: { root?: string; path?: string; repo?: string; dir?: string[]; context?: string[]; goal?: string[]; linear?: string; force?: boolean },
+        name: string | undefined,
+        opts: { fromLinear?: boolean; root?: string; path?: string; repo?: string; dir?: string[]; context?: string[]; goal?: string[]; linear?: string; force?: boolean },
       ) => {
+        if (opts.fromLinear) {
+          if (name || Object.keys(opts).some(k => !['fromLinear', 'force'].includes(k))) program.error('--from-linear only accepts --force');
+          return importLinear(opts);
+        }
+        if (!name) program.error('Pass a project name or --from-linear');
         if (!isSafeProjectName(name)) {
           console.error(chalk.red(`Invalid project name: "${name}" (letters, digits, ., _, - only)`));
           process.exit(1);
@@ -1306,21 +1312,6 @@ async function runProjectCard(
   registerProjectTodoCommands(projects);
 
   projects
-    .command('edit <name>')
-    .description('Open the project YAML in $EDITOR (it is hand-editable regardless).')
-    .action((name: string) => {
-      const target = projectDefPath(name);
-      if (!fs.existsSync(target)) {
-        console.error(chalk.red(`No project named "${name}". Create it: agents projects add ${name}`));
-        process.exit(1);
-      }
-      const editor = process.env.VISUAL || process.env.EDITOR || 'vi';
-      const parts = editor.split(/\s+/).filter(Boolean);
-      const res = spawnSync(parts[0], [...parts.slice(1), target], { stdio: 'inherit' });
-      process.exit(res.status ?? 0);
-    });
-
-  projects
     .command('probe [paths...]', { hidden: true })
     .description('Probe workspace repos (presence, branch, drift, dirtiness) and print JSON. Answers for this machine only.')
     .action((paths: string[]) => {
@@ -1344,105 +1335,59 @@ async function runProjectCard(
       console.log(JSON.stringify(envelope, null, 2));
     });
 
-  const pullCmd = projects
-    .command('pull <name>')
-    .description('Fast-forward every fleet checkout of a named project to its remote default branch.')
-    .option('--device <name...>', 'Scope fleet pull to one or more devices (repeatable)')
-    .option('--devices <names>', 'Scope fleet pull to a comma-separated list of devices')
-    .option('--json', 'Machine-readable output')
-    .action(async (name: string, rawOpts: { device?: string[]; devices?: string; json?: boolean }) => {
-      const def = loadProjectDef(name);
-      if (!def) {
-        console.error(chalk.red(`No project named "${name}". Create it: agents projects add ${name}`));
-        process.exit(1);
-      }
+  function importLinear(raw: RawImportFlags) {
+    let opts: ImportOptions;
+    try {
+      opts = validateImportOpts(raw);
+    } catch (e) {
+      console.error(chalk.red(e instanceof Error ? e.message : String(e)));
+      process.exit(1);
+    }
+    const existing = new Map(listProjectDefs().map((d) => [d.name, d]));
+    const result = runLinearImport(existing, opts);
+    for (const def of result.defs) writeProjectDef(def);
+    const n = result.defs.length;
+    const s = result.skipped.length;
+    console.log(chalk.green(`Imported ${n} project${n === 1 ? '' : 's'}${s ? chalk.gray(` (${s} skipped)`) : ''}`));
+    for (const skip of result.skipped) console.log(chalk.gray(`  skip ${skip.name}: ${skip.reason}`));
+  }
 
-      const targets = projectRepoTargetsForDef(def);
-      if (targets.length === 0) {
-        console.error(chalk.yellow(`Project "${name}" has no configured repositories.`));
-        process.exit(0);
-      }
-
-      const deviceFilter = resolveDeviceFilter(rawOpts.device, rawOpts.devices);
-
-      const self = machineId();
-      const localResults = await pullProjectTargets(targets, self);
-
-      const expectedFingerprint = fingerprintTargets(targets);
-      const remoteRes = await gatherRemoteAgentsJson({
-        args: pullLocalArgs(targets),
-        noFanoutEnv: PROJECTS_NO_FANOUT_ENV,
-        hosts: deviceFilter,
-        parse: (stdout: string, machine: string) =>
-          parseProjectPullEnvelope(stdout, machine, { expectedFingerprint }),
-        quiet: true,
-        timeoutMs: 120_000,
-      });
-
-      const allResults = [...localResults, ...remoteRes.items];
-
-      if (rawOpts.json) {
-        if (remoteRes.skipped.length > 0) process.stderr.write(formatFleetSkippedNote(remoteRes.skipped));
-        if (remoteRes.parseFailed.length > 0) process.stderr.write(formatFleetUnverifiedNote(remoteRes.parseFailed));
-        console.log(JSON.stringify(allResults, null, 2));
-      } else {
-        printProjectPullSummary(name, allResults, remoteRes.skipped, remoteRes.parseFailed);
-      }
-
-      if (!projectPullComplete(allResults) || remoteRes.parseFailed.length > 0) {
-        process.exit(1);
-      }
-    });
-
-  setHelpSections(pullCmd, {
-    examples: `
-      agents projects pull rush                        # pull every checkout in the project
-      agents projects pull rush --device yosemite-s0  # scope to one device
-      agents projects pull rush --devices s0,s1       # scope to multiple devices
-      agents projects pull rush --json                # machine-readable results
-    `,
-    notes: `
-      Only checkouts on their remote's default branch are fast-forwarded. Dirty
-      trees, local commits ahead of upstream, or a wrong branch are blocked and
-      reported — never overwritten.
-
-      Each checkout is verified against the project's declared repo slug before
-      anything is fast-forwarded — on every device, not just this one. A path
-      hosting a different repo is blocked.
-
-      Checkouts absent on a device are skipped (never cloned). Blocked or failed
-      checkouts drive a non-zero exit; missing paths do not. A device that
-      answers with a result that cannot be verified is reported as unverified
-      and also drives a non-zero exit; a device that never answers is reported
-      as unavailable and does not.
-    `,
-  });
+  async function saveDefinition(name: string) {
+    const chunks: Buffer[] = [];
+    for await (const c of process.stdin) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks).toString('utf8').trim();
+    if (!raw) {
+      console.error(chalk.red('projects edit --json: empty stdin (expected one ProjectDef JSON object).'));
+      process.exit(1);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch (e) {
+      console.error(chalk.red(`projects edit --json: invalid JSON: ${e instanceof Error ? e.message : String(e)}`));
+      process.exit(1);
+    }
+    let def: ProjectDef;
+    try {
+      def = validateProjectDef(parsed);
+    } catch (e) {
+      console.error(chalk.red(e instanceof Error ? e.message : String(e)));
+      process.exit(1);
+    }
+    if (def.name !== name) program.error('Project name must match the JSON definition');
+    writeProjectDef(def);
+    const saved = loadProjectDef(def.name);
+    if (!saved) {
+      console.error(chalk.red(`projects edit: wrote "${def.name}" but could not reload it`));
+      process.exit(1);
+    }
+    console.log(JSON.stringify(saved, null, 2));
+  }
 
   projects
-    .command('import')
-    .description('Import project definitions from Linear (via the `linear` CLI).')
-    .option('--from-linear', 'Import the workspace\'s Linear projects')
-    .option('--force', 'Overwrite existing definitions')
-    .action((raw: RawImportFlags) => {
-      let opts: ImportOptions;
-      try {
-        opts = validateImportOpts(raw);
-      } catch (e) {
-        console.error(chalk.red(e instanceof Error ? e.message : String(e)));
-        process.exit(1);
-      }
-      const existing = new Map(listProjectDefs().map((d) => [d.name, d]));
-      const result = runLinearImport(existing, opts);
-      for (const def of result.defs) writeProjectDef(def);
-      const n = result.defs.length;
-      const s = result.skipped.length;
-      console.log(chalk.green(`Imported ${n} project${n === 1 ? '' : 's'}${s ? chalk.gray(` (${s} skipped)`) : ''}`));
-      for (const skip of result.skipped) console.log(chalk.gray(`  skip ${skip.name}: ${skip.reason}`));
-    });
-
-  projects
-    .command('set <name>')
-    .description('Change one field on a project definition, preserving everything else.')
+    .command('edit <name>')
+    .description('Edit the YAML in $EDITOR, change fields, or replace the definition from stdin')
+    .option('--json', 'Read a complete project definition from stdin and print the saved JSON')
     .option('--repo <owner/repo>', 'Primary GitHub slug')
     .option('--root <path>', 'Repo / monorepo root')
     .option('--path <subdir>', 'Default cwd for agents (a monorepo subdir)')
@@ -1451,16 +1396,28 @@ async function runProjectCard(
     .option('--add-dir <path>', 'Bind another directory to this project; repeatable', (val: string, prev: string[]) => [...prev, val], [])
     .option('--rm-dir <path>', 'Unbind a directory from this project; repeatable', (val: string, prev: string[]) => [...prev, val], [])
     .option('--slug <owner/repo>', 'Slug for a single --add-dir whose origin cannot be read')
-    .action((name: string, opts: { repo?: string; root?: string; path?: string; description?: string; goal?: string[]; addDir: string[]; rmDir: string[]; slug?: string }) => {
+    .action((name: string, opts: { json?: boolean; repo?: string; root?: string; path?: string; description?: string; goal?: string[]; addDir: string[]; rmDir: string[]; slug?: string }) => {
+      const fields = (['repo', 'root', 'path', 'description'] as const).filter((k) => opts[k] !== undefined);
+      const dirWork = opts.addDir.length > 0 || opts.rmDir.length > 0;
+      const changes = fields.length || opts.goal?.length || dirWork || opts.slug;
+      if (opts.json) {
+        if (changes) program.error('--json cannot be combined with field edits');
+        return saveDefinition(name);
+      }
+      if (!changes) {
+        const target = projectDefPath(name);
+        if (!fs.existsSync(target)) {
+          console.error(chalk.red(`No project named "${name}". Create it: agents projects add ${name}`));
+          process.exit(1);
+        }
+        const editor = process.env.VISUAL || process.env.EDITOR || 'vi';
+        const parts = editor.split(/\s+/).filter(Boolean);
+        const res = spawnSync(parts[0], [...parts.slice(1), target], { stdio: 'inherit' });
+        process.exit(res.status ?? 0);
+      }
       const def = loadProjectDef(name);
       if (!def) {
         console.error(chalk.red(`No project named "${name}". List them: agents projects list`));
-        process.exit(1);
-      }
-      const fields = (['repo', 'root', 'path', 'description'] as const).filter((k) => opts[k] !== undefined);
-      const dirWork = opts.addDir.length > 0 || opts.rmDir.length > 0;
-      if (fields.length === 0 && !opts.goal?.length && !dirWork) {
-        console.error(chalk.red('Nothing to set. Pass a field, e.g. --repo <owner/repo>.'));
         process.exit(1);
       }
       if (opts.slug && opts.addDir.length !== 1) {
@@ -1475,7 +1432,7 @@ async function runProjectCard(
         const base = (opts.root ?? def.root ?? '').replace(/\/$/, '');
         if (!base) {
           console.error(chalk.red(`"${def.name}" has no root, so --path has nothing to resolve against.`));
-          console.error(chalk.gray(`  Set one first: agents projects set ${def.name} --root <path> --path ${opts.path}`));
+          console.error(chalk.gray(`  Set one first: agents projects edit ${def.name} --root <path> --path ${opts.path}`));
           process.exit(1);
         }
         def.defaultPath = `${base}/${opts.path.replace(/^\//, '')}`;
@@ -1582,45 +1539,6 @@ async function runProjectCard(
     });
 
   projects
-    .command('save')
-    .description('Create or update one project from a complete ProjectDef JSON object on stdin.')
-    .option('--json', 'Required: read ProjectDef JSON from stdin; print the saved definition as JSON')
-    .action(async (opts: { json?: boolean }) => {
-      if (!opts.json) {
-        console.error(chalk.red('projects save requires --json (pipe one complete ProjectDef JSON object on stdin).'));
-        process.exit(1);
-      }
-      const chunks: Buffer[] = [];
-      for await (const c of process.stdin) chunks.push(c as Buffer);
-      const raw = Buffer.concat(chunks).toString('utf8').trim();
-      if (!raw) {
-        console.error(chalk.red('projects save --json: empty stdin (expected one ProjectDef JSON object).'));
-        process.exit(1);
-      }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(raw);
-      } catch (e) {
-        console.error(chalk.red(`projects save --json: invalid JSON: ${e instanceof Error ? e.message : String(e)}`));
-        process.exit(1);
-      }
-      let def: ProjectDef;
-      try {
-        def = validateProjectDef(parsed);
-      } catch (e) {
-        console.error(chalk.red(e instanceof Error ? e.message : String(e)));
-        process.exit(1);
-      }
-      writeProjectDef(def);
-      const saved = loadProjectDef(def.name);
-      if (!saved) {
-        console.error(chalk.red(`projects save: wrote "${def.name}" but could not reload it`));
-        process.exit(1);
-      }
-      console.log(JSON.stringify(saved, null, 2));
-    });
-
-  projects
     .command('remove <name>')
     .alias('rm')
     .description('Remove a project definition. Never touches the repo.')
@@ -1647,4 +1565,48 @@ async function runProjectCard(
       }
       if (!removed) process.exit(1);
     });
+}
+
+export async function pullProject(name: string, rawOpts: { device?: string[]; devices?: string; json?: boolean }) {
+  const def = loadProjectDef(name);
+  if (!def) {
+    console.error(chalk.red(`No project named "${name}". Create it: agents projects add ${name}`));
+    process.exit(1);
+  }
+
+  const targets = projectRepoTargetsForDef(def);
+  if (targets.length === 0) {
+    console.error(chalk.yellow(`Project "${name}" has no configured repositories.`));
+    process.exit(0);
+  }
+
+  const deviceFilter = resolveDeviceFilter(rawOpts.device, rawOpts.devices);
+
+  const self = machineId();
+  const localResults = await pullProjectTargets(targets, self);
+
+  const expectedFingerprint = fingerprintTargets(targets);
+  const remoteRes = await gatherRemoteAgentsJson({
+    args: pullLocalArgs(targets),
+    noFanoutEnv: PROJECTS_NO_FANOUT_ENV,
+    hosts: deviceFilter,
+    parse: (stdout: string, machine: string) =>
+      parseProjectPullEnvelope(stdout, machine, { expectedFingerprint }),
+    quiet: true,
+    timeoutMs: 120_000,
+  });
+
+  const allResults = [...localResults, ...remoteRes.items];
+
+  if (rawOpts.json) {
+    if (remoteRes.skipped.length > 0) process.stderr.write(formatFleetSkippedNote(remoteRes.skipped));
+    if (remoteRes.parseFailed.length > 0) process.stderr.write(formatFleetUnverifiedNote(remoteRes.parseFailed));
+    console.log(JSON.stringify(allResults, null, 2));
+  } else {
+    printProjectPullSummary(name, allResults, remoteRes.skipped, remoteRes.parseFailed);
+  }
+
+  if (!projectPullComplete(allResults) || remoteRes.parseFailed.length > 0) {
+    process.exit(1);
+  }
 }

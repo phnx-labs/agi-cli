@@ -272,13 +272,18 @@ export function probeDevice(rawDevice: DeviceProfile, opts?: ProbeOptions): Devi
     return { device: device.name, reachable: false, platform: device.platform, installedAgents: [], note: 'unreachable' };
   }
   let installed: string[] = [];
-  const remoteCmd = buildRemoteAgentsInvocation(['teams', 'doctor', '--json'], undefined, hint, remoteEnv(device.platform));
-  const res = sshExec(target, remoteCmd, { timeoutMs: 30000, multiplex: true, extraSshArgs });
-  if (res.code === 0) {
+  if (ready.version) {
+    const remoteCmd = buildRemoteAgentsInvocation(['doctor', '--teams', '--json'], undefined, hint, remoteEnv(device.platform));
+    const res = sshExec(target, remoteCmd, { timeoutMs: 30000, multiplex: true, extraSshArgs });
+    if (res.code !== 0) {
+      const note = res.timedOut ? 'Doctor timed out' : 'Doctor failed. Run agents upgrade on this device.';
+      return { device: device.name, reachable: false, platform: device.platform, installedAgents: [], note };
+    }
     try {
       const map = JSON.parse(res.stdout) as Record<string, TeamsDoctorEntry>;
       installed = Object.entries(map).filter(([, e]) => e?.installed).map(([k]) => k);
     } catch {
+      return { device: device.name, reachable: false, platform: device.platform, installedAgents: [], note: 'Invalid doctor response. Run agents upgrade on this device.' };
     }
   }
   let installedVersions: Record<string, string[]> | undefined;

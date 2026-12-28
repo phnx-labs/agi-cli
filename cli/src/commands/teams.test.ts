@@ -127,6 +127,31 @@ describe('teams list output modes', () => {
     expect(JSON.parse(stdout)).toEqual({ teams: [] });
   });
 
+  it('lists live teammates separately from the team registry', () => {
+    const { stdout, status } = run(['teams', 'list', '--active', '--json']);
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({ agents: [] });
+  });
+
+  it('disbands just the named stopped teammate while keeping their logs', () => {
+    const result = run(['teams', 'disband', 'sample', 'one', '--keep-logs', '--json'], home => {
+      for (const name of ['one', 'two']) {
+        const dir = path.join(home, '.agents', '.history', 'teams', 'agents', name);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({
+          agent_id: name, name, task_name: 'sample', agent_type: 'codex', status: 'stopped',
+          prompt: 'example', started_at: new Date().toISOString(),
+        }));
+        fs.writeFileSync(path.join(dir, 'stdout.log'), 'saved');
+      }
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const base = path.join(result.home, '.agents', '.history', 'teams', 'agents');
+    expect(fs.existsSync(path.join(base, 'one', 'meta.json'))).toBe(false);
+    expect(fs.readFileSync(path.join(base, 'one', 'stdout.log'), 'utf8')).toBe('saved');
+    expect(fs.existsSync(path.join(base, 'two', 'meta.json'))).toBe(true);
+  });
+
   it('builds list rows from cached teammate metadata', async () => {
     const result = await buildTeamRowsFromSnapshots(
       { 'remote-lag': { created_at: '2026-08-01T12:00:00.000Z', description: 'remote work' } },

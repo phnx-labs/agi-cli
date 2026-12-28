@@ -2285,13 +2285,14 @@ export class AgentManager {
     return all.filter(a => a.taskName === taskName);
   }
 
-  async purgeByTask(taskName: string, opts?: { keepLogs?: boolean }): Promise<string[]> {
+  async purgeByTask(taskName: string, opts?: { keepLogs?: boolean; agentId?: string }): Promise<string[]> {
     await this.initialize();
     const roster = await this.listByTask(taskName);
     const purged: string[] = [];
     const base = this.agentsDir || (await getAgentsDir());
 
     for (const agent of roster) {
+      if (opts?.agentId && agent.agentId !== opts.agentId) continue;
       this.agents.delete(agent.agentId);
       const agentDir = path.join(base, agent.agentId);
       try {

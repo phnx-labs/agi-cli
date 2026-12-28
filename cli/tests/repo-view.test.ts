@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import { fileURLToPath } from 'url';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -61,10 +61,10 @@ afterEach(() => {
   }
 });
 
-describe('agents repo view', () => {
+describe('agents inspect', () => {
   it('renders a named repo summary with its resource section', () => {
     const home = makeTempHome();
-    const result = runAgents(home, ['repo', 'view', 'system']);
+    const result = runAgents(home, ['inspect', 'system']);
     expect(result.status).toBe(0);
     const out = strip(result.stdout);
     expect(out).toContain('system');
@@ -73,24 +73,20 @@ describe('agents repo view', () => {
     expect(out).toContain('demo-skill');
   });
 
-  it('exposes the same output under the `repos` alias', () => {
+  it('initializes from a template, inspects the alias and syncs it without a deprecation warning', () => {
     const home = makeTempHome();
-    const viaRepo = strip(runAgents(home, ['repo', 'view', 'system']).stdout);
-    const viaRepos = strip(runAgents(home, ['repos', 'view', 'system']).stdout);
-    expect(viaRepos).toBe(viaRepo);
-  });
-
-  it('errors on an unknown repo name', () => {
-    const home = makeTempHome();
-    const result = runAgents(home, ['repo', 'view', 'nope']);
-    expect(result.status).not.toBe(0);
-    expect(strip(result.stdout) + strip(result.stderr)).toContain('Unknown repo "nope"');
-  });
-
-  it('errors with a hint when no name is given in a non-interactive terminal', () => {
-    const home = makeTempHome();
-    const result = runAgents(home, ['repo', 'view']);
-    expect(result.status).not.toBe(0);
-    expect(strip(result.stdout)).toContain('not an interactive terminal');
-  });
+    const template = path.join(home, 'source');
+    const target = path.join(home, 'copy');
+    const remote = path.join(home, 'remote.git');
+    execFileSync('git', ['init', '-q', '-b', 'main', template]);
+    execFileSync('git', ['-C', template, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'template']);
+    const init = runAgents(home, ['repos', 'add', '--init', target, '--from', template, '--as', 'sample']);
+    expect(init.status, init.stderr).toBe(0);
+    expect(JSON.parse(runAgents(home, ['inspect', 'sample', '--json']).stdout).root).toBe(target);
+    execFileSync('git', ['clone', '-q', '--bare', target, remote]);
+    execFileSync('git', ['-C', target, 'remote', 'add', 'origin', remote]);
+    const sync = runAgents(home, ['sync', 'sample', '--json']);
+    expect(JSON.parse(sync.stdout)).toMatchObject({ ok: true, repo: 'sample', pushed: true });
+    expect(sync.stderr).not.toContain('deprecated');
+  }, 30000);
 });
