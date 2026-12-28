@@ -10,7 +10,7 @@ import {
   isTimedOut,
   applyPolicyToBlock,
 } from './feed-policy.js';
-import { publishBlock, readBlock, listBlocks, recordAnswer, deriveBlockState, blockIdForSession, type OpenBlock } from './feed/feed.js';
+import { getAnswerRecord, readResolution, publishBlock, readBlock, listBlocks, recordAnswer, deriveBlockState, blockIdForSession, type OpenBlock } from './feed/feed.js';
 import { mailboxDir, readBox } from './mailbox.js';
 
 function tmpDir(): string {
@@ -80,6 +80,28 @@ phoneNotifyThreshold: high
     expect(isTimedOut(block, DEFAULT_POLICY, now)).toBe(true);
     const early = makeBlock('a', { ts: '2026-01-01T00:10:00.000Z', blockClass: 'approval' });
     expect(isTimedOut(early, DEFAULT_POLICY, now)).toBe(false);
+  });
+
+  it('keeps an approval open when its default cannot be enqueued and retries once repaired', () => {
+    const dir = tmpDir();
+    const box = path.join(dir, 'mail');
+    const block = makeBlock('approval', { safeDefault: 'deny', ts: '2001-01-01T00:00:00Z' });
+    const apply = () => applyPolicyToBlock(readBlock(block.blockId, dir)!, DEFAULT_POLICY, new Date(), dir, box);
+    try {
+      publishBlock(block, dir);
+      fs.writeFileSync(box, '');
+      expect(apply().action).toBe('none');
+      expect(readBlock(block.blockId, dir)).toEqual(block);
+      expect(getAnswerRecord(block.blockId, dir)).toBeUndefined();
+      expect(readResolution(block.blockId, dir)).toBeUndefined();
+      fs.unlinkSync(box);
+      expect(apply().action).toBe('defaulted');
+      expect(readResolution(block.blockId, dir)).toMatchObject({ generation: block.ts, reason: 'answered' });
+      expect(apply().action).toBe('none');
+      expect(readBox(mailboxDir(block.mailboxId, box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('auto-defaults an approval block after timeout', () => {

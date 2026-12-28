@@ -1,4 +1,5 @@
 import * as fs from 'fs';
+import { randomUUID } from 'node:crypto';
 import * as path from 'path';
 import * as os from 'os';
 import * as yaml from 'yaml';
@@ -200,9 +201,42 @@ export function readBlock(blockId: string, root?: string): OpenBlock | undefined
   return parsed as OpenBlock;
 }
 
+export const STRANDED_CLAIM_MS = 60_000;
+
+function publishClaim(marker: string, record: AnswerRecord): boolean {
+  const staged = path.join(path.dirname(marker), randomUUID() + '.tmp');
+  try {
+    fs.writeFileSync(staged, JSON.stringify(record, null, 2), { flag: 'wx', mode: 0o644 });
+    try {
+      fs.linkSync(staged, marker);
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    const damaged = () => {
+      const stat = fs.statSync(marker, { throwIfNoEntry: false });
+      if (!stat?.isFile() || Date.now() - stat.mtimeMs < STRANDED_CLAIM_MS) return false;
+      const held = safeReadJson<AnswerRecord>(marker);
+      return !held?.answeredFrom || !Number.isFinite(Date.parse(held.answeredAt));
+    };
+    if (!damaged()) return false;
+    const token = marker + '.repair';
+    if (!acquireReleaseToken(token)) return false;
+    try {
+      if (!damaged()) return false;
+      fs.renameSync(staged, marker);
+      return true;
+    } finally {
+      fs.rmSync(token, { force: true });
+    }
+  } finally {
+    fs.rmSync(staged, { force: true });
+  }
+}
+
 type RecordAnswerResult =
   | { ok: false; stale: true }
-  | { ok: true }
+  | { ok: true; record: AnswerRecord }
   | { ok: false; existing: AnswerRecord }
   | { ok: false; unauthorized: true; reason: string };
 
@@ -210,7 +244,7 @@ export function recordAnswer(
   blockId: string,
   answer: { answeredBy?: string; answeredFrom: string; operatorId?: string; verified?: boolean },
   root?: string,
-  options: { pending?: boolean; expectedGeneration?: string } = {},
+  options: { pending?: boolean | 'marker'; expectedGeneration?: string } = {},
 ): RecordAnswerResult {
   const dir = root ?? getFeedDir();
   const block = readBlock(blockId, dir);
@@ -252,33 +286,20 @@ export function recordAnswer(
     verified: answer.verified,
   };
 
-  try {
-    const fd = fs.openSync(marker, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL, 0o644);
-    try {
-      if (options.expectedGeneration !== undefined) {
-        const current = readBlock(blockId, dir);
-        if (!current || blockGeneration(current) !== options.expectedGeneration ||
-            readResolution(blockId, dir)?.generation === options.expectedGeneration) {
-          fs.unlinkSync(marker);
-          return { ok: false, stale: true };
-        }
-      }
-      const buf = Buffer.from(JSON.stringify(record, null, 2), 'utf-8');
-      fs.writeSync(fd, buf, 0, buf.length);
-    } finally {
-      fs.closeSync(fd);
+  if (!publishClaim(marker, record)) {
+    const existing = safeReadJson<AnswerRecord>(marker);
+    return { ok: false, existing: existing ?? { answeredAt: '', answeredFrom: 'unknown' } };
+  }
+  if (options.expectedGeneration !== undefined) {
+    const current = readBlock(blockId, dir);
+    if (!current || blockGeneration(current) !== options.expectedGeneration ||
+        readResolution(blockId, dir)?.generation === options.expectedGeneration) {
+      fs.unlinkSync(marker);
+      return { ok: false, stale: true };
     }
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    if (code === 'EEXIST') {
-      const existing = safeReadJson<AnswerRecord>(marker);
-      return { ok: false, existing: existing ?? { answeredAt: '', answeredFrom: 'unknown' } };
-    }
-    throw err;
   }
 
-  if (block) {
-
+  if (block && options.pending !== 'marker') {
     if (!options.pending) {
       recordResolution({
         blockId,
@@ -292,7 +313,7 @@ export function recordAnswer(
     block.state = options.pending ? 'open' : 'answered';
     publishBlock(block, dir);
   }
-  return { ok: true };
+  return { ok: true, record };
 }
 
 export function confirmAnswerResolution(
@@ -304,7 +325,7 @@ export function confirmAnswerResolution(
   const block = readBlock(blockId, dir);
   const record = getAnswerRecord(blockId, dir);
   if (!block || !record) return false;
-  if (expected && blockGeneration(block) !== expected.generation) return false;
+  if (expected && (blockGeneration(block) !== expected.generation || record.answeredAt !== expected.answeredAt)) return false;
 
   recordResolution({
     blockId,
@@ -342,22 +363,21 @@ export function rollbackAnswerClaim(
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   };
-  const held = safeReadJson<AnswerRecord>(marker);
-  if (!held || held.answeredAt !== answeredAt) { dropToken(); return false; }
-
-  publishBlock(previousBlock, dir);
-  const resolutionFile = path.join(resolutionDir(dir), `${blockId}.json`);
-  if (previousResolution) recordResolution(previousResolution, dir);
-  else {
-    try { fs.unlinkSync(resolutionFile); } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  try {
+    const held = safeReadJson<AnswerRecord>(marker);
+    if (!held || held.answeredAt !== answeredAt) return false;
+    const block = readBlock(blockId, dir);
+    const same = block !== undefined && blockGeneration(block) === blockGeneration(previousBlock);
+    if (same && block.answer?.answeredAt === answeredAt) {
+      publishBlock(previousBlock, dir);
+      if (previousResolution) recordResolution(previousResolution, dir);
+      else fs.rmSync(path.join(resolutionDir(dir), `${blockId}.json`), { force: true });
     }
+    fs.rmSync(marker, { force: true });
+    return same;
+  } finally {
+    dropToken();
   }
-  try { fs.unlinkSync(marker); } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-  }
-  dropToken();
-  return true;
 }
 
 export const RELEASE_TOKEN_STALE_MS = 60_000;

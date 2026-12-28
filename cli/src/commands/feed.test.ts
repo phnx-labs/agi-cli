@@ -9,6 +9,7 @@ import {
   formatFeedReplyHint,
   formatOutcomeHeader,
   registerFeedCommand,
+  renderAnswerResult,
   FEED_POST_HELP,
 } from './feed.js';
 import {
@@ -255,6 +256,13 @@ describe('formatFeedMastheadRight', () => {
 });
 
 describe('formatFeedReplyHint', () => {
+  it('prints the original answer when a different retry cannot be sent', () => {
+    const reason = 'The mailbox already has "Yes, continue." (processing). Your answer was not sent.';
+    expect(renderAnswerResult({
+      status: 'already_answered', delivery: 'receipt', attentionKey: 'fixture/item/first', resolved: false, reason,
+    })).toBe(`Already answered — ${reason}`);
+  });
+
   it('points an open block at feed answer with its attention key', () => {
     const hint = formatFeedReplyHint({
       host: 'zion', sessionId: 'sess-1', generation: 'gen-9', ts: '2026-07-13T00:00:00Z',

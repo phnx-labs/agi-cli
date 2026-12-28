@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.24.2-pre.2
+
+- **Recover automatic feed answers after a crash (PHNX-4818).** If the mailbox rejects an automatic answer, the block stays open. If the CLI stops after enqueueing it, retrying the same answer reuses the original message. A different reply shows the earlier text and reports that the new reply was not sent. If the earlier message expired unread, the new reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
+
+- **`agents mcp list` no longer draws a "Loading..." spinner (PHNX-4818).** The list reads local files in milliseconds, so the spinner only flashed on stderr in a terminal. The printed table, picker and JSON are unchanged. Source: `cli/src/commands/mcp.ts`.
+
 ## 1.24.2-pre.1
 
 - **Preview of Blood session lists (PHNX-4818).** The experimental Blood build can display text and JSON rosters from a compatible daemon. This binary is not yet shipped in the npm package. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
@@ -9,6 +15,12 @@
 - **`agents ps` can read the complete roster from the daemon (PHNX-4818).** The list uses the existing 15-second freshness limit. Named devices, `--max-age 0` and installations without a compatible daemon still gather in the CLI. Source: `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
 
 - **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
+
+## 1.24.2
+
+- **Automatic feed answers are no longer lost or misreported (PHNX-4818).** When the mailbox rejects an automatic answer, the question stays in `agents feed` until it is answered. If the CLI stopped after sending one, a different reply from you now says which text the agent has, instead of reporting yours as delivered. If the agent never read the earlier answer and it expired, your reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
+
+- **`agents feed` and `agents ps` lists can come from the daemon (PHNX-4818).** Two reads at the same time share one gather and one automatic answer. The daemon installs missing feed hooks when it starts. Without a compatible daemon the CLI gathers the lists itself. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
 
 ## 1.24.1
 

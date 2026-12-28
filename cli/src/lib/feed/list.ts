@@ -211,13 +211,17 @@ export async function localFeedSignals(includeLocal: boolean, warnings: Warning[
   return { sessions, localSignals };
 }
 
-export async function gatherFeed(opts: FeedOptions, mode: 'caller' | 'daemon' | 'offline' = 'caller') {
+export async function gatherFeed(opts: FeedOptions, mode: 'caller' | 'daemon' | 'offline', acceptPeerUpdates = true) {
   const warnings: Warning[] = [];
   const onWarning = (message: string) => warnings.push({ kind: 'peer', message });
   const self = machineId();
   const includeLocal = shouldIncludeLocalFeed(opts.device, self);
   const filter = resolveFeedFilter(opts.filter);
   const peerUpdates = mode === 'daemon' && !opts.local;
+  const needsPosts = peerUpdates && !acceptPeerUpdates;
+  if (needsPosts && (filter === 'updates' || (filter === 'all' && !opts.json && !opts.flat))) {
+    return { needsCaller: true } as const;
+  }
   const posts = (limit: number, project?: string) => gatherStatusPosts({
     limit, hosts: opts.device, local: opts.local || peerUpdates, self, project, onWarning,
     localPosts: includeLocal ? readStatusPosts(limit).filter(ev => eventMatchesProject(ev, project)) : [],
@@ -241,6 +245,11 @@ export async function gatherFeed(opts: FeedOptions, mode: 'caller' | 'daemon' | 
 
   if (sessions.length > 0) {
     localBlocks = enrichBlocksFromSessions(localBlocks, sessionHintsFromActive(sessions));
+  }
+
+  if (needsPosts && filter === 'all' && !opts.json) {
+    const preview = prepareLocalFeedBlocks(localBlocks, { includeLocal: false, all: opts.all, sessions });
+    if (!preview.visible.some(block => blockMatchesProject(block, opts.project))) return { needsCaller: true } as const;
   }
 
   const preparedLocal = prepareLocalFeedBlocks(localBlocks, {
@@ -287,7 +296,13 @@ export async function gatherFeed(opts: FeedOptions, mode: 'caller' | 'daemon' | 
   return { view: 'text' as const, peerUpdates: peerUpdates && !!updates, warnings, gc, dispatch, self, digest, groups, flat: opts.flat ? blocks : undefined, updates, activity };
 }
 
-export type FeedList = Awaited<ReturnType<typeof gatherFeed>>;
+export type FeedList = Exclude<Awaited<ReturnType<typeof gatherFeed>>, { needsCaller: true }>;
+
+async function gatherInProcess(opts: FeedOptions, mode: 'caller' | 'offline' = 'caller'): Promise<FeedList> {
+  const result = await gatherFeed(opts, mode);
+  if ('needsCaller' in result) throw new Error('In-process feed declined its own read');
+  return result;
+}
 
 export function feedOverrides(): boolean {
   return ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID',
@@ -296,7 +311,7 @@ export function feedOverrides(): boolean {
 
 export async function readFeed(opts: FeedOptions): Promise<FeedList> {
   if (opts.dispatch || opts.device?.length || feedOverrides()) {
-    return gatherFeed(opts);
+    return gatherInProcess(opts);
   }
   let result: FeedList | { needsCaller: true };
   try {
@@ -310,11 +325,11 @@ export async function readFeed(opts: FeedOptions): Promise<FeedList> {
     if (error.code !== 'DAEMON_UNAVAILABLE' && error.code !== 'METHOD_NOT_FOUND') throw error;
     const { repairFeedHooks } = await import('./hooks.js');
     const warnings = repairFeedHooks();
-    const fallback = await gatherFeed(opts, error.code === 'DAEMON_UNAVAILABLE' ? 'offline' : 'caller');
+    const fallback = await gatherInProcess(opts, error.code === 'DAEMON_UNAVAILABLE' ? 'offline' : 'caller');
     for (const message of warnings) fallback.warnings.push({ kind: 'setup', message: `Feed hook setup warning: ${message}` });
     return fallback;
   }
-  if ('needsCaller' in result) return gatherFeed(opts);
+  if ('needsCaller' in result) return gatherInProcess(opts);
   if (result.view !== 'json' && result.peerUpdates && result.updates) {
     result.updates = await gatherStatusPosts({
       limit: opts.json ? UPDATES_JSON_LIMIT : UPDATES_VIEW_LIMIT,
