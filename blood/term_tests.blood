@@ -1,0 +1,7 @@
+namespace term
+
+test "forced color reads a decimal prefix and lets Node resolve invalid levels" {
+    for value in ["false", "00", " +00x", "-0"] { assert forced(value) == Option.Some(false) }
+    for value in ["", "true", "01", " 2x"] { assert forced(value) == Option.Some(true) }
+    for value in ["-1", "none"] { assert forced(value) is .None }
+}

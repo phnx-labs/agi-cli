@@ -161,6 +161,9 @@ priv fn status_row(dir: str, row: js.Object) -> std.json.Value needs { std.sys.P
     for line in remotes.split("\n") {
         if line.starts_with("origin\t") && line.ends_with(" (fetch)") { url = line[7..line.len() - 8].clone() }
     }
+    for c in url.chars() {
+        if c <= 32 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff { fail bad }
+    }
     let result = js.Object.spread(row.finish())
     result.set("branch", js.text(branch))
     result.set("tracking", js.bool(tracking))

@@ -6,6 +6,7 @@ priv fn dispatch(args: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, daemon.Error, std.sys.IoError }
 {
+    if term.needs_node() { return UNPORTED }
     let line = std.text.join(args, " ")
     if line == "--version" || line == "-V" {
         let Option.Some(version) = handover.version() else { return UNPORTED }
