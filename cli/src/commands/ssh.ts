@@ -86,8 +86,6 @@ import { checkAllClis } from '../lib/teams/agents.js';
 import { buildRemoteAgentsInvocation } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi, terminalWidth, truncateToWidth } from '../lib/text/width.js';
 import { sshExecAsync } from '../lib/ssh-exec.js';
-import { crabboxList, crabboxFind, crabboxSshArgv, type CrabboxBox } from '../lib/crabbox/cli.js';
-import { boxAddress, boxStatus, fmtIdleShort, fmtExpiresShort, registerLeaseCommand } from './lease.js';
 import {
   formatCheckedAge,
   readAuthHealthCache,
@@ -308,72 +306,6 @@ export function renderDeviceTable(
     );
   }
   return lines;
-}
-
-export function renderLeasedBoxesSection(boxes: CrabboxBox[], nowSecs: number): string[] {
-  if (boxes.length === 0) return [];
-  const lines: string[] = [];
-  lines.push('');
-  lines.push(chalk.bold('Leased boxes') + chalk.gray(' (ephemeral · via crabbox)'));
-  lines.push(
-    '  ' +
-      chalk.gray('box'.padEnd(16)) +
-      chalk.gray('class'.padEnd(10)) +
-      chalk.gray('address'.padEnd(24)) +
-      chalk.gray('status'.padEnd(9)) +
-      chalk.gray('idle'.padEnd(12)) +
-      chalk.gray('expires'),
-  );
-  for (const b of boxes) {
-    const addr = boxAddress(b) ?? '—';
-    lines.push(
-      '  ' +
-        chalk.cyan(b.slug.padEnd(16)) +
-        (b.class ?? '?').padEnd(10) +
-        addr.padEnd(24) +
-        boxStatus(b).padEnd(9) +
-        chalk.gray(fmtIdleShort(b, nowSecs).padEnd(12)) +
-        chalk.gray(fmtExpiresShort(b, nowSecs)),
-    );
-  }
-  lines.push(chalk.gray('  Reuse a box with `agents run --box <slug>` · stop with `agents devices lease stop <slug>`'));
-  return lines;
-}
-
-function loadLeasedBoxesSection(): string[] {
-  try {
-    const boxes = crabboxList({ secretsBundle: process.env.AGENTS_LEASE_SECRETS_BUNDLE, timeoutMs: 5000 });
-    return renderLeasedBoxesSection(boxes, Math.floor(Date.now() / 1000));
-  } catch {
-    return [];
-  }
-}
-
-export function showLeasedBoxesSection(opts: { all?: boolean; stats?: boolean }): boolean {
-  return opts.all === true && opts.stats !== false;
-}
-
-function trySshLeasedBox(name: string, cmd: string[]): boolean {
-  let box: CrabboxBox | null;
-  try {
-    box = crabboxFind(name, { secretsBundle: process.env.AGENTS_LEASE_SECRETS_BUNDLE, timeoutMs: 5000 });
-  } catch {
-    return false;
-  }
-  if (!box) return false;
-  const sshArgv = crabboxSshArgv(name, { secretsBundle: process.env.AGENTS_LEASE_SECRETS_BUNDLE, timeoutMs: 8000 });
-  if (!sshArgv) {
-    console.error(chalk.red(`Leased box '${name}' is not reachable yet (status: ${boxStatus(box)}).`));
-    process.exit(1);
-  }
-  const remoteCmd = leasedBoxRemoteCmd(cmd);
-  const res = spawnSync(sshArgv[0], [...sshArgv.slice(1), ...remoteCmd], { stdio: 'inherit' });
-  process.exit(res.status ?? 1);
-}
-
-export function leasedBoxRemoteCmd(cmd: string[]): string[] {
-
-  return isBrowserDrive(cmd) ? markFleetRemote(cmd, { shell: 'posix' }) : cmd;
 }
 
 async function mustGetDevice(name: string): Promise<DeviceProfile> {
@@ -746,7 +678,6 @@ function registerDevicesCommands(program: Command): void {
       Inspect:
         agents devices list            # what's registered (★ = interactive host)
         agents devices list --health   # online/offline rollup + what needs attention
-        agents devices lease list      # disposable crabbox devices available for reuse
 
       Configure a device:
         agents devices config mac-mini                       # settings menu (TTY) / print (piped)
@@ -764,12 +695,9 @@ function registerDevicesCommands(program: Command): void {
     `,
   });
 
-  registerLeaseCommand(devicesCmd);
-
   registerCommandGroups(devicesCmd, [
     { title: 'Discover & register', names: ['sync', 'register', 'ignore', 'remove'] },
     { title: 'Inspect', names: ['list', 'show', 'pick'] },
-    { title: 'Disposable devices', names: ['lease'] },
     { title: 'Configure a device', names: ['config', 'enable', 'disable'] },
   ]);
 
@@ -1244,9 +1172,6 @@ function registerDevicesCommands(program: Command): void {
     if (freshness?.servedFromCache && freshness.oldestFetchedAt != null) {
       console.log(chalk.gray(`  updated ${formatCheckedAge(freshness.oldestFetchedAt)} — pass --refresh (--live) for a live probe`));
     }
-    if (showLeasedBoxesSection(opts)) {
-      for (const line of loadLeasedBoxesSection()) console.log(line);
-    }
   };
 
   devicesCmd.action(runList);
@@ -1288,7 +1213,6 @@ function registerDevicesCommands(program: Command): void {
     .option('--refresh', 'force a live probe of every device, bypassing the cache')
     .option('--live', 'alias of --refresh (shorter to type)')
     .option('-f, --full', 'full mode: add per-device core count and free/total memory')
-    .option('--all', 'also show ephemeral leased boxes (live crabbox call; may need bundle secrets)')
     .option('--health', 'fleet health at a glance: online/offline rollup and a NEEDS ATTENTION list, each with its fix command')
     .option('--verbose', 'with --health: the full per-device auth/CLI/sync/version grid')
     .option('--strict', 'with --health: exit non-zero when any device has drift or is unreachable')
@@ -1480,7 +1404,6 @@ shell parses it — so the two are mutually exclusive rather than interchangeabl
       }
       const resolvedTarget = await resolveDeviceTarget(target);
       if (!resolvedTarget) {
-        trySshLeasedBox(target, cmd);
         console.error(chalk.red(`Unknown device '${target}'. See 'agents devices list'.`));
         process.exit(1);
       }

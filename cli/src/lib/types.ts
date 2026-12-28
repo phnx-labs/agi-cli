@@ -498,9 +498,6 @@ export interface Meta {
   model?: {
     tiers?: Record<string, Partial<Record<'cheap' | 'default' | 'best' | 'ultra', string>>>;
   };
-  lease?: {
-    secretsBundle?: string;
-  };
   secrets?: {
     backend?: 'keychain' | 'file' | 'vault';
     policy?: 'always' | 'hold' | 'daily';

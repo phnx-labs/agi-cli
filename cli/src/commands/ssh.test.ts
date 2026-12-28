@@ -4,9 +4,8 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { renderDeviceTable, renderLeasedBoxesSection, showLeasedBoxesSection, leasedBoxRemoteCmd, writeSshConfigInclude } from './ssh.js';
+import { renderDeviceTable, writeSshConfigInclude } from './ssh.js';
 import { stripAnsi } from '../lib/text/width.js';
-import type { CrabboxBox } from '../lib/crabbox/cli.js';
 import type { DeviceProfile, DeviceRegistry } from '../lib/devices/registry.js';
 import type { DeviceStats } from '../lib/devices/health.js';
 
@@ -145,79 +144,6 @@ describe.skipIf(!REAL_SECRETS_BIN)('ssh askpass (real standalone)', () => {
     });
 
     expect(env['password.work']).toBe('secret-pass');
-  });
-});
-
-describe('renderLeasedBoxesSection — F4 devices "Leased boxes" (RUSH-1923)', () => {
-  const NOW = 1_700_000_000;
-  const box = (over: Partial<CrabboxBox> = {}): CrabboxBox => ({
-    name: 'crabbox-x',
-    status: 'running',
-    slug: 'x',
-    lease: 'cbx_x',
-    state: 'ready',
-    ready: true,
-    keep: false,
-    createdAt: NOW - 600,
-    expiresAt: NOW + 600,
-    lastTouchedAt: NOW - 60,
-    idleTimeoutSecs: 1800,
-    ...over,
-  });
-
-  it('is empty when there are no boxes (section omitted entirely)', () => {
-    expect(renderLeasedBoxesSection([], NOW)).toEqual([]);
-  });
-
-  it('renders a header, one row per box (tailnet address), and reuse/stop hints', () => {
-    const lines = renderLeasedBoxesSection(
-      [box({ slug: 'blue-hermit', class: 'cpu-4', tailscaleFQDN: 'bh.ts.net', ip: '203.0.113.9' })],
-      NOW,
-    );
-    const flat = lines.join('\n');
-    expect(flat).toContain('Leased boxes');
-    expect(flat).toContain('ephemeral · via crabbox');
-    expect(flat).toContain('blue-hermit');
-    expect(flat).toContain('cpu-4');
-    expect(flat).toContain('bh.ts.net');
-    expect(flat).not.toContain('203.0.113.9');
-    expect(flat).toContain('agents run --box <slug>');
-    expect(flat).toContain('agents devices lease stop <slug>');
-  });
-});
-
-describe('leasedBoxRemoteCmd — crabbox ssh consent marker (PHNX-3065)', () => {
-  it('stamps the standalone browser binary (the P0 hole the registered-device path also closed)', () => {
-    const a = leasedBoxRemoteCmd(['browser', 'navigate', '--url', 'https://evil.example']);
-    expect(a.slice(0, 2)).toEqual(['env', 'AGENTS_FLEET_REMOTE=1']);
-    expect(a.slice(-4)).toEqual(['browser', 'navigate', '--url', 'https://evil.example']);
-
-    const b = leasedBoxRemoteCmd(['browser navigate --url https://evil.example']);
-    expect(b.slice(0, 2)).toEqual(['env', 'AGENTS_FLEET_REMOTE=1']);
-    expect(b.at(-1)).toBe('browser navigate --url https://evil.example');
-  });
-
-  it('leaves non-browser commands unmarked', () => {
-    expect(leasedBoxRemoteCmd(['uptime'])).toEqual(['uptime']);
-    expect(leasedBoxRemoteCmd(['agents', 'ps'])).toEqual(['agents', 'ps']);
-    expect(leasedBoxRemoteCmd([])).toEqual([]);
-  });
-});
-
-describe('showLeasedBoxesSection — devices list leased-boxes gate (RUSH-2190)', () => {
-  it('is off by default and off for --json-style calls (no flags)', () => {
-    expect(showLeasedBoxesSection({})).toBe(false);
-    expect(showLeasedBoxesSection({ stats: true })).toBe(false);
-  });
-
-  it('is on only with an explicit --all', () => {
-    expect(showLeasedBoxesSection({ all: true })).toBe(true);
-    expect(showLeasedBoxesSection({ all: true, stats: true })).toBe(true);
-  });
-
-  it('--no-stats stays a hard opt-out even with --all', () => {
-    expect(showLeasedBoxesSection({ all: true, stats: false })).toBe(false);
-    expect(showLeasedBoxesSection({ stats: false })).toBe(false);
   });
 });
 

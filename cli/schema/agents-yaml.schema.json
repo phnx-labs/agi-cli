@@ -114,12 +114,6 @@
       "type": "object",
       "description": "`agents run` defaults (mode, effort, fallback chains)."
     },
-    "lease": {
-      "type": "object",
-      "properties": {
-        "secretsBundle": { "type": "string" }
-      }
-    },
     "secrets": {
       "type": "object",
       "description": "macOS secrets-agent defaults (backend, prompt policy, hold window).",

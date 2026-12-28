@@ -578,7 +578,6 @@ const CENTRAL_META_KEYS = [
   'accounts',
   'run',
   'model',
-  'lease',
   'secrets',
   'budget',
   'feed',

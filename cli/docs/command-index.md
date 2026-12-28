@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_29 command groups · 163 commands._
+_29 command groups · 158 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -93,11 +93,6 @@ agents devices config [name] [key] [value...]  Get, set, or unset a device’s s
 agents devices disable <name>                  Drop a device from every automatic-placement path (sets auto-launch.enabled off)
 agents devices enable <name>                   Put a device back in the automatic-placement pool (clears auto-launch.enabled)
 agents devices ignore <name>                   Dismiss a node and record the decision in this box's device doc (fleet.ignored), unioned fleet-wide (also removes it locally).
-agents devices lease                           Manage the disposable cloud boxes used by `agents run --lease`.
-agents devices lease list                      List warm crabbox boxes you can reuse with `agents run --box <slug>`.
-agents devices lease prune                     Stop expired, idle lease boxes that are holding your provider quota. Safe: never stops a box in active use.
-agents devices lease setup                     One-time credential setup so `agents run --lease` works with no env var or flag.
-agents devices lease stop <slug>               Stop (release) a leased crabbox box now.
 agents devices list                            List registered devices with platform, spec (cores/RAM/disk), live load/mem/disk headroom, role, and description. --health adds the fleet health rollup; --ignored lists dismissed nodes.
 agents devices pick                            Print the device automatic placement would choose for offloaded machine work (the suite, a build) — least-loaded, reachable, POSIX, never the box you are sitting at. Writes just the name to stdout so scripts can consume it.
 agents devices register <name> [target]        Register a device: a discovered tailscale node by name, or any machine by address with [target] (user@host or host). Clears a dismissal made with `ignore`, and records the approval in this box's device doc (fleet.discovery), unioned fleet-wide.

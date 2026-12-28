@@ -13,6 +13,7 @@ export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
   'devices describe': 'agents devices config <name> description <text>',
   'devices harnesses': 'agents view --device all',
   'devices ignored': 'agents devices list --ignored',
+  'devices lease': 'agents devices register <name> <user@host>',
   'devices ping': 'agents doctor --devices --refresh',
   'devices render': 'agents devices sync',
   'devices role': 'agents devices config <name> role <worker|personal|desktop>',

@@ -38,8 +38,8 @@ Both come from the same mistake: **agents-cli touching the interactive login.**
    by us and never copied across devices. It stays on the box that minted it and
    refreshes itself there. Enforced on the transfer path too (RUSH-2527):
    no command serializes a native login (Claude OAuth + codex/grok/gemini `auth.json`)
-   to another device. The rented-box path that had to refuse one, `agents run --lease`,
-   and the `run --copy-creds` refusal flag were removed (PHNX-4818). Portable account bundles still cross the
+   to another device. The rented-box path that had to refuse one (`agents run --lease`,
+   `agents devices lease`) and the `run --copy-creds` refusal flag were removed (PHNX-4818). Portable account bundles still cross the
    fleet through the explicit `agents accounts sync` path.
 
 3. **The only credential agents-cli manages is a deliberate, durable credential.** A
@@ -701,9 +701,7 @@ endpoint takes any `sk-ant-oat01-` bearer, `accounting/usage.ts`):
    and sends no account manifest: it calls the developer API with a Rush API key,
    whose runs use the key creator's own accounts. The leftover
    `readClaudeCredentialsBlob` helper that still read Keychain / `.credentials.json`
-   — the #1767 shape — is deleted (RUSH-2359). `--lease` SING-1b detection reads
-   the wrapped rotating blob itself and rejects anything that is not
-   `{ claudeAiOauth.accessToken }`.
+   — the #1767 shape — is deleted (RUSH-2359).
 3. `apply` stops copying rotating login files (Gap B).
 4. **Shipped (RUSH-2470):** `agents accounts add <name>` creates a named,
    policy-`never` bundle per account; `agents accounts sync <name>
