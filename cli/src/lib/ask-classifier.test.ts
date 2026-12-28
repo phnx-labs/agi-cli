@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -9,7 +10,7 @@ import {
   suppressStallBlock,
   suppressionDigest,
 } from './ask-classifier.js';
-import { blockIdForSession, listBlocks, publishBlock, type OpenBlock } from './feed/feed.js';
+import { getAnswerRecord, readResolution, recordAnswer, blockIdForSession, listBlocks, publishBlock, type OpenBlock } from './feed/feed.js';
 import { mailboxDir, readBox } from './mailbox.js';
 
 function makeBlock(sessionId: string, text: string, over?: Partial<OpenBlock>): OpenBlock {
@@ -70,6 +71,52 @@ describe('filterBlocksForFeed', () => {
     expect(r.counts.clarification).toBe(1);
     expect(r.surfaced.map((b) => b.sessionId).sort()).toEqual(['b', 'c', 'd']);
     expect(r.suppressed).toHaveLength(1);
+  });
+
+  it('leaves a failed enqueue open across reads and accepts a human answer', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const box = path.join(dir, 'mailbox');
+    const block = makeBlock('blocked', 'Should I continue?');
+    try {
+      fs.writeFileSync(box, '');
+      publishBlock(block, dir);
+      for (let i = 0; i < 2; i++) {
+        const result = filterBlocksForFeed(listBlocks(dir), { apply: true, root: dir, mailboxRoot: box });
+        expect(result.surfaced).toEqual([block]);
+        expect(getAnswerRecord(block.blockId, dir)).toBeUndefined();
+        expect(readResolution(block.blockId, dir)).toBeUndefined();
+      }
+      expect(recordAnswer(block.blockId, { answeredFrom: 'feed' }, dir).ok).toBe(true);
+      expect(readResolution(block.blockId, dir)?.reason).toBe('answered');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('keeps delivery final when the receipt exceeds the filesystem size limit', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    const box = path.join(dir, 'mailbox');
+    const block = makeBlock('full', 'Should I continue?');
+    try {
+      const size = JSON.stringify(block, null, 2).length;
+      block.questions[0].text += ' '.repeat(8192 - size - 240);
+      publishBlock(block, dir);
+      const run = spawnSync('bash', ['-c', 'trap "" XFSZ; ulimit -f 8; exec "$@"', 'receipt', process.execPath, '--import', 'tsx', '--input-type=module', '-e', `
+        import { listBlocks } from './feed/feed.ts';
+        import { suppressStallBlock } from './ask-classifier.ts';
+        process.on('SIGXFSZ', () => {});
+        const [dir, box] = process.argv.slice(-2);
+        suppressStallBlock(listBlocks(dir)[0], dir, box);
+      `, dir, box], { cwd: import.meta.dirname, encoding: 'utf8' });
+      expect(run.status, run.stderr).toBe(0);
+      expect(JSON.parse(run.stderr)).toEqual({ event: 'feed.stall.receipt.failed', blockId: block.blockId });
+      expect(readResolution(block.blockId, dir)?.reason).toBe('answered');
+      expect(listBlocks(dir)).toEqual([]);
+      expect(suppressStallBlock(block, dir, box).suppressed).toBe(false);
+      expect(readBox(mailboxDir('full', box))).toHaveLength(1);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('applies suppression: removes stall from the feed store', () => {
