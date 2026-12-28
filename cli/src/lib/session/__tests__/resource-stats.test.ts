@@ -211,6 +211,48 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0 });
   });
 
+  it('records a transcript two sessions share for each of them, without stalling the batch', () => {
+    const shared = path.join(SEED_FILES_DIR, 'shared.jsonl');
+    fs.writeFileSync(shared, backfillTranscript());
+    seedSession('sessShareA', { timestamp: '2026-09-02T00:00:00.000Z', filePath: shared });
+    seedSession('sessShareB', { timestamp: '2026-09-01T00:00:00.000Z', filePath: shared });
+    seedSession('sessAfterShare', { timestamp: '2026-08-31T00:00:00.000Z' });
+    fs.writeFileSync(path.join(SEED_FILES_DIR, 'sessAfterShare.jsonl'), backfillTranscript());
+    const first = backfillResourceUsage(3);
+    expect(first).toMatchObject({ scanned: 3, updated: 3, failed: 0 });
+    expect(rowsFor('sessShareA').length).toBeGreaterThan(0);
+    expect(rowsFor('sessShareB').length).toBeGreaterThan(0);
+    expect(rowsFor('sessAfterShare').length).toBeGreaterThan(0);
+    expect(backfillResourceUsage(100).scanned).toBe(0);
+  });
+
+  it('counts a ledger write that fails as failed, not as gone', () => {
+    const gone = path.join(SEED_FILES_DIR, 'gone-twice.jsonl');
+    seedSession('sessGoneA', { timestamp: '2026-09-04T00:00:00.000Z', filePath: gone });
+    seedSession('sessGoneB', { timestamp: '2026-09-03T00:00:00.000Z', filePath: gone });
+    fs.rmSync(gone);
+    getDB().exec(`CREATE TEMP TRIGGER refuse_gone_b BEFORE INSERT ON resource_scan_ledger WHEN NEW.session_id = 'sessGoneB' BEGIN SELECT RAISE(ABORT, 'disk is full'); END;`);
+    try {
+      expect(backfillResourceUsage(2)).toMatchObject({ scanned: 2, gone: 1, failed: 1 });
+    } finally {
+      getDB().exec(`DROP TRIGGER refuse_gone_b`);
+    }
+    expect(backfillResourceUsage(1)).toMatchObject({ scanned: 1, gone: 1, failed: 0 });
+  });
+
+  it('lets a live session take over a transcript path an archived session holds in the ledger', () => {
+    const handed = path.join(SEED_FILES_DIR, 'handed-over.jsonl');
+    fs.writeFileSync(handed, backfillTranscript());
+    seedSession('sessHandOld', { timestamp: '2026-09-06T00:00:00.000Z', filePath: handed });
+    expect(backfillResourceUsage(1).updated).toBe(1);
+    getDB().prepare(`UPDATE sessions SET archived_at = 1 WHERE id = 'sessHandOld'`).run();
+    seedSession('sessHandNew', { timestamp: '2026-09-05T00:00:00.000Z', filePath: handed });
+    const before = resourceUsageCoverage();
+    expect(backfillResourceUsage(1)).toMatchObject({ scanned: 1, updated: 1, failed: 0 });
+    expect(rowsFor('sessHandNew').length).toBeGreaterThan(0);
+    expect(resourceUsageCoverage().scanned).toBe(before.scanned + 1);
+  });
+
   it('leaves rows with no transcript path out of the batch, and sizes a Grok session by the transcript it parses', () => {
     for (const n of [1, 2, 3]) {
       seedSession(`sessRemote${n}`, { timestamp: `2026-08-0${n}T00:00:00.000Z` });

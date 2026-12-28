@@ -32,7 +32,7 @@ import { emptyTimelineState, TIMELINE_EXTRACTOR_VERSION, type TimelineState } fr
 const SESSIONS_DIR = getSessionsDir();
 const DB_PATH = getSessionsDbPath();
 
-export const SCHEMA_VERSION = 56;
+export const SCHEMA_VERSION = 57;
 
 export const CONTENT_INDEX_VERSION = 13;
 
@@ -271,7 +271,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tool_call_text USING fts5(
 -- session-index daemon tick, a bounded batch at a time (runDeferredToolIndex).
 CREATE TABLE IF NOT EXISTS tool_scan_ledger (
   session_id TEXT PRIMARY KEY,
-  file_path TEXT NOT NULL UNIQUE,
+  file_path TEXT NOT NULL,
   file_mtime_ms INTEGER NOT NULL,
   file_size INTEGER NOT NULL,
   extractor_version INTEGER NOT NULL,
@@ -322,7 +322,7 @@ CREATE INDEX IF NOT EXISTS idx_session_resource_usage_plugin ON session_resource
 -- only in session_resource_usage.
 CREATE TABLE IF NOT EXISTS resource_scan_ledger (
   session_id TEXT PRIMARY KEY,
-  file_path TEXT NOT NULL UNIQUE,
+  file_path TEXT NOT NULL,
   file_mtime_ms INTEGER NOT NULL,
   file_size INTEGER NOT NULL,
   extractor_version INTEGER NOT NULL,
@@ -1157,6 +1157,41 @@ function migrateSchema(db: Database.Database, fromVersion: number): void {
   if (fromVersion < 56) {
     const cols = db.prepare(`PRAGMA table_info(sessions)`).all() as Array<{ name: string }>;
     if (!cols.some(c => c.name === 'workstream_set_by_user')) db.exec(`ALTER TABLE sessions ADD COLUMN workstream_set_by_user INTEGER`);
+  }
+  if (fromVersion < 57) {
+    db.exec(`
+      CREATE TABLE tool_scan_ledger_v57 (
+        session_id TEXT PRIMARY KEY,
+        file_path TEXT NOT NULL,
+        file_mtime_ms INTEGER NOT NULL,
+        file_size INTEGER NOT NULL,
+        extractor_version INTEGER NOT NULL,
+        indexed_at INTEGER NOT NULL,
+        call_count INTEGER NOT NULL,
+        evidence_bytes INTEGER NOT NULL,
+        parser_state TEXT,
+        parsed_offset INTEGER
+      );
+      INSERT INTO tool_scan_ledger_v57
+        SELECT session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, call_count, evidence_bytes, parser_state, parsed_offset
+        FROM tool_scan_ledger;
+      DROP TABLE tool_scan_ledger;
+      ALTER TABLE tool_scan_ledger_v57 RENAME TO tool_scan_ledger;
+      CREATE TABLE resource_scan_ledger_v57 (
+        session_id TEXT PRIMARY KEY,
+        file_path TEXT NOT NULL,
+        file_mtime_ms INTEGER NOT NULL,
+        file_size INTEGER NOT NULL,
+        extractor_version INTEGER NOT NULL,
+        indexed_at INTEGER NOT NULL,
+        resource_count INTEGER NOT NULL
+      );
+      INSERT INTO resource_scan_ledger_v57
+        SELECT session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, resource_count
+        FROM resource_scan_ledger;
+      DROP TABLE resource_scan_ledger;
+      ALTER TABLE resource_scan_ledger_v57 RENAME TO resource_scan_ledger;
+    `);
   }
 }
 
@@ -2276,9 +2311,11 @@ export function upsertSessionsBatch(
     reconcileCodexFileOwners(db, writtenEntries.map(entry => entry.meta));
   });
   txn(enrichedEntries);
+  const partialToolScan = db.prepare(`SELECT 1 FROM tool_scan_ledger WHERE session_id = ? AND file_mtime_ms = ${PARTIAL_SCAN_MTIME}`);
   for (const entry of writtenEntries) {
     const toolScan = entry.toolScan ?? entry.scan;
     if (!toolScan || !entry.toolCalls) continue;
+    if (entry.toolIndexMode === 'append' && partialToolScan.get(entry.meta.id)) continue;
     try {
       persistToolCalls(db, entry.meta, entry.toolCalls, toolScan, {
         mode: entry.toolIndexMode ?? 'replace',
@@ -2773,10 +2810,10 @@ export function querySessionsWithStaleTimeline(limit: number): Array<{ id: strin
 export function querySessionsForDeferredToolIndex(limit: number): SessionMeta[] {
   const db = getDB();
   const rows = db.prepare(`
-    SELECT * FROM sessions
-    WHERE file_path IS NOT NULL
-      AND agent IN ('kimi', 'grok')
-    ORDER BY last_activity DESC, timestamp DESC
+    SELECT s.* FROM sessions s
+    WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
+      AND s.agent IN ('kimi', 'grok')
+    ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(limit) as SessionRow[];
   return rows.map(rowToMeta);
@@ -3567,14 +3604,20 @@ export function queryResourceUsageStats(
 
 export function resourceUsageCoverage(): { covered: number; scanned: number; total: number } {
   const db = getDB();
-  const covered = (db.prepare(`SELECT COUNT(DISTINCT session_id) AS n FROM session_resource_usage`).get() as { n: number }).n;
+  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL`;
+  const covered = (db.prepare(`
+    SELECT COUNT(DISTINCT r.session_id) AS n
+    FROM session_resource_usage r
+    JOIN sessions s ON s.id = r.session_id
+    WHERE ${eligible}
+  `).get() as { n: number }).n;
   const scanned = (db.prepare(`
     SELECT COUNT(*) AS n
     FROM resource_scan_ledger l
     JOIN sessions s ON s.id = l.session_id
-    WHERE l.extractor_version = ?
+    WHERE l.extractor_version = ? AND ${eligible}
   `).get(RESOURCE_INDEX_VERSION) as { n: number }).n;
-  const total = (db.prepare(`SELECT COUNT(*) AS n FROM sessions`).get() as { n: number }).n;
+  const total = (db.prepare(`SELECT COUNT(*) AS n FROM sessions s WHERE ${eligible}`).get() as { n: number }).n;
   return { covered, scanned, total };
 }
 
@@ -3631,10 +3674,15 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     })();
     resourceBackfillAttempts.delete(meta.id);
   };
-  const keepExisting = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
+  const keepExisting = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }): boolean => {
     const kept = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
-    stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
     resourceBackfillAttempts.delete(meta.id);
+    try {
+      stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
+      return true;
+    } catch {
+      return false;
+    }
   };
   const retryOrGiveUp = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
     const attempts = (resourceBackfillAttempts.get(meta.id) ?? 0) + 1;
@@ -3656,8 +3704,8 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     } catch (err) {
       result.scanned++;
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        keepExisting(meta, { fileMtimeMs: 0, fileSize: 0 });
-        result.gone++;
+        if (keepExisting(meta, { fileMtimeMs: 0, fileSize: 0 })) result.gone++;
+        else result.failed++;
       } else {
         retryOrGiveUp(meta, { fileMtimeMs: 0, fileSize: 0 });
       }
@@ -3665,8 +3713,8 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     }
     if (stamp.fileSize > RESOURCE_BACKFILL_MAX_FILE_BYTES) {
       result.scanned++;
-      keepExisting(meta, stamp);
-      result.oversize++;
+      if (keepExisting(meta, stamp)) result.oversize++;
+      else result.failed++;
       continue;
     }
     if (readBytes > 0 && readBytes + stamp.fileSize > maxBytes) break;
@@ -3682,7 +3730,12 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
       retryOrGiveUp(meta, stamp);
       continue;
     }
-    settle(meta, stamp, binds);
+    try {
+      settle(meta, stamp, binds);
+    } catch {
+      result.failed++;
+      continue;
+    }
     result.updated++;
     result.resourceRows += binds.length;
   }
