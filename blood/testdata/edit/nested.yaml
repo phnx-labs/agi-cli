@@ -1,0 +1,19 @@
+---
+fleet:
+  defaults:
+    config: { autoLaunch: true, "k": [1, 2, {a: b}] }
+  ignored:
+    # first one
+    - name: phone
+      ignoredAt: "2026-01-01T00:00:00.000Z"
+
+    # second one
+    - {name: tablet, ignoredAt: 2026-01-02}
+    - plain
+  last: 1
+
+  # trailing comment in fleet
+hooks:
+  a.b/c:
+    events: [PreToolUse, Stop]
+    script: ./x.sh --flag "v"

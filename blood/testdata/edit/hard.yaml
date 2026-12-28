@@ -1,0 +1,11 @@
+base: &b
+  root: /a
+other: *b
+tagged: !!str 12
+multi: one
+  two
+qm: "one
+  two"
+fm: [a,
+  b]
+ok: 1

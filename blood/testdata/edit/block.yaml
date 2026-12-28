@@ -1,0 +1,39 @@
+# agents-cli metadata
+# Auto-generated - do not edit manually
+
+run:
+  # why this strategy
+  claude: {strategy: balanced, pinned: false}   # keep
+  codex:
+    strategy: 'available'
+    order: [a, "b c", 'd']    # flow
+
+config:
+    maxAgents: 4
+    notes: |
+      first
+        # not a comment
+
+      last
+    folded: >-
+      one
+      two
+
+# before hosts
+hosts:
+- name: alder   # list at the key's own indent
+  port: 22
+- name: birch
+  tags:
+    - x
+    - "y"
+
+"quoted key": it's fine
+empty:
+nothing: ~
+list: []
+map: {}
+url: http://example.test/a#b
+time: 12:30
+dq: "tab\tand \"quotes\""
+# the end

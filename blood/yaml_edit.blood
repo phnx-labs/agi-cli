@@ -1,0 +1,472 @@
+/// Changes values in a YAML document by editing only their spans of the text, so comments, blank
+/// lines, quoting and flow lists elsewhere keep every byte. The result is parsed again and has to
+/// hold exactly the wanted values; any shape that fails that, or is not understood, is refused.
+namespace yaml_edit
+
+/// Why the text was left alone.
+@derive(std.Show)
+pub struct Refused { reason: str }
+
+@derive(std.Copy)
+priv struct Line { start: u64, end: u64, next: u64 }
+
+priv struct Source { text: str, lines: Vec<Line>, eol: str }
+
+/// A map member or a list item: its lines, comments indented under it included, and where the value
+/// starts on the first of them.
+priv struct Entry { key: str, first: u64, last: u64, value_at: u64 }
+
+priv struct Edit { from: u64, to: u64, with: str }
+
+priv fn refuse(reason: str) -> Refused { Refused { reason: reason.clone() } }
+
+/// `text` with the value at `path` set, or removed when `value` is `.None`.
+pub fn set(text: str, path: Vec<str>, value: Option<std.json.Value>) -> str fails { Refused } {
+    let old = parse(text)?
+    rewrite(text, updated(old, path, 0, value)?)?
+}
+
+/// `text` changed to hold `want`, touching only the members that differ.
+pub fn rewrite(text: str, want: std.json.Value) -> str fails { Refused } {
+    let old = parse(text)?
+    if same(old, want) { return text.clone() }
+    if !old.is_object() || !want.is_object() { fail refuse("the document is not a map") }
+    if want.len() == 0 { fail refuse("the edit would empty the document") }
+    let s = Source { text: text.clone(), lines: split(text), eol: if text.contains("\r\n") { "\r\n" } else { "\n" } }
+    let edits: Vec<Edit> = []
+    let from: u64 = 0
+    while from < s.lines.len() && (is_blank(s, from) || line_text(s, from) == "---") { from += 1 }
+    if from == s.lines.len() { fail refuse("the document has no block map") }
+    edit_map(s, from, s.lines.len(), s.lines[from].start, old, want, mut edits)?
+    edits.sort_by { (a: Edit, b: Edit) -> std.Ordering => if a.from == b.from { a.to.cmp(b.to) } else { a.from.cmp(b.from) } }
+    let out = ""
+    let at: u64 = 0
+    for e in edits {
+        if e.from < at { fail refuse("two changes overlap") }
+        out.push(text[at..e.from].clone())
+        out.push(e.with)
+        at = e.to
+    }
+    out.push(text[at..text.len()].clone())
+    let got = parse(out) catch { Refused { .. } => fail refuse("the edited text does not parse") }
+    if !same(got, want) { fail refuse("the edited text does not hold the wanted values") }
+    out
+}
+
+priv fn parse(text: str) -> std.json.Value fails { Refused } {
+    store.parse_yaml(text) catch { yaml.Error { msg, line, .. } => fail refuse("line $line: $msg") }
+}
+
+priv fn same(a: std.json.Value, b: std.json.Value) -> bool { a.encode() == b.encode() }
+
+/// `v` with `path[at..]` set, adding the maps on the way.
+priv fn updated(v: std.json.Value, path: Vec<str>, at: u64, value: Option<std.json.Value>) -> std.json.Value fails { Refused } {
+    if !v.is_object() && !v.is_null() { fail refuse("\"${path[at]}\" is not inside a map") }
+    let here = js.get(v, path[at])
+    if at + 1 < path.len() {
+        if here is .None && value is .None { return v.clone() }
+        let out = js.Object.spread(v)
+        out.set(path[at], updated(here ?? std.json.Value.Null, path, at + 1, value)?)
+        return out.finish()
+    }
+    let out = js.Object.new()
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if value is .Some(_) || keys.get(i) != path[at] { out.set(keys.get(i), values.get(i)) }
+        }
+    }
+    if value is .Some(given) { out.set(path[at], given) }
+    out.finish()
+}
+
+priv fn split(text: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let start: u64 = 0
+    while start < text.len() {
+        let stop = std.text.find_byte_in(text, start, text.len(), '\n')
+        let end = if stop > start && text.byte(stop - 1) == '\r' { stop - 1 } else { stop }
+        let next = std.num.min(stop + 1, text.len())
+        out.push(Line { start: start, end: end, next: next })
+        start = next
+    }
+    out
+}
+
+priv fn line_text(s: Source, i: u64) -> str { s.text[s.lines[i].start..s.lines[i].end].clone() }
+
+priv fn skip_spaces(text: str, from: u64, to: u64) -> u64 {
+    let at = from
+    while at < to && text.byte(at) == ' ' { at += 1 }
+    at
+}
+
+/// Whether line `i` is empty or only a comment.
+priv fn is_blank(s: Source, i: u64) -> bool {
+    let at = skip_spaces(s.text, s.lines[i].start, s.lines[i].end)
+    at == s.lines[i].end || s.text.byte(at) == '#'
+}
+
+/// Whether lines `from..to` hold a comment, or text that reads like one.
+priv fn has_comment(s: Source, from: u64, to: u64) -> bool {
+    for i in from..to {
+        let text = line_text(s, i)
+        if text.trim().starts_with("#") || text.contains(" #") { return true }
+    }
+    false
+}
+
+priv fn is_dash(text: str, at: u64, end: u64) -> bool {
+    at < end && text.byte(at) == '-' && (at + 1 == end || text.byte(at + 1) == ' ')
+}
+
+/// The byte after the quote that closes the one at `at`.
+priv fn quote_end(text: str, at: u64, end: u64) -> u64 fails { Refused } {
+    let quote = text.byte(at)
+    let i = at + 1
+    while i < end {
+        let c = text.byte(i)
+        if c == '\\' && quote == '"' { i += 1 }
+        else if c == quote {
+            if quote == '"' || i + 1 == end || text.byte(i + 1) != quote { return i + 1 }
+            i += 1
+        }
+        i += 1
+    }
+    fail refuse("a quoted value continues on another line")
+}
+
+/// The key at `at` and the byte after its colon.
+priv fn read_key(text: str, at: u64, end: u64, in_flow: bool) -> (str, u64) fails { Refused } {
+    if at == end { fail refuse("a map key is missing") }
+    let first = text.byte(at)
+    if first == '"' || first == '\'' {
+        let stop = quote_end(text, at, end)?
+        let key = text[at + 1..stop - 1].clone()
+        if key.contains("\\") || key.contains("''") { fail refuse("a map key has escapes") }
+        let colon = skip_spaces(text, stop, end)
+        if colon == end || text.byte(colon) != ':' { fail refuse("a map key has no colon") }
+        return (key, colon + 1)
+    }
+    if "?&*!|>%@`[]{},#\t".contains(text[at..at + 1].clone()) { fail refuse("a map key is not a plain word") }
+    for i in at..end {
+        let c = text.byte(i)
+        if c == ':' && (i + 1 == end || text.byte(i + 1) == ' ') { return (text[at..i].trim(), i + 1) }
+        if c == '#' && text.byte(i - 1) == ' ' { break }
+        if in_flow && (c == '{' || c == '[') { break }
+    }
+    fail refuse("a line is not a map key")
+}
+
+/// The members or items on lines `from..to`, whose content starts at byte `lead` of the first one.
+priv fn entries(s: Source, from: u64, to: u64, lead: u64, list: bool) -> Vec<Entry> fails { Refused } {
+    let out: Vec<Entry> = []
+    let indent = lead - s.lines[from].start
+    for i in from..to {
+        let end = s.lines[i].end
+        let at = if i == from { lead } else { skip_spaces(s.text, s.lines[i].start, end) }
+        let column = at - s.lines[i].start
+        let n = out.len()
+        if at == end { continue }
+        if s.text.byte(at) == '#' {
+            if n > 0 && column > indent { out[n - 1].last = i }
+            continue
+        }
+        let dash = is_dash(s.text, at, end)
+        if column > indent || (column == indent && dash && !list && n > 0) {
+            if n == 0 { fail refuse("line ${i + 1} is indented further than its siblings") }
+            out[n - 1].last = i
+            continue
+        }
+        if column < indent || dash != list { fail refuse("line ${i + 1} does not line up with its siblings") }
+        let member = if list { ("", at + 1) } else { read_key(s.text, at, end, false)? }
+        out.push(Entry { key: member.0, first: i, last: i, value_at: skip_spaces(s.text, member.1, end) })
+    }
+    out
+}
+
+/// Whether the entry's value is on the lines below it, or missing.
+priv fn is_below(s: Source, e: Entry) -> bool {
+    e.value_at == s.lines[e.first].end || s.text.byte(e.value_at) == '#'
+}
+
+priv fn edit_map(s: Source, from: u64, to: u64, lead: u64, old: std.json.Value, new: std.json.Value, mut edits: Vec<Edit>) fails { Refused } {
+    let found = entries(s, from, to, lead, false)?
+    if found.len() != old.len() { fail refuse("the map has members the text does not show") }
+    for e in found {
+        let Option.Some(was) = js.get(old, e.key) else { fail refuse("the key \"${e.key}\" does not read as itself") }
+        if js.get(new, e.key) is .Some(now) {
+            if !same(was, now) { change(s, e, was, now, mut edits)? }
+        } else { remove(s, e, lead, mut edits)? }
+    }
+    let added = js.Object.new()
+    if new is .Object { keys, values } {
+        for i in 0..keys.len() { if js.get(old, keys.get(i)) is .None { added.set(keys.get(i), values.get(i)) } }
+    }
+    if added.keys.len() > 0 {
+        insert_after(s, found[found.len() - 1].last, block(added.finish(), lead - s.lines[from].start, s.eol), mut edits)
+    }
+}
+
+priv fn edit_list(s: Source, from: u64, to: u64, lead: u64, old: std.json.Value, new: std.json.Value, mut edits: Vec<Edit>) fails { Refused } {
+    let found = entries(s, from, to, lead, true)?
+    let was = items(old)
+    let now = items(new)
+    if found.len() != was.len() { fail refuse("the list has items the text does not show") }
+    let shorter = std.num.min(was.len(), now.len())
+    let head: u64 = 0
+    while head < shorter && same(was[head], now[head]) { head += 1 }
+    let tail: u64 = 0
+    while tail < shorter - head && same(was[was.len() - 1 - tail], now[now.len() - 1 - tail]) { tail += 1 }
+    let paired = shorter - head - tail
+    for i in head..head + paired { change(s, found[i], was[i], now[i], mut edits)? }
+    for i in head + paired..was.len() - tail { remove(s, found[i], lead, mut edits)? }
+    let extra: Vec<std.json.Value> = []
+    for i in head + paired..now.len() - tail { extra.push(now[i].clone()) }
+    if extra.len() == 0 { return }
+    let lines = block(js.list(extra), lead - s.lines[from].start, s.eol)
+    let after = was.len() - tail
+    if after > 0 { insert_after(s, found[after - 1].last, lines, mut edits) }
+    else if lead > skip_spaces(s.text, s.lines[from].start, s.lines[from].end) { fail refuse("the list starts beside another dash") }
+    else { edits.push(Edit { from: s.lines[found[0].first].start, to: s.lines[found[0].first].start, with: lines }) }
+}
+
+priv fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } { for i in 0..items.len() { out.push(items.get(i).clone()) } }
+    out
+}
+
+priv fn remove(s: Source, e: Entry, lead: u64, mut edits: Vec<Edit>) fails { Refused } {
+    let line = s.lines[e.first]
+    if lead >= line.start && lead <= line.end && lead != skip_spaces(s.text, line.start, line.end) {
+        fail refuse("the member shares its line with a dash")
+    }
+    edits.push(Edit { from: line.start, to: s.lines[e.last].next, with: "" })
+}
+
+priv fn insert_after(s: Source, line: u64, lines: str, mut edits: Vec<Edit>) {
+    let l = s.lines[line]
+    let with = if l.next > l.end { lines.clone() } else { "${s.eol}${lines[0..lines.len() - s.eol.len()].clone()}" }
+    edits.push(Edit { from: l.next, to: l.next, with: with })
+}
+
+/// Turns the value of `e` from `old` into `new`, going into it when both are the same kind.
+priv fn change(s: Source, e: Entry, old: std.json.Value, new: std.json.Value, mut edits: Vec<Edit>) fails { Refused } {
+    let maps = old.is_object() && new.is_object()
+    let deep = (maps || (old.is_array() && new.is_array())) && old.len() > 0 && new.len() > 0
+    if is_below(s, e) {
+        if !deep { return replace(s, e, new, mut edits)? }
+        let from = e.first + 1
+        while is_blank(s, from) { from += 1 }
+        let lead = skip_spaces(s.text, s.lines[from].start, s.lines[from].end)
+        if maps { edit_map(s, from, e.last + 1, lead, old, new, mut edits)? }
+        else { edit_list(s, from, e.last + 1, lead, old, new, mut edits)? }
+        return
+    }
+    let first = s.text.byte(e.value_at)
+    if first == '{' || first == '[' {
+        if !deep { return replace(s, e, new, mut edits)? }
+        let end = token_end(s, e)?
+        edits.push(Edit { from: e.value_at, to: end, with: edit_flow(s.text[e.value_at..end].clone(), old, new)? })
+    } else if deep && maps {
+        edit_map(s, e.first, e.last + 1, e.value_at, old, new, mut edits)?
+    } else if deep {
+        edit_list(s, e.first, e.last + 1, e.value_at, old, new, mut edits)?
+    } else { replace(s, e, new, mut edits)? }
+}
+
+/// Puts `new` where the value of `e` is, keeping a comment on its first line.
+priv fn replace(s: Source, e: Entry, new: std.json.Value, mut edits: Vec<Edit>) fails { Refused } {
+    let line = s.lines[e.first]
+    let from = e.value_at
+    while s.text.byte(from - 1) == ' ' { from -= 1 }
+    let to = from
+    let quote: u8 = 0
+    let below = is_below(s, e)
+    let first: u8 = if below { ' ' } else { s.text.byte(e.value_at) }
+    if first == '&' || first == '*' || first == '!' { fail refuse("line ${e.first + 1} has an anchor, an alias or a tag") }
+    if first == '|' || first == '>' {
+        to = line.end
+    } else {
+        if e.last > e.first && has_comment(s, e.first + 1, e.last + 1) { fail refuse("comments inside the old value of line ${e.first + 1} would be lost") }
+        if !below { to = if e.last > e.first { line.end } else { token_end(s, e)? } }
+        if first == '"' || first == '\'' { quote = first }
+    }
+    let nested = (new.is_object() || new.is_array()) && new.len() > 0
+    let indent = skip_spaces(s.text, line.start, line.end) - line.start
+    if nested && e.key == "" { fail refuse("a list item cannot turn into a map or list in place") }
+    edits.push(Edit { from: from, to: to, with: if nested { "" } else { " ${scalar(new, quote, s.eol)}" } })
+    if e.last > e.first { edits.push(Edit { from: line.next, to: s.lines[e.last].next, with: "" }) }
+    if nested { insert_after(s, e.first, block(new, indent + 2, s.eol), mut edits) }
+}
+
+/// Where the value of a one-line entry stops: before a comment, or at the end of the line.
+priv fn token_end(s: Source, e: Entry) -> u64 fails { Refused } {
+    let end = s.lines[e.first].end
+    let first = s.text.byte(e.value_at)
+    if e.last > e.first { fail refuse("the value on line ${e.first + 1} continues on another line") }
+    let stop = end
+    if first == '"' || first == '\'' { stop = quote_end(s.text, e.value_at, end)? }
+    else if first == '{' || first == '[' { stop = bracket_end(s.text, e.value_at, end)? }
+    else {
+        if std.text.find_sub_in(s.text, e.value_at, end, " #") is .Some(at) { stop = at }
+        while s.text.byte(stop - 1) == ' ' { stop -= 1 }
+        return stop
+    }
+    let rest = skip_spaces(s.text, stop, end)
+    if rest < end && s.text.byte(rest) != '#' { fail refuse("text follows the value on line ${e.first + 1}") }
+    stop
+}
+
+priv fn bracket_end(text: str, at: u64, end: u64) -> u64 fails { Refused } {
+    let depth: u64 = 0
+    let i = at
+    while i < end {
+        let c = text.byte(i)
+        if (c == '"' || c == '\'') && !is_word(text.byte(i - 1)) {
+            i = quote_end(text, i, end)?
+            continue
+        }
+        if c == '{' || c == '[' { depth += 1 }
+        if c == '}' || c == ']' {
+            depth -= 1
+            if depth == 0 { return i + 1 }
+        }
+        i += 1
+    }
+    fail refuse("a flow value continues on another line")
+}
+
+priv fn is_word(b: u8) -> bool { b > 127 || std.text.is_ascii_alnum(b) }
+
+/// The flow collection `token` changed from `old` to `new`. Members that stay keep their text.
+priv fn edit_flow(token: str, old: std.json.Value, new: std.json.Value) -> str fails { Refused } {
+    let spans: Vec<(u64, u64)> = []
+    let end = token.len() - 1
+    let start: u64 = 1
+    let i: u64 = 1
+    while i <= end {
+        let c = token.byte(i)
+        if i == end || c == ',' {
+            let from = skip_spaces(token, start, i)
+            let to = i
+            while to > from && token.byte(to - 1) == ' ' { to -= 1 }
+            if to > from { spans.push((from, to)) }
+            start = i + 1
+            i += 1
+        }
+        else if c == '{' || c == '[' { i = bracket_end(token, i, end)? }
+        else if (c == '"' || c == '\'') && !is_word(token.byte(i - 1)) { i = quote_end(token, i, end)? }
+        else { i += 1 }
+    }
+    if spans.len() != old.len() || spans.len() == 0 { fail refuse("a flow value has members the text does not show") }
+    let kept: Vec<str> = []
+    if old.is_object() {
+        for span in spans {
+            let member = read_key(token, span.0, span.1, true)?
+            let Option.Some(was) = js.get(old, member.0) else { fail refuse("a flow key does not read as itself") }
+            let Option.Some(now) = js.get(new, member.0) else { continue }
+            let at = skip_spaces(token, member.1, span.1)
+            kept.push("${token[span.0..at].clone()}${flow_member(token[at..span.1].clone(), was, now)?}")
+        }
+        if new is .Object { keys, values } {
+            for i in 0..keys.len() { if js.get(old, keys.get(i)) is .None { kept.push("${key_text(keys.get(i))}: ${flow(values.get(i))}") } }
+        }
+    } else {
+        let was = items(old)
+        let now = items(new)
+        let head: u64 = 0
+        while head < was.len() && head < now.len() && same(was[head], now[head]) { head += 1 }
+        let tail: u64 = 0
+        while tail < was.len() - head && tail < now.len() - head && same(was[was.len() - 1 - tail], now[now.len() - 1 - tail]) { tail += 1 }
+        for i in 0..head { kept.push(token[spans[i].0..spans[i].1].clone()) }
+        for i in head..now.len() - tail {
+            kept.push(if was.len() == now.len() { flow_member(token[spans[i].0..spans[i].1].clone(), was[i], now[i])? } else { flow(now[i]) })
+        }
+        for i in was.len() - tail..was.len() { kept.push(token[spans[i].0..spans[i].1].clone()) }
+    }
+    let between = if spans.len() > 1 { token[spans[0].1..spans[1].0].clone() } else { ", " }
+    "${token[0..spans[0].0].clone()}${std.text.join(kept, between)}${token[spans[spans.len() - 1].1..token.len()].clone()}"
+}
+
+priv fn flow_member(token: str, old: std.json.Value, new: std.json.Value) -> str fails { Refused } {
+    if same(old, new) { return token.clone() }
+    let first: u8 = if token.len() > 0 { token.byte(0) } else { ' ' }
+    if first == '&' || first == '*' || first == '!' { fail refuse("a flow value has an anchor, an alias or a tag") }
+    if ((old.is_object() && new.is_object()) || (old.is_array() && new.is_array())) && old.len() > 0 && new.len() > 0 { return edit_flow(token, old, new)? }
+    if new.is_str() && (first == '"' || first == '\'') { quoted(new.as_str() ?? "", first) } else { flow(new) }
+}
+
+/// `v` on one line.
+priv fn flow(v: std.json.Value) -> str {
+    match v {
+        .List { items } => {
+            let out: Vec<str> = []
+            for i in 0..items.len() { out.push(flow(items.get(i))) }
+            "[${std.text.join(out, ", ")}]"
+        },
+        .Object { keys, values } => {
+            let out: Vec<str> = []
+            for i in 0..keys.len() { out.push("${key_text(keys.get(i))}: ${flow(values.get(i))}") }
+            "{${std.text.join(out, ", ")}}"
+        },
+        .Str { value } => if is_plain(value) { value.clone() } else { quoted(value, 0) },
+        .Null | .Bool { .. } | .Number { .. } => v.encode(),
+    }
+}
+
+/// The non-empty map or list `v` as whole lines at `indent`.
+priv fn block(v: std.json.Value, indent: u64, eol: str) -> str {
+    let pad = std.text.repeat(" ", indent)
+    let out = ""
+    if v is .List { items } {
+        for i in 0..items.len() {
+            let item = items.get(i)
+            if is_leaf(item) { out.push("$pad- ${flow(item)}$eol") }
+            else {
+                let lines = block(item, indent + 2, eol)
+                out.push("$pad- ${lines[indent + 2..lines.len()].clone()}")
+            }
+        }
+    }
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            let value = values.get(i)
+            let key = key_text(keys.get(i))
+            out.push(if is_leaf(value) { "$pad$key: ${flow(value)}$eol" } else { "$pad$key:$eol${block(value, indent + 2, eol)}" })
+        }
+    }
+    out
+}
+
+priv fn is_leaf(v: std.json.Value) -> bool { !(v.is_object() || v.is_array()) || v.len() == 0 }
+
+/// `v` in the quotes the old value had, when it had any.
+priv fn scalar(v: std.json.Value, quote: u8, eol: str) -> str {
+    if v.is_str() && quote != 0 { quoted(v.as_str() ?? "", quote) } else { flow(v) }
+}
+
+priv fn key_text(key: str) -> str { if is_plain(key) { key.clone() } else { quoted(key, 0) } }
+
+/// Whether `s` reads back as itself without quotes, inside a flow list too.
+priv fn is_plain(s: str) -> bool {
+    if s.len() == 0 || s.starts_with(" ") || s.ends_with(" ") || s.ends_with(":") || s.starts_with("-") { return false }
+    let bytes: [u8] = s
+    let before: u8 = ' '
+    for b in bytes {
+        let ok = is_word(b) || b == '_' || b == '.' || b == '/' || b == '-' || b == '+' || b == '~' || b == '$' || b == '(' || b == ')' || b == '=' || b == ';' || b == '<' ||
+            ((b == '@' || b == ':' || b == '%' || b == '*' || b == '|' || b == '&' || b == '!' || b == '?' || b == '>' || b == '\'' || b == '"' || b == '^' || b == '\\') && before != ' ') || (b == ' ' && before != ':')
+        if !ok { return false }
+        before = b
+    }
+    let read = store.parse_yaml(s) ?? std.json.Value.Null
+    (read.as_str() ?? "") == s
+}
+
+/// `s` in quotes: `quote` when it can hold it, else the pair that needs no escapes.
+priv fn quoted(s: str, quote: u8) -> str {
+    let printable = true
+    for c in s.chars() { if c < 32 || c == 127 { printable = false } }
+    let single = quote == '\'' || (quote == 0 && s.contains("\"") && !s.contains("'"))
+    if single && printable { "'${std.text.replace(s, "'", "''")}'" } else { js.text(s).encode() }
+}

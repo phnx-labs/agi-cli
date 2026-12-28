@@ -1,0 +1,43 @@
+namespace yaml_edit
+
+priv const DOC: str = "# header\nrun:\n  # why\n  claude: {strategy: balanced, pinned: [a, 'b']}   # keep\n  codex:\n    note: 'old'  # quoted\n\n# hosts\nhosts:\n- name: alder  # first\n  port: 22\n- birch\nlast: |\n  text\n  # not a comment\n"
+
+priv fn edited(path: Vec<str>, value: str, from: str, to: str) -> bool fails { Refused } {
+    let new: Option<std.json.Value> = if value == "" { .None } else { .Some(std.json.Value.parse(value) ?? std.json.Value.Null) }
+    assert DOC.contains(from)
+    set(DOC, path, new)? == std.text.replace(DOC, from, to)
+}
+
+test "a changed value leaves every other byte alone" {
+    assert edited(["run", "codex", "note"], "\"it's\"", "'old'", "'it''s'")?
+    assert edited(["run", "claude", "strategy"], "\"available\"", "balanced", "available")?
+    assert edited(["run", "claude", "pinned"], "[\"a\",\"x\",\"b\"]", "[a, 'b']", "[a, x, 'b']")?
+    assert edited(["last"], "7", "|\n  text\n  # not a comment\n", "7\n")?
+}
+
+test "a list changes only the items that differ" {
+    assert edited(["hosts"], "[{\"name\":\"alder\",\"port\":23},\"birch\",\"cedar\"]", "22\n- birch\n", "23\n- birch\n- cedar\n")?
+    assert edited(["hosts"], "[\"birch\"]", "- name: alder  # first\n  port: 22\n", "")?
+}
+
+test "members are added at the end of their map and removed with their lines" {
+    assert edited(["run", "codex", "order"], "[\"a: b\"]", "# quoted\n", "# quoted\n    order:\n      - \"a: b\"\n")?
+    assert edited(["run", "codex"], "", "  codex:\n    note: 'old'  # quoted\n", "")?
+    assert edited(["run", "claude", "strategy"], "", "strategy: balanced, ", "")?
+    assert edited(["new", "deep"], "true", "# not a comment\n", "# not a comment\nnew:\n  deep: true\n")?
+}
+
+test "CRLF files stay CRLF, with or without a last newline" {
+    assert set("a: 1\r\nb: 2", ["c"], .Some(js.number(3.0)))? == "a: 1\r\nb: 2\r\nc: 3"
+}
+
+test "shapes that cannot be edited safely are refused" {
+    let cases: Vec<(str, str)> = [
+        ("a: &x 1\nb: *x\n", "a"), ("a: !!str 1\n", "a"), ("a: [1,\n  2]\n", "a"), ("a:\n  # why\n  b: 1\n", "a"),
+        ("a: 1\n---\na: 2\n", "a"), ("a: 1\na: 2\n", "a"), ("- a\n", "a"), ("{a: 1}\n", "a"), ("? a\n: 1\n", "a"), ("a: 1\n", "a"),
+    ]
+    for i in 0..cases.len() {
+        let value: Option<std.json.Value> = if i + 1 == cases.len() { .None } else { .Some(js.list([js.number(5.0)])) }
+        assert (try set(cases[i].0, [cases[i].1.clone()], value)).is_err()
+    }
+}
