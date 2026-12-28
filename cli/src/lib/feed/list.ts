@@ -157,14 +157,12 @@ async function gatherStatusPosts(opts: {
   limit: number;
   hosts?: string[];
   local?: boolean;
-  includeLocal: boolean;
+  localPosts: EnrichedActivityEvent[];
   self: string;
   project?: string;
   onWarning: (message: string) => void;
 }): Promise<EnrichedActivityEvent[]> {
-  const local: EnrichedActivityEvent[] = opts.includeLocal
-    ? readStatusPosts(opts.limit).filter((ev) => eventMatchesProject(ev, opts.project))
-    : [];
+  const local = opts.localPosts;
   const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
   if (forceLocal) return local.slice(0, opts.limit);
   const remoteHosts = opts.hosts?.length ? remoteFeedHostsToDial(opts.hosts, opts.self) : undefined;
@@ -191,7 +189,7 @@ export interface FeedOptions {
   dispatch?: boolean;
 }
 
-type Warning = { message: string; kind: 'index' | 'peer' };
+type Warning = { message: string; kind: 'index' | 'peer' | 'setup' };
 
 export async function localFeedSignals(includeLocal: boolean, warnings: Warning[]) {
   let sessions: Awaited<ReturnType<typeof getActiveSessions>> = [];
@@ -213,17 +211,19 @@ export async function localFeedSignals(includeLocal: boolean, warnings: Warning[
   return { sessions, localSignals };
 }
 
-export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
+export async function gatherFeed(opts: FeedOptions, mode: 'caller' | 'daemon' | 'offline' = 'caller') {
   const warnings: Warning[] = [];
   const onWarning = (message: string) => warnings.push({ kind: 'peer', message });
   const self = machineId();
   const includeLocal = shouldIncludeLocalFeed(opts.device, self);
   const filter = resolveFeedFilter(opts.filter);
+  const peerUpdates = mode === 'daemon' && !opts.local;
   const posts = (limit: number, project?: string) => gatherStatusPosts({
-    limit, hosts: opts.device, local: opts.local, includeLocal, self, project, onWarning,
+    limit, hosts: opts.device, local: opts.local || peerUpdates, self, project, onWarning,
+    localPosts: includeLocal ? readStatusPosts(limit).filter(ev => eventMatchesProject(ev, project)) : [],
   });
   if (filter === 'updates') {
-    return { view: 'updates' as const, warnings, updates: await posts(opts.json ? UPDATES_JSON_LIMIT : UPDATES_VIEW_LIMIT) };
+    return { view: 'updates' as const, peerUpdates, warnings, updates: await posts(opts.json ? UPDATES_JSON_LIMIT : UPDATES_VIEW_LIMIT) };
   }
   const { sessions, localSignals } = await localFeedSignals(includeLocal, warnings);
   let gc: string | undefined;
@@ -260,7 +260,7 @@ export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
         args: ['feed', '--json'],
         noFanoutEnv: FEED_NO_FANOUT_ENV,
         hosts: remoteHosts,
-        parse: parseRemoteFeed, onWarning, maxAgeMs: skipDaemon ? 0 : undefined,
+        parse: parseRemoteFeed, onWarning, maxAgeMs: mode === 'offline' ? 0 : undefined,
       });
       blocks = mergeFeedBlocks(visibleLocalBlocks, remote.items);
     }
@@ -284,30 +284,45 @@ export async function gatherFeed(opts: FeedOptions, skipDaemon = false) {
     limit: opts.project ? 24 : 6,
     tier: 'milestone',
   }).filter(ev => eventMatchesProject(ev, opts.project)).slice(0, 6) : [];
-  return { view: 'text' as const, warnings, gc, dispatch, self, digest, groups, flat: opts.flat ? blocks : undefined, updates, activity };
+  return { view: 'text' as const, peerUpdates: peerUpdates && !!updates, warnings, gc, dispatch, self, digest, groups, flat: opts.flat ? blocks : undefined, updates, activity };
 }
 
 export type FeedList = Awaited<ReturnType<typeof gatherFeed>>;
 
 export function feedOverrides(): boolean {
   return ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID',
-    'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH', MAILBOX_TTL_ENV].some(key => process.env[key] !== undefined);
+    'AGENTS_DEVICES_DIR', 'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH', MAILBOX_TTL_ENV].some(key => process.env[key] !== undefined);
 }
 
 export async function readFeed(opts: FeedOptions): Promise<FeedList> {
   if (opts.dispatch || opts.device?.length || feedOverrides()) {
     return gatherFeed(opts);
   }
+  let result: FeedList | { needsCaller: true };
   try {
-    const result = await callDaemon<FeedList | { needsCaller: true }>('feed.list', {
-      ...opts, local: opts.local || process.env[FEED_NO_FANOUT_ENV] === '1',
+    result = await callDaemon<FeedList | { needsCaller: true }>('feed.list', {
+      filter: opts.filter, project: opts.project, flat: opts.flat, all: opts.all, json: opts.json,
+      local: opts.local || process.env[FEED_NO_FANOUT_ENV] === '1',
       home: process.env.HOME ?? null, tz: process.env.TZ ?? null,
     });
-    if (!('needsCaller' in result)) return result;
   } catch (error) {
     if (!(error instanceof DaemonRpcError)) throw error;
-    if (error.code === 'DAEMON_UNAVAILABLE') return gatherFeed(opts, true);
-    if (error.code !== 'METHOD_NOT_FOUND') throw error;
+    if (error.code !== 'DAEMON_UNAVAILABLE' && error.code !== 'METHOD_NOT_FOUND') throw error;
+    const { repairFeedHooks } = await import('./hooks.js');
+    const warnings = repairFeedHooks();
+    const fallback = await gatherFeed(opts, error.code === 'DAEMON_UNAVAILABLE' ? 'offline' : 'caller');
+    for (const message of warnings) fallback.warnings.push({ kind: 'setup', message: `Feed hook setup warning: ${message}` });
+    return fallback;
   }
-  return gatherFeed(opts);
+  if ('needsCaller' in result) return gatherFeed(opts);
+  if (result.view !== 'json' && result.peerUpdates && result.updates) {
+    result.updates = await gatherStatusPosts({
+      limit: opts.json ? UPDATES_JSON_LIMIT : UPDATES_VIEW_LIMIT,
+      localPosts: result.updates, self: machineId(),
+      project: result.view === 'text' ? opts.project : undefined,
+      onWarning: message => result.warnings.push({ kind: 'peer', message }),
+    });
+    result.peerUpdates = false;
+  }
+  return result;
 }

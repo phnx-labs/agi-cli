@@ -49,8 +49,6 @@ import { resolveProvider } from '../lib/cloud/registry.js';
 import type { FeedSessionSignal } from '../lib/feed-ranking.js';
 
 import { localFeedSignals, readFeed, resolveFeedFilter, shouldIncludeLocalFeed, type FeedList, type FeedOptions } from '../lib/feed/list.js';
-export { resolveFeedFilter, shouldIncludeLocalFeed, remoteFeedHostsToDial, prepareLocalFeedBlocks, sessionHintsFromActive,
-  isSqliteBusyError, loadSessionMetasForFeedEnrichment, mergeFeedBlocks, parseRemoteFeed } from '../lib/feed/list.js';
 
 interface PostCliOpts {
   title?: string;
@@ -453,7 +451,7 @@ export function registerFeedCommand(program: Command): void {
 
       const result = await readFeed(opts);
       for (const warning of result.warnings) {
-        if (warning.kind === 'index') console.error(chalk.yellow(warning.message));
+        if (warning.kind !== 'peer') console.error(chalk.yellow(warning.message));
         else process.stderr.write(chalk.gray(warning.message));
       }
       if (result.view === 'updates') {
