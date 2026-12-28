@@ -171,9 +171,11 @@ describe('the fleet fan-out through the real daemon socket', () => {
       delete process.env.AGENTS_DEVICES_DIR;
       expect(await list({ ...params, home: 'different' })).toEqual({ needsCaller: true });
       expect(await list({ ...params, tz: 'different' })).toEqual({ needsCaller: true });
-      for (const extra of [{ dispatch: true }, { pause: 'id' }, { kill: 'id' }, { filter: 0 }, { project: false }, { flat: 'yes' }]) {
+      for (const extra of [{ dispatch: true }, { pause: 'id' }, { kill: 'id' }, { filter: 0 }, { project: false }, { flat: 'yes' }, { acceptPeerUpdates: 'yes' }]) {
         await expect(list({ ...params, ...extra })).rejects.toMatchObject({ code: 'INVALID_PARAMS' });
       }
+      expect(await list({ ...params, acceptPeerUpdates: false })).toEqual({ needsCaller: true });
+      expect(await list({ ...params, filter: 'all', acceptPeerUpdates: false })).toEqual({ needsCaller: true });
       expect(await list(params)).toMatchObject({ view: 'updates', peerUpdates: true });
       expect(await list({ ...params, local: true })).toMatchObject({ view: 'updates', peerUpdates: false });
     } finally {
