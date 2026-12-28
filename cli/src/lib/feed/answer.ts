@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
 import { getActiveSessions, type ActiveSession } from '../session/active.js';
 import { resolveAnswerRoute, resumeArgv, type AnswerRoute } from '../answer-router.js';
-import { enqueue, mailboxDir, readBox } from '../mailbox.js';
+import { enqueue, mailboxDir, readBox, type StoredMessage } from '../mailbox.js';
 import { backendCarriesPaste, injectIntoTerminal } from '../terminal/index.js';
 import { verifyOperatorIdentity } from '../operator.js';
 import { machineId, normalizeHost } from '../machine-id.js';
 import { shellQuote, sshExecAsync, SSH_CONN_FAILURE_CODE, SSH_TIMEOUT_KILL_GRACE_MS } from '../ssh-exec.js';
 import {
+  STRANDED_CLAIM_MS,
   blockGeneration,
   blockIdForSession,
   confirmAnswerResolution,
@@ -32,7 +33,7 @@ import { getAgentsInvocation } from '../daemon/daemon.js';
 export const ANSWER_DEADLINE_MS = 20_000;
 export const PR_ENRICHMENT_BUDGET_MS = 4_000;
 export const REMOTE_ANSWER_TIMEOUT_MS = 25_000;
-export const STRANDED_CLAIM_MS = 60_000;
+export { STRANDED_CLAIM_MS };
 export const RESUME_SETTLE_MS = 2_000;
 export const HOLDER_RECEIPT_WAIT_MS = 400;
 const HOLDER_RECEIPT_POLL_MS = 20;
@@ -231,6 +232,7 @@ async function resolveTarget(
 interface ClaimOutcome {
   claim?: AnswerRecord;
   adopted: boolean;
+  recovered?: StoredMessage;
   lost?: FeedAnswerResult;
 }
 
@@ -294,6 +296,7 @@ async function claimOrReconcile(
   operator: VerifiedOperator,
   verified: boolean,
   replayable: boolean,
+  mailboxRoot: string | undefined,
   generation: string,
   nowMs: number,
   deadline: Deadline,
@@ -321,6 +324,9 @@ async function claimOrReconcile(
   if (receipt) return { adopted: false, lost: heldClaimResult(block, attentionKey, host, existing, receipt) };
 
   if (stranded && replayable) {
+    const recovered = readBox(mailboxDir(block.mailboxId, mailboxRoot))
+      .find(msg => msg.blockId === block.blockId && msg.generation === generation);
+    if (recovered) return { claim: existing, recovered, adopted: false };
     const adopted = adoptStrandedClaim(block, existing, operator, verified, root);
     if (adopted) return { claim: adopted, adopted: true };
   }
@@ -328,28 +334,35 @@ async function claimOrReconcile(
 }
 
 
-interface DeliveryOutcome { receipt: MessageReceipt; reason?: string }
+interface DeliveryOutcome { receipt: MessageReceipt; reason?: string; alreadyAnswered?: boolean }
 
 function isMultilineFreeText(route: AnswerRoute, answer: string): boolean {
   return (route.payload ?? '') === answer && answer.includes('\n');
 }
 
 async function deliverMailbox(
-  block: OpenBlock, answer: string, operator: VerifiedOperator, adopted: boolean,
+  block: OpenBlock, answer: string, operator: VerifiedOperator, existing: StoredMessage | undefined,
   origin: ReceiptOrigin, mailboxRoot?: string,
 ): Promise<DeliveryOutcome> {
   const dir = mailboxDir(block.mailboxId, mailboxRoot);
-  const existing = adopted
-    ? readBox(dir).find((msg) => msg.blockId === block.blockId && msg.generation === origin.generation)
-    : undefined;
-  const msgId = existing?.msgId ?? enqueue(dir, {
+  if (existing) {
+    const different = existing.text !== answer;
+    return {
+      alreadyAnswered: different,
+      receipt: {
+        msgId: existing.msgId, status: existing.dropped ? 'dropped' : existing.state === 'consumed' ? 'consumed' : 'queued',
+        at: existing.ts, from: existing.from, ...origin,
+      },
+      reason: existing.dropped ? 'The earlier mailbox message was dropped.' : different
+        ? `The mailbox already has ${JSON.stringify(existing.text)} (${existing.state}). Your answer was not sent.`
+        : 'Re-used the message a stranded claim had already enqueued.',
+    };
+  }
+  const msgId = enqueue(dir, {
     to: block.mailboxId, text: answer, from: operator.label, blockId: block.blockId,
     generation: origin.generation, attempt: origin.attempt,
   });
-  return {
-    receipt: { msgId, status: 'queued', at: new Date().toISOString(), from: operator.label, ...origin },
-    ...(existing ? { reason: 'Re-used the message a stranded claim had already enqueued.' } : {}),
-  };
+  return { receipt: { msgId, status: 'queued', at: new Date().toISOString(), from: operator.label, ...origin } };
 }
 
 async function deliverResume(
@@ -535,7 +548,7 @@ export async function claimAndRouteAttentionAnswer(input: {
   const previousResolution = readResolution(block.blockId, input.feedRoot);
   const outcome = await claimOrReconcile(
     block, input.attentionKey, key.host, input.operator, verified,
-    route.kind === 'mailbox', key.generation, Date.now(), deadline, input.feedRoot,
+    route.kind === 'mailbox', input.mailboxRoot, key.generation, Date.now(), deadline, input.feedRoot,
   );
   if (outcome.lost) return outcome.lost;
   const claim = outcome.claim as AnswerRecord;
@@ -549,7 +562,7 @@ export async function claimAndRouteAttentionAnswer(input: {
   try {
     delivered = await withinDeadline(
       route.kind === 'mailbox'
-        ? deliverMailbox(block, answer, input.operator, outcome.adopted, origin, input.mailboxRoot)
+        ? deliverMailbox(block, answer, input.operator, outcome.recovered, origin, input.mailboxRoot)
         : route.kind === 'resume'
           ? deliverResume(route, block, claim.answeredAt, input.operator, input.attentionKey, deadline, origin)
           : route.kind === 'tab'
@@ -582,7 +595,8 @@ export async function claimAndRouteAttentionAnswer(input: {
     };
   }
   return {
-    status: 'delivered', delivery, receipt: delivered.receipt, resolved,
+    status: delivery === 'failed' ? 'failed' : delivered.alreadyAnswered ? 'already_answered' : 'delivered',
+    delivery, receipt: delivered.receipt, resolved,
     ...(delivered.reason ? { reason: delivered.reason } : {}),
     ...base,
   };

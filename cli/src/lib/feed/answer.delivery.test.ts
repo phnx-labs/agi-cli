@@ -388,7 +388,7 @@ describe('claims reconciled against real receipts', () => {
     const answeredAt = new Date(Date.now() - STRANDED_CLAIM_MS - 1000).toISOString();
     fs.writeFileSync(path.join(feedRoot, 'answered', block.blockId + '.json'), JSON.stringify({ ...marker, answeredAt }));
     const result = await claimAndRouteAttentionAnswer({
-      attentionKey: key, text: 'continue', operator: { verified: false }, feedRoot, mailboxRoot, sessions: [session],
+      attentionKey: key, text: messages[0].text, operator: { verified: false }, feedRoot, mailboxRoot, sessions: [session],
     });
     expect(result.status).toBe('delivered');
     expect(result.receipt?.msgId).toBe(messages[0].msgId);
@@ -451,6 +451,31 @@ describe('stranded-claim replay is bound to the ask and the rail', () => {
     }));
     return answeredAt;
   }
+
+  it.each(['inbox', 'processing', 'consumed'])('checks the actual answer in %s before replay', async state => {
+    for (const same of [true, false]) {
+      const id = same ? 'same' : 'different';
+      const feedRoot = dir('feed');
+      const mailboxRoot = dir('mail');
+      const session = parkedSession(id);
+      const block = questionBlock(id);
+      publishBlock(block, feedRoot);
+      const attentionKey = reconcileAttention({ block, session, nowMs: Date.now() })!.key;
+      const attempt = strandClaim(block.blockId, feedRoot, STRANDED_CLAIM_MS + 5000);
+      const box = mailboxDir(id, mailboxRoot);
+      const text = 'Yes, continue.';
+      const msgId = enqueue(box, { to: id, text, blockId: block.blockId, generation: block.ts, attempt });
+      const name = msgId + '.json';
+      if (state !== 'inbox') fs.renameSync(path.join(box, 'inbox', name), path.join(box, state, name));
+      const result = await claimAndRouteAttentionAnswer({
+        attentionKey, text: same ? text : 'No, stop', operator: { verified: false }, feedRoot, mailboxRoot, sessions: [session],
+      });
+      expect(result.status).toBe(same ? 'delivered' : 'already_answered');
+      expect(result.receipt).toMatchObject({ msgId, attempt, status: state === 'consumed' ? 'consumed' : 'queued' });
+      if (!same) expect(result.reason).toContain(JSON.stringify(text));
+      expect(readBox(box)).toMatchObject([{ text, msgId, state }]);
+    }
+  });
 
   it("does not mistake an OLD question's queued message for this question's delivery", async () => {
     const feedRoot = dir('feed');
