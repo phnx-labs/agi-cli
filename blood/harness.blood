@@ -26,7 +26,7 @@ pub fn all() -> Vec<Harness> {
             worker_hint: "a setup-token minted during add" },
         Harness { id: "codex", command: "codex", package: "@openai/codex", config: ".codex", sessions: ".codex/sessions", session_ext: ".jsonl",
             credentials: [".codex/auth.json"], isolated: true, slots: true, per_device: false, login: "login",
-            worker_hint: api_key_hint("OPENAI_API_KEY", "codex"),
+            worker_hint: "the OPENAI_API_KEY collected by add (--api-key), or per-device login on each worker (--per-device; run `agents run codex --device <box>` there and complete its native login)",
             limits: [("hooks", ">=0.116.0"), ("commands", "<0.117.0"), ("subagents", ">=0.117.0"), ("plugins", ">=0.128.0"), ("allowlist", ">=0.138.0")] },
         Harness { id: "cursor", command: "cursor-agent", config: ".cursor", credentials: [".cursor/auth.json"], isolated: true, per_device: false,
             worker_hint: "the CURSOR_API_KEY collected by add (--api-key)",
@@ -47,7 +47,7 @@ pub fn all() -> Vec<Harness> {
         Harness { id: "antigravity", command: "agy", config: ".gemini/antigravity-cli", credentials: [".gemini/antigravity-cli/antigravity-oauth-token"],
             modes: ["plan", "edit", "skip"], limits: [("commands", "no"), ("subagents", ">=1.0.16")] },
         Harness { id: "grok", command: "grok", config: ".grok", sessions: ".grok/sessions", session_ext: ".json", credentials: [".grok/auth.json"],
-            isolated: true, slots: true, per_device: false, login: "login --device-auth", worker_hint: api_key_hint("XAI_API_KEY", "grok"),
+            isolated: true, slots: true, per_device: false, login: "login --device-auth", worker_hint: "the XAI_API_KEY collected by add (--api-key), or per-device login on each worker (--per-device; run `agents run grok --device <box>` there and complete its native login)",
             headless_plan: false },
         Harness { id: "kimi", command: "kimi", package: "@moonshot-ai/kimi-code", config: ".kimi-code", credentials: [".kimi-code/credentials/kimi-code.json"],
             isolated: true, slots: true,
@@ -63,10 +63,6 @@ pub fn all() -> Vec<Harness> {
         Harness { id: "warp", command: "warp", config: ".warp",
             modes: ["edit"], limits: [("hooks", "no"), ("commands", "no"), ("subagents", "no"), ("plugins", "no"), ("allowlist", "no")] },
     ]
-}
-
-priv fn api_key_hint(name: str, id: str) -> str {
-    "the $name collected by add (--api-key), or per-device login on each worker (--per-device; run `agents run $id --device <box>` there and complete its native login)"
 }
 
 pub fn Harness.shares_binary(h: Harness) -> bool { h.id == "droid" || h.id == "muse" || h.id == "warp" }

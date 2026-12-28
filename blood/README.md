@@ -108,8 +108,17 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `lists.test.mjs` compares the sum under zones on both sides of UTC's date and, when one exists at that moment,
   a zone whose date would change if daylight saving time were ignored. That last zone exists only for a few
   hours a day, so a daylight saving mistake fails the test only in those hours.
-- `inspect --brief` reads the capability and mode table in `harness`, which `inspect.test.mjs` checks against the
-  live TypeScript for every harness on both sides of each version limit. It goes to TypeScript in four cases.
+- `harness` copies TypeScript's harness facts: commands, packages, paths, credential files, login and worker
+  hints, modes, capability limits and providers, plus the capability, mode and effort names in `inspect` and
+  `models`. `scripts/harness-parity.ts` reads both and fails `parity.sh` on any difference, so a change to the
+  TypeScript table alone fails CI. Which harnesses keep their binary outside the version directory (Droid,
+  Muse, Warp) is code in TypeScript, not a table, so it is not compared.
+- `installs.exists` follows symlinks, as `fs.existsSync` does, so a broken shim or `.bin` link counts as missing.
+  Where TypeScript reads a link on purpose, the `~/.<harness>` config link in `inspect` and `view`, Blood reads it
+  with `read_link` too.
+- `inspect --brief` reads the capability and mode table in `harness`. `inspect.test.mjs` checks it against the
+  live TypeScript on both sides of every version limit of each harness Blood runs; Droid's limits are not
+  covered because Droid goes to TypeScript. It goes to TypeScript in four cases.
   - A harness with no managed binary but a program of that name on `PATH`: TypeScript runs its `--version` and
     caches the answer.
   - Several versions with a binary and no default: TypeScript takes the first one `readdir` returns.

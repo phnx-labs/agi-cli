@@ -84,7 +84,7 @@ const SINGULAR_DRILL_ALIASES: Record<string, DrillableKind> = {
 
 const MEMORY_INDEX_NAMES = new Set(['memory', 'agents', 'claude', 'gemini', 'readme']);
 
-const CAPABILITY_NAMES: readonly CapabilityName[] = [
+export const CAPABILITY_NAMES: readonly CapabilityName[] = [
   'hooks', 'mcp', 'skills', 'commands', 'subagents', 'plugins', 'rules', 'allowlist',
 ];
 
