@@ -507,39 +507,6 @@ export async function planAccountMigration(
   return { at: (deps.now ?? (() => new Date()))().toISOString(), harnesses, totals };
 }
 
-function canonicalBusy(h: HarnessMigrationPlan): boolean {
-  return !!h.canonical && h.actions.some((a) => a.kind === 'defer' && a.label === h.canonical);
-}
-
-export function formatMigrationPlan(plan: AccountMigrationPlan): string {
-  const lines: string[] = [];
-  if (plan.harnesses.length === 0 || plan.totals.installations === 0) {
-    return 'No per-account installations to fold.';
-  }
-  for (const h of plan.harnesses) {
-    if (h.counts.installations === 0) continue;
-    lines.push(
-      `${h.agent}: ${h.counts.installations} installation${h.counts.installations === 1 ? '' : 's'}`
-      + ` → ${h.counts.keep} install + ${h.counts.slots} slot${h.counts.slots === 1 ? '' : 's'}`
-      + ` + ${h.counts.trash} trashed`
-      + (h.counts.deferred ? ` + ${h.counts.deferred} deferred` : '')
-      + (h.canonical ? ` (canonical ${h.agent}@${h.canonical}${canonicalBusy(h) ? ' busy' : ''})` : ''),
-    );
-    if (h.defaultBefore && h.defaultBefore !== h.canonical) {
-      lines.push(`  default ${h.agent}@${h.defaultBefore} is not launchable → repoint to ${h.canonical ?? '(none)'}`);
-    }
-    for (const a of h.actions) {
-      const who = a.email ? ` ${a.email}` : '';
-      lines.push(`  ${a.kind.padEnd(9)} ${h.agent}@${a.label}${who}  ${a.reason}`);
-    }
-  }
-  lines.push(
-    `totals: ${plan.totals.installations} installations → ${plan.totals.keep} install + ${plan.totals.slots} slots + ${plan.totals.trash} trashed`
-    + (plan.totals.deferred ? ` + ${plan.totals.deferred} deferred` : ''),
-  );
-  return lines.join('\n');
-}
-
 function rewriteBindings(
   agent: AgentId,
   labelToAccount: Map<string, string>,
