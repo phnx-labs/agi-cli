@@ -71,7 +71,7 @@ export async function runUmbrellaSync(args: RunUmbrellaArgs): Promise<UmbrellaRe
 
         const adopted = await adoptUserRepoIfNeeded(dir);
         if (adopted && !adopted.success) {
-          const hint = adopted.needsUrl ? ' — git-back it: agents repo pull user <git-url>' : '';
+          const hint = adopted.needsUrl ? ' — git-back it: agents repos pull user <git-url>' : '';
           errors.push(`${alias}: ${adopted.error}${hint}`);
           continue;
         }

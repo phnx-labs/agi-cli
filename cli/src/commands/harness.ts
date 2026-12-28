@@ -353,7 +353,7 @@ export function registerHarnessCommands(program: Command): void {
       `
 A custom harness pins a host CLI (opencode, claude, codex, grok, antigravity, ...) to a
 model and gives it a name. 'agents run <name>' then behaves like a native agent
-type, and 'agents repo push user' syncs it to every device.
+type, and 'agents repos push user' syncs it to every device.
 
 A custom harness is its own agent type in 'agents view' — its own block beside Claude
 and Codex, not a row indented under the host CLI that executes it.

@@ -13,7 +13,6 @@ import {
   resolveAgentName,
   formatAgentError,
   unregisterMcpFromTargets,
-  listInstalledMcpsWithScope,
   parseMcpConfig,
   getMcpConfigPathForHome,
   agentLabel,
@@ -33,7 +32,6 @@ import {
 import { cloneRepo } from '../lib/git.js';
 import { getMcpDir, getProjectAgentsDir } from '../lib/state.js';
 import {
-  getEffectiveHome,
   getGlobalDefault,
   listInstalledVersions,
   getVersionHomePath,
@@ -548,84 +546,6 @@ Examples:
         for (const n of mcpsToRemove) emit('mcp.remove', { module: 'mcp', server: n });
         console.log(chalk.green(`\nRemoved ${removed} MCP server(s).`));
       }
-    });
-
-  withAliases(mcpCmd
-    .command('view [name]'), 'view')
-    .description('Show MCP server configuration (command, scope, registered agents)')
-    .addHelpText('after', `
-Examples:
-  # View details for a specific server
-  agents mcp view notion
-
-  # Interactive picker
-  agents mcp view
-`)
-    .action(async (name?: string) => {
-      const cwd = process.cwd();
-      const cliStates = await getAllCliStates();
-
-      const mcpMap = new Map<string, { name: string; agents: string[]; command?: string; scope: string }>();
-      for (const agentId of capableAgents('mcp')) {
-        if (!cliStates[agentId]?.installed) continue;
-        const mcps = listInstalledMcpsWithScope(agentId, cwd, { home: getEffectiveHome(agentId) });
-        for (const mcp of mcps) {
-          const existing = mcpMap.get(mcp.name);
-          if (existing) {
-            existing.agents.push(AGENTS[agentId].name);
-          } else {
-            mcpMap.set(mcp.name, {
-              name: mcp.name,
-              agents: [AGENTS[agentId].name],
-              command: mcp.command,
-              scope: mcp.scope,
-            });
-          }
-        }
-      }
-
-      if (mcpMap.size === 0) {
-        console.log(chalk.yellow('No MCP servers configured'));
-        return;
-      }
-
-      if (!name) {
-        if (!isInteractiveTerminal()) {
-          requireInteractiveSelection('Selecting an MCP server to view', [
-            'agents mcp view my-server',
-          ]);
-        }
-        try {
-          const { select } = await import('@inquirer/prompts');
-          name = await select({
-            message: 'Select an MCP server to view',
-            choices: Array.from(mcpMap.values()).map((mcp) => ({
-              value: mcp.name,
-              name: `${mcp.name} (${mcp.agents.join(', ')})`,
-            })),
-          });
-        } catch (err) {
-          if (isPromptCancelled(err)) {
-            console.log(chalk.gray('Cancelled'));
-            return;
-          }
-          throw err;
-        }
-      }
-
-      const mcp = mcpMap.get(name);
-      if (!mcp) {
-        console.log(chalk.yellow(`MCP server '${name}' not found`));
-        return;
-      }
-
-      console.log(chalk.bold(`\n${mcp.name}\n`));
-      console.log(`  Scope: ${mcp.scope}`);
-      console.log(`  Agents: ${mcp.agents.join(', ')}`);
-      if (mcp.command) {
-        console.log(`  Command: ${chalk.cyan(mcp.command)}`);
-      }
-      console.log();
     });
 
 }

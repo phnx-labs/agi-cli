@@ -84,17 +84,27 @@ describe('plugins add alias', () => {
   });
 });
 
-describe('plugins marketplaces subcommand', () => {
-  it('collectMarketplaceRows returns an array with the documented shape', () => {
-    const rows = collectMarketplaceRows();
-    expect(Array.isArray(rows)).toBe(true);
-    for (const r of rows) {
-      expect(typeof r.name).toBe('string');
-      expect(typeof r.source).toBe('string');
-      expect(typeof r.plugins).toBe('number');
-      expect(typeof r.enabled).toBe('number');
-    }
-  });
+describe('plugins list --marketplaces', () => {
+  it('lists the repository and inspects the plugin and MCP command in a version home', () => {
+    const home = makeHome();
+    const root = path.join(home, '.agents');
+    fs.cpSync(makePluginRoot(), path.join(root, 'plugins', 'risky-plugin'), { recursive: true });
+    const version = path.join(root, '.history', 'versions', 'claude', '1.0.0');
+    const pkg = path.join(version, 'node_modules', '@anthropic-ai', 'claude-code');
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"bin":"cli.js"}');
+    fs.writeFileSync(path.join(pkg, 'cli.js'), '');
+    fs.mkdirSync(path.join(version, 'home'), { recursive: true });
+    fs.writeFileSync(path.join(version, 'home', '.claude.json'), JSON.stringify({
+      mcpServers: { sample: { command: 'echo', args: ['hello'] } },
+    }));
+    const list = runCli(home, ['plugins', 'list', '--marketplaces', '--json']);
+    expect(JSON.parse(list.stdout)).toContainEqual(expect.objectContaining({ plugins: 1 }));
+    const inspect = (flag: string, name: string) =>
+      JSON.parse(runCli(home, ['inspect', 'claude@1.0.0', flag, name, '--json']).stdout).match;
+    expect(inspect('--plugin', 'risky-plugin').installation).toContain('claude@1.0.0');
+    expect(inspect('--mcp', 'sample')).toMatchObject({ command: 'echo hello', source: 'user', agents: 'claude' });
+  }, 30000);
 
   it('row counts match discoverMarketplaces() for the user repo', () => {
     const rows = collectMarketplaceRows();

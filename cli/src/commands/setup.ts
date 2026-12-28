@@ -230,7 +230,7 @@ export async function runSetup(program: Command, options: RunSetupOptions = {}):
   console.log(chalk.cyan('  agents view                 ') + chalk.gray(' # see what\'s installed'));
   console.log(chalk.cyan('  agents run <agent> "hello"  ') + chalk.gray(' # run an agent'));
   console.log(chalk.gray('\nWhen you want your own editable repo, scaffold one with:'));
-  console.log(chalk.cyan('  agents repos init'));
+  console.log(chalk.cyan('  agents repos add --init'));
 }
 
 async function registerUrlSchemeIfMissing(): Promise<void> {

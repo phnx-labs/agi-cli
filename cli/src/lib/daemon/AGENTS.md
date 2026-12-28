@@ -319,7 +319,7 @@ independently — there is no shared abstraction between them:**
   dialable peer with `agents __usage-ingest --reply` under a 20-second per-peer
   deadline, pushing its own envelope and storing the peer's reply stamped
   `receivedAt`; a worker never dials. Nothing rides the user repo, so no human
-  `agents repo sync user` is involved and no git lock exists to contend for.
+  `agents sync user` is involved and no git lock exists to contend for.
 The daemon used to host a fourth pattern — **elected-singleton** (first-come
 binds, others detect and back off) — for the secrets broker, via
 `startHostedBroker`/`shouldTakeOverBroker`. That hosting is gone (PHNX-3989,

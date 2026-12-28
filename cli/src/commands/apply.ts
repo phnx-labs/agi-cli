@@ -90,6 +90,7 @@ function renderPlan(plan: FleetPlan): void {
   const header = `  ${'device'.padEnd(nameWidth)}   ${'agents-cli'.padEnd(12)}${'agents'.padEnd(20)}${'config'.padEnd(10)}${anySecrets ? 'login'.padEnd(18) + 'secrets' : 'login'}`;
   console.log(chalk.gray(header));
   for (const row of rows) {
+    if (row.probe.note) console.log(chalk.yellow(`  ${row.device}: ${row.probe.note}`));
     const cli = row.probe.reachable
       ? (row.actions.find((a) => a.kind === 'install-cli') ? chalk.cyan('install')
         : row.actions.find((a) => a.kind === 'upgrade-cli') ? chalk.cyan('upgrade')

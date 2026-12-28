@@ -52,7 +52,7 @@ shared with the usage ingest) from the `.claude.json` Claude is actually running
 `$CLAUDE_CONFIG_DIR`'s home under the shim, else `$HOME` — so the 5h/7d figures next
 to it are attributed at a glance. A malformed file is swallowed
 by the statusline (a broken prompt is worse than a missing line). The file syncs
-across the fleet via `agents repo push/pull`.
+across the fleet via `agents repos push/pull`.
 
 Artifact sharing is no longer part of agents-cli. The `agents artifacts`
 command group, the managed share Worker, and the `lib/share/` engine were removed
@@ -811,10 +811,10 @@ is in progress, and undoes only a rebase its own pull started. A refused sync (u
 tracked edits, a conflict, an operation in progress) stays as local commits and shows as
 ahead/behind in `agents doctor`. `AGENTS_NO_AUTOPULL=1` turns it off.
 
-Extra repos register via `agents repo add <source>` → clone into `~/.agents-<alias>/`
+Extra repos register via `agents repos add <source>` → clone into `~/.agents-<alias>/`
 and participate after the user repo. The companion extras repo
 `phnx-labs/.agents-extras` keeps its name but is now **private and opt-in**: it is
-not cloned by default and is added explicitly with `agents repo add`.
+not cloned by default and is added explicitly with `agents repos add`.
 
 ### 2. `AGENTS.md` is the canonical memory file
 
@@ -931,9 +931,7 @@ enforcement mechanism those harnesses don't expose. **Enable server-side GitHub 
 protection requiring a review** to close it uniformly regardless of harness or
 dispatch surface — that is the only guard that does not depend on the client.
 
-agents-cli itself never merges a teammate's PR (`pr-watch` only opens follow-up
-fixers or escalates to a human — there is no merge action); the teammate's own
-`gh pr merge` is the only merge path, which is why both layers target that call.
+Both layers target the teammate's own `gh pr merge` call.
 
 ### 7. Every agent conversation is a session; execution ledgers link to it
 
@@ -1086,7 +1084,7 @@ testable without a shell, PowerShell, or an installed CLI):
 **A remediation must fix EVERY version in its row, and must be a command that
 exists.** Three separate rounds of review here found remediations naming a command
 form that does not do what the row claims — `agents sync <agent>` (default version
-only), `agents repo pull` (skips the system repo), `agents prune cleanup` (default
+only), `agents repos pull` (skips the system repo), `agents prune cleanup` (default
 versions only), `agents clis install <a> <b>` (takes one name), and
 `agents run <agent>@<v>, then <cli> login` (the second command resolves through the
 shim to the *default* version, not the one that is logged out). **A named account
@@ -1099,7 +1097,7 @@ writing a remediation string.** `agents sync <agent>` targets
 only the default/sole installed version (`commands/sync.ts:836`), so a row collapsed
 across versions uses the `@all` selector — `agents sync <agent>@all --yes`. A fleet
 resource gap is absent from that box's *central repos*, so the central-to-home
-`agents sync` cannot close it — and neither `agents repo pull` nor the sync
+`agents sync` cannot close it — and neither `agents repos pull` nor the sync
 umbrella touches the **system** repo (`commands/repo.ts:1002`,
 `lib/sync-umbrella.ts:64`), which moves with the npm package instead, so that row
 names both paths rather than one command that quietly covers half the cases. A
@@ -1226,7 +1224,7 @@ the previous transport committed every tick's envelope, which grew the shared
 store to 1.1 GiB / 18,358 commits (100% of the last 2,000 `chore(devices):
 publish <device> daemon state`) and left one worker's clone 10k commits behind
 with `git fetch timed out` every tick — a box holding a valid setup-token was
-unschedulable because a repo was bloated. `agents repo sync user` is a plain
+unschedulable because a repo was bloated. `agents sync user` is a plain
 fetch-and-fast-forward of human-authored resources again. The reserved-auth
 readiness verdict (`ready`/`missing`/`invalid` metadata only; credentials never
 enter the envelope) rides this **same** envelope, published by the **same** tick
@@ -1532,7 +1530,7 @@ the allowlist off. When roles leave the pool empty, **both** resolvers throw
 (`formatEmptyAutoPoolError`): a `null` host means "run locally", which on a
 `personal`/`desktop` box is the outcome the mark exists to prevent. Unlike the machine-local
 keys, `role` is **shared**: it lives in that device's tracked
-`devices/<name>/agents.yaml` `config.role` and syncs with `agents repo
+`devices/<name>/agents.yaml` `config.role` and syncs with `agents repos
 push/pull`, because every box has to agree on where agents may land. The
 vocabulary is `worker | personal | desktop`. `desktop` is a headed always-on box
 — the release/credential home, e.g. a Mac mini: it is NOT headless fan-out
@@ -1595,7 +1593,7 @@ AGI EXT's Settings > Devices section renders;
 `agents devices config <name> auto-launch.preferred --unset` removes it. Both flags are **shared** device-scope
 keys living in `devices/<name>/agents.yaml` `config.autoLaunch{Enabled,Preferred}`
 (a fleet-wide default rides `fleet.defaults.config`, set with `--fleet`), so they
-sync with `agents repo push/pull`. `agents devices enable|disable <name>` are
+sync with `agents repos push/pull`. `agents devices enable|disable <name>` are
 the task-shaped spellings for `auto-launch.enabled`; `auto-launch.preferred` has
 no verb and is set through `agents devices config <name>` — the one canonical
 per-device settings surface. The **menu bar**
@@ -1608,7 +1606,7 @@ the current machine, above the rest, in the DEVICES section (PHNX-2376).
 of `role`: one line saying what the box is FOR — "gpu box — cuda 12.4", "release
 runner" — where `role` is the two-value placement switch. Like `role` it is
 **shared**: it lives in the device's tracked `devices/<name>/agents.yaml`
-`config.description` and syncs with `agents repo push/pull`, and any box may set
+`config.description` and syncs with `agents repos push/pull`, and any box may set
 it for any device. `agents devices describe <name> <text>` is the task-shaped
 spelling (thin sugar over `agents devices config <name> description` — one
 store, two names), and the default `agents devices list` renders it as the tail
@@ -1621,7 +1619,7 @@ long-form operator scratch that is never shown in device listings.
 `agents devices ignored` lists the tailnet nodes dismissed from auto-discovery —
 each with when it was dismissed and which machine dismissed it, read from the
 tracked `fleet.ignored` block that `agents devices ignore` writes and
-`agents repo push/pull` syncs. The `agents devices list` footer names how many
+`agents repos push/pull` syncs. The `agents devices list` footer names how many
 are hidden so a dismissed box is never silently absent; `agents devices unignore
 <name>` puts one back (RUSH-3062).
 
@@ -1629,7 +1627,7 @@ Native-account names (set at `agents accounts add <harness> <name>`) are the sam
 fact: they bind to a stable `(agent, identityKey)` (email / org key), not a
 device or a version. They live on the central `accounts.native` rows in
 `~/.agents/agents.yaml` — already classified `central` and synced by
-`agents repo push/pull` — so `codex#personal` selects the same login on every
+`agents repos push/pull` — so `codex#personal` selects the same login on every
 box. A git merge of two independently labeled boxes can union two UUID rows for
 one identity; `accounts remove` / `rename` operate on every matching
 row so a sibling cannot silently survive.
@@ -1658,7 +1656,7 @@ every box's account labels) has no path to recur.
 
 `interactive.host` is a **user-level** preference: it lives in central
 `~/.agents/agents.yaml` under `config.interactiveHost`, syncs fleet-wide via
-`agents repo push/pull`, and answers "which device shows me artifacts?" It is
+`agents repos push/pull`, and answers "which device shows me artifacts?" It is
 intentionally not a per-device key. Read it with
 `agents config get interactive.host`.
 
@@ -2504,7 +2502,7 @@ Bumping it would un-deprecate a retired package.
 ## Conventions
 
 - Real services only — no mocking. Tests exercise the actual critical path.
-- `agents repo push` / `pull` operates on `~/.agents/` only. System updates ride
+- `agents repos push` / `pull` operates on `~/.agents/` only. System updates ride
   `npm update -g @phnx-labs/agents-cli`.
 - No sensitive data in any DotAgents repo — use the standalone `secrets` CLI (Keychain-backed).
 
