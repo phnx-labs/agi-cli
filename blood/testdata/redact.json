@@ -1,0 +1,16 @@
+[
+[["devices","list","--json"],["devices","list","--json"]],
+[["view","--json","claude"],["view","--json","claude"]],
+[["run","--token","abc","--json"],["run","--token","[REDACTED]","--json"]],
+[["run","--api-key=xyz","next"],["run","--api-key=[REDACTED]","next"]],
+[["run","--password","--json"],["run","--password","--json"]],
+[["send","--body","hello","--value=v"],["send","--body","[REDACTED]","--value=[REDACTED]"]],
+[["run","--prompt","short prompt"],["run","--prompt","short prompt"]],
+[["run","--prompt","xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"],["run","--prompt","[REDACTED prompt length=201 sha256=84a0678c90937f5d]"]],
+[["run","--prompt=éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"],["run","--prompt=[REDACTED prompt length=250 sha256=e24f7db76d8461cc]"]],
+[["run","--prompt","ghp_abcdef"],["run","--prompt","[REDACTED]"]],
+[["cat","/srv/app/.env","/srv/app/.envrc","/a/Secrets/b","/srv/user.yaml.bak","/x/credentialsfile"],["cat","[REDACTED]","/srv/app/.envrc","[REDACTED]","[REDACTED]","/x/credentialsfile"]],
+[["use","Bearer abc","bearer","xoxb-1","xoxz-1","eyJhbGc.x","eyJ.","AKIAXYZ","sk_live_1","aizaB"],["use","[REDACTED]","bearer","[REDACTED]","xoxz-1","[REDACTED]","eyJ.","[REDACTED]","[REDACTED]","[REDACTED]"]],
+[["config","set","auth.mode","on","--Auth","k"],["config","set","auth.mode","on","--Auth","[REDACTED]"]],
+[["ls","/srv/café/x","/srv/données/secrets","é/.env","naïve","ü-xoxb-1","/ü/user.yaml"],["ls","/srv/café/x","[REDACTED]","[REDACTED]","naïve","[REDACTED]","[REDACTED]"]]
+]

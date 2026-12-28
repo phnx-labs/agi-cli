@@ -8,8 +8,43 @@ Runs here: `--version`, `projects list`, `devices list`, and `view --json`.
 
 The npm package does not include this binary yet.
 
-Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
-check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+## Bookkeeping
+
+Every TypeScript command also does work on the side (`cli/src/bootstrap.ts`): the update check, the
+multiple-installs notice, the system repo sync, migrations, the pending account migration message and, on macOS, the
+menu bar agent. Blood does none of it. It relies on a stamp instead, and writes the same records TypeScript does.
+
+**The stamp.** `~/.agents/.cache/startup-stamp.json`, written by `cli/src/lib/startup/stamp.ts` once a command's
+action has finished, when its startup work ran and left nothing to tell the user: no help or version request, no
+read-only preview, neither `AGENTS_SKIP_MIGRATION=1` nor `AGENTS_CLI_DISABLE_AUTO_UPDATE`, no upgrade waiting to be
+offered, no migration this run, no pending account migration message and no failure in that block. A dev build sets
+both variables, so it never stamps. `at` is when startup began. Blood runs a command only when the stamp names the
+version in its own `package.json` and `at` is under an hour ago; otherwise it hands the command over and TypeScript
+does the work and stamps again. The file is replaced atomically, mode 0600, and costs nothing extra because the
+provenance it copies is already cached by then.
+
+The stamp also carries what Blood cannot get cheaply for the event lines: the OS user name (`getpwuid`), the IANA
+zone name (ICU) for the `TZ` it was written under, and the actor, which TypeScript resolves with `tailscale whois`
+or `tailscale status` (up to 2 s each). The actor is stored only when this process resolved it, with the SSH client
+it was resolved for; `AGENTS_ACTOR` still wins in Blood as it does in TypeScript. A different `TZ` or SSH client hands
+the command over, and the next stamp covers it.
+
+**The records.** For a command it runs, `record.blood` appends the `command.start` and `command.end` event lines and
+the `command.end` timing sample with TypeScript's fields and key order, honouring `AGENTS_DISABLE_EVENT_LOG`,
+`AGENTS_EVENTS_PATH`, `AGENTS_DISABLE_PERF`, `AGENTS_PERF_SPOOL` and `AGENTS_PERF_DIR`, the 0700 directory and 0600
+file modes, and `redactArgs` (checked against TypeScript's own output in `testdata/redact.json`). Both lines are
+written after the command returns, so a command that goes to TypeScript writes nothing here. A command that fails
+writes its start only, as a TypeScript action that throws does. The event lines take the same `<file>.lock`
+directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and give up after about half a second
+rather than slow the command; a write that fails never fails the command.
+
+Blood hands the command over, before printing, when TypeScript would do more than append: legacy event logs still
+to move, a prune due within ten minutes, an events file within 64 KiB of the 10 MiB rotation, two harness session
+variables at once (finding the nearer one walks the process tree), or a working directory longer than the 500
+characters an event value may hold.
+
+The interactive shim self-heal TypeScript runs on a terminal is not part of the stamp, so Blood skips it for up to an
+hour after a stamp written from a script.
 
 ## Rules for moving a command
 
@@ -25,7 +60,8 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 
 ## Where things are
 
-- `main` picks the command; `handover` finds the package and becomes TypeScript.
+- `main` picks the command; `handover` finds the package and becomes TypeScript; `record` checks the stamp and
+  writes the event and timing lines.
 - `projects`, `devices` and `view` are the commands. `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.

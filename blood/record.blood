@@ -1,0 +1,463 @@
+namespace record
+
+@target(os: "linux", os: "macos")
+pub extern service Os {
+    fn getppid() -> i32 = "getppid";
+}
+
+priv const STAMP_TTL_MS: i64 = 3600000
+priv const PRUNE_EVERY_MS: i64 = 86400000
+priv const PRUNE_MARGIN_MS: i64 = 600000
+priv const ROTATE_BYTES: u64 = 10420224
+priv const STALE_LOCK_MS: i64 = 5000
+priv const LOCK_TRIES: u64 = 20
+
+pub struct Session { id: str, agent: Option<str>, harness: Option<str> }
+
+pub struct Pending {
+    label: str,
+    args: Vec<str>,
+    cwd: str,
+    started: i64,
+    events: Option<str>,
+    spool: Option<str>,
+    origin: Vec<(str, str)>,
+    tz_name: str,
+    caller: str,
+    session: Option<str>,
+    session_id: Option<str>,
+    agent: Option<str>,
+}
+
+pub fn stamp_path() -> str needs { std.sys.Env } { store.agents_path(".cache/startup-stamp.json") }
+
+priv fn set(name: str) -> Option<str> needs { std.sys.Env } {
+    let Option.Some(v) = std.sys.Env.var(name) else { return .None }
+    if v.len() == 0 { .None } else { .Some(v) }
+}
+
+priv fn trimmed(name: str) -> Option<str> needs { std.sys.Env } {
+    let v = (std.sys.Env.var(name) ?? "").trim()
+    if v.len() == 0 { .None } else { .Some(v) }
+}
+
+priv fn switched_off(name: str) -> bool needs { std.sys.Env } {
+    let v = std.sys.Env.var(name) ?? ""
+    v == "1" || v == "true"
+}
+
+pub fn wall_ms() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000 }
+
+pub fn fresh(stamp: std.json.Value, version: str, now: i64) -> bool {
+    if (js.get_text(stamp, "version") ?? "") != version { return false }
+    let Option.Some(at) = js.get_number(stamp, "at") else { return false }
+    let at_ms = at.to_i64()
+    at_ms <= now && now - at_ms < STAMP_TTL_MS
+}
+
+pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+{
+    let Option.Some(text) = (try store.read_optional(stamp_path())).ok() ?? .None else { return .None }
+    let Option.Some(stamp) = js.parse(text) else { return .None }
+    let now = wall_ms()
+    if !fresh(stamp, version, now) { return .None }
+    let events: Option<str> = .None
+    if !switched_off("AGENTS_DISABLE_EVENT_LOG") {
+        let Option.Some(path) = event_log(now) else { return .None }
+        events = .Some(path)
+    }
+    let spool: Option<str> = if switched_off("AGENTS_DISABLE_PERF") { .None } else { .Some(spool_path()) }
+    let pending = Pending {
+        label: label.clone(), args: redact_args(args[0..std.num.min(args.len(), 20)].to_vec()), cwd: "", started: now,
+        events: events, spool: spool, origin: [], tz_name: "", caller: "", session: .None, session_id: .None, agent: .None,
+    }
+    if pending.events is .None && pending.spool is .None { return .Some(pending) }
+    let Option.Some(cwd) = (try std.sys.Fs.resolve(".")).ok() else { return .None }
+    if term.js_len(cwd) > 500 { return .None }
+    let Option.Some(current) = agent_session() else { return .None }
+    let Option.Some(origin) = provenance(stamp, current) else { return .None }
+    if (js.get_text(stamp, "tz") ?? "\u{0}") != (std.sys.Env.var("TZ") ?? "\u{0}") { return .None }
+    let Option.Some(tz_name) = js.get_text(stamp, "tzName") else { return .None }
+    let caller = caller_of(current)
+    pending.cwd = cwd
+    pending.origin = origin
+    pending.tz_name = tz_name
+    pending.caller = caller.0
+    pending.session = caller.1
+    if current is .Some(s) {
+        pending.session_id = .Some(s.id.clone())
+        pending.agent = s.agent.clone()
+    }
+    .Some(pending)
+}
+
+pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Os } {
+    let ended = wall_ms()
+    let duration = ended - p.started
+    if p.events is .Some(path) {
+        let start = js.Object.new()
+        start.set("module", js.text(module_of(p.label)))
+        start.set("command", js.text(p.label))
+        let words: Vec<std.json.Value> = []
+        for a in p.args { words.push(js.text(a)) }
+        start.set("args", js.list(words))
+        start.set("cwd", js.text(sanitize(p.cwd)))
+        let lines = event_line(p, start, "command.start", p.started)
+        if code == 0 {
+            let end = js.Object.new()
+            end.set("module", js.text(module_of(p.label)))
+            end.set("command", js.text(p.label))
+            end.set("durationMs", js.number(duration.to_f64()))
+            lines.push(event_line(p, end, "command.end", ended))
+        }
+        let _ = try append_event(path, lines)
+    }
+    if code != 0 { return }
+    if p.spool is .Some(spool) {
+        let s = js.Object.new()
+        s.set("ts_ms", js.number(ended.to_f64()))
+        s.set("kind", js.text("command.end"))
+        s.set("label", js.text(p.label))
+        s.set("duration_ms", js.number(duration.to_f64()))
+        if p.session_id is .Some(id) {
+            s.set("session_id", js.text(id))
+            if short_session(id) is .Some(short) { s.set("session_short", js.text(short)) }
+        }
+        if p.agent is .Some(a) { s.set("agent", js.text(a)) }
+        s.set("machine", js.text(store.machine_id()))
+        s.set("hostname", js.text(std.sys.Env.hostname() ?? ""))
+        s.set("cwd", js.text(p.cwd))
+        let _ = try append_spool(spool, "${s.finish().encode()}\n")
+    }
+}
+
+priv fn module_of(label: str) -> str { label.split(" ")[0].clone() }
+
+priv fn event_line(p: Pending, payload: js.Object, event: str, at: i64) -> str needs { std.sys.Env, std.sys.Clock, Os } {
+    let o = js.Object.new()
+    for f in p.origin { o.set(f.0, js.text(f.1)) }
+    for i in 0..payload.keys.len() { o.set(payload.keys[i], payload.values[i]) }
+    o.set("ts", js.text(js.iso(at)))
+    o.set("tz", js.text(zone_text(offset_seconds(at))))
+    o.set("tzName", js.text(p.tz_name))
+    o.set("hostname", js.text(std.sys.Env.hostname() ?? ""))
+    o.set("platform", js.text(if std.os.target() == .MacOs { "darwin" } else { "linux" }))
+    o.set("arch", js.text(if std.os.host_cpu() == .Aarch64 { "arm64" } else { "x64" }))
+    o.set("pid", js.number(std.os.current_pid().to_f64()))
+    o.set("ppid", js.number(Os.getppid().to_f64()))
+    o.set("event", js.text(event))
+    o.set("level", js.text("audit"))
+    o.set("caller", js.text(p.caller))
+    if p.session is .Some(s) { o.set("session", js.text(s)) }
+    "${o.finish().encode()}\n"
+}
+
+priv fn offset_seconds(at: i64) -> i64 needs { std.sys.Clock } {
+    (try std.sys.Clock.zone_offset(std.time.Timestamp { ns: at * 1000000 })).ok() ?? 0
+}
+
+pub fn zone_text(offset: i64) -> str {
+    let minutes = if offset < 0 { -offset / 60 } else { offset / 60 }
+    let sign = if offset >= 0 { "+" } else { "-" }
+    "$sign${pad2(minutes / 60)}:${pad2(minutes % 60)}"
+}
+
+priv fn pad2(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+pub fn local_day(at: i64, offset: i64) -> str {
+    std.time.format_civil(std.time.utc(std.time.Timestamp { ns: (at + offset * 1000) * 1000000 }), "%Y-%m-%d")
+}
+
+priv fn events_root() -> str needs { std.sys.Env } {
+    if set("AGENTS_EVENTS_PATH") is .Some(p) { std.path.parent(p) ?? "." } else { store.agents_path(".history/events") }
+}
+
+priv fn event_log(now: i64) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let root = events_root()
+    let path = if set("AGENTS_EVENTS_PATH") is .Some(p) { p } else { "$root/${local_day(now, offset_seconds(now))}/events.jsonl" }
+    if set("AGENTS_EVENTS_PATH") is .None {
+        let home = store.agents_path("")
+        for dir in [home, root.clone()] {
+            if installs.exists("$dir/events.jsonl") { return .None }
+            for entry in std.sys.Fs.list(dir) ?? [] { if is_archive(entry.name) { return .None } }
+        }
+    }
+    let Option.Some(marker) = proc.stat("$root/.last-prune") else { return .None }
+    if now - marker.modified.ns / 1000000 > PRUNE_EVERY_MS - PRUNE_MARGIN_MS { return .None }
+    if proc.stat(path) is .Some(st) { if st.len >= ROTATE_BYTES { return .None } }
+    .Some(path)
+}
+
+pub fn is_archive(name: str) -> bool {
+    if !name.starts_with("events.") || !name.ends_with(".jsonl.gz") || name.len() <= 16 { return false }
+    for i in 7..name.len() - 9 { if !std.text.is_ascii_digit(name.byte(i)) { return false } }
+    true
+}
+
+priv fn spool_path() -> str needs { std.sys.Env } {
+    if set("AGENTS_PERF_SPOOL") is .Some(p) { return p }
+    if std.sys.Env.var("AGENTS_PERF_DIR") is .Some(d) { return if d.len() == 0 { "spool.jsonl" } else { std.path.join(d, "spool.jsonl") } }
+    store.agents_path(".cache/perf/spool.jsonl")
+}
+
+pub fn agent_session() -> Option<Option<Session>> needs { std.sys.Env } {
+    let shells: Vec<(str, str)> = []
+    for pair in [("opencode", "OPENCODE_SESSION_ID"), ("claude", "CLAUDE_CODE_SESSION_ID"), ("claude", "CLAUDE_SESSION_ID"), ("codex", "CODEX_THREAD_ID")] {
+        if (shells.any { s => s.0 == pair.0 }) { continue }
+        if trimmed(pair.1) is .Some(id) { shells.push((pair.0.clone(), id)) }
+    }
+    if shells.len() > 1 { return .None }
+    let innermost: Option<(str, str)> = if shells.len() == 1 { .Some(shells[0].clone()) } else { .None }
+    let launched = if trimmed("AGENT_SESSION_ID") is .Some(id) { Option.Some(id) } else { trimmed("AGENTS_SESSION_ID") }
+    let launched_agent = trimmed("AGENTS_AGENT_NAME")
+    let launch_is_innermost = if innermost is .Some(s) {
+        s.0 != "opencode" && (if launched_agent is .Some(a) { a == s.0 } else { true })
+    } else { true }
+    if launched is .Some(id) {
+        if launch_is_innermost {
+            let harness: Option<str> = if innermost is .Some(s) { .Some(s.0.clone()) } else { .None }
+            return .Some(.Some(Session { id: id, agent: launched_agent, harness: harness }))
+        }
+    }
+    if innermost is .Some(s) { return .Some(.Some(Session { id: s.1.clone(), agent: .Some(s.0.clone()), harness: .Some(s.0.clone()) })) }
+    .Some(.None)
+}
+
+pub fn ssh_client() -> Option<Option<str>> needs { std.sys.Env } {
+    let Option.Some(raw) = set("SSH_CONNECTION") else { return .None }
+    let parts: Vec<str> = []
+    for word in raw.trim().replace("\t", " ").replace("\n", " ").split(" ") { if word.len() > 0 { parts.push(word.clone()) } }
+    if parts.len() < 4 || !js_int(parts[1]) || !js_int(parts[3]) { return .Some(.None) }
+    .Some(.Some(parts[0].clone()))
+}
+
+priv fn js_int(s: str) -> bool {
+    let at = if s.starts_with("-") || s.starts_with("+") { 1 } else { 0 }
+    s.len() > at && std.text.is_ascii_digit(s.byte(at))
+}
+
+priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Vec<(str, str)>> needs { std.sys.Env } {
+    let out: Vec<(str, str)> = []
+    let Option.Some(user) = js.get_text(stamp, "osUser") else { return .None }
+    out.push(("osUser", user))
+    let ssh = ssh_client()
+    let ip: Option<str> = if ssh is .Some(inner) { inner } else { .None }
+    out.push(("transport", if ip is .Some(_) { "ssh" } else { "local" }))
+    if ip is .Some(addr) { out.push(("sshClientIp", addr.clone())) }
+    if set("AGENTS_ACTOR") is .Some(id) {
+        out.push(("actor", id))
+        out.push(("kind", if (std.sys.Env.var("AGENTS_ACTOR_KIND") ?? "") == "agent" { "agent" } else { "human" }))
+    } else {
+        let Option.Some(actor) = js.get_present(stamp, "actor") else { return .None }
+        let want: Option<str> = if ssh is .Some(inner) { Option.Some(inner ?? "") } else { Option.None }
+        if js.get_text(actor, "ssh") != want { return .None }
+        let Option.Some(id) = js.get_text(actor, "id") else { return .None }
+        let Option.Some(kind) = js.get_text(actor, "kind") else { return .None }
+        out.push(("actor", id))
+        out.push(("kind", kind))
+    }
+    out.push(("machineId", store.machine_id()))
+    if current is .Some(s) {
+        out.push(("sessionId", s.id.clone()))
+        if s.agent is .Some(a) { out.push(("agent", a.clone())) }
+    }
+    for pair in [("launchId", "AGENT_LAUNCH_ID"), ("parentSessionId", "AGENTS_PARENT_SESSION_ID"), ("parentLaunchId", "AGENTS_PARENT_LAUNCH_ID"),
+                 ("originTerminalId", "AGENTS_ORIGIN_TERMINAL_ID"), ("originDevice", "AGENTS_ORIGIN_DEVICE")] {
+        if set(pair.1) is .Some(v) { out.push((pair.0.clone(), v)) }
+    }
+    .Some(out)
+}
+
+priv fn caller_of(current: Option<Session>) -> (str, Option<str>) needs { std.sys.Env, std.sys.Stdio } {
+    let session: Option<str> = .None
+    let harness: Option<str> = .None
+    if current is .Some(s) {
+        if s.id.len() > 0 { session = .Some(s.id[0..s.id.floor_char_boundary(std.num.min(8, s.id.len()))].clone()) }
+        harness = s.harness.clone()
+    }
+    if harness is .None && (std.sys.Env.var("CLAUDECODE") ?? "") == "1" { harness = .Some("claude") }
+    if harness is .Some(h) { return (if h == "claude" { "claude-code" } else { h.clone() }, session) }
+    if set("AGENT_TERMINAL_ID") is .Some(terminal) {
+        let prefix = ascii_lower(terminal.split("-")[0])
+        let known: Vec<(str, str)> = [("cc", "claude"), ("cl", "claude"), ("cx", "codex"), ("cr", "cursor"), ("oc", "opencode"), ("sh", "shell"), ("ag", "antigravity"), ("gk", "grok")]
+        for k in known { if k.0 == prefix { return (k.1.clone(), session) } }
+        return ("agent", session)
+    }
+    (if std.sys.Stdio.is_tty(1) { "terminal" } else { "script" }, .None)
+}
+
+pub fn short_session(id: str) -> Option<str> {
+    let cleaned = if id.starts_with("session_") { id[8..id.len()].clone() } else { id.clone() }
+    if cleaned.len() == 0 { return .None }
+    if cleaned.len() >= 8 { .Some(cleaned[0..cleaned.floor_char_boundary(8)].clone()) } else { .Some(cleaned) }
+}
+
+priv fn ascii_lower(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for i in 0..s.len() { out.push_byte(std.text.ascii_lower(s.byte(i))) }
+    out.to_str() ?? ""
+}
+
+priv fn has_at(s: str, i: u64, word: str) -> bool {
+    if i + word.len() > s.len() { return false }
+    for j in 0..word.len() { if s.byte(i + j) != word.byte(j) { return false } }
+    true
+}
+
+priv fn token_like(s: str) -> bool {
+    let l = ascii_lower(s)
+    for i in 0..l.len() {
+        for p in ["sk_live_", "sk_test_", "pk_live_", "pk_test_", "ghp_", "gho_", "ghu_", "ghs_", "akia", "asia", "aiza"] {
+            if has_at(l, i, p) { return true }
+        }
+        if has_at(l, i, "xox") && i + 4 < l.len() && is_one_of(l.byte(i + 3), "bpars") && l.byte(i + 4) == '-' { return true }
+        if has_at(l, i, "bearer") && i + 6 < l.len() && is_space(l.byte(i + 6)) { return true }
+        if has_at(l, i, "eyj") {
+            let j = i + 3
+            while j < l.len() && (std.text.is_ascii_alnum(l.byte(j)) || l.byte(j) == '_' || l.byte(j) == '-') { j += 1 }
+            if j > i + 3 && j < l.len() && l.byte(j) == '.' { return true }
+        }
+    }
+    false
+}
+
+priv fn is_one_of(b: u8, set: str) -> bool {
+    for j in 0..set.len() { if set.byte(j) == b { return true } }
+    false
+}
+
+priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11 || b == 12 }
+
+priv fn is_word(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
+
+priv fn secret_path(s: str) -> bool {
+    let l = ascii_lower(s)
+    for i in 0..l.len() {
+        if l.byte(i) != '/' { continue }
+        for name in ["secrets", "credentials", ".env", "user.yaml"] {
+            let end = i + 1 + name.len()
+            if has_at(l, i + 1, name) && (end == l.len() || !is_word(l.byte(end))) { return true }
+        }
+    }
+    false
+}
+
+priv fn sensitive_name(flag: str) -> bool {
+    let l = ascii_lower(flag)
+    for p in ["password", "secret", "token", "key", "auth"] { if l.contains(p) { return true } }
+    false
+}
+
+priv fn masked(s: str) -> str { if token_like(s) || secret_path(s) { "[REDACTED]" } else { s.clone() } }
+
+priv fn prompt_value(s: str) -> str {
+    if term.js_len(s) <= 200 { return masked(s) }
+    let digest = std.crypto.sha256(std.bytes.of_str(s))
+    let hex = ""
+    for i in 0..8 { hex.push(hex_byte(digest[i])) }
+    "[REDACTED prompt length=${term.js_len(s)} sha256=$hex]"
+}
+
+priv fn hex_byte(b: u8) -> str {
+    let digits = "0123456789abcdef"
+    "${digits[(b / 16).to_u64()..(b / 16).to_u64() + 1]}${digits[(b % 16).to_u64()..(b % 16).to_u64() + 1]}"
+}
+
+pub fn sanitize(s: str) -> str {
+    if token_like(s) || secret_path(s) { return "[REDACTED]" }
+    s.clone()
+}
+
+pub fn redact_args(args: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    let redact_next = false
+    let prompt_next = false
+    for arg in args {
+        if redact_next {
+            redact_next = false
+            if !arg.starts_with("-") {
+                out.push("[REDACTED]")
+                continue
+            }
+        }
+        if prompt_next {
+            prompt_next = false
+            if !arg.starts_with("-") {
+                out.push(prompt_value(arg))
+                continue
+            }
+        }
+        let flag = arg.clone()
+        let value: Option<str> = .None
+        if (try arg.find("=")) is .Ok(at) {
+            flag = arg[0..at].clone()
+            value = .Some(arg[at + 1..arg.len()].clone())
+        }
+        if (flag.starts_with("-") && sensitive_name(flag)) || flag == "--body" || flag == "--value" {
+            out.push(if value is .Some(_) { "$flag=[REDACTED]" } else { flag.clone() })
+            redact_next = value is .None
+            continue
+        }
+        if flag == "--prompt" {
+            if value is .Some(v) { out.push("$flag=${prompt_value(v)}") } else {
+                out.push(flag.clone())
+                prompt_next = true
+            }
+            continue
+        }
+        out.push(masked(arg))
+    }
+    out
+}
+
+priv fn make_dirs(path: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if path.len() == 0 || std.sys.Fs.exists(path)? { return }
+    if (try std.path.parent(path)) is .Ok(up) { if up != path { make_dirs(up, mode)? } }
+    try { std.sys.Fs.create_dir_mode(path, mode)? } catch {
+        std.sys.IoError { kind, path: p, .. } => if !(kind is .Exists) { fail std.sys.IoError { kind: kind, path: p } },
+    }
+}
+
+priv fn append(path: str, bytes: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 384)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, std.bytes.of_str(bytes))?
+}
+
+priv fn append_spool(path: str, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    make_dirs(std.path.parent(path) ?? "", 448)?
+    append(path, line)?
+}
+
+priv fn append_event(path: str, lines: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let dir = std.path.parent(path) ?? "."
+    if std.sys.Fs.exists(dir)? { chmod(dir, 448) } else { make_dirs(dir, 448)? }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .Append, 384)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let lock = "${std.sys.Fs.resolve(path)?}.lock"
+    if !take(lock) { return }
+    defer { let _ = try std.sys.Fs.remove(lock) }
+    std.sys.Fs.write_all(fd, std.bytes.of_str(lines))?
+    let _ = try std.sys.set_file_mode(fd, 384)
+}
+
+priv fn chmod(path: str, mode: u32) needs { std.sys.Fs } {
+    let Result.Ok(fd) = try std.sys.Fs.open(path, .Read) else { return }
+    let _ = try std.sys.set_file_mode(fd, mode)
+    std.sys.Fs.close_quiet(move fd)
+}
+
+priv fn take(lock: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    for _ in 0..LOCK_TRIES {
+        if (try std.sys.Fs.create_dir(lock)).is_ok() { return true }
+        if proc.stat(lock) is .Some(st) {
+            if wall_ms() - st.modified.ns / 1000000 > STALE_LOCK_MS {
+                let _ = try std.sys.Fs.remove(lock)
+                continue
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(25))
+    }
+    false
+}
