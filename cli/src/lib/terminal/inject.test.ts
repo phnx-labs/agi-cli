@@ -1,5 +1,5 @@
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -220,6 +220,7 @@ describe.skipIf(skipReason)('injectIntoTerminal — real tmux round-trip', () =>
 
   it('waits ENTER_SETTLE_MS between the text and Enter so a paste-detecting TUI submits', async () => {
     const log = path.join(tempDir, 'keys.log');
+    const ready = path.join(tempDir, 'ready');
     const reader = path.join(tempDir, 'reader.cjs');
     fs.writeFileSync(reader, [
       "process.stdin.setRawMode(true);",
@@ -229,15 +230,20 @@ describe.skipIf(skipReason)('injectIntoTerminal — real tmux round-trip', () =>
       "  if (!first) first = now;",
       "  if (d.includes(13)) { require('fs').writeFileSync(process.argv[2], String(now - first)); process.exit(0); }",
       "});",
+      "require('fs').writeFileSync(process.argv[3], '');",
     ].join('\n'));
-    await createSession({ name, socket, cmd: `node ${reader} ${log}`, cwd: tempDir });
+    await createSession({ name, socket, cmd: `node ${reader} ${log} ${ready}`, cwd: tempDir });
     const pane = await firstPaneId(name, socket);
-    await new Promise((r) => setTimeout(r, 300));
+    await vi.waitFor(() => expect(fs.existsSync(ready)).toBe(true), { timeout: 10_000 });
 
     const res = await injectIntoTerminal({ backend: 'tmux', pane, socket }, 'x'.repeat(200));
     expect(res.ok).toBe(true);
 
-    for (let i = 0; i < 40 && !fs.existsSync(log); i++) await new Promise((r) => setTimeout(r, 50));
-    expect(Number(fs.readFileSync(log, 'utf8'))).toBeGreaterThanOrEqual(ENTER_SETTLE_MS - 20);
+    const gap = await vi.waitFor(() => {
+      const text = fs.readFileSync(log, 'utf8');
+      expect(text).not.toBe('');
+      return Number(text);
+    }, { timeout: 10_000 });
+    expect(gap).toBeGreaterThanOrEqual(ENTER_SETTLE_MS - 20);
   });
 });
