@@ -9,10 +9,8 @@ import type { ResolvedRunDefaults } from '../lib/run-defaults.js';
 import type { DeviceAutoApplyResult } from '../lib/smart-launch.js';
 import { setHelpSections } from '../lib/help.js';
 import { formatModeSupportTable } from '../lib/agent-modes.js';
-import { isInteractiveTerminal, isPromptCancelled, requireInteractiveSelection } from './utils.js';
-import { getUserAgentsDir, readMeta } from '../lib/state.js';
-import type { CrabboxBox } from '../lib/crabbox/cli.js';
-import { parseLoopInterval } from '../lib/loop.js';
+import { isInteractiveTerminal, requireInteractiveSelection } from './utils.js';
+import { readMeta } from '../lib/state.js';
 import type { RotateResult } from '../lib/accounting/rotate.js';
 import { AGENTS, resolveAgentName, isAgentHardDeprecated, hardDeprecationError } from '../lib/agents.js';
 import { parseAgentVersionSpec } from '../lib/agent-spec/agents.js';
@@ -20,10 +18,6 @@ import { recordDispatchedRun } from '../lib/audit/log.js';
 import { maybeShowStarNudge } from '../lib/star-nudge.js';
 import { warnUnpushedWork, shouldWarnUnpushed } from '../lib/warn-unpushed.js';
 import { warnOrphanedOpenPr } from '../lib/pr-land-detach.js';
-import * as fs from 'fs';
-import * as path from 'path';
-import * as os from 'os';
-import { spawnSync } from 'child_process';
 import { randomUUID } from 'crypto';
 import { isSessionTrackedAgent } from '@phnx-labs/sessions-cli/reader';
 import { applyActiveRulesPresetAtRun } from '../lib/rules/run-sync.js';
@@ -62,19 +56,7 @@ interface ExecCommandActionOptions {
   fallback?: string;
   strategy?: string;
   account?: string;
-  /**
-   * @deprecated Hidden alias for `--device auto`. Resolved before host dispatch.
-   * Remove after one release.
-   */
-  acp?: boolean;
   yes?: boolean;
-  loop?: boolean;
-  resumeCheckpoint?: string;
-  maxIterations?: string;
-  budget?: string;
-  until?: string;
-  interval?: string;
-  where?: string;
   local?: boolean;
   host?: string;
   device?: string;
@@ -83,18 +65,6 @@ interface ExecCommandActionOptions {
   remoteCwd?: string;
   follow?: boolean;
   any?: boolean;
-  lease?: string | boolean;
-  box?: string;
-  keepBox?: boolean;
-  fresh?: boolean;
-  reuse?: boolean;
-  bare?: boolean;
-  tailscale?: boolean;
-  cloud?: boolean;
-  provider?: string;
-  repo?: string[];
-  branch?: string;
-  cloudEnv?: string;
   secretsKeys?: string;
   allowExpired?: boolean;
   emitSessionId?: boolean;
@@ -178,8 +148,6 @@ export function pinLocalWhenTargetIsSelf(
 export function runAccountPickerConflicts(options: {
   resume?: string | boolean;
   strategy?: string;
-  lease?: string | boolean;
-  box?: string;
   account?: string;
   host?: string;
   device?: string;
@@ -189,15 +157,11 @@ export function runAccountPickerConflicts(options: {
   const conflicts: string[] = [];
   if (options.resume !== undefined) conflicts.push('--resume');
   if (options.strategy !== undefined) conflicts.push('--strategy');
-  if (options.lease) conflicts.push('--lease');
-  if (options.box) conflicts.push('--box');
   if (options.account) conflicts.push(`--account ${options.account}`);
   return conflicts;
 }
 
 export function runDevicePickerConflicts(options: {
-  lease?: string | boolean;
-  box?: string;
   host?: string;
   device?: string;
   on?: string;
@@ -206,13 +170,7 @@ export function runDevicePickerConflicts(options: {
 }): string[] {
   const conflicts = hostTargetGiven(options).map((h) => `--device ${h}`);
   if (options.local) conflicts.push('--local');
-  if (options.lease) conflicts.push('--lease');
-  if (options.box) conflicts.push('--box');
   return conflicts;
-}
-
-function isValidAgent(agent: string): agent is AgentId {
-  return agent in AGENTS;
 }
 
 export { RUN_AUTO_KEYWORD };
@@ -257,117 +215,6 @@ function formatRotationBanner(result: RotateResult, verb: string = 'balanced'): 
   const ratio = `${healthy.length} of ${healthy.length + excluded.length} healthy`;
   const caveat = result.usageUnverified ? ', usage unverified — no recent usage reading' : '';
   return `[agents] ${verb} picked ${label} (${ratio}${caveat})`;
-}
-
-export function isInsideGitWorkTree(cwd: string): boolean {
-  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--is-inside-work-tree'], {
-    encoding: 'utf-8',
-  });
-  return r.status === 0 && r.stdout.trim() === 'true';
-}
-
-export function gitToplevel(cwd: string): string | null {
-  const r = spawnSync('git', ['-C', cwd, 'rev-parse', '--show-toplevel'], { encoding: 'utf-8' });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
-
-export function computeNetMode(opts: { tailscale?: boolean; reuseContext: boolean }): 'public' | 'tailscale' {
-  if (opts.tailscale === false) return 'public';
-  if (opts.tailscale === true) return 'tailscale';
-  return opts.reuseContext ? 'tailscale' : 'public';
-}
-
-
-export function isAlwaysFreshRepo(repos: string[], repoRoot: string): boolean {
-  return repos.includes(repoRoot);
-}
-
-export function addAlwaysFreshRepo(repos: string[], repoRoot: string): string[] {
-  return repos.includes(repoRoot) ? repos : [...repos, repoRoot];
-}
-
-export function leaseFreshReposPath(): string {
-  return path.join(getUserAgentsDir(), 'lease-fresh-repos.json');
-}
-
-export function readAlwaysFreshRepos(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(leaseFreshReposPath(), 'utf-8'));
-    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-export function writeAlwaysFreshRepos(repos: string[]): void {
-  try {
-    const p = leaseFreshReposPath();
-    fs.mkdirSync(path.dirname(p), { recursive: true });
-    fs.writeFileSync(p, JSON.stringify(repos, null, 2));
-  } catch {
-  }
-}
-
-export function buildLoopConfig(
-  flags: { loop?: boolean; maxIterations?: string; budget?: string; until?: string; interval?: string },
-): import('../lib/loop.js').LoopConfig | undefined {
-  if (flags.loop !== true) return undefined;
-
-  const cfg: import('../lib/loop.js').LoopConfig = {};
-
-  const until = flags.until;
-  if (until !== undefined) {
-    if (until !== 'signal') {
-      throw new Error(`Invalid --until '${until}'. Only 'signal' is supported.`);
-    }
-    cfg.until = 'signal';
-  }
-
-  if (flags.maxIterations !== undefined) {
-    const n = Number(flags.maxIterations);
-    if (!Number.isInteger(n) || n <= 0) {
-      throw new Error(`Invalid --max-iterations '${flags.maxIterations}'. Use a positive integer.`);
-    }
-    cfg.maxIterations = n;
-  }
-
-  if (flags.budget !== undefined) {
-    const b = Number(flags.budget);
-    if (!Number.isFinite(b) || b <= 0) {
-      throw new Error(`Invalid --budget '${flags.budget}'. Use a positive token count.`);
-    }
-    cfg.budget = b;
-  }
-
-  const interval = flags.interval;
-  if (interval !== undefined) {
-    try {
-      parseLoopInterval(interval);
-    } catch {
-      throw new Error(
-        `Invalid --interval '${interval}'. Use "0" for back-to-back or a duration like "30m", "1h", "2h30m" (units: w/d/h/m).`,
-      );
-    }
-    cfg.interval = interval;
-  }
-
-  return cfg;
-}
-
-export function loopExitCode(stoppedBy: import('../lib/loop.js').LoopStoppedBy): number {
-  switch (stoppedBy) {
-    case 'condition-met':
-    case 'max':
-      return 0;
-    case 'budget':
-      return 7;
-    case 'signal':
-      return 130;
-    case 'stalled':
-    case 'error':
-    default:
-      return 1;
-  }
 }
 
 export async function resolveRunCwd(
@@ -550,86 +397,21 @@ export function registerRunCommand(program: Command): void {
     )
     .option('--account <label>', 'Use this labeled native login or durable provider credential for the run')
     .option(
-      '--acp',
-      'Route through the Agent Client Protocol instead of direct exec. Supported for claude via @zed-industries/claude-code-acp adapter. Unified event stream; emits ndjson when --json.',
-    )
-    .option(
       '-y, --yes',
       'Skip the interactive budget-confirm prompt (require_confirm_over). Never skips a hard budget block.',
       false,
     )
     .option(
-      '--loop',
-      'Re-inject the prompt/entrypoint each iteration until a stop condition (issue #332). Guards (--max-iterations, --budget, --until) are enforced outside the agent. Writes a checkpoint after every iteration for --resume-checkpoint.',
-    )
-    .option(
-      '--resume-checkpoint <file>',
-      'Resume a killed loop run from its checkpoint.json. Continues from the last completed iteration, reusing the same runId, session id, prompt, and loop config.',
-    )
-    .option(
-      '--max-iterations <n>',
-      'Loop hard cap: stop after N iterations (stoppedBy: max). Loop only.',
-    )
-    .option(
-      '--budget <tokens>',
-      'Loop token hard-cap: stop once cumulative tokens reach this (stoppedBy: budget), enforced outside the agent. Loop only.',
-    )
-    .option(
-      '--until <signal>',
-      'Loop stop condition. `signal` reads <runDir>/loop-signal.json {continue,reason} each iteration; absent or continue:false stops (fail-closed). Loop only.',
-    )
-    .option(
-      '--interval <dur>',
-      'Loop delay between iterations ("0" back-to-back, "30m" paces). Loop only.',
-    )
-    .option(
-      '--where <spec>',
-      'Where this run\'s body executes (one placement door): local | device:<name> | auto | lease[:backend] | cloud[:provider]. Expands to --device/--lease/--cloud. Do not combine with those flags. See docs/00-concepts.md#placement.',
-    )
-    .option(
       '--local',
-      'Run on this machine, the default for a bare run. Pins it against --where defaults and run-auto affinity. Same as --where local or --device <this machine>.',
+      'Run on this machine, the default for a bare run. Pins it against run-auto affinity. Same as --device <this machine>.',
     )
     .option(
       '-D, --device <name>',
-      'Offload this run onto another machine over SSH — a registered device, or user@host. Pass "auto" to pick the least-loaded reachable device where the requested agent is installed and signed in, keeping the run local when no remote is better, or "interactive" for the machine pinned as interactive.host (the box a human is sitting at). Naming this machine runs locally, no SSH. Same as --where device:<name>. See `agents devices`.',
+      'Offload this run onto another machine over SSH — a registered device, or user@host. Pass "auto" to pick the least-loaded reachable device where the requested agent is installed and signed in, keeping the run local when no remote is better, or "interactive" for the machine pinned as interactive.host (the box a human is sitting at). Naming this machine runs locally, no SSH. See `agents devices`.',
     )
     .option('--remote-cwd <dir>', "Explicit device working directory for --device runs, used VERBATIM (overrides --cwd; usually --cwd suffices — it re-roots a local-home path onto the remote home). Pass a single-quoted '$HOME/…' or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you).")
     .option('--no-follow', 'With --device, dispatch detached and return immediately (track via `agents events logs`, stop with `agents ps stop <id>`).')
-    .option('--any', 'With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.')
-    .option(
-      '--lease [backend]',
-      "Run on a cloud box (via crabbox) and tear it down after — reuses a warm box from the repo's profile pool when one is ready (--fresh forces a new box). Optional backend selects the cloud (hetzner/aws/do). Same as --where lease[:backend]. Unlike --device, no machine is registered.",
-    )
-    .option(
-      '--box <slug>',
-      'Reuse an existing warm crabbox box for this run instead of provisioning a disposable --lease box.',
-    )
-    .option('--keep-box', 'With --lease, keep the box after the run instead of stopping it.')
-    .option(
-      '--fresh',
-      "With --lease, always provision a brand-new box (skip the warm profile-pool reuse) and tear it down after the run.",
-    )
-    .option(
-      '--reuse',
-      'With --lease, reuse the most-recently-used warm box if one exists (else provision fresh). The scriptable form of the interactive reuse picker.',
-    )
-    .option('--bare', 'With --lease, skip copying your local ~/.agents setup (skills/hooks/commands/MCP) onto the box.')
-    .option('--tailscale', 'Lease the box onto your tailnet (reachable only over Tailscale) rather than a public IP.')
-    .option('--no-tailscale', 'Force a public-IP lease even when a reuse context would default to Tailscale.')
-    .option(
-      '--cloud',
-      'Vendor cloud placement: dispatch to the agent\'s native cloud (claude→rush, codex→codex, cursor→cursor, droid→factory, antigravity→antigravity) and stream the result. Same dispatch as `agents cloud run --agent <agent>`; tracked by `agents cloud list/status/logs`. Same as --where cloud. Mutually exclusive with --device/--lease and local-run flags.',
-    )
-    .option('--provider <id>', 'With --cloud: override the agent\'s native cloud provider (rush | codex | cursor | factory | antigravity | host).')
-    .option(
-      '--repo <owner/repo>',
-      'With --cloud: GitHub repository. Repeatable for multi-repo dispatch (Rush Cloud only).',
-      (val: string, prev: string[]) => [...prev, val],
-      [],
-    )
-    .option('--branch <name>', 'With --cloud: target git branch.')
-    .option('--cloud-env <id>', 'With --cloud: Codex Cloud environment ID (run\'s --env is the KEY=VAL passthrough, so the cloud env id gets its own flag).');
+    .option('--any', 'With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.');
 
   runCmd.addOption(new Option('--on <name>', 'Alias of --device.').hideHelp());
   runCmd.addOption(new Option('--computer <name>', 'Alias of --device.').hideHelp());
@@ -667,18 +449,6 @@ export function registerRunCommand(program: Command): void {
 agents run auto --device yosemite-s0 "fix the flaky test"   # pin the device
       agents run auto --interactive --device auto --strategy balanced --mode auto
 
-      # Placement (one door — where the body runs). Old flags still work.
-      agents run claude "…" --where device:yosemite-s0   # = --device yosemite-s0
-      agents run claude "…" --where auto                 # = --device auto
-      agents run claude "fix CI" --where lease --mode edit
-
-      # Vendor cloud placement — the agent's own cloud runs the task and
-      # agents cloud list/status/logs tracks it. Fire-and-forget: --no-follow
-      agents run claude "fix the flaky e2e" --cloud --repo acme/example
-      agents run codex "add parser tests" --cloud --cloud-env env_a1b2c3
-      agents run droid "QA the onboarding flow" --cloud --no-follow
-      agents run claude "…" --where cloud          # same as --cloud
-
       # Open the session in a terminal tab — detected from where your sessions
       # already run (Ghostty / iTerm / Terminal.app); force one with a value
       agents run claude --terminal
@@ -692,14 +462,6 @@ agents run auto --device yosemite-s0 "fix the flaky test"   # pin the device
 
       # Inject a keychain-backed secrets bundle
       agents run claude "deploy the worker" --secrets prod --mode edit
-
-      # Run on a cloud box — reuses a warm box from the repo's profile pool when
-      # one is ready (kept after the run), else leases a fresh box, torn down after
-      agents run claude "fix the failing tests" --lease
-
-      # Force a brand-new box (destroyed after), or target a warm box by slug
-      agents run claude "fix the failing tests" --lease --fresh
-      agents run claude "fix the failing tests" --box warm-one
 
       # Broadcast one prompt (or --task) across agents × models
       agents run --broadcast claude,codex "say hello" --model cheap,default
@@ -756,7 +518,7 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         disabled. A trailing @ opens the device picker (agents run claude@);
         #@ asks both, account first, then device. The pickers cannot combine
         with an explicit pin of the same thing (--account, --device/--on/
-        --computer/--host) or with --strategy/--resume/--lease/--box.
+        --computer/--host) or with --strategy/--resume.
 
       Interactive placement: a bare 'agents run <harness>' runs on this
         machine. Placement is opt-in: --device auto (a fleet worker runs it,
@@ -765,15 +527,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         loud rather than silently running here.
 
       Fallback: --fallback codex,antigravity retries on rate-limit failure via /continue handoff. Each entry accepts @version.
-
-      Cloud placement: --cloud sends the run to the agent's native vendor cloud
-        (claude→rush, codex→codex, cursor→cursor, droid→factory, antigravity→antigravity) — the
-        same dispatch as agents cloud run --agent <agent>, tracked by agents
-        cloud list/status/logs/cancel/message. --provider overrides the routing;
-        --repo/--branch/--cloud-env refine the task. Agents without a native
-        cloud (kimi, grok, opencode, …) fail loud unless --provider is
-        given. --cloud is mutually exclusive with --device/--lease and with
-        local-run flags (--loop, --resume, --secrets, --terminal, …).
 
       Resume: --resume <id> resolves full IDs locally first, then fleet-wide, and recovers on the source device with its cwd/mode. Resume preserves the conversation account (an API-key account only when named with --account; otherwise it continues on a subscription account) and uses the installed binary; starting a new conversation from archived context requires an explicit choice. With auto as the agent (agents run auto --resume <id>) the harness is inferred from the session; a named agent must match it. A bare --resume opens the session picker for the last 30 days of this project (up to 200 rows); --all widens it to every directory and lifts the 30d window, --teams adds team-spawned sessions, --since <time> and -n/--limit <n> set the window and row cap. These four only filter the picker: they are refused next to --resume <id> or without --resume.
 
@@ -804,10 +557,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       }
 
       if (options.broadcast || options.listTasks || options.results !== undefined) {
-        const whereIsRemote =
-          typeof options.where === 'string' && options.where.trim().toLowerCase() !== 'local';
-        if (hostTargetGiven(options).length > 0 || whereIsRemote) {
-          console.error(chalk.red('--broadcast is local-only and cannot be combined with --host/--device/--where.'));
+        if (hostTargetGiven(options).length > 0) {
+          console.error(chalk.red('--broadcast is local-only and cannot be combined with --device.'));
           process.exit(1);
         }
         try {
@@ -834,45 +585,14 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         process.exit(1);
       }
 
-      if (options.cloud || (typeof options.where === 'string' && /^cloud(:|$)/i.test(options.where.trim()))) {
-        const { runCloudConflicts } = await import('./run-cloud.js');
-        const conflicts = runCloudConflicts(options as unknown as Record<string, unknown>);
-        if (conflicts.length > 0) {
-          console.error(chalk.red(
-            `--cloud is a vendor cloud placement; these only apply to local/machine runs: ${conflicts.join(', ')}. Drop them, or drop --cloud.`,
-          ));
-          process.exit(1);
-        }
-      }
-
       if (options.terminal) {
         await handleTerminalHandoff(agentSpec, options, prompt);
         return;
       }
 
-      {
-        const { placementFromRunFlags, expandPlacementToRunFlags, PlacementError } =
-          await import('../lib/placement.js');
-        try {
-          const placement = placementFromRunFlags(options);
-          if (placement.kind === 'local' && placement.source !== 'default') options.local = true;
-          if (options.where) {
-            const expanded = expandPlacementToRunFlags(placement);
-            if (expanded.host !== undefined) options.host = expanded.host;
-            if (expanded.device !== undefined) options.device = expanded.device;
-            if (expanded.lease !== undefined) options.lease = expanded.lease;
-            if (expanded.box !== undefined) options.box = expanded.box;
-            if (expanded.cloud !== undefined) options.cloud = expanded.cloud;
-            if (expanded.provider !== undefined) options.provider = expanded.provider;
-            options.where = undefined;
-          }
-        } catch (err) {
-          if (err instanceof PlacementError) {
-            console.error(chalk.red(err.message));
-            process.exit(1);
-          }
-          throw err;
-        }
+      if (options.local && hostTargetGiven(options).length > 0) {
+        console.error(chalk.red('--local and --device name two different machines. Pass one.'));
+        process.exit(1);
       }
 
       {
@@ -880,21 +600,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         const { isDeviceInteractive, resolveInteractiveDevice } = await import('../lib/devices/interactive-host.js');
         pinLocalWhenTargetIsSelf(options, (name) =>
           isSelfHost(isDeviceInteractive(name) ? resolveInteractiveDevice() ?? name : name));
-      }
-
-      if (!options.cloud) {
-        const { cloudFlagsWithoutCloud } = await import('./run-cloud.js');
-        const stray = cloudFlagsWithoutCloud(options as unknown as Record<string, unknown>);
-        if (stray.length > 0) {
-          console.error(chalk.red(`${stray.join(', ')} ${stray.length > 1 ? 'require' : 'requires'} --cloud (vendor cloud placement).`));
-          process.exit(1);
-        }
-      }
-
-      if (options.cloud) {
-        const { handleRunCloud } = await import('./run-cloud.js');
-        await handleRunCloud(agentSpec, prompt, options as unknown as Record<string, unknown>, command);
-        return;
       }
 
       if (options.notify && prompt !== undefined) {
@@ -935,8 +640,9 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       }
 
       if (options.resume === true || options.resume === '') {
-        if (options.sessionId || options.loop || options.fallback || options.resumeCheckpoint || options.lease) {
-          throw new Error('--resume cannot be combined with --session-id, --loop, --fallback, --resume-checkpoint, or --lease.');
+        if (options.sessionId || options.fallback) {
+          console.error(chalk.red('--resume cannot be combined with --session-id or --fallback.'));
+          process.exit(1);
         }
         const { sessionsResumeAction } = await import('./sessions-resume.js');
         const { toRemotePortable } = await import('../lib/project-root.js');
@@ -1179,288 +885,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         }
       }
 
-      if (options.lease || options.box) {
-        if (prompt === undefined) {
-          console.error(chalk.red(`A prompt is required for crabbox runs: agents run <agent> "<task>" ${options.box ? '--box <slug>' : '--lease'}`));
-          process.exit(1);
-        }
-        if (options.lease && options.box) {
-          console.error(chalk.red('Pass either --lease to provision a disposable box, or --box <slug> to reuse a warm box — not both.'));
-          process.exit(1);
-        }
-        if (options.fresh && options.box) {
-          console.error(chalk.red('--fresh forces a brand-new box; it cannot be combined with --box <slug> (which reuses one).'));
-          process.exit(1);
-        }
-        if (options.fresh && options.reuse) {
-          console.error(chalk.red('--fresh forces a brand-new box; it cannot be combined with --reuse.'));
-          process.exit(1);
-        }
-        const backend = typeof options.lease === 'string' ? options.lease : undefined;
-
-        const leaseCwd = options.cwd ?? process.cwd();
-        if (!isInsideGitWorkTree(leaseCwd)) {
-          console.error(
-            chalk.red(
-              `${options.box ? '--box' : '--lease'} syncs the working directory to the box, but ${leaseCwd} is not a git repository.`,
-            ),
-          );
-          console.error(chalk.yellow(`Run from inside a git repo, or initialize one: (cd ${leaseCwd} && git init)`));
-          process.exit(1);
-        }
-
-        const { resolveLeaseBundle } = await import('../lib/crabbox/cli.js');
-        if (options.lease && !resolveLeaseBundle()) {
-          const { runLeaseSetup } = await import('./lease.js');
-          const ok = await runLeaseSetup({ provider: backend ?? 'hetzner' });
-          if (!ok) {
-            console.error(chalk.yellow('Leasing needs a cloud provider set up. Run `agents devices lease setup` and retry.'));
-            process.exit(1);
-          }
-        }
-
-        const leaseSecretsBundle = process.env.AGENTS_LEASE_SECRETS_BUNDLE;
-        const nowSecs = Math.floor(Date.now() / 1000);
-        let reuseSlug: string | undefined = options.box;
-
-        const repoRoot = gitToplevel(leaseCwd);
-        const { readCrabboxLeaseProfile } = await import('../lib/crabbox/config.js');
-        const poolProfile = repoRoot ? readCrabboxLeaseProfile(repoRoot) : 'default';
-
-        if (options.lease && !reuseSlug && !options.fresh) {
-          const { crabboxList, poolReusableBoxes } = await import('../lib/crabbox/cli.js');
-          const { formatBoxRow } = await import('./lease.js');
-          let warm: CrabboxBox[] = [];
-          try {
-            warm = poolReusableBoxes(crabboxList({ secretsBundle: leaseSecretsBundle }), {
-              profile: poolProfile,
-              nowSecs,
-            });
-          } catch {
-            warm = [];
-          }
-
-          const alwaysFresh = repoRoot ? isAlwaysFreshRepo(readAlwaysFreshRepos(), repoRoot) : false;
-
-          if (warm.length > 0 && !alwaysFresh) {
-            if (options.reuse) {
-              reuseSlug = warm[0].slug;
-            } else if (isInteractiveTerminal() && options.json !== true) {
-              const { select } = await import('@inquirer/prompts');
-              try {
-                const choice = await select({
-                  message: 'Reuse a warm box, or provision a fresh one?',
-                  choices: [
-                    ...warm.map((b) => ({ name: formatBoxRow(b, nowSecs), value: b.slug })),
-                    { name: 'Provision a fresh box', value: '__fresh__' },
-                    { name: 'Always provision fresh (remember for this repo)', value: '__always_fresh__' },
-                  ],
-                });
-                if (choice === '__always_fresh__') {
-                  if (repoRoot) {
-                    writeAlwaysFreshRepos(addAlwaysFreshRepo(readAlwaysFreshRepos(), repoRoot));
-                    console.error(chalk.dim(`Will always provision fresh for ${repoRoot} (edit ${leaseFreshReposPath()} to undo).`));
-                  }
-                } else if (choice !== '__fresh__') {
-                  reuseSlug = choice;
-                }
-              } catch (e) {
-                if (!isPromptCancelled(e)) throw e;
-                console.error(chalk.yellow('Selection cancelled — provisioning a fresh box.'));
-              }
-            }
-          } else if (options.reuse && warm.length > 0) {
-            reuseSlug = warm[0].slug;
-          }
-        }
-
-        const reuseContext = !!reuseSlug || !!options.reuse;
-        let netMode = computeNetMode({ tailscale: options.tailscale, reuseContext });
-        const copySetup = !options.bare;
-
-        if (netMode === 'tailscale') {
-          const { pickTailscaleBundleFromList } = await import('../lib/crabbox/cli.js');
-          const { listBundles } = await import('../lib/secrets-client.js');
-          let hasKey = !!process.env.CRABBOX_TAILSCALE_AUTH_KEY;
-          if (!hasKey) {
-            try {
-              hasKey = !!pickTailscaleBundleFromList(await listBundles());
-            } catch {
-              hasKey = false;
-            }
-          }
-          if (!hasKey) {
-            console.error(chalk.yellow('Tailscale requested but no auth key is configured — falling back to a public-IP lease.'));
-            console.error(chalk.gray('Set one up with `agents devices lease setup` (mint an EPHEMERAL, pre-authorized, tag:crabbox key), or store CRABBOX_TAILSCALE_AUTH_KEY in a secrets bundle.'));
-            netMode = 'public';
-          }
-        }
-
-        const { assertNoNativeOAuthTransfer, detectSignedInRuntimes, inferLeaseRuntime, profileNeedsBaseRuntimeCredentials } = await import('../lib/crabbox/runtimes.js');
-        const { leaseAndRun, leaseWorkspaceId } = await import('../lib/crabbox/lease.js');
-        const { boxAddress } = await import('./lease.js');
-        const { getConfiguredRunStrategy, resolveRunVersion } = await import('../lib/accounting/rotate.js');
-        const { profileExists, readProfile, resolveProfileEnv } = await import('../lib/profiles.js');
-
-        const detected = await detectSignedInRuntimes();
-        const [agentName, rawLeaseVersion] = normalizedAgentSpec.split('#')[0].split('@');
-        let runtime: AgentId | null = null;
-        let credentialRuntimes: AgentId[] = [];
-        let dispatchProfile: import('../lib/crabbox/lease.js').LeaseDispatchProfile | undefined;
-
-        if (profileExists(agentName)) {
-          try {
-            const profile = readProfile(agentName);
-            const profileEnv = resolveProfileEnv(profile);
-            runtime = profile.host.agent;
-            const profileNeedsCredentials = profileNeedsBaseRuntimeCredentials(runtime, profileEnv, profile.auth?.envVar);
-            credentialRuntimes = profileNeedsCredentials ? [runtime] : [];
-            dispatchProfile = {
-              name: profile.name,
-              agent: profile.host.agent,
-              version: rawLeaseVersion || profile.host.version,
-              env: profileEnv,
-              description: profile.description,
-              preset: profile.preset,
-              provider: profile.provider,
-              fallbackModel: profile.fallback_model,
-            };
-          } catch (err) {
-            console.error(chalk.red((err as Error).message));
-            process.exit(1);
-          }
-        } else {
-          runtime = inferLeaseRuntime(agentName, detected);
-          if (runtime) credentialRuntimes = [runtime];
-        }
-        if (!runtime) {
-          console.error(chalk.yellow('No signed-in runtime to provision on the box. Sign into one locally (e.g. run `claude` once) then retry.'));
-          process.exit(1);
-        }
-        const runtimes = [runtime];
-        if (credentialRuntimes.length > 0 && !detected.some((d) => d.id === runtime && d.signedIn && d.credPath)) {
-          console.error(chalk.yellow(`Profile '${agentName}' needs ${runtime} credentials, but ${runtime} is not signed in locally. Sign in locally, then retry.`));
-          process.exit(1);
-        }
-        assertNoNativeOAuthTransfer(credentialRuntimes, detected);
-
-        const whatShips = dispatchProfile
-          ? `profile '${dispatchProfile.name}'`
-          : `${runtime} runtime setup`;
-        const boxLifecycle = reuseSlug
-          ? `Reusing crabbox box ${reuseSlug}`
-          : options.fresh
-            ? `Leasing a fresh ${backend ?? 'hetzner'} box${netMode === 'tailscale' ? ' on your tailnet' : ''}`
-            : `Leasing a ${backend ?? 'hetzner'} box${netMode === 'tailscale' ? ' on your tailnet' : ''} (a ready box from the '${poolProfile ?? 'default'}' pool is reused when one exists)`;
-        const boxAfterRun = reuseSlug
-          ? 'the box is kept after the run'
-          : options.keepBox
-            ? 'the box is kept after the run'
-            : options.fresh
-              ? 'the box is destroyed after the run'
-              : 'the shared-pool box is kept after the run';
-        console.error(
-          chalk.gray(
-            `${boxLifecycle} · shipping ${whatShips}; ${boxAfterRun}.`,
-          ),
-        );
-
-        const claudeCredentialsJson: null = null;
-
-        const { createLeaseOutputRouter, createSpinner, renderStepLine } = await import('../lib/crabbox/progress.js');
-        const spinner = createSpinner({ stream: process.stderr });
-        let warmupTimer: ReturnType<typeof setInterval> | undefined;
-        const stopTimer = () => { if (warmupTimer) { clearInterval(warmupTimer); warmupTimer = undefined; } };
-
-        const jsonMode = options.json === true;
-        const stepsTty = Boolean(process.stderr.isTTY) && !jsonMode;
-        let activeStep: import('../lib/crabbox/progress.js').LeaseStep | null = null;
-        const flushStep = (elapsedMs?: number) => {
-          if (!activeStep) return;
-          const done = activeStep;
-          activeStep = null;
-          if (jsonMode) {
-            process.stdout.write(JSON.stringify({ phase: 'setup', name: done.name, elapsedMs: elapsedMs ?? null }) + '\n');
-          } else {
-            spinner.stopAndPersist('✔', renderStepLine({ ...done, elapsedMs }));
-          }
-        };
-        const router = createLeaseOutputRouter({
-          now: () => Date.now(),
-          onSetupLine: () => {},
-          onStep: (step) => {
-            flushStep(step.elapsedMs);
-            activeStep = step;
-            if (stepsTty) spinner.start(renderStepLine(step));
-          },
-          onAgentChunk: (chunk) => {
-            flushStep();
-            if (spinner.active) spinner.stop();
-            process.stdout.write(chunk);
-          },
-        });
-
-        try {
-          const { exitCode, box, toreDown } = await leaseAndRun({
-            agent: agentName,
-            prompt,
-            mode: options.mode,
-            model: options.model,
-            backend,
-            runtimes,
-            credentialRuntimes,
-            detected,
-            dispatchProfile,
-            claudeCredentialsJson,
-            secretsBundle: leaseSecretsBundle,
-            keep: options.keepBox,
-            reuseBox: reuseSlug,
-            fresh: options.fresh,
-            profile: poolProfile,
-            workspaceId: leaseWorkspaceId(repoRoot ?? leaseCwd),
-            copySetup,
-            netMode,
-            onData: (chunk) => router.push(chunk),
-            onPhase: (phase) => {
-              if (phase.kind === 'warmup') {
-                const label = `Leasing a ${phase.backend ?? 'hetzner'} box${netMode === 'tailscale' ? ' (tailnet)' : ''}`;
-                spinner.start(`${label}…`);
-                const t0 = Date.now();
-                warmupTimer = setInterval(() => spinner.update(`${label}… (${Math.round((Date.now() - t0) / 1000)}s)`), 1000);
-              } else if (phase.kind === 'reuse') {
-                spinner.start(`Reusing crabbox box ${phase.slug}…`);
-              } else if (phase.kind === 'ready') {
-                stopTimer();
-                const addr = boxAddress(phase.box);
-                spinner.stopAndPersist('✔', `Box ${phase.box.slug} ready${addr ? ` (${addr})` : ''} · ${Math.round(phase.elapsedMs / 1000)}s`);
-              } else if (phase.kind === 'teardown') {
-                flushStep();
-                if (spinner.active) spinner.stop();
-              }
-            },
-          });
-          router.end();
-          flushStep();
-          stopTimer();
-          if (spinner.active) spinner.stop();
-          if (exitCode !== 0 && !router.sawAgent()) {
-            const log = router.setupLines();
-            if (log.length) process.stderr.write(chalk.dim(log.join('\n')) + '\n');
-          }
-          const keptAddr = boxAddress(box);
-          console.error(chalk.gray(toreDown ? `Box ${box.slug} destroyed.` : `Box ${box.slug} kept${keptAddr ? ` (${keptAddr})` : ''}. Stop it: agents devices lease stop ${box.slug}`));
-          process.exit(exitCode === null ? 1 : exitCode);
-        } catch (err) {
-          stopTimer();
-          flushStep();
-          if (spinner.active) spinner.stopAndPersist('✖', chalk.red('Lease failed'));
-          const log = router.setupLines();
-          if (log.length && !router.sawAgent()) process.stderr.write(chalk.dim(log.join('\n')) + '\n');
-          console.error(chalk.red((err as Error).message));
-          process.exit(1);
-        }
-      }
-
       const hostGiven = hostTargetGiven(options);
 
       options.cwd = await resolveRunCwd(options, { forRemote: hostGiven.length > 0 });
@@ -1481,7 +905,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
         if (options.secrets.length > 0) hostRejects.push(RUN_OPTION_REJECT_MESSAGES.secrets);
         if (options.secretsKeys) hostRejects.push(RUN_OPTION_REJECT_MESSAGES.secretsKeys);
         if (options.allowExpired) hostRejects.push(RUN_OPTION_REJECT_MESSAGES.allowExpired);
-        if (options.resumeCheckpoint) hostRejects.push(RUN_OPTION_REJECT_MESSAGES.resumeCheckpoint);
         if (hostRejects.length > 0) {
           for (const msg of hostRejects) console.error(chalk.red(msg));
           process.exit(1);
@@ -1591,7 +1014,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
               verbose: options.verbose,
               timeout: options.timeout,
               yes: options.yes,
-              acp: options.acp,
               remoteCwd: hostCwd,
               mirrorCwd: mirrorHostCwd,
               sessionId: hostSessionId,
@@ -1679,15 +1101,9 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             env: options.env,
             addDir: hostAddDirs,
             timeout: options.timeout,
-            loop: options.loop,
-            maxIterations: options.maxIterations,
-            budget: options.budget,
-            until: options.until,
-            interval: options.interval,
             json: options.json,
             verbose: options.verbose,
             yes: options.yes,
-            acp: options.acp,
             autoSecrets: options.autoSecrets,
             remoteCwd: hostCwd,
             mirrorCwd: mirrorHostCwd,
@@ -1712,88 +1128,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           console.error(chalk.red((err as Error).message));
           process.exit(1);
         }
-      }
-
-      if (options.resumeCheckpoint) {
-        const { readCheckpoint } = await import('../lib/checkpoint.js');
-        const { runLoop } = await import('../lib/loop.js');
-        const { getRunsDir } = await import('../lib/state.js');
-        const cp = readCheckpoint(options.resumeCheckpoint);
-        if (!cp) {
-          console.error(chalk.red(`Checkpoint not found or unreadable: ${options.resumeCheckpoint}`));
-          process.exit(1);
-        }
-        const runDir = path.join(getRunsDir(), cp.id);
-        fs.mkdirSync(runDir, { recursive: true });
-        const resumeExec: ExecOptions = {
-          agent: cp.agent,
-          version: cp.version,
-          prompt: cp.prompt,
-          mode: options.mode,
-          effort: options.effort,
-          cwd: options.cwd,
-          sessionId: cp.sessionId,
-          json: true,
-          headless: true,
-        };
-        const resumeLoop = { ...cp.loop };
-        if (options.maxIterations !== undefined) {
-          const n = Number(options.maxIterations);
-          if (!Number.isInteger(n) || n <= 0) {
-            console.error(chalk.red(`Invalid --max-iterations '${options.maxIterations}'. Use a positive integer.`));
-            process.exit(1);
-          }
-          resumeLoop.maxIterations = n;
-        }
-        if (options.budget !== undefined) {
-          const b = Number(options.budget);
-          if (!Number.isFinite(b) || b <= 0) {
-            console.error(chalk.red(`Invalid --budget '${options.budget}'. Use a positive token count.`));
-            process.exit(1);
-          }
-          resumeLoop.budget = b;
-        }
-        if (options.interval !== undefined) {
-          try {
-            parseLoopInterval(options.interval);
-          } catch {
-            console.error(chalk.red(`Invalid --interval '${options.interval}'. Use "0" for back-to-back or a duration like "30m", "1h", "2h30m" (units: w/d/h/m).`));
-            process.exit(1);
-          }
-          resumeLoop.interval = options.interval;
-        }
-        if (options.until !== undefined) {
-          if (options.until !== 'signal') {
-            console.error(chalk.red(`Invalid --until '${options.until}'. Only 'signal' is supported.`));
-            process.exit(1);
-          }
-          resumeLoop.until = 'signal';
-        }
-        process.stderr.write(chalk.gray(`[loop] resuming ${cp.agent} run ${cp.id} from iteration ${cp.iteration + 1} (session ${(cp.sessionId ?? '').slice(0, 8)})\n`));
-        const result = await runLoop(resumeExec, resumeLoop, {
-          runId: cp.id,
-          runDir,
-          agent: cp.agent,
-          version: cp.version,
-          startIteration: cp.iteration + 1,
-          startTokens: cp.cumulativeTokens ?? 0,
-          sessionId: cp.sessionId,
-        });
-        process.stderr.write(chalk.gray(`[loop] stopped: ${result.stoppedBy} after ${result.iterations} iteration(s), ${result.tokens} tokens\n`));
-        const resumeExit = loopExitCode(result.stoppedBy);
-        recordDispatchedRun({
-          agent: cp.agent,
-          version: cp.version ?? 'unknown',
-          mode: resumeExec.mode ?? 'auto',
-          cwd: resumeExec.cwd ?? process.cwd(),
-          exitCode: resumeExit,
-        });
-        if (shouldWarnUnpushed(resumeExec.mode ?? 'auto', false)) {
-          const resumeCwd = resumeExec.cwd ?? process.cwd();
-          await warnUnpushedWork(resumeCwd);
-          await warnOrphanedOpenPr(resumeCwd);
-        }
-        process.exit(resumeExit);
       }
 
       const [
@@ -1980,10 +1314,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           spawnAccount = resolveSpawnAccount(options.account, agent, version, readMeta(), { useDefault: !fromProfile, provider: profileProvider, target: bindingTarget });
         } catch (err) { console.error(chalk.red((err as Error).message)); process.exit(1); }
         if (spawnAccount) {
-          if (options.cloud || options.provider || options.lease) {
-            console.error(chalk.red('--account selects a device-local credential and cannot be combined with cloud or lease placement.'));
-            process.exit(1);
-          }
           if (spawnAccount.kind === 'native') {
             const remoteTarget = options.host || options.device;
             if (!remoteTarget) {
@@ -2036,12 +1366,11 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           console.error(chalk.red('--resume and --session-id are mutually exclusive. --session-id CREATES a session with a fixed id; --resume continues an existing one.'));
           process.exit(1);
         }
-        if (options.loop || options.fallback || options.resumeCheckpoint) {
-          console.error(chalk.red('--resume cannot be combined with --loop, --fallback, or --resume-checkpoint (those are separate continuation mechanisms).'));
+        if (options.fallback) {
+          console.error(chalk.red('--resume cannot be combined with --fallback (they are separate continuation mechanisms).'));
           process.exit(1);
         }
 
-        const { buildContinuePrompt } = await import('../lib/loop.js');
         const session = resolvedResumeSource;
         if (!session || !resolvedRecoveryTarget) {
           throw new Error('Session recovery did not resolve a conversation on this device.');
@@ -2073,8 +1402,8 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           const { confirm } = await import('@inquirer/prompts');
           const replay = await confirm({ message: `${resolvedRecoveryTarget.reason}. Start a new conversation using this transcript?`, default: false }).catch(() => false);
           if (!replay) return;
-          prompt = buildContinuePrompt(session.id, prompt);
-          if (prompt.trim() === `/continue ${session.id}`) forceInteractive = true;
+          if (!prompt?.trim()) forceInteractive = true;
+          prompt = [`/continue ${session.id}`, prompt?.trim() ? prompt : undefined].filter(Boolean).join('\n\n');
           if (!options.quiet) process.stderr.write(chalk.gray(`Resuming ${agent} ${session.shortId} (/continue replay)\n`));
         }
       }
@@ -2143,9 +1472,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
                 const handoff = preflightHandoffEligible({
                   hasPrompt: prompt !== undefined,
                   interactive: options.interactive === true,
-                  acp: options.acp === true,
-                  loop: options.loop === true,
-                  resumeCheckpoint: !!options.resumeCheckpoint,
                   resume: !!options.resume,
                 })
                   ? preflightFallbackHandoff(options.fallback, agent, resolved.exhausted)
@@ -2491,10 +1817,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           console.error(chalk.red('--interactive is not compatible with --fallback. Fallback only works for headless prompt runs.'));
           process.exit(1);
         }
-        if (options.acp) {
-          console.error(chalk.red('--interactive is not compatible with --acp. ACP is a headless protocol.'));
-          process.exit(1);
-        }
       }
 
       const fallback: FallbackEntry[] = [];
@@ -2543,9 +1865,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
           hasVersion: !!version,
           hasPrompt: prompt !== undefined,
           interactive: !!options.interactive,
-          acp: !!options.acp,
-          loop: !!options.loop,
-          resumeCheckpoint: !!options.resumeCheckpoint,
         })
       ) {
         const failover = rotationFailoverChain(
@@ -2559,41 +1878,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
             const accounts = failover.map(f => `${f.agent}@${f.version}`).join(', ');
             process.stderr.write(chalk.gray(`[agents] rate-limit failover armed: ${accounts}\n`));
           }
-        }
-      }
-
-      if (options.acp) {
-        if (prompt === undefined) {
-          console.error(chalk.red('--acp requires a prompt. ACP is a programmatic protocol; interactive TUI sessions still use the native CLI.'));
-          process.exit(1);
-        }
-        if (fallback.length > 0) {
-          console.error(chalk.red('--acp is not compatible with --fallback yet. Drop one.'));
-          process.exit(1);
-        }
-        const { supportsAcp } = await import('../lib/acp/harnesses.js');
-        if (!supportsAcp(agent)) {
-          console.error(chalk.red(`Agent '${agent}' does not support ACP. Drop --acp to use direct exec.`));
-          process.exit(1);
-        }
-        const { runAcpHeadless } = await import('../lib/acp/run.js');
-        try {
-          const exitCode = await runAcpHeadless({
-            agent,
-            prompt,
-            cwd: options.cwd ?? process.cwd(),
-            mode,
-            json: options.json ?? false,
-          });
-          recordDispatchedRun({ agent, version: defaultVersion ?? 'unknown', mode, cwd, exitCode });
-          if (shouldWarnUnpushed(mode, false)) {
-            await warnUnpushedWork(cwd);
-            await warnOrphanedOpenPr(cwd);
-          }
-          process.exit(exitCode);
-        } catch (err) {
-          console.error(chalk.red(`ACP run failed for ${agent}: ${(err as Error).message}`));
-          process.exit(1);
         }
       }
 
@@ -2642,53 +1926,6 @@ ${formatModeSupportTable().split('\n').map((line) => `        ${line}`).join('\n
       const cmd = buildExecCommand(execOptions);
       if (!options.quiet && !options.json) {
         process.stderr.write(chalk.gray(`Running: ${cmd.join(' ')}\n\n`));
-      }
-
-      let loopConfig: import('../lib/loop.js').LoopConfig | undefined;
-      try {
-        loopConfig = buildLoopConfig(options);
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-      if (loopConfig) {
-        if (prompt === undefined) {
-          console.error(chalk.red('--loop requires a prompt. The loop re-injects the prompt each iteration.'));
-          process.exit(1);
-        }
-        if (options.interactive) {
-          console.error(chalk.red('--loop is headless-only. The loop re-injects programmatically; an interactive TUI cannot be re-driven.'));
-          process.exit(1);
-        }
-        if (fallback.length > 0) {
-          console.error(chalk.red('--loop is not compatible with --fallback yet. Drop one.'));
-          process.exit(1);
-        }
-        const { runLoop } = await import('../lib/loop.js');
-        const { getRunsDir } = await import('../lib/state.js');
-        const runId = `loop-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        const runDir = path.join(getRunsDir(), runId);
-        fs.mkdirSync(runDir, { recursive: true });
-        process.stderr.write(chalk.gray(`[loop] run ${runId} — max ${loopConfig.maxIterations ?? '∞'}${loopConfig.budget ? `, budget ${loopConfig.budget} tokens` : ''}${loopConfig.until ? `, until ${loopConfig.until}` : ''}${loopConfig.interval ? `, interval ${loopConfig.interval}` : ''}\n`));
-        try {
-          const result = await runLoop({ ...execOptions, json: true, headless: true }, loopConfig, {
-            runId,
-            runDir,
-            agent,
-            version,
-          });
-          process.stderr.write(chalk.gray(`[loop] stopped: ${result.stoppedBy} after ${result.iterations} iteration(s), ${result.tokens} tokens (checkpoint: ${path.join(runDir, 'checkpoint.json')})\n`));
-          const loopExit = loopExitCode(result.stoppedBy);
-          recordDispatchedRun({ agent, version: defaultVersion ?? 'unknown', mode, cwd, exitCode: loopExit });
-          if (shouldWarnUnpushed(mode, false)) {
-            await warnUnpushedWork(cwd);
-            await warnOrphanedOpenPr(cwd);
-          }
-          process.exit(loopExit);
-        } catch (err) {
-          console.error(chalk.red(`Loop failed for ${agent}: ${(err as Error).message}`));
-          process.exit(1);
-        }
       }
 
       if (inferredInteractiveWithoutTty(execOptions, isInteractiveTerminal())) {

@@ -917,9 +917,6 @@ export function rotationFailoverChain(
 export interface PreflightHandoffContext {
   hasPrompt: boolean;
   interactive: boolean;
-  acp: boolean;
-  loop: boolean;
-  resumeCheckpoint: boolean;
   resume: boolean;
 }
 
@@ -928,9 +925,6 @@ export function preflightHandoffEligible(ctx: PreflightHandoffContext): boolean 
   return (
     ctx.hasPrompt &&
     !ctx.interactive &&
-    !ctx.acp &&
-    !ctx.loop &&
-    !ctx.resumeCheckpoint &&
     !ctx.resume
   );
 }
@@ -962,9 +956,6 @@ export interface FailoverArmingContext {
   hasVersion: boolean;
   hasPrompt: boolean;
   interactive: boolean;
-  acp: boolean;
-  loop: boolean;
-  resumeCheckpoint: boolean;
 }
 
 export function shouldArmRotationFailover(ctx: FailoverArmingContext): boolean {
@@ -972,9 +963,6 @@ export function shouldArmRotationFailover(ctx: FailoverArmingContext): boolean {
     ctx.hasRotation &&
     ctx.hasVersion &&
     ctx.hasPrompt &&
-    !ctx.interactive &&
-    !ctx.acp &&
-    !ctx.loop &&
-    !ctx.resumeCheckpoint
+    !ctx.interactive
   );
 }

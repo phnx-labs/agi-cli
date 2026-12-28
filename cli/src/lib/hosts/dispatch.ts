@@ -294,15 +294,9 @@ export interface DispatchOptions {
   env?: string[];
   addDir?: string[];
   timeout?: string;
-  loop?: boolean;
-  maxIterations?: string;
-  budget?: string;
-  until?: string;
-  interval?: string;
   json?: boolean;
   verbose?: boolean;
   yes?: boolean;
-  acp?: boolean;
   autoSecrets?: boolean;
   passthroughArgs?: string[];
   remoteCwd?: string;
@@ -340,15 +334,9 @@ export function buildRunForwardedArgs(opts: DispatchOptions): string[] {
   if (opts.strategy) args.push('--strategy', opts.strategy);
   if (opts.account) args.push('--account', opts.account);
   if (opts.fallback) args.push('--fallback', opts.fallback);
-  if (opts.loop) args.push('--loop');
-  if (opts.maxIterations) args.push('--max-iterations', opts.maxIterations);
-  if (opts.budget) args.push('--budget', opts.budget);
-  if (opts.until) args.push('--until', opts.until);
-  if (opts.interval) args.push('--interval', opts.interval);
   if (opts.json) args.push('--json');
   if (opts.verbose) args.push('--verbose');
   if (opts.yes) args.push('--yes');
-  if (opts.acp) args.push('--acp');
   if (opts.autoSecrets === false) args.push('--no-auto-secrets');
   if (opts.name) args.push('--name', opts.name);
   if (opts.resume) args.push('--resume', opts.resume);
@@ -374,7 +362,6 @@ export interface InteractiveDispatchOptions {
   verbose?: boolean;
   timeout?: string;
   yes?: boolean;
-  acp?: boolean;
   remoteCwd?: string;
   mirrorCwd?: boolean;
   sessionId?: string;
@@ -407,7 +394,6 @@ export function buildInteractiveRunForwardedArgs(opts: InteractiveDispatchOption
   if (opts.json) args.push('--json');
   if (opts.verbose) args.push('--verbose');
   if (opts.yes) args.push('--yes');
-  if (opts.acp) args.push('--acp');
   if (opts.name) args.push('--name', opts.name);
   if (opts.resume) args.push('--resume', opts.resume);
   else if (opts.sessionId) args.push('--session-id', opts.sessionId);

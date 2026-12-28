@@ -58,8 +58,6 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(names).not.toContain('org');
     expect(names).toContain('auth');
 
-    const events = program.commands.find((c) => c.name() === 'events');
-    expect(events?.commands.map((c) => c.name())).toContain('audit');
     const insights = program.commands.find((c) => c.name() === 'insights');
     expect(insights?.commands.map((c) => c.name())).not.toContain('trends');
     expect(insights?.commands.map((c) => c.name())).toContain('mix');
