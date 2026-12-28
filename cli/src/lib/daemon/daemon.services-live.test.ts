@@ -3,11 +3,26 @@ import { describe, it, expect } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execFileSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
+import { createRequire } from 'module';
+import { pathToFileURL } from 'url';
 import { startDetached } from './daemon.js';
 import { DIST_ENTRY, REPO_ROOT, installKeychainHermeticity } from './daemon.test-fixture.js';
 
 installKeychainHermeticity();
+
+const TSX_IMPORT = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+
+function agents(home: string, args: string[]): string {
+  const res = spawnSync('node', ['--import', TSX_IMPORT, path.join(REPO_ROOT, 'src', 'index.ts'), ...args], {
+    cwd: REPO_ROOT,
+    env: { ...process.env, HOME: home, AGENTS_SKIP_MIGRATION: '1', AGENTS_NO_AUTOPULL: '1', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' },
+    encoding: 'utf-8',
+    timeout: 30_000,
+  });
+  if (res.status !== 0) throw new Error(`agents ${args.join(' ')} exited ${res.status}: ${res.stderr}`);
+  return res.stdout;
+}
 
 function freshHome(): string {
   const tmpRoot = process.platform === 'win32' ? os.tmpdir() : '/tmp';
@@ -38,8 +53,8 @@ async function waitFor(predicate: () => boolean, timeoutMs = 10_000, stepMs = 10
   return predicate();
 }
 
-describe('agents daemon services enable/disable/restart live path (integration: real daemon subprocess)', () => {
-  it('SIGHUP reload stops, restarts, and restarts-live a supervisor-managed service without a daemon restart', async () => {
+describe('daemon.services.<id> and `daemon restart <id>` live path (integration: real daemon subprocess)', () => {
+  it('config set and daemon restart <id> stop, start, and restart a supervised service without a daemon restart', async () => {
     if (!fs.existsSync(DIST_ENTRY)) execFileSync('npm', ['run', 'build'], { cwd: REPO_ROOT, stdio: 'ignore' });
 
     const tmpHome = freshHome();
@@ -68,21 +83,18 @@ describe('agents daemon services enable/disable/restart live path (integration: 
       await waitFor(() => readHealth()['session-index']?.state === 'running');
       expect(readHealth()['session-index']?.state).toBe('running');
 
-      fs.writeFileSync(servicesConfigPath, 'services:\n  session-index: false\n', 'utf-8');
-      process.kill(pid, 'SIGHUP');
+      expect(agents(tmpHome, ['config', 'set', 'daemon.services.session-index', 'off'])).toContain('Applied live');
       await waitFor(() => readLog().includes(`Service 'session-index' stopped live (SIGHUP reload)`));
       expect(readLog()).toContain(`Service 'session-index' stopped live (SIGHUP reload)`);
       expect(readHealth()['session-index']?.state).toBe('stopped');
 
-      fs.writeFileSync(servicesConfigPath, 'services:\n  session-index: true\n', 'utf-8');
-      process.kill(pid, 'SIGHUP');
+      expect(fs.readFileSync(servicesConfigPath, 'utf-8')).toContain('session-index: false');
+      agents(tmpHome, ['config', 'set', 'daemon.services.session-index', 'on']);
       await waitFor(() => readLog().includes(`Service 'session-index' started live (SIGHUP reload)`));
       expect(readLog()).toContain(`Service 'session-index' started live (SIGHUP reload)`);
       expect(readHealth()['session-index']?.state).toBe('running');
 
-      fs.mkdirSync(path.dirname(actionsPath), { recursive: true });
-      fs.writeFileSync(actionsPath, JSON.stringify({ restart: ['session-index'] }), 'utf-8');
-      process.kill(pid, 'SIGHUP');
+      expect(agents(tmpHome, ['daemon', 'restart', 'session-index'])).toContain("Restart requested for 'session-index'");
       await waitFor(() => readLog().includes(`Service 'session-index' restarted live (SIGHUP reload)`));
       expect(readLog()).toContain(`Service 'session-index' restarted live (SIGHUP reload)`);
       expect(readHealth()['session-index']?.state).toBe('running');

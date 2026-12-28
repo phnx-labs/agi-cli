@@ -45,7 +45,7 @@ describe('every command that declares --device gets past the fleet router (PHNX-
 
   it('finds the commands this guard exists for', () => {
     const names = paths.map((p) => p.join(' '));
-    expect(names).toEqual(expect.arrayContaining(['fork', 'cloud run', 'projects status', 'projects pull', 'events logs', 'daemon index backfill tools']));
+    expect(names).toEqual(expect.arrayContaining(['fork', 'cloud run', 'projects status', 'projects pull', 'events logs']));
   });
 
   it.each([['fork', 'abc'], ['cloud', 'run'], ['projects', 'status'], ['projects', 'pull']])('agents %s %s --device is left to the command', async (...path) => {

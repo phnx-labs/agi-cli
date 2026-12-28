@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   KNOWN_TOP_LEVEL_COMMANDS,
   isKnownTopLevelCommand,
+  removedToolGroupMessage,
 } from './command-registry.js';
 import {
   LAZY_COMMAND_NAMES,
@@ -86,5 +87,21 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
     expect(names).toContain('repos');
     expect(names).toContain('ps');
     expect(names).toContain('send');
+  });
+});
+
+describe('removedToolGroupMessage', () => {
+  it('says the daemon keeps the index current for the retired sessions index verbs', () => {
+    for (const verb of ['backfill', 'optimize']) {
+      expect(removedToolGroupMessage('sessions', [verb, 'tools'])).toBe(
+        `error: 'agents sessions ${verb}' was removed; the agents daemon keeps the session index current.`,
+      );
+    }
+    expect(removedToolGroupMessage('sessions', ['--roots'])).toBe(
+      "error: 'agents sessions --roots' was removed; nothing replaces it.",
+    );
+    expect(removedToolGroupMessage('sessions', ['stop', 'abc'])).toBe(
+      "error: 'agents sessions stop' was removed; use 'agents ps stop'.",
+    );
   });
 });

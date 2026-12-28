@@ -213,8 +213,9 @@ Remote reads are the standalone's too: `sessions <query> --host <target>` reads 
 box's index over SSH. agents-cli no longer resolves a `--device` name for a read.
 
 Tool-call search is `sessions --include tools --query 'program:git input:merge'
-[--count] [--host <target>] --json`. It reads the tool index agents-cli writes, and
-`agents daemon index backfill tools` fills that index for historical transcripts.
+[--count] [--host <target>] --json`. It reads the tool index agents-cli writes; the
+daemon's session-index service fills it for historical transcripts a bounded batch per
+tick (`runDeferredToolIndex`, `lib/daemon-ticks.ts`).
 
 ### Peer protocol
 
@@ -229,11 +230,9 @@ over SSH with `--local`, so the peer answers from its own state without fanning 
 | Stop or detach a session | `agents ps stop <id> --local`, `agents ps detach <id> --local` |
 | Selector resolution (hidden) | `agents ps resolve <selector> --json --local` |
 | Launch-id lookup (hidden) | `agents ps resolve --launch-id <id> --json --local` |
-| Tool-index backfill | `agents daemon index backfill tools --json --local` |
 | History pool for the picker | the peer's standalone `sessions --all --json --local …` |
 
-A peer on a release older than PHNX-4227 answers the `agents ps` and `agents daemon
-index` forms with an unknown-command error, which the caller reads as unreachable. There
+A peer on a release older than PHNX-4227 answers the `agents ps` forms with an unknown-command error, which the caller reads as unreachable. There
 is no fallback to the old `agents sessions` spellings.
 
 ## Off-box backup
@@ -467,7 +466,7 @@ touches the endpoint.
   `~/.agents/.cache/state/page-comments/` keeps each page's cursor and delivered comment ids,
   so a restart re-sends nothing and a comment that arrived mid-turn is still delivered. A box
   with no artifacts-cli login follows nothing. Turn it off with
-  `agents daemon services disable page-comments`.
+  `agents config set daemon.services.page-comments off`.
 - A live row's **`artifacts`** also lists the files its agent named in a reply,
   not only the ones it wrote with Write/Edit: an agent that renders
   `~/Desktop/reel.mp4` with ffmpeg in a shell call and says where it is gets
@@ -536,8 +535,7 @@ touches the endpoint.
   local model backend can be dropped in later without touching the tick. It is
   generated **once** per session and persisted in the index against a hash of the
   user text it came from — so a titled session costs no further model calls, and
-  it regenerates only when that first user message changes or on an explicit
-  `agents daemon index backfill titles --refresh`. Until it runs, the row honestly
+  it regenerates only when that first user message changes. Until it runs, the row honestly
   shows the user's own first message. The same call names each session's **`workstream`** — 1 to 3
   words for the larger effort ("Rush Mac"), reusing a name this box already uses —
   for up to 12 sessions at a time in one model call; rows carry it as

@@ -155,15 +155,26 @@ export async function runSessionIndexWarmTick(): Promise<{ indexed: number; clai
   return { indexed: scanned, claimed: true };
 }
 
+const RESOURCE_BACKFILL_PER_TICK = 20;
+
+export async function runResourceUsageBackfill(): Promise<{ updated: number; failed: number }> {
+  const { backfillResourceUsage } = await import('./session/db.js');
+  const { updated, failed } = backfillResourceUsage(RESOURCE_BACKFILL_PER_TICK);
+  return { updated, failed };
+}
+
 export async function runStaleTimelineRefold(): Promise<{ computed: number; failed: number }> {
   const { refoldStaleTimelines } = await import('./session/timeline-pass.js');
   return refoldStaleTimelines();
 }
 
 export async function runDeferredToolIndex(): Promise<{ indexed: number }> {
-  const { querySessionsForDeferredToolIndex } = await import('./session/db.js');
+  const { querySessionsForDeferredToolIndex, querySessionsMissingToolIndex } = await import('./session/db.js');
   const { ensureToolIndex } = await import('./session/tool-index.js');
-  const sessions = querySessionsForDeferredToolIndex(200);
+  const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
+  const deferred = querySessionsForDeferredToolIndex(200);
+  const seen = new Set(deferred.map((s) => s.id));
+  const sessions = [...deferred, ...querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).filter((s) => !seen.has(s.id))];
   if (sessions.length === 0) return { indexed: 0 };
   const coverage = await ensureToolIndex(sessions, {
     maxFiles: 20,

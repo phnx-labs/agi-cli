@@ -94,38 +94,6 @@ function planToolScan(
   return { mode: 'append', startOffset: row.parsed_offset, snapshot };
 }
 
-export function readToolIndexCoverage(sessions: SessionMeta[]): ToolIndexCoverage {
-  const db = getDB();
-  const sessionIds = [...new Set(sessions
-    .filter((session) => session.filePath)
-    .map((session) => session.id))];
-  const ledgerRows = sessionIds.length === 0 ? [] : db.prepare(`
-    SELECT session_id, extractor_version, call_count
-    FROM tool_scan_ledger
-    WHERE session_id IN (SELECT value FROM json_each(?))
-  `).all(JSON.stringify(sessionIds)) as Array<{
-    session_id: string;
-    extractor_version: number;
-    call_count: number;
-  }>;
-  const currentRows = ledgerRows.filter((row) => row.extractor_version === TOOL_INDEX_VERSION);
-  const limited = sessionIds.length === 0 ? { count: 0 } : db.prepare(`
-    SELECT count(DISTINCT session_id) AS count
-    FROM tool_calls
-    WHERE tool = 'index_limit'
-      AND session_id IN (SELECT value FROM json_each(?))
-  `).get(JSON.stringify(sessionIds)) as { count: number };
-  const remainingFiles = Math.max(0, sessionIds.length - currentRows.length);
-  return {
-    indexedFiles: currentRows.length,
-    indexedCalls: currentRows.reduce((sum, row) => sum + row.call_count, 0),
-    skippedFiles: 0,
-    limitedFiles: limited.count,
-    remainingFiles,
-    complete: remainingFiles === 0 && limited.count === 0,
-  };
-}
-
 function backfillLimitCall(session: SessionMeta, reason: string): IndexedToolCall {
   return {
     ordinal: TOOL_INDEX_LIMIT_ORDINAL,

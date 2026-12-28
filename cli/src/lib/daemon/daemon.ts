@@ -957,7 +957,7 @@ export function ensureDaemonStarted(): { pid: number | null; method: string } | 
   if (isDaemonAutostartCircuitOpen()) {
     process.stderr.write(
       `[agents] daemon auto-start disabled after ${DAEMON_AUTOSTART_FAILURE_LIMIT} consecutive failed starts. ` +
-      `Run 'agents daemon doctor' to diagnose, or 'agents daemon start' to retry anyway.\n`,
+      `Run 'agents doctor' to diagnose, or 'agents daemon start' to retry anyway.\n`,
     );
     return null;
   }

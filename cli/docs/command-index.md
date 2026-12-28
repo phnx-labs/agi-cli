@@ -10,7 +10,7 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 - `agents <command> --help` shows the help for one command.
 - Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
 
-_42 command groups · 295 commands._
+_42 command groups · 277 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -88,32 +88,14 @@ agents config set <key> <value>          Set a config key
 agents config unset <key>                Unset a config key (restore default behavior)
 ```
 
-## daemon: The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.
+## daemon: The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows its identity and every service.
 
 ```
-agents daemon                             The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.
-agents daemon disable                     Persist daemon.enabled: false — nothing auto-starts the daemon until re-enabled. Does not stop a running daemon.
-agents daemon doctor                      One-shot health check: identity, duplicates, hosted services. Non-zero exit on problems.
-agents daemon enable                      Clear the daemon.enabled kill switch. Does not start the daemon by itself.
-agents daemon index                       Maintain the session index the daemon keeps: transcript roots, FTS compaction, historical backfills. Runs in the foreground; never starts or restarts the daemon.
-agents daemon index backfill              Populate derived session data explicitly.
-agents daemon index backfill resources    Derive historical skill/slash-command usage once into the local SQLite index.
-agents daemon index backfill titles       Generate the session-row headline (a short technical title) and its workstream now, instead of waiting for the daemon.
-agents daemon index backfill tools        Parse historical tool calls once into the local SQLite index.
-agents daemon index optimize              Compact the session search index (FTS5), reclaiming bloat from repeated re-indexing
-agents daemon index roots                 Print the on-disk directories scanned for session transcripts, per agent, as JSON (for external watchers)
-agents daemon logs                        Read the daemon's own log: lifecycle, every service tick, slow sections, event-loop stalls, and per-minute vitals.
-agents daemon logs level [level]          Show or set what the daemon writes: debug (every tick and span) | info (default) | warn | error. Applies live.
-agents daemon reload                      Send SIGHUP to reload service toggles and the log level, without a restart.
-agents daemon restart                     Stop then start the daemon.
-agents daemon services                    Every registered daemon service: live health, enabled state, and live enable/disable/restart.
-agents daemon services disable <service>  Disable a daemon service. Applies live for supervised services; a legacy service needs a restart.
-agents daemon services enable <service>   Enable a daemon service. Applies live for supervised services; a legacy service needs a restart.
-agents daemon services list               List every daemon service and whether it is enabled.
-agents daemon services restart <service>  Restart a supervised daemon service live, right now, outside its normal backoff schedule.
-agents daemon start                       Start the daemon. Bypasses daemon.enabled — this is the deliberate override.
-agents daemon status                      Identity (state/pid/uptime/binary), duplicate daemons, daemons running deleted code, and per-service health.
-agents daemon stop                        Stop the daemon.
+agents daemon                    The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows its identity and every service.
+agents daemon logs               Read the daemon's own log: lifecycle, every service tick, slow sections, event-loop stalls, and per-minute vitals.
+agents daemon restart [service]  Stop then start the daemon; with a service id, restart only that supervised service, live.
+agents daemon start              Start the daemon. Bypasses daemon.enabled — this is the deliberate override.
+agents daemon stop               Stop the daemon.
 ```
 
 ## devices: Registry of SSH device profiles (platform, user, address, auth), self-populated from Tailscale. Alias: fleet.

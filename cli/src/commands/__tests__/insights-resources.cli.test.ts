@@ -57,14 +57,6 @@ describe('agents insights resources flags (real CLI parse)', () => {
     expect(res.stderr).toContain('--top must be');
   });
 
-  it('exposes the resources backfill with its own versioned envelope', () => {
-    const res = run(['daemon', 'index', 'backfill', 'resources', '--json']);
-    expect(res.status).toBe(0);
-    const parsed = JSON.parse(res.stdout) as { schemaVersion: number; kind: string; updated: number };
-    expect(parsed.schemaVersion).toBe(1);
-    expect(parsed.kind).toBe('resources-backfill');
-    expect(typeof parsed.updated).toBe('number');
-  });
 });
 
 describe('agents insights resources (real CLI parse)', () => {

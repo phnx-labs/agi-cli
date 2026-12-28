@@ -19,21 +19,39 @@ export function makeHome(): string {
   return home;
 }
 
-export function run(home: string, args: string[]): ReturnType<typeof spawnSync> {
-  return spawnSync('node', ['--import', TSX_IMPORT, CLI_ENTRYPOINT, 'daemon', ...args], {
+function homeEnv(home: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    HOME: home,
+    USERPROFILE: home,
+    AGENTS_SKIP_MIGRATION: '1',
+    AGENTS_NO_AUTOPULL: '1',
+    AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
+    AGENTS_DAEMON_DIR: path.join(home, '.agents', '.cache', 'helpers', 'daemon'),
+  };
+}
+
+export function runAgents(home: string, args: string[]): ReturnType<typeof spawnSync> {
+  return spawnSync('node', ['--import', TSX_IMPORT, CLI_ENTRYPOINT, ...args], {
     cwd: REPO_ROOT,
-    env: {
-      ...process.env,
-      HOME: home,
-      USERPROFILE: home,
-      AGENTS_SKIP_MIGRATION: '1',
-      AGENTS_NO_AUTOPULL: '1',
-      AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
-      AGENTS_DAEMON_DIR: path.join(home, '.agents', '.cache', 'helpers', 'daemon'),
-    },
+    env: homeEnv(home),
     encoding: 'utf-8',
     timeout: 30_000,
   });
+}
+
+export function run(home: string, args: string[]): ReturnType<typeof spawnSync> {
+  return runAgents(home, ['daemon', ...args]);
+}
+
+export function daemonProblems(home: string): Array<{ message: string; remediation: string }> {
+  const inspect = pathToFileURL(path.join(REPO_ROOT, 'src', 'lib', 'daemon', 'inspect.ts')).href;
+  const res = spawnSync('node', [
+    '--import', TSX_IMPORT, '--input-type=module', '-e',
+    `const m = await import(${JSON.stringify(inspect)}); console.log(JSON.stringify(await m.collectDaemonProblems()));`,
+  ], { cwd: REPO_ROOT, env: homeEnv(home), encoding: 'utf-8', timeout: 30_000 });
+  if (res.status !== 0) throw new Error(`collectDaemonProblems failed: ${res.stderr}`);
+  return JSON.parse(res.stdout.trim().split('\n').pop()!);
 }
 
 export async function spawnFakeRegisteredDaemon(home: string): Promise<ChildProcess> {

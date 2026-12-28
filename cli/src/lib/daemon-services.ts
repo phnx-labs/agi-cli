@@ -186,6 +186,14 @@ function readServicesConfigText(): string | undefined {
   }
 }
 
+export function readStoredDaemonLogLevel(): LogLevel | undefined {
+  const raw = readServicesConfigText();
+  if (raw === undefined) return undefined;
+  const parsed = yaml.parse(raw) as Record<string, unknown> | null;
+  if (!parsed || parsed.logLevel === undefined) return undefined;
+  return readDaemonLogLevel();
+}
+
 export function readDaemonLogLevel(): LogLevel {
   const raw = readServicesConfigText();
   if (raw === undefined) return 'INFO';
@@ -196,7 +204,7 @@ export function readDaemonLogLevel(): LogLevel {
   return level;
 }
 
-export function writeDaemonLogLevel(level: LogLevel): void {
+export function writeDaemonLogLevel(level: LogLevel | undefined): void {
   const dir = getDaemonConfigDir();
   fs.mkdirSync(dir, { recursive: true });
   const filePath = getDaemonServicesConfigPath();
@@ -206,7 +214,8 @@ export function writeDaemonLogLevel(level: LogLevel): void {
     throw new Error(`${filePath} is not a YAML mapping; fix it before setting the log level`);
   }
   const doc: Record<string, unknown> = { ...(parsed as Record<string, unknown> | null) };
-  doc.logLevel = level.toLowerCase();
+  if (level === undefined) delete doc.logLevel;
+  else doc.logLevel = level.toLowerCase();
   atomicWriteFileSync(filePath, yaml.stringify(doc, { sortMapEntries: false }), 'utf-8');
 }
 

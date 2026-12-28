@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 42,
-  "commands": 295,
+  "commands": 277,
   "root": {
     "name": "agents",
     "path": "",
@@ -1621,7 +1621,7 @@
           "negate": false
         }
       ],
-      "examples": "agents config set run.claude@*.model best\nagents config set run.claude@*.tier.best claude-opus-4-8\nagents config set run.claude@2.1.45.model claude-opus-4-8\nagents config set run.claude@*.mode auto\nagents config set interactive.host zion\nagents config set browser.profile work\nagents config set project.root ~/src/github.com/<you>\nagents config set devices.mac-mini.max-agents 4\nagents config set updates.auto off\nagents config set updates.claude.auto off\nagents config set menubar.menu.tabOrder home,goals,sessions,inbox\nagents config set menubar.menu.pinnedProjects '[\"Rush\",\"AGI Menu\"]'\nagents config set menubar.menu.homeGoals company,myDay\nagents config set menubar.statusbar.goalCountdown on\nagents config get run.claude@*.model\nagents config unset run.claude@*.tier.best\nagents config list\nagents config budget\nagents config budget set per_day 50",
+      "examples": "agents config set run.claude@*.model best\nagents config set run.claude@*.tier.best claude-opus-4-8\nagents config set run.claude@2.1.45.model claude-opus-4-8\nagents config set run.claude@*.mode auto\nagents config set interactive.host zion\nagents config set browser.profile work\nagents config set project.root ~/src/github.com/<you>\nagents config set devices.mac-mini.max-agents 4\nagents config set updates.auto off\nagents config set updates.claude.auto off\nagents config set menubar.menu.tabOrder home,goals,sessions,inbox\nagents config set menubar.menu.pinnedProjects '[\"Rush\",\"AGI Menu\"]'\nagents config set menubar.menu.homeGoals company,myDay\nagents config set menubar.statusbar.goalCountdown on\nagents config set daemon.enabled off\nagents config set daemon.services.device-probe off\nagents config set daemon.logLevel debug\nagents config get run.claude@*.model\nagents config unset run.claude@*.tier.best\nagents config list\nagents config budget\nagents config budget set per_day 50",
       "notes": "Every agent/harness reference uses agent@version. Use * for all versions.\nTier overrides are part of the run namespace: run.<agent@version>.tier.<tier>.\nProject root is auto-inferred from the current Git repository when unset.\nA list key takes the whole list: comma-separated, or a JSON array for names with commas.\nSpend caps live under `agents config budget` (not a top-level command).",
       "subcommands": [
         {
@@ -1827,7 +1827,7 @@
       "name": "daemon",
       "path": "daemon",
       "aliases": [],
-      "description": "The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows status.",
+      "description": "The always-on daemon: session index, feed stream, session/usage sync, and account health. Bare `agents daemon` shows its identity and every service.",
       "args": [],
       "options": [
         {
@@ -1850,428 +1850,9 @@
           "negate": false
         }
       ],
-      "examples": "# Identity, duplicates, and per-service health in one view\nagents daemon status\n\n# Machine-readable status (for scripts / AGI EXT)\nagents daemon status --json\n\n# Start / stop / restart the daemon process\nagents daemon start\nagents daemon stop\nagents daemon restart\n\n# Persist the daemon off — nothing auto-starts it until re-enabled\nagents daemon disable\nagents daemon enable\n\n# Reload config (SIGHUP) without restarting — picks up service toggles\nagents daemon reload\n\n# Every registered service — state, enabled, failures, last error\nagents daemon services\n\n# Toggle or restart a service live — applies without a daemon restart\n# for supervisor-managed services (account-state, session-index,\n# device-probe, self-heal, state-dir-check)\nagents daemon services disable account-state\nagents daemon services enable account-state\nagents daemon services restart account-state\n\n# Tail the daemon's own log, warnings and up, from the last hour\nagents daemon logs -f --level warn --since 1h\n\n# Trace every service tick and slow section while diagnosing (applies live)\nagents daemon logs level debug\n\n# One-shot health check for scripts (non-zero exit on problems)\nagents daemon doctor\n\n# Session-index maintenance, in the foreground (never starts the daemon)\nagents daemon index optimize\nagents daemon index backfill tools --fleet",
-      "notes": "'disable' is a persisted kill switch: it stops feed watch\nfrom auto-starting the daemon (daemon.enabled: false in ~/.agents/devices/<host>/agents.yaml).\n'agents daemon start' still starts it explicitly, same as\n'systemctl start' on a disabled unit.\n\nUnder a redirected HOME (a test/e2e harness), 'agents daemon start'\nREFUSES to launch: a daemon started there keeps its own pid file under\nthe temp home and leaks, invisible to the real install (W4, PHNX-3736).\n'daemon restart' inherits the same guard — it stops first, so run it\nwith the same opt-in. A deliberate test launch sets\nAGENTS_ALLOW_TEST_DAEMON=1 — and the harness owns stopping what it\nstarted. 'agents doctor' flags any leaked daemon that already exists,\nwith its HOME and start time.\n\n'agents daemon services enable|disable|restart <id>' applies live (no\ndaemon restart) for supervisor-managed services that were registered at\nboot. Any other boot-disabled service still needs an operator\n'agents daemon restart'. 'agents\ndaemon services' names which case you're in per row.",
+      "examples": "# Identity, duplicates, stale code, and every service's health in one view\nagents daemon\n\n# Machine-readable (status fields plus serviceRows)\nagents daemon --json\n\n# Start / stop / restart the daemon process\nagents daemon start\nagents daemon stop\nagents daemon restart\n\n# Restart one supervised service live, without restarting the daemon\nagents daemon restart account-state\n\n# Tail the daemon's own log, warnings and up, from the last hour\nagents daemon logs -f --level warn --since 1h",
+      "notes": "Settings are config keys, applied live through a SIGHUP when the daemon runs:\n  agents config set daemon.enabled off           # persisted kill switch; nothing auto-starts it\n  agents config set daemon.services.<id> off     # stop one service (on brings it back)\n  agents config set daemon.logLevel debug        # trace every tick and span; info turns it off\n\n'daemon.enabled off' stops feed watch from auto-starting the daemon. 'agents daemon start'\nstill starts it explicitly, same as 'systemctl start' on a disabled unit.\n\n'agents doctor' reports daemon problems (not running, auto-start circuit open, duplicates,\ndaemons running deleted code, an unreachable secrets broker) with the fix for each.\n\nUnder a redirected HOME (a test/e2e harness), 'agents daemon start'\nREFUSES to launch: a daemon started there keeps its own pid file under\nthe temp home and leaks, invisible to the real install (W4, PHNX-3736).\n'daemon restart' inherits the same guard — it stops first, so run it\nwith the same opt-in. A deliberate test launch sets\nAGENTS_ALLOW_TEST_DAEMON=1 — and the harness owns stopping what it\nstarted.\n\nA service disabled at daemon boot is not registered on the supervisor, so\nturning it on needs 'agents daemon restart'; 'supervised' in --json says which.",
       "subcommands": [
-        {
-          "name": "disable",
-          "path": "daemon disable",
-          "aliases": [],
-          "description": "Persist daemon.enabled: false — nothing auto-starts the daemon until re-enabled. Does not stop a running daemon.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "doctor",
-          "path": "daemon doctor",
-          "aliases": [],
-          "description": "One-shot health check: identity, duplicates, hosted services. Non-zero exit on problems.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "enable",
-          "path": "daemon enable",
-          "aliases": [],
-          "description": "Clear the daemon.enabled kill switch. Does not start the daemon by itself.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "index",
-          "path": "daemon index",
-          "aliases": [],
-          "description": "Maintain the session index the daemon keeps: transcript roots, FTS compaction, historical backfills. Runs in the foreground; never starts or restarts the daemon.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# Directories the indexer scans, per agent (JSON)\nagents daemon index roots\n\n# Compact the full-text search index\nagents daemon index optimize\n\n# One-shot historical catch-up\nagents daemon index backfill tools --fleet\nagents daemon index backfill resources --since 30d\nagents daemon index backfill titles --limit 20",
-          "notes": "- The daemon's session-index service keeps new and changed sessions current on its own; these verbs are explicit maintenance on top of it.",
-          "subcommands": [
-            {
-              "name": "backfill",
-              "path": "daemon index backfill",
-              "aliases": [],
-              "description": "Populate derived session data explicitly.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": [
-                {
-                  "name": "resources",
-                  "path": "daemon index backfill resources",
-                  "aliases": [],
-                  "description": "Derive historical skill/slash-command usage once into the local SQLite index.",
-                  "args": [],
-                  "options": [
-                    {
-                      "flags": "-a, --agent <agent>",
-                      "description": "Only this agent, optionally pinned to a version (e.g. claude, codex@0.116.0)",
-                      "short": "-a",
-                      "long": "--agent",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-p, --project <name>",
-                      "description": "Only sessions from this project",
-                      "short": "-p",
-                      "long": "--project",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--since <time>",
-                      "description": "Only sessions newer than this (e.g. 2h, 7d, 4w, or an ISO date)",
-                      "long": "--since",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--until <time>",
-                      "description": "Only sessions older than this (ISO timestamp)",
-                      "long": "--until",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--team, --teams",
-                      "description": "Include team-spawned sessions",
-                      "short": "--team",
-                      "long": "--teams",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--json",
-                      "description": "Emit the machine-readable result",
-                      "long": "--json",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-h, --help",
-                      "description": "Show help",
-                      "short": "-h",
-                      "long": "--help",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    }
-                  ],
-                  "examples": "# Fold every historical session on this machine into the usage index\nagents daemon index backfill resources\n\n# Narrow the historical work\nagents daemon index backfill resources --agent claude --since 30d\n\n# Machine-readable summary\nagents daemon index backfill resources --json",
-                  "notes": "- Populates session_resource_usage for sessions indexed before the usage signal shipped. New/changed sessions are recorded on their normal scan; this is the one-shot catch-up read by `agents insights resources`.\n- Local-only: the signal is derived per machine from its own transcripts. Run it on each box (or over `agents ssh <host> agents daemon index backfill resources`).\n- Reruns skip transcripts already current (resource_scan_ledger); bump the extractor version to force a full re-derive.\n- Only slash commands and `Skill` tool calls are recorded — auto-triggered skills emit no signal.",
-                  "subcommands": []
-                },
-                {
-                  "name": "titles",
-                  "path": "daemon index backfill titles",
-                  "aliases": [],
-                  "description": "Generate the session-row headline (a short technical title) and its workstream now, instead of waiting for the daemon.",
-                  "args": [],
-                  "options": [
-                    {
-                      "flags": "--session <id>",
-                      "description": "Title one session (full or short id), even if it is old or already titled",
-                      "long": "--session",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--limit <n>",
-                      "description": "Maximum titles to generate in this run",
-                      "long": "--limit",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--refresh",
-                      "description": "Regenerate even when the stored title still matches the session's first user message",
-                      "long": "--refresh",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--json",
-                      "description": "Emit the machine-readable result",
-                      "long": "--json",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-h, --help",
-                      "description": "Show help",
-                      "short": "-h",
-                      "long": "--help",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    }
-                  ],
-                  "examples": "# Catch this machine up now (the daemon otherwise does up to 12 every 2 min, in one call)\nagents daemon index backfill titles\n\n# Re-title one session after correcting its first message\nagents daemon index backfill titles --session 6fc1db18 --refresh\n\n# Machine-readable\nagents daemon index backfill titles --limit 20 --json",
-                  "notes": "- The headline ladder is: `/rename` label > this generated title > the user's first message. It is never the agent's latest turn.\n- One cheap-model call per batch of up to 12 sessions (`--model cheap`, read-only plan mode) returns each session's title and workstream, generated ONCE and persisted; a session whose first message has not changed is a pure cache hit.\n- The workstream is 1 to 3 words naming the larger effort (e.g. \"Rush Mac\"); the call is shown this box's existing workstreams so related sessions share one name. A `/rename`d session keeps its name and only gets a workstream.\n- Local-only: each box titles its own sessions and publishes them to the fleet via the session mirror, so a peer's rows already carry their titles.\n- Best-effort. With no signed-in harness nothing is generated and rows keep showing the user's own words.",
-                  "subcommands": []
-                },
-                {
-                  "name": "tools",
-                  "path": "daemon index backfill tools",
-                  "aliases": [],
-                  "description": "Parse historical tool calls once into the local SQLite index.",
-                  "args": [],
-                  "options": [
-                    {
-                      "flags": "-a, --agent <agent>",
-                      "description": "Only this agent, optionally pinned to a version (e.g. codex, claude@2.1.45)",
-                      "short": "-a",
-                      "long": "--agent",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-p, --project <name>",
-                      "description": "Only sessions from this project",
-                      "short": "-p",
-                      "long": "--project",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--since <time>",
-                      "description": "Only sessions newer than this (e.g. 2h, 7d, 4w, or an ISO date)",
-                      "long": "--since",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--until <time>",
-                      "description": "Only sessions older than this (ISO timestamp)",
-                      "long": "--until",
-                      "required": true,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--unmanaged",
-                      "description": "Include sessions from your own ~/.<agent> installs",
-                      "long": "--unmanaged",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--team, --teams",
-                      "description": "Include team-spawned sessions",
-                      "short": "--team",
-                      "long": "--teams",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--local",
-                      "description": "Only this machine",
-                      "long": "--local",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--fleet",
-                      "description": "Every registered online compute device, each keeping its own index",
-                      "long": "--fleet",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-D, --device <target...>",
-                      "description": "Only these devices (repeatable); cannot be combined with --local",
-                      "short": "-D",
-                      "long": "--device",
-                      "required": true,
-                      "optional": false,
-                      "variadic": true,
-                      "negate": false
-                    },
-                    {
-                      "flags": "--json",
-                      "description": "Emit the machine-readable result",
-                      "long": "--json",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    },
-                    {
-                      "flags": "-h, --help",
-                      "description": "Show help",
-                      "short": "-h",
-                      "long": "--help",
-                      "required": false,
-                      "optional": false,
-                      "variadic": false,
-                      "negate": false
-                    }
-                  ],
-                  "examples": "# Backfill this machine once; reruns resume and skip completed transcripts\nagents daemon index backfill tools\n\n# Backfill every online compute device, keeping each index local\nagents daemon index backfill tools --fleet --json\n\n# Narrow the historical work\nagents daemon index backfill tools --agent codex --since 7d",
-                  "notes": "- This command is the only historical transcript parse for tool indexing. Tool queries never trigger it.\n- New and changed sessions are indexed during their normal incremental scan.\n- No embeddings, vector database, network model, or semantic processing is used.\n- Peers are driven with `agents daemon index backfill tools --local`, so each peer needs agents 1.22.123 or newer.",
-                  "subcommands": []
-                }
-              ]
-            },
-            {
-              "name": "optimize",
-              "path": "daemon index optimize",
-              "aliases": [],
-              "description": "Compact the session search index (FTS5), reclaiming bloat from repeated re-indexing",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Emit machine-readable JSON",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "examples": "# Compact the session/tool search index once it has grown fragmented\nagents daemon index optimize\n\n# Machine-readable segment counts\nagents daemon index optimize --json\n\n# Run it weekly from your crontab so the index never re-bloats\n0 4 * * 0  agents daemon index optimize",
-              "notes": "- FTS5 appends a segment on every insert and tombstones every delete; the scanner delete+inserts a session's docs on each rescan and never self-merges, so `tool_call_text_data` / `session_text_data` bloat with unmerged segments — GBs of index for tens of MB of content, and queries slow down.\n- This runs FTS5 `'optimize'`: it merges every segment into one and purges tombstones. Non-destructive — no searchable content is lost.\n- Reclaimed space becomes reusable free pages inside the DB file. To return it to the OS, use the operator lifecycle command `agents daemon stop`, run `VACUUM` against `~/.agents/.history/sessions/sessions.db`, then `agents daemon start`.",
-              "subcommands": []
-            },
-            {
-              "name": "roots",
-              "path": "daemon index roots",
-              "aliases": [],
-              "description": "Print the on-disk directories scanned for session transcripts, per agent, as JSON (for external watchers)",
-              "args": [],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "examples": "# Every existing transcript directory\nagents daemon index roots",
-              "notes": "- Output is always a JSON array of { agent, dirs }; an agent with no existing directory is omitted.",
-              "subcommands": []
-            }
-          ]
-        },
         {
           "name": "logs",
           "path": "daemon logs",
@@ -2338,73 +1919,23 @@
               "negate": false
             }
           ],
-          "examples": "# Why did it restart? Errors carry a snapshot: in-flight ticks, slow sections, vitals\nagents daemon logs --level error --since 1h\n\n# Event-loop stalls and slow synchronous sections, as they happen\nagents daemon logs -f --level warn\n\n# Turn on per-tick and per-span tracing while you diagnose, then turn it back off\nagents daemon logs level debug\nagents daemon logs -f --level debug\nagents daemon logs level info\n\n# Machine-readable, with each line's structured data\nagents daemon logs --since 10m --json",
-          "notes": "Every line is JSON in the daemon log file (agents daemon status shows the path), with\nan optional data object. Event names: tick.slow, tick.failed, tick.breach, loop.stall,\nspan.slow, vitals (once a minute), and at debug tick.start, tick.ok, span.\nThe level is stored as logLevel in the daemon's services.yaml. Debug writes a line per\ntick and per section synchronously, so leave it on only while diagnosing.",
-          "subcommands": [
-            {
-              "name": "level",
-              "path": "daemon logs level",
-              "aliases": [],
-              "description": "Show or set what the daemon writes: debug (every tick and span) | info (default) | warn | error. Applies live.",
-              "args": [
-                {
-                  "name": "level",
-                  "required": false,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Emit as JSON",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
-        },
-        {
-          "name": "reload",
-          "path": "daemon reload",
-          "aliases": [],
-          "description": "Send SIGHUP to reload service toggles and the log level, without a restart.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
+          "examples": "# Why did it restart? Errors carry a snapshot: in-flight ticks, slow sections, vitals\nagents daemon logs --level error --since 1h\n\n# Event-loop stalls and slow synchronous sections, as they happen\nagents daemon logs -f --level warn\n\n# Turn on per-tick and per-span tracing while you diagnose, then turn it back off\nagents config set daemon.logLevel debug\nagents daemon logs -f --level debug\nagents config set daemon.logLevel info\n\n# Machine-readable, with each line's structured data\nagents daemon logs --since 10m --json",
+          "notes": "Every line is JSON in the daemon log file ('agents daemon' shows the path), with\nan optional data object. Event names: tick.slow, tick.failed, tick.breach, loop.stall,\nspan.slow, vitals (once a minute), and at debug tick.start, tick.ok, span.\nWhat the daemon writes is daemon.logLevel (stored as logLevel in the daemon's\nservices.yaml). Debug writes a line per tick and per section synchronously, so leave\nit on only while diagnosing.",
           "subcommands": []
         },
         {
           "name": "restart",
           "path": "daemon restart",
           "aliases": [],
-          "description": "Stop then start the daemon.",
-          "args": [],
+          "description": "Stop then start the daemon; with a service id, restart only that supervised service, live.",
+          "args": [
+            {
+              "name": "service",
+              "required": false,
+              "variadic": false,
+              "description": ""
+            }
+          ],
           "options": [
             {
               "flags": "-h, --help",
@@ -2418,148 +1949,6 @@
             }
           ],
           "subcommands": []
-        },
-        {
-          "name": "services",
-          "path": "daemon services",
-          "aliases": [],
-          "description": "Every registered daemon service: live health, enabled state, and live enable/disable/restart.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# State, enabled, consecutive failures, last error for every service\nagents daemon services\n\n# Machine-readable — additive: also carries the pre-existing\n# secretsBroker (reachability-only probe, PHNX-3989)/browserIpc\n# hosted-socket fields\nagents daemon services --json\n\n# Just the enable/disable metadata, no health probe\nagents daemon services list\n\n# Toggle or restart live — no daemon restart for a supervisor-managed\n# service (account-state, session-index)\nagents daemon services disable account-state\nagents daemon services enable account-state\nagents daemon services restart account-state",
-          "notes": "A service disabled at daemon boot is normally not registered on the\nsupervisor, so enabling it needs an operator restart. Each row in\nthe plain-text view names which case it is; 'supervised: true/false' does\nthe same in --json.",
-          "subcommands": [
-            {
-              "name": "disable",
-              "path": "daemon services disable",
-              "aliases": [],
-              "description": "Disable a daemon service. Applies live for supervised services; a legacy service needs a restart.",
-              "args": [
-                {
-                  "name": "service",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "enable",
-              "path": "daemon services enable",
-              "aliases": [],
-              "description": "Enable a daemon service. Applies live for supervised services; a legacy service needs a restart.",
-              "args": [
-                {
-                  "name": "service",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "list",
-              "path": "daemon services list",
-              "aliases": [],
-              "description": "List every daemon service and whether it is enabled.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Emit as JSON",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "restart",
-              "path": "daemon services restart",
-              "aliases": [],
-              "description": "Restart a supervised daemon service live, right now, outside its normal backoff schedule.",
-              "args": [
-                {
-                  "name": "service",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
         },
         {
           "name": "start",
@@ -2568,35 +1957,6 @@
           "description": "Start the daemon. Bypasses daemon.enabled — this is the deliberate override.",
           "args": [],
           "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "status",
-          "path": "daemon status",
-          "aliases": [],
-          "description": "Identity (state/pid/uptime/binary), duplicate daemons, daemons running deleted code, and per-service health.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
             {
               "flags": "-h, --help",
               "description": "Show help",
@@ -6625,8 +5985,8 @@
               "negate": false
             }
           ],
-          "examples": "# Most-invoked skills and commands, plus the installed ones you never invoke\nagents insights resources\n\n# Just the dead weight — installed but never explicitly invoked\nagents insights resources --zero\n\n# Skills only, last 30 days, machine-readable\nagents insights resources --kind skill --since 30d --json\n\n# One plugin's resources, least-used first\nagents insights resources --plugin rush --bottom\n\n# Backfill historical sessions first if coverage is low\nagents daemon index backfill resources",
-          "notes": "- The signal captures EXPLICIT invocations only: slash commands and `Skill` tool calls. An auto-triggered skill (loaded by description match) emits no event, so it reads as 0 — that means \"never explicitly invoked\", not \"never loaded\".\n- Skill invocations are recorded for Claude and Kimi; slash-commands for Claude only. Other harnesses contribute nothing to these counts.\n- Counts come from the SQLite index. New/changed sessions are recorded on their normal scan; run `agents daemon index backfill resources` once to fold in historical sessions (a low coverage line means it hasn't run).\n- --plugin filters the resource rows (this plugin's skills/commands), distinct from `sessions --plugin`, which filters SESSIONS.\n- The window is all time unless --since narrows it. --json emits `kind: \"sessions-stats\"`.",
+          "examples": "# Most-invoked skills and commands, plus the installed ones you never invoke\nagents insights resources\n\n# Just the dead weight — installed but never explicitly invoked\nagents insights resources --zero\n\n# Skills only, last 30 days, machine-readable\nagents insights resources --kind skill --since 30d --json\n\n# One plugin's resources, least-used first\nagents insights resources --plugin rush --bottom",
+          "notes": "- The signal captures EXPLICIT invocations only: slash commands and `Skill` tool calls. An auto-triggered skill (loaded by description match) emits no event, so it reads as 0 — that means \"never explicitly invoked\", not \"never loaded\".\n- Skill invocations are recorded for Claude and Kimi; slash-commands for Claude only. Other harnesses contribute nothing to these counts.\n- Counts come from the SQLite index. New/changed sessions are recorded on their normal scan, and the agents daemon folds in historical sessions a batch at a time (a low coverage line means it is still catching up).\n- --plugin filters the resource rows (this plugin's skills/commands), distinct from `sessions --plugin`, which filters SESSIONS.\n- The window is all time unless --since narrows it. --json emits `kind: \"sessions-stats\"`.",
           "subcommands": []
         }
       ]

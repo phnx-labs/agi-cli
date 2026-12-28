@@ -41,6 +41,15 @@ import { MODEL_TIERS } from '../lib/model-tiers.js';
 import { machineId } from '../lib/machine-id.js';
 import { getProjectRoot, setProjectRoot } from '../lib/project-root.js';
 import {
+  readDaemonServicesConfig,
+  readStoredDaemonLogLevel,
+  setDaemonServiceEnabled,
+  writeDaemonLogLevel,
+  DAEMON_SERVICE_IDS,
+} from '../lib/daemon-services.js';
+import { LOG_LEVELS, parseLogLevel, type LogLevel } from '../lib/daemon/diagnostics.js';
+import { isDaemonRunning, signalDaemonReload } from '../lib/daemon/daemon.js';
+import {
   rawAgentAutoUpdateSetting,
   rawGlobalAutoUpdateSetting,
   setAgentAutoUpdateEnabled,
@@ -107,6 +116,12 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
       return parseBool(raw, key);
     case 'lead':
       return parsed.property === 'account' ? parseLeadAccount(raw) : raw.trim();
+    case 'daemon': {
+      if (parsed.property !== 'logLevel') return parseBool(raw, key);
+      const level = parseLogLevel(raw.trim());
+      if (!level) throw new Error(`Config key '${key}' expects one of ${LOG_LEVELS.join(', ').toLowerCase()}, got '${raw}'.`);
+      return level;
+    }
     case 'menubar': {
       const spec = configKeySpec(formatConfigKey(parsed));
       if (spec.type === 'bool') return parseBool(raw, key);
@@ -208,6 +223,11 @@ function setConfig(parsed: ParsedConfigKey, value: unknown): void {
     case 'lead':
       setConfigValue(formatConfigKey(parsed), value);
       return;
+    case 'daemon':
+      if (parsed.property === 'enabled') setConfigValue('daemon.enabled', value);
+      else if (parsed.property === 'logLevel') writeDaemonLogLevel(value as LogLevel);
+      else setDaemonServiceEnabled(parsed.service, value as boolean);
+      return;
     case 'device': {
       const configName = devicePropertyToConfigName(parsed.property);
       if (parsed.property === 'notes') {
@@ -285,6 +305,21 @@ function unsetConfig(parsed: ParsedConfigKey): boolean {
       unsetConfigValue(name);
       return had;
     }
+    case 'daemon': {
+      if (parsed.property === 'enabled') {
+        const had = getConfigValue('daemon.enabled').value !== undefined;
+        unsetConfigValue('daemon.enabled');
+        return had;
+      }
+      if (parsed.property === 'logLevel') {
+        const had = readStoredDaemonLogLevel() !== undefined;
+        writeDaemonLogLevel(undefined);
+        return had;
+      }
+      const had = readDaemonServicesConfig().services[parsed.service] === false;
+      setDaemonServiceEnabled(parsed.service, true);
+      return had;
+    }
     case 'device': {
       const configName = devicePropertyToConfigName(parsed.property);
       const had = getConfigValue(configName, { device: parsed.device }).value !== undefined;
@@ -326,6 +361,10 @@ function getConfig(parsed: ParsedConfigKey): unknown {
       return getConfigValue(formatConfigKey(parsed)).value;
     case 'lead':
       return getConfigValue(formatConfigKey(parsed)).value;
+    case 'daemon':
+      if (parsed.property === 'enabled') return getConfigValue('daemon.enabled').value;
+      if (parsed.property === 'logLevel') return readStoredDaemonLogLevel()?.toLowerCase();
+      return readDaemonServicesConfig().services[parsed.service];
     case 'device': {
       const configName = devicePropertyToConfigName(parsed.property);
       return getConfigValue(configName, { device: parsed.device }).value;
@@ -420,6 +459,17 @@ function* listCentralConfigEntries(): Generator<{ key: string; value: unknown; h
     }
   }
 
+  const logLevel = readStoredDaemonLogLevel();
+  if (logLevel !== undefined) {
+    yield { key: 'daemon.logLevel', value: logLevel.toLowerCase(), hint: configKeyStorageHint(parseConfigKey('daemon.logLevel')) };
+  }
+  const services = readDaemonServicesConfig().services;
+  for (const id of DAEMON_SERVICE_IDS) {
+    if (services[id] !== false) continue;
+    const key = `daemon.services.${id}`;
+    yield { key, value: false, hint: configKeyStorageHint(parseConfigKey(key)) };
+  }
+
   for (const key of MENUBAR_CONFIG_KEYS) {
     const value = getConfigValue(key).value;
     if (value !== undefined) {
@@ -438,7 +488,7 @@ function* listDeviceConfigEntries(device: string): Generator<{ key: string; valu
         key = `${prefix}max-agents`;
         break;
       case 'daemon.enabled':
-        key = `${prefix}daemon`;
+        key = device === machineId() ? 'daemon.enabled' : `${prefix}daemon`;
         break;
       case 'tmux.enabled':
         key = `${prefix}tmux`;
@@ -470,6 +520,18 @@ function* listDeviceConfigEntries(device: string): Generator<{ key: string; valu
   }
 }
 
+function applyDaemonConfigLive(parsed: ParsedConfigKey): void {
+  if (parsed.scope !== 'daemon') return;
+  if (parsed.property === 'enabled') {
+    if (isDaemonRunning()) console.log(chalk.gray('The daemon keeps running; daemon.enabled only decides what auto-starts it. Stop it: agents daemon stop'));
+    return;
+  }
+  if (!isDaemonRunning()) return;
+  console.log(signalDaemonReload()
+    ? chalk.gray('Applied live. Confirm: agents daemon')
+    : chalk.yellow('Reload signal not delivered; it applies on the next daemon start: agents daemon restart'));
+}
+
 export function registerConfigCommand(program: Command): void {
   const config = program
     .command('config')
@@ -491,6 +553,9 @@ export function registerConfigCommand(program: Command): void {
       agents config set menubar.menu.pinnedProjects '["Rush","AGI Menu"]'
       agents config set menubar.menu.homeGoals company,myDay
       agents config set menubar.statusbar.goalCountdown on
+      agents config set daemon.enabled off
+      agents config set daemon.services.device-probe off
+      agents config set daemon.logLevel debug
       agents config get run.claude@*.model
       agents config unset run.claude@*.tier.best
       agents config list
@@ -574,7 +639,8 @@ export function registerConfigCommand(program: Command): void {
         const parsed = parseConfigKey(key);
         const typed = parseValue(key, parsed, value);
         setConfig(parsed, typed);
-        console.log(chalk.green('Set:') + ` ${chalk.cyan(key)} = ${formatValue(typed)}`);
+        console.log(chalk.green('Set:') + ` ${chalk.cyan(key)} = ${formatValue(parsed.scope === 'daemon' && parsed.property === 'logLevel' ? (typed as string).toLowerCase() : typed)}`);
+        applyDaemonConfigLive(parsed);
       } catch (err: any) {
         console.error(chalk.red(err.message));
         process.exit(1);
@@ -588,6 +654,7 @@ export function registerConfigCommand(program: Command): void {
       try {
         const parsed = parseConfigKey(key);
         const removed = unsetConfig(parsed);
+        applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));
         } else {

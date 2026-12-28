@@ -157,15 +157,21 @@ describe('diffZeroInvoked — the both-ends dead-weight set', () => {
   });
 });
 
-describe('backfillResourceUsage — historical one-shot, idempotent + fail-loud on a truncated read', () => {
+describe('backfillResourceUsage — the session-index tick folds history in bounded batches', () => {
   function rowsFor(id: string): Array<{ kind: string; name: string; count: number }> {
     return getDB()
       .prepare(`SELECT kind, name, count FROM session_resource_usage WHERE session_id = ? ORDER BY kind, name`)
       .all(id) as Array<{ kind: string; name: string; count: number }>;
   }
 
-  it('derives usage from a real transcript, PRESERVES rows behind empty/truncated files, and skips on rerun', () => {
-    const first = backfillResourceUsage({});
+  it('takes at most `limit` sessions per call', () => {
+    const one = backfillResourceUsage(1);
+    expect(one.scanned).toBe(1);
+    getDB().prepare(`DELETE FROM resource_scan_ledger`).run();
+  });
+
+  it('derives usage from a real transcript, PRESERVES rows behind empty/truncated files, and never retries them', () => {
+    const first = backfillResourceUsage(100);
     expect(first.scanned).toBe(4);
     expect(first.updated).toBe(1);
     expect(first.resourceRows).toBe(3);
@@ -185,12 +191,10 @@ describe('backfillResourceUsage — historical one-shot, idempotent + fail-loud 
     expect(getDB().prepare(`SELECT resource_count FROM resource_scan_ledger WHERE session_id = 'sessD'`).get())
       .toEqual({ resource_count: 3 });
     expect(getDB().prepare(`SELECT resource_count FROM resource_scan_ledger WHERE session_id = 'sessA'`).get())
-      .toBeUndefined();
+      .toEqual({ resource_count: 2 });
 
-    const second = backfillResourceUsage({});
-    expect(second.updated).toBe(0);
-    expect(second.skipped).toBe(1);
-    expect(second.failed).toBe(3);
+    const second = backfillResourceUsage(100);
+    expect(second).toEqual({ scanned: 0, updated: 0, failed: 0, resourceRows: 0 });
   });
 });
 

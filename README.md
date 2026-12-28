@@ -304,13 +304,9 @@ sessions a1b2c3d4 --last 3 --include user
 sessions --include tools --query 'program:git input:merge' --query 'program:gh output:CONFLICT' --json
 sessions --include tools --query 'program:git' --count --host box1,box2 --json
 
-# Populate historical tool rows once on each device
-agents daemon index backfill tools --fleet
-
 # Which skills/commands you actually invoke -- and which installed ones are dead weight
 agents insights resources
 agents insights resources --zero        # only the never-invoked (dead weight)
-agents daemon index backfill resources  # fold historical sessions into the usage index
 
 # Friction, owner corrections, repeated recipes, and ranked actions across harnesses
 agents insights --since 30d
@@ -321,7 +317,7 @@ agents insights --agent claude --agent codex --json
 
 Interactive picker when you're in a terminal. Structured output (`--json`, `--markdown`, filtered by role or turn count) when piped.
 
-Backed by a SQLite + FTS5 index at `~/.agents/.history/sessions/sessions.db` with incremental scanning -- warm reads in ~100ms. Tool-call evidence is redacted and bounded before it is cached. agents writes the tool index (`agents daemon index backfill tools` performs the one-time historical parse, while normal incremental scans index new and changed sessions); the standalone `sessions --include tools` reads it, including `--count` over the ordered static Bash program sites. This uses relational SQLite rows and literal FTS5 only, with no embeddings, vector database, or model calls. External tools can consume `--json` output as a programmatic observability layer; see [docs/sessions.md](cli/docs/sessions.md) for the schemas and [docs/observability.md](cli/docs/observability.md) for the consumption patterns.
+Backed by a SQLite + FTS5 index at `~/.agents/.history/sessions/sessions.db` with incremental scanning -- warm reads in ~100ms. Tool-call evidence is redacted and bounded before it is cached. agents writes the tool index (normal incremental scans index new and changed sessions, and the daemon folds in historical ones a bounded batch per tick); the standalone `sessions --include tools` reads it, including `--count` over the ordered static Bash program sites. This uses relational SQLite rows and literal FTS5 only, with no embeddings, vector database, or model calls. External tools can consume `--json` output as a programmatic observability layer; see [docs/sessions.md](cli/docs/sessions.md) for the schemas and [docs/observability.md](cli/docs/observability.md) for the consumption patterns.
 
 ### Live state, and catching up fast
 
@@ -1231,32 +1227,27 @@ The session index, the feed stream, and usage/auth sync all run
 inside one always-on daemon per device. `agents daemon` is its runtime surface:
 
 ```bash
-agents daemon                # identity + duplicates + per-service health (same as status)
-agents daemon status --json  # machine-readable, for scripts / AGI EXT
+agents daemon                # identity, duplicates and every hosted service's health
+agents daemon --json         # the same as one object; `serviceRows` lists each service
 
 agents daemon start          # start it (bypasses daemon.enabled -- the deliberate override)
 agents daemon stop           # stop it
 agents daemon restart        # stop then start
+agents daemon restart device-probe  # restart one hosted service in place
 
-agents daemon disable        # persist daemon.enabled: false -- nothing auto-starts it
-agents daemon enable         # clear the kill switch
-
-agents daemon reload                        # SIGHUP -- reload service toggles and the log level, no restart
-agents daemon services                      # health of every hosted service (session-index, feed-stream, ...)
-agents daemon services list                 # every toggleable service and its current on/off state
-agents daemon services disable device-probe # stop the device probe without stopping the daemon
 agents daemon logs -f --level warn --since 1h
 agents daemon logs --level error --since 1h # each restart, with what was running when it happened
-agents daemon logs level debug              # trace every tick and slow section, live; `level info` turns it off
-agents daemon doctor                        # one-shot health check; non-zero exit on problems
 
-agents daemon index roots                   # transcript directories the indexer scans (JSON)
-agents daemon index optimize                # compact the FTS search index; no rows lost
-agents daemon index backfill tools --fleet  # one-shot historical parse (also: resources, titles)
+agents config set daemon.enabled false              # nothing auto-starts it; `true` clears the kill switch
+agents config set daemon.services.device-probe off  # stop one service without stopping the daemon (live)
+agents config set daemon.logLevel debug             # trace every tick and slow section, live; `info` turns it off
+agents doctor                                       # daemon problems are `daemon` findings here
 ```
 
-`agents daemon index` is foreground maintenance of the index the daemon's
-session-index service keeps current; it never starts or restarts the daemon.
+The daemon keeps the session index current on its own: the session-index
+service indexes new and changed transcripts, folds historical sessions into the
+tool-call and skill-usage indexes a bounded batch per tick, compacts the FTS
+index when it fragments, and the session-title service titles recent sessions.
 
 Each hosted responsibility (device probe,
 self-heal, self-update, account-state refresh, state-dir checks) is an
@@ -1266,9 +1257,9 @@ agents-cli with the same primitives `agents upgrade` uses, then exits so the OS
 supervisor relaunches the daemon onto the new code — the daemon used to run
 with auto-update forced off and only picked up new code on a manual
 `agents daemon restart`.
-`agents daemon services list` shows every service; `enable|disable <id>` flips
-one. Missing keys default to enabled. Most services take
-effect on the next daemon start. Only `agents daemon start|stop|restart` owns the
+`agents daemon` lists every service; `agents config set daemon.services.<id>
+on|off` flips one and applies it to a running daemon. Missing keys default to
+enabled. Only `agents daemon start|stop|restart` owns the
 whole process lifecycle. Browser IPC is not a daemon service:
 the standalone `browser` CLI runs its own (`browser stop --service`).
 
@@ -1445,10 +1436,9 @@ Conversations with Claude, Codex, legacy Gemini, and other agents scatter across
 sessions "auth middleware"            # Full-text search across all agents
 sessions --agent claude --since 7d
 sessions --include tools --query 'program:git' --json
-agents daemon index backfill tools --fleet
 ```
 
-The index lives at `~/.agents/.history/sessions/sessions.db` (SQLite + FTS5). Tool-call evidence is stored redacted and bounded; the standalone `sessions --include tools` searches it, reading another box over SSH with `--host`. Historical tool parsing is explicit via `agents daemon index backfill tools`; searches never parse transcripts. See [Sessions](#sessions-across-agents) for full usage.
+The index lives at `~/.agents/.history/sessions/sessions.db` (SQLite + FTS5). Tool-call evidence is stored redacted and bounded; the standalone `sessions --include tools` searches it, reading another box over SSH with `--host`. The daemon parses historical transcripts into it a bounded batch per tick; searches never parse transcripts. See [Sessions](#sessions-across-agents) for full usage.
 
 ### Secrets
 

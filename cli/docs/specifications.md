@@ -69,7 +69,7 @@ row its surface sits in.
 | Coverage | Surfaces | What that means |
 |---|---|---|
 | **Specified here** | sessions (index, `ps`, resume), secrets (`run --secrets`, reserved stores), `run`, the scheduling/executor singularity | RFC-2119 requirements + Given/When/Then. A change that deviates is a bug in the code or in this doc. |
-| **Governed in part** | `doctor`, `daemon` | One requirement reaches them, no command contract does. `doctor` is bound by SEC-17 for one behavior only: warning on a credential-shaped var in a shell rc file. `daemon` is bound by SING-1 (it IS the singular scheduler/executor) and SING-4a (the `daemon.enabled` kill switch); per-service toggles (`agents daemon services enable|disable`) are an operational convenience with no normative contract. The daemon's status/health rendering (`agents daemon status`/`services`/`doctor`) carries no requirement of its own. Everything else these commands do is unspecified. |
+| **Governed in part** | `doctor`, `daemon` | One requirement reaches them, no command contract does. `doctor` is bound by SEC-17 for one behavior only: warning on a credential-shaped var in a shell rc file. `daemon` is bound by SING-1 (it IS the singular scheduler/executor) and SING-4a (the `daemon.enabled` kill switch); per-service toggles (`agents config set daemon.services.<id> on|off`) are an operational convenience with no normative contract. The daemon's status/health rendering (bare `agents daemon`, and its `daemon` findings in `agents doctor`) carries no requirement of its own. Everything else these commands do is unspecified. |
 | **Documented, not specified** | `hosts`, `teams`, `cloud`, `browser`, `computer`, `plugins`, `subagents`, `profiles`, `share`, `menubar`, resource sync (`skills`/`rules`/`commands`/`hooks`/`mcp`/`permissions`), version management (`add`/`use`/`prune`/`import`/`export`) | The architecture spine describes these mechanisms in [fleet.md](fleet.md), [orchestration.md](orchestration.md), [execution.md](execution.md), [interfaces.md](interfaces.md), [resources.md](resources.md), and [distribution.md](distribution.md), but those decision records do not create RFC-2119 requirements. Treat them as explanation, never as a contract. |
 | **Unspecified** | `wallet`, `helper`, `sync`/`apply`/`status`, `feed`, `send`, `budget`, `audit`, and the remaining groups | Neither a spec nor a design doc. Behavior is whatever the code does today; nothing here entitles a caller to it. |
 
@@ -498,8 +498,7 @@ SSH access (§7); rendering sessions that no harness produced.
   tick — candidate selection, the source-key cache, `sanitizeGeneratedTitle`, and
   persistence — MUST stay provider-agnostic. A sweep that finds
   a stored key equal to the row's current user text MUST NOT call the model
-  again; regeneration happens only when that first user message changes or on an
-  explicit `agents daemon index backfill titles --refresh`. The service MUST NOT
+  again; regeneration happens only when that first user message changes. The service MUST NOT
   title a session whose own prompt carries `SESSION_TITLE_PROMPT_MARKER` (its own
   spawned runs, which would otherwise grow the queue forever), MUST bound each
   sweep, and MUST back off after failed sweeps rather than respawning per tick.
@@ -743,7 +742,7 @@ SSH access (§7); rendering sessions that no harness produced.
   identity layer beyond SSH access. agents-cli asks a peer only through the `--local`
   peer argv (`agents ps --local --json`, `agents ps watch --json --local`,
   `agents ps preview <id> --local --json`, the hidden `agents ps resolve <selector>
-  --json --local`, `agents daemon index backfill tools --json --local`), built by
+  --json --local`), built by
   `remoteAgentsJsonCommand` (`lib/remote-agents-json.ts:74`) and `remoteListCommand`
   (`lib/session/remote/remote-list.ts:27`). A recursion guard
   (`AGENTS_SESSIONS_LOCAL=1`, `NO_FANOUT_ENV` in `lib/session/remote-active.ts:5`)
@@ -1410,17 +1409,16 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
 - **SES-34 (MUST).** Schema v29's session-id-keyed `tool_scan_ledger` MUST be independent of the
   normal session ledgers. Migration MUST clear only the derived tool ledger and
   MUST NOT clear `scan_ledger` or `dir_ledger`. Historical parsing MUST run only
-  through explicit `agents daemon index backfill tools`, in internal batches bounded
-  to 25 files or 16 MiB. Fleet backfill MUST advance devices concurrently in
-  bounded rounds; a peer invocation MUST process at most one batch before
-  returning its coverage.
+  in the daemon's session-index tick (`runDeferredToolIndex`, `lib/daemon-ticks.ts`),
+  newest sessions first, bounded to 20 files or 20 MiB per tick; a session whose
+  `tool_scan_ledger` row is current at `TOOL_INDEX_VERSION` MUST NOT be re-read.
   Oversized Claude/Codex JSONL MUST stream with a 1 MiB record
   cap up to a 64 MiB source ceiling; larger sources MUST persist an explicit
   limit row without reading the body. Other harness parsers MUST NOT materialize
   a source over 16 MiB. Append
   persistence MUST use ledger byte totals and read only changed ordinals
   (`lib/session/db.ts`; `lib/session/tool-store.ts`; `lib/session/tool-index.ts`;
-  `commands/sessions-backfill.ts`).
+  `lib/daemon-ticks.ts`).
 - **SES-42 (MUST).** An `ensureToolIndex` pass over a Claude/Codex transcript that
   only grew MUST read only the bytes appended since the last pass (incremental
   discovery already appends via `toolIndexMode`; this is the backfill side).
@@ -1441,7 +1439,7 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
   the entire index once per call.
   The scan path MUST also perform bounded, threshold-gated FTS compaction
   (`maintainSessionSearchIndex`) so index health does not depend on a human
-  running `agents daemon index optimize`
+  running a command
   (`lib/session/tool-index.ts`; `lib/session/tool-store.ts`; `lib/session/db.ts`).
 - **SES-42b (MUST).** The daemon warm-tick indexer (`upsertSessionsBatch`) MUST NOT
   re-derive a changed full-file-harness session's whole tool history on every
@@ -1618,8 +1616,8 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
 `agents ps` (`stop`, `focus`, `detach`, `migrate`, `migrations`, `preview`, `watch`, and
 the hidden peer verb `resolve`), `agents run <agent> --resume [id]`, `agents send
 --channel session`, `agents fork`, `agents trace`, `agents insights` (`resources`, `cost`),
-`agents daemon index` (`roots`, `optimize`, `backfill tools|resources|titles`), and
-`agents setup session-backup`; [sessions.md](sessions.md) is the reference. The read
+and `agents setup session-backup`; index upkeep (historical tool and resource
+backfill, FTS compaction, titles) runs in the daemon with no command (PHNX-4818); [sessions.md](sessions.md) is the reference. The read
 surface (`sessions [query]`, `<id>`, `--json`, `--resolve`, `preview`, `tail`, `trace`,
 `timeline`, `artifacts`, `bookmark`, `render`, `share`, `export`, `import`, tool-call
 search) is the standalone `sessions` CLI's. This spec governs the guarantees behind both;
@@ -1711,8 +1709,8 @@ requirements about the standalone's surface are marked as moved.
   invocation, so a resource is never ranked under one name while listed as
   never-invoked under another (PHNX-4247; `lib/session/db.ts`
   `canonicalResource`). Stored bare plugin rows are renamed in place by schema
-  migration v52; the slash-skill kind is re-derived from transcripts by
-  `agents daemon index backfill resources` (`RESOURCE_INDEX_VERSION` 2). The rollup
+  migration v52; the slash-skill kind is re-derived from transcripts by the
+  daemon's resource backfill (`RESOURCE_INDEX_VERSION` 2). The rollup
   MUST record only EXPLICIT invocations (slash commands + `Skill` tool calls), so
   an auto-triggered skill reads as 0 (skill invocations come from Claude + Kimi,
   slash-commands from Claude only); the envelope's `signal` field states this and
@@ -1731,11 +1729,12 @@ requirements about the standalone's surface are marked as moved.
   two different agents rather than filter on their union. The window is all time
   unless `--since` narrows it; the default 30-day window of bare `insights` does
   not apply.
-  `agents daemon index backfill resources --json` MUST emit the versioned
-  `resources-backfill` envelope and populate `session_resource_usage` for
-  historical sessions gated by `resource_scan_ledger`, never silently re-scanning
-  a transcript already current at `RESOURCE_INDEX_VERSION`
-  (`commands/sessions-stats.ts`; `commands/sessions-backfill.ts`;
+  The daemon's session-index tick (`runResourceUsageBackfill`,
+  `lib/daemon-ticks.ts`) MUST populate `session_resource_usage` for historical
+  sessions gated by `resource_scan_ledger`, newest first and bounded per tick,
+  never re-scanning a transcript already current at `RESOURCE_INDEX_VERSION`; an
+  unreadable or oversized transcript MUST be stamped so it is not retried every tick
+  (`commands/sessions-stats.ts`; `lib/daemon-ticks.ts`;
   `lib/session/db.ts` `queryResourceUsageStats`/`backfillResourceUsage`).
 - **SES-IF-4c (MUST).** `agents insights` (formerly also spelled
   `agents sessions insights`, removed in PHNX-4227) owns the behavioural report. The default report MUST be deterministic and offline,
@@ -1929,8 +1928,7 @@ normative — a change that widens/narrows a cell is a spec change.
   supersession signal from the scanner (out of the Layer-1 read-path scope).
   Relatedly, the tool-index **backfill** path still purges an archived session's
   evidence when its source file is gone mid-backfill (`tool-index.ts:285-293`
-  `ensureToolIndex` on a `statSync` throw, reached via `agents daemon index backfill tools`
-  and the daemon tick `lib/daemon-ticks.ts:149-152`);
+  `ensureToolIndex` on a `statSync` throw, reached via the daemon tick `lib/daemon-ticks.ts:149-152`);
   SES-47 removed the purge only from the `querySessions` read path.
 - **SES-GAP-10 (resolved, RUSH-2486).** SES-23a's execution-host attribution now
   covers **remote teams teammates** as well as host-dispatched runs. A
@@ -2190,8 +2188,8 @@ process client (`cli/src/lib/secrets-client.ts`, documented in
   use. An explicit `SECRETS_HOME` in the caller's environment wins.
 - **OWN-1 (MUST).** The agents-cli daemon MUST NOT host or take over the
   secrets broker. The standalone owns its own broker lifecycle exclusively;
-  `agents daemon status`/`services` only probe its reachability
-  (`probeSecretsBroker`, `commands/daemon.ts`) and report a health record of
+  `agents daemon` only probes its reachability
+  (`probeSecretsBroker`, `lib/daemon/inspect.ts`) and report a health record of
   `null` for it, never a daemon-recorded one.
 - **CTX-1 (MUST).** agents-cli MUST compute and forward its own access policy
   as an opaque `SecretsContext` on every bounded client call; the client
@@ -3345,11 +3343,11 @@ nothing but its own view cache.
   agent's next prompt as the receipt (`cli/src/lib/feed/tab-delivery.ts`); the terminal
   engine's vscodium launch backend.
 - **SING-4 (MUST).** A control in any UI that turns a fleet-affecting capability on
-  or off MUST flip the CLI's own state (`agents daemon services enable|disable`,
-  a typed config key), so every surface observes one truth. A UI-local toggle that
+  or off MUST flip the CLI's own state (a typed config key such as
+  `daemon.services.<id>`), so every surface observes one truth. A UI-local toggle that
   gates only the UI's view of an action MUST NOT exist.
 - **SING-4a (MUST).** A device-local `daemon.enabled: false` (`lib/device-config.ts`,
-  `agents daemon disable`) MUST prevent every AUTO-start surface from bringing the
+  `agents config set daemon.enabled false`) MUST prevent every AUTO-start surface from bringing the
   daemon up — `ensureDaemonStarted` (`lib/daemon/daemon.ts`) and every call site
   that goes through it (`agents feed watch`).
   It MUST NOT
@@ -3492,7 +3490,7 @@ a machine-wide process sweep.)
   daemon. A short-lived client for one hosted capability MUST change only its own
   service state and signal reload; it MUST NOT call `stopDaemon` or restart the
   process to reconcile its client version, recover a socket, or implement a
-  feature-scoped `start|stop`. `agents daemon services enable|disable <id>` toggles
+  feature-scoped `start|stop`. `agents config set daemon.services.<id> on|off` toggles
   only that service and preserves the daemon PID and all sibling services (PHNX-3605). The browser IPC service is no longer
   daemon-hosted: `browser stop --service` stops the standalone `browser` CLI's own service
   (PHNX-4101).
@@ -3551,7 +3549,7 @@ a machine-wide process sweep.)
   (SING-14, PHNX-4116).
 - **GIVEN** a user disables a fleet-affecting capability from the ext's command palette,
   **WHEN** the command completes, **THEN** the CLI's config is the state that
-  changed (`agents daemon services disable <id>`), and the daemon, the menubar, and every
+  changed (`agents config set daemon.services.<id> off`), and the daemon, the menubar, and every
   other surface observe the same off state.
 - **GIVEN** a contributor adds a `setInterval` in agi-ext, **WHEN** the
   callback performs anything beyond read-only rendering, **THEN** code review MUST
@@ -3611,7 +3609,7 @@ a machine-wide process sweep.)
   `StartLimitBurst` and now sets `RestartSec` (`lib/daemon/daemon.ts:1004,1010`), and
   `isDaemonAutostartCircuitOpen` (`lib/daemon/daemon.ts:1098-1101`, limit at `:69`) gates further auto-starts once
   `DAEMON_AUTOSTART_FAILURE_LIMIT` consecutive claims have failed, reported by
-  `agents daemon doctor`/`status`. `index.ts:73-74` adds top-level
+  `agents doctor` and `agents daemon`. `index.ts:73-74` adds top-level
   `uncaughtException`/`unhandledRejection` handlers so a crash during startup always
   exits deterministically into the now-throttled supervisor instead of hanging.
   PHNX-4116 later REMOVED the systemd burst cap (`StartLimitIntervalSec=0`) while

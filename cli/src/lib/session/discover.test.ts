@@ -6,7 +6,6 @@ import {
   decodeJwtEmail,
   readCodexMeta,
   scanAgentsBounded,
-  getSessionRoots,
   DOTFILE_SCAN_CONCURRENCY,
   __codexAccountResolveCountForTest,
   __resetCodexAccountCacheForTest,
@@ -107,31 +106,3 @@ describe('scanAgentsBounded (mitigation 3 — no simultaneous multi-dotfile burs
   });
 });
 
-describe('getSessionRoots (the `agents sessions --roots --json` payload, issue #741)', () => {
-  const KNOWN_AGENTS = new Set(['claude', 'codex', 'gemini', 'antigravity', 'droid', 'kimi', 'grok', 'cursor']);
-  const EXPECTED_SUBDIR: Record<string, string> = {
-    claude: 'projects', codex: 'sessions', gemini: 'tmp',
-    antigravity: 'conversations', droid: 'sessions', kimi: 'sessions', grok: 'sessions', cursor: 'projects',
-  };
-
-  it('never throws and returns a well-formed SessionRoots[]', () => {
-    const roots = getSessionRoots();
-    expect(Array.isArray(roots)).toBe(true);
-    for (const entry of roots) {
-      expect(KNOWN_AGENTS.has(entry.agent)).toBe(true);
-      expect(Array.isArray(entry.dirs)).toBe(true);
-      for (const dir of entry.dirs) {
-        expect(path.isAbsolute(dir)).toBe(true);
-        expect(fs.existsSync(dir)).toBe(true);
-        expect(dir.split(path.sep)).toContain(EXPECTED_SUBDIR[entry.agent]);
-      }
-    }
-  });
-
-  it('emits at most one entry per agent, and never an empty dir list', () => {
-    const roots = getSessionRoots();
-    const agents = roots.map(r => r.agent);
-    expect(new Set(agents).size).toBe(agents.length);
-    for (const entry of roots) expect(entry.dirs.length).toBeGreaterThan(0);
-  });
-});

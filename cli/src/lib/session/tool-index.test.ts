@@ -10,7 +10,6 @@ process.env.TEST_API_TOKEN = 'literal-secret-value-789';
 const { closeDB, getDB, upsertSession } = await import('./db.js');
 const {
   ensureToolIndex,
-  readToolIndexCoverage,
   BACKFILL_MAX_STREAM_SOURCE_BYTES,
 } = await import('./tool-index.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
@@ -83,7 +82,6 @@ describe('tool-call index', () => {
     await ensureToolIndex([session]);
     fs.renameSync(filePath, `${filePath}.offline`);
 
-    expect(readToolIndexCoverage([session])).toMatchObject({ indexedFiles: 1, indexedCalls: 1, complete: true });
     expect(getDB().prepare(`
       SELECT o.program, o.role FROM tool_program_occurrences o
       JOIN tool_calls c ON c.call_key = o.call_key
@@ -217,5 +215,18 @@ describe('tool-call index', () => {
         tool: 'index_limit',
         input: 'Transcript exceeds the 16 MiB safe in-memory tool-backfill parser limit.',
       });
+  });
+});
+
+describe('the session-index daemon tick', () => {
+  it('tool-indexes a historical session the incremental scan never re-read, then leaves it alone', async () => {
+    const { runDeferredToolIndex } = await import('../daemon-ticks.js');
+    const session = writeClaudeSession('historical');
+    const calls = () => (getDB().prepare(`SELECT count(*) AS n FROM tool_calls WHERE session_id = ?`).get(session.id) as { n: number }).n;
+    expect(calls()).toBe(0);
+
+    expect((await runDeferredToolIndex()).indexed).toBeGreaterThanOrEqual(1);
+    expect(calls()).toBe(2);
+    expect((await runDeferredToolIndex()).indexed).toBe(0);
   });
 });

@@ -52,8 +52,8 @@ time, and a `kill <pid>` remediation.
 defines `DaemonServiceId`, the catalog every id in `runDaemon()` registers under. Two services that used to live here, `secrets-broker` and
 `keychain-reap`, moved out of this daemon entirely with the standalone
 `secrets` engine (PHNX-3989 OWN-1) — this daemon no longer hosts, self-heals,
-or reaps that broker at all; `agents daemon status`/`services` only probes its
-reachability (`probeSecretsBroker`, `commands/daemon.ts`), reporting a health
+or reaps that broker at all; `agents daemon` only probes its
+reachability (`probeSecretsBroker`, `lib/daemon/inspect.ts`), reporting a health
 record of `null` for it.
 
 - **Supervised (`ServiceSupervisor`, `supervisor.ts`):**
@@ -148,7 +148,7 @@ record of `null` for it.
   real settlement without another timer owner.
   `getServiceSupervisorHealth()` (`daemon.ts:60`)
   exposes the live in-process `supervisor.health()` map for a future
-  same-process reader; a cross-process reader (`agents daemon services`, a
+  same-process reader; a cross-process reader (`agents daemon`, a
   separate CLI invocation) instead reads the persisted mirror below.
 - **A service tick MUST NOT do synchronous IO — the deadline race cannot save
   it (PHNX-3695).** Every service runs on the daemon's single Node event loop, so
@@ -234,17 +234,17 @@ and written via `isDaemonServiceEnabled` (`daemon-services.ts`),
 
 **Cross-process health is file-backed, keyed by the same `DaemonServiceId`
 strings the supervisor uses.** `cli/src/lib/daemon-health.ts` is the
-one health mirror both the daemon (writer) and `agents daemon` /
-`agents daemon services` (a separate reader process) use —
+one health mirror both the daemon (writer) and `agents daemon`
+(a separate reader process) use —
 `recordSubsystemOk`/`recordSubsystemError` (ok/error streak + last
 error/timestamp) and, since RUSH-3193 P4, `recordSubsystemState` (the
 supervisor's `idle`/`running`/`stopped` lifecycle state, written on
 every transition in `supervisor.ts`'s `startOne`/`stopOne`). A deadline overrun
 does not write a new state — it records the cause via `recordSubsystemError`; only
 a hang also writes `recordDaemonRestart` and exits (PHNX-4116, PHNX-4225), so
-`agents daemon status`'s restart count is real exits, not slow ticks. Supervised services call
+`agents daemon`'s restart count is real exits, not slow ticks. Supervised services call
 `recordSubsystemState`, so a `SubsystemHealth` record's `state` field being
-present is the signal `agents daemon services` uses to render
+present is the signal `agents daemon` uses to render
 "measured" vs "inferred" (`commands/daemon.ts`'s `buildServiceRows`).
 Every update holds a cross-process `proper-lockfile` lease across the entire
 read-modify-write and publishes `health.json` by atomic rename. Readers therefore
@@ -278,12 +278,11 @@ without throwing from that timer. The process-level `SIGHUP` registration wraps
 `handleReload` with `guardSignalHandler`, so a synchronous reload failure is
 logged and leaves the daemon and its other services alive.
 
-**Live enable/disable/restart (RUSH-3193 P4).** `agents daemon services
-enable|disable|restart <id>` persists the toggle (or, for `restart`, queues
-a one-shot restart request via `queueDaemonServiceRestart` —
-`daemon-services.ts`) and then signals the running daemon over the same
-`SIGHUP` `agents daemon reload` already used (`signalDaemonReload`) — there
-is no separate control socket. The daemon's `handleReload` diffs the reloaded
+**Live enable/disable/restart (RUSH-3193 P4, PHNX-4818).** `agents config set
+daemon.services.<id> on|off` persists the toggle and `agents daemon restart <id>`
+queues a one-shot restart request via `queueDaemonServiceRestart`
+(`daemon-services.ts`); both then signal the running daemon with `SIGHUP`
+(`signalDaemonReload`) — there is no separate control socket. The daemon's `handleReload` diffs the reloaded
 `services.yaml` against the config it booted with and, for any registered
 supervised id, calls `supervisor.start(id)` / `supervisor.stop(id)` live — no
 daemon restart. It also drains any queued restart via
@@ -291,13 +290,11 @@ daemon restart. It also drains any queued restart via
 and therefore still require an operator restart to enable. (The former
 always-registered `browser-ipc` exception left with the browser engine, PHNX-4101;
 the standalone `browser` CLI runs its own IPC service.)
-`agents daemon services` (no subcommand) reads
+Bare `agents daemon` reads
 `readAllSubsystemHealth()` plus `listDaemonServiceStates()` and renders one
-row per registered id — state, enabled, consecutive failures, last error —
-additively alongside the pre-existing `secretsBroker`/`browserIpc` hosted-
-socket fields in `--json` (`commands/daemon.ts`'s `runServices`). An
-interactive TTY browser (reusing `dynamicPicker`, `lib/picker.ts`) is
-intentionally out of scope for this PR — see the linked follow-up ticket.
+row per declared id — state, enabled, consecutive failures, last error — as
+`serviceRows` in `--json`, beside the unchanged status fields
+(`commands/daemon.ts`'s `runStatus`).
 
 **Three cross-device distribution patterns already exist, each hand-rolled
 independently — there is no shared abstraction between them:**
@@ -352,7 +349,7 @@ The daemon log (`logs.jsonl`, read with `agents daemon logs`) is the record a
 crash loop is diagnosed from, so it explains *why*, not just *that*. Every line
 is `{ts, level, message, data?}`; `data` carries the structured fields below.
 Levels are `debug < info < warn < error`; the daemon writes at or above its
-level (`info` by default), set live with `agents daemon logs level <level>` (stored as
+level (`info` by default), set live with `agents config set daemon.logLevel <level>` (stored as
 `logLevel` in `services.yaml`, re-read on SIGHUP). `log()` in `daemon.ts` redacts
 every string in `data` the same way it redacts the message. Every `log()` is a
 synchronous append, so `debug` (a line per tick and per span) adds load of its own:
@@ -387,8 +384,8 @@ no span log is installed.
 `ServiceSupervisor` (P1); the first 5 services migrated onto it — secrets-broker,
 browser-ipc, account-state, session-index, monitors (P2; `monitors`
 was later removed with the feature, PHNX-4241); the operator
-surface — `agents daemon services` reporting every registered service's
-health plus live `enable`/`disable`/`restart` for the supervised set over the
+surface — `agents daemon` reporting every registered service's
+health plus live enable/disable/restart for the supervised set over the
 existing SIGHUP reload path (P4); and the remaining 5 interval-driven
 services — `watchdog`, `device-probe`, `self-heal`, `keychain-reap`,
 `state-dir-check` — migrated onto the supervisor too (P3), bringing the
@@ -399,8 +396,8 @@ replace, rather than duplicate, the timer. PHNX-3695 added `self-update` as a
 new periodic supervised service — the daemon previously ran with
 `AGENTS_CLI_DISABLE_AUTO_UPDATE=1` forced on (`bootstrap.ts`), so R5 ("the
 installed CLI auto-updates") held for the interactive CLI but silently did NOT
-hold for the one process that runs unattended for days. `agents daemon
-services` reports measured health for every declared service. (Two services counted in the P2/P3 history
+hold for the one process that runs unattended for days. `agents daemon`
+reports measured health for every declared service. (Two services counted in the P2/P3 history
 above, `secrets-broker` and `keychain-reap`, no longer exist in this daemon
 at all — they moved out entirely with the standalone `secrets` engine,
 PHNX-3989 OWN-1.)
@@ -409,7 +406,7 @@ above is the source of truth for all of it.
 
 **Still open:**
 
-- **Interactive `agents daemon services` browser** (RUSH-3210) — a TTY-only view reusing
+- **Interactive daemon services browser** (RUSH-3210) — a TTY-only view reusing
   `dynamicPicker` (`lib/picker.ts`), one row per service with a live-updating
   preview pane (log tail, last error, config) and inline
   enable/disable/restart keybindings, mirroring the session

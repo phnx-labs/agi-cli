@@ -267,8 +267,8 @@ CREATE VIRTUAL TABLE IF NOT EXISTS tool_call_text USING fts5(
 );
 
 -- Independent of scan_ledger: schema migration never forces the normal
--- session index to reread history. Existing transcripts are backfilled only
--- by the explicit, bounded agents daemon index backfill tools command.
+-- session index to reread history. Existing transcripts are backfilled by the
+-- session-index daemon tick, a bounded batch at a time (runDeferredToolIndex).
 CREATE TABLE IF NOT EXISTS tool_scan_ledger (
   session_id TEXT PRIMARY KEY,
   file_path TEXT NOT NULL UNIQUE,
@@ -315,8 +315,8 @@ CREATE INDEX IF NOT EXISTS idx_session_resource_usage_plugin ON session_resource
 -- tool_scan_ledger. The normal incremental scan writes resource usage for every
 -- session it (re)parses, but a session indexed before #12 shipped keeps a fresh
 -- scan_ledger row and is never re-derived — so its skill/slash-command tallies
--- were never recorded. The "agents daemon index backfill resources" command walks
--- history, re-parses each transcript from byte 0, and stamps coverage here
+-- were never recorded. The session-index daemon tick (backfillResourceUsage) walks
+-- history a bounded batch at a time, re-parses each transcript, and stamps coverage here
 -- (mtime + size + extractor_version) so reruns skip completed transcripts. This
 -- is a SCAN LEDGER, not a second copy of the usage data — the usage itself lives
 -- only in session_resource_usage.
@@ -1375,16 +1375,6 @@ function ftsSegmentCount(db: Database.Database, table: string): number {
   };
   varint();
   return varint();
-}
-
-export function optimizeSessionSearchIndex(): FtsOptimizeResult[] {
-  const db = getDB();
-  const tables = ['tool_call_text', 'session_text'];
-  return tables.map((table) => {
-    const segmentsBefore = ftsSegmentCount(db, table);
-    db.prepare(`INSERT INTO ${table}(${table}) VALUES('optimize')`).run();
-    return { table, segmentsBefore, segmentsAfter: ftsSegmentCount(db, table) };
-  });
 }
 
 const FTS_MAINTENANCE_SEGMENT_THRESHOLD = 512;
@@ -2826,6 +2816,18 @@ export function querySessionsForDeferredToolIndex(limit: number): SessionMeta[] 
   return rows.map(rowToMeta);
 }
 
+export function querySessionsMissingToolIndex(limit: number, toolIndexVersion: number): SessionMeta[] {
+  const rows = getDB().prepare(`
+    SELECT s.* FROM sessions s
+    LEFT JOIN tool_scan_ledger l ON l.session_id = s.id
+    WHERE s.file_path IS NOT NULL
+      AND (l.session_id IS NULL OR l.extractor_version <> ?)
+    ORDER BY s.last_activity DESC, s.timestamp DESC
+    LIMIT ?
+  `).all(toolIndexVersion, limit) as SessionRow[];
+  return rows.map(rowToMeta);
+}
+
 export function countSessions(options: QueryOptions = {}): number {
   const db = getDB();
   const { clause, params } = buildSessionWhere(options);
@@ -3781,20 +3783,6 @@ export function resourceUsageCoverage(): { covered: number; scanned: number; tot
   return { covered, scanned, total };
 }
 
-function needsResourceIndex(
-  db: Database.Database,
-  sessionId: string,
-  stamp: { fileMtimeMs: number; fileSize: number },
-): boolean {
-  const row = db
-    .prepare(`SELECT file_mtime_ms, file_size, extractor_version FROM resource_scan_ledger WHERE session_id = ?`)
-    .get(sessionId) as { file_mtime_ms: number; file_size: number; extractor_version: number } | undefined;
-  return !row
-    || row.file_mtime_ms !== stamp.fileMtimeMs
-    || row.file_size !== stamp.fileSize
-    || row.extractor_version !== RESOURCE_INDEX_VERSION;
-}
-
 function stampResourceLedger(
   db: Database.Database,
   sessionId: string,
@@ -3816,55 +3804,52 @@ function stampResourceLedger(
   `).run(sessionId, filePath, stamp.fileMtimeMs, stamp.fileSize, RESOURCE_INDEX_VERSION, Date.now(), resourceCount);
 }
 
-interface ResourceBackfillResult {
+export interface ResourceBackfillResult {
   scanned: number;
   updated: number;
-  skipped: number;
   failed: number;
   resourceRows: number;
 }
 
-export function backfillResourceUsage(
-  filter: QueryOptions = {},
-  onProgress?: (done: number, total: number) => void,
-): ResourceBackfillResult {
+const RESOURCE_BACKFILL_MAX_FILE_BYTES = 16 * 1024 * 1024;
+
+export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024): ResourceBackfillResult {
   const db = getDB();
-  const sessions = querySessions({ ...filter, limit: undefined });
-  const result: ResourceBackfillResult = { scanned: 0, updated: 0, skipped: 0, failed: 0, resourceRows: 0 };
-  let done = 0;
-  for (const meta of sessions) {
-    if (!meta.filePath) { done++; onProgress?.(done, sessions.length); continue; }
-    result.scanned++;
-    let stamp: { fileMtimeMs: number; fileSize: number };
+  const rows = db.prepare(`
+    SELECT s.* FROM sessions s
+    LEFT JOIN resource_scan_ledger l ON l.session_id = s.id
+    WHERE s.file_path IS NOT NULL
+      AND (l.session_id IS NULL OR l.extractor_version <> ?)
+    ORDER BY s.last_activity DESC, s.timestamp DESC
+    LIMIT ?
+  `).all(RESOURCE_INDEX_VERSION, limit) as SessionRow[];
+  const result: ResourceBackfillResult = { scanned: 0, updated: 0, failed: 0, resourceRows: 0 };
+  let readBytes = 0;
+  for (const meta of rows.map(rowToMeta)) {
+    if (!meta.filePath) continue;
+    let stamp = { fileMtimeMs: 0, fileSize: 0 };
     try {
       const st = fs.statSync(sessionFilePathContainer(meta.filePath));
       stamp = { fileMtimeMs: st.mtimeMs, fileSize: st.size };
-    } catch {
-      result.failed++;
-      done++; onProgress?.(done, sessions.length);
-      continue;
-    }
-    if (!needsResourceIndex(db, meta.id, stamp)) {
-      result.skipped++;
-      done++; onProgress?.(done, sessions.length);
-      continue;
-    }
+    } catch {  }
+    const readable = stamp.fileSize > 0 && stamp.fileSize <= RESOURCE_BACKFILL_MAX_FILE_BYTES;
+    if (readable && readBytes > 0 && readBytes + stamp.fileSize > maxBytes) break;
+    result.scanned++;
     try {
+      if (!readable) throw new Error('unreadable or oversized transcript');
+      readBytes += stamp.fileSize;
       const events = parseSession(meta.filePath, meta.agent);
-      if (events.length === 0) {
-        result.failed++;
-        done++; onProgress?.(done, sessions.length);
-        continue;
-      }
+      if (events.length === 0) throw new Error('empty transcript');
       writeResourceUsage(meta.id, events, meta.cwd);
-      const rows = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
-      stampResourceLedger(db, meta.id, meta.filePath, stamp, rows);
+      const count = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
+      stampResourceLedger(db, meta.id, meta.filePath, stamp, count);
       result.updated++;
-      result.resourceRows += rows;
+      result.resourceRows += count;
     } catch {
+      const kept = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
+      stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
       result.failed++;
     }
-    done++; onProgress?.(done, sessions.length);
   }
   return result;
 }

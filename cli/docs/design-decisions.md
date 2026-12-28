@@ -56,6 +56,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | `agents run --cloud`, `--provider`, `--repo`, `--branch`, `--cloud-env` | `agents cloud run`, the same dispatch | owner decision 2026-12-28, PHNX-4818 |
 | `agents run --where` | `--device <name>`, `--device auto`, `--local` | owner decision 2026-12-28, PHNX-4818 |
 | `agents run --acp` and the Agent Client Protocol client | `agents run --json`, which prints each harness's own events rather than ACP's shared format | owner decision 2026-12-28, PHNX-4818 |
+| `agents daemon status`, `daemon services` (with `list`, `enable`, `disable`, `restart`), `daemon reload`, `daemon enable`, `daemon disable`, `daemon doctor`, `daemon logs level`, and the `daemon index` group (`roots`, `optimize`, `backfill tools\|resources\|titles`) | bare `agents daemon [--json]` (status fields unchanged plus `serviceRows`); `agents config set daemon.enabled true\|false`; `agents config set daemon.services.<id> on\|off` (applied live); `agents daemon restart [service]`; `agents config set daemon.logLevel <level>` (applied live); `agents doctor` (`daemon` findings); index upkeep runs in the daemon's session-index tick with no command, and `index roots` had no reader | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 
