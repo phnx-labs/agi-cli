@@ -17,7 +17,7 @@ pub fn configured(meta: std.json.Value, h: harness.Harness, label: str, home: st
         (listed.len() > 0 || now.to_f64() - tried < 86400000.0)
     if !known {
         if h.id == "muse" { return answer(js.text("muse-spark-1.2"), "cli-default") }
-        fail store.Fatal { message: "not ported: reading the models of ${h.id}@$label out of $source", code: 3 }
+        fail store.Fatal { message: "not ported: reading the models of ${h.id}@$label out of $source" }
     }
     for m in listed { if js.is_bool(m, "isDefault", true) { return answer(js.member(m, "id"), "cli-default") } }
     answer(js.text("default"), "cli-default")
@@ -164,7 +164,7 @@ pub fn profiles() -> Vec<std.json.Value> needs { std.sys.Fs, std.sys.Env } fails
         let shown = truthy(js.member(doc, "name")).as_str() ?? name
         if !valid_name(shown) { fail store.Fatal { message: "Invalid profile name '$shown'. Use letters, digits, dash, underscore (max 48 chars)." } }
         if js.member(doc, "auth").is_object() && truthy(js.member(doc, "account")).is_null() {
-            fail store.Fatal { message: "not ported: moving the login in $path to an account", code: 3 }
+            fail store.Fatal { message: "not ported: moving the login in $path to an account" }
         }
         out.push((shown, profile(doc, shown)))
     }

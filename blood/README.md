@@ -8,14 +8,18 @@ Runs here: `--version`, `projects list`, `devices list`, and `view --json`.
 
 The npm package does not include this binary yet.
 
+Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
+check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+
 ## Rules for moving a command
 
 - Same stdout, stderr and exit code as TypeScript. `contract.mjs` compares both on your own machine;
   `view_compare.mjs "<typescript command>" <binary> [homes] [first seed]` compares `view --json` on made-up homes.
   The binary finds TypeScript two directories up, so give it as `<package>/dist/bin/agents`. One whose
   `dist/index.js` only exits 3 shows which cases it does not run itself.
-- Return `UNPORTED` for anything not covered: a flag, `--help`, a mistake in the arguments, or state that
-  has to be written first. Do it before printing anything. Do not copy the usage error into Blood.
+- Return `UNPORTED` or fail with `store.Fatal` for anything not covered: a flag, `--help`, a mistake in the
+  arguments, a file that does not load, or state that has to be written first. TypeScript then runs the command
+  and prints its own error, so do this before printing anything.
 - Read-only commands move first.
 - Web requests go through `curl`, credentials through the `secrets` CLI, and session history through `sessions`.
 

@@ -62,15 +62,9 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let ready = (args.len() > 0 && args[0].starts_with("-")) || installs.exists(store.agents_path(".system/.git"))
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
-            store.Fatal { message, code } => {
-                if code != UNPORTED { std.sys.Stdio.eprintln(message) }
-                code
-            },
+            store.Fatal { .. } => UNPORTED,
             daemon.Error.Unavailable => UNPORTED,
-            daemon.Error.Refused { message } => {
-                std.sys.Stdio.eprintln(message)
-                1
-            },
+            daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,
         }
         if code == UNPORTED { handover.typescript(args) } else { code }
