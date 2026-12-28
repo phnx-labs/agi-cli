@@ -31,6 +31,7 @@ import {
 } from '../devices/fleet.js';
 import { platformGroupLabel } from '../devices/health-report.js';
 import { isKnownTopLevelCommand } from '../startup/command-registry.js';
+import { removedCommandMessage } from '../startup/removed-commands.js';
 
 export { flagValue, hasHostRoutingFlag } from './routing-flag.js';
 
@@ -440,6 +441,13 @@ export async function maybeRunOnHost(
   if (allArgs.includes('--devices') && devicesFlag?.toLowerCase() !== 'all') return false;
 
   if (!isKnownTopLevelCommand(command)) return false;
+
+  const retired = removedCommandMessage(stripRoutingFlags(allArgs, STRIP_SPECS).filter((token) => !token.startsWith('-')));
+  if (retired) {
+    console.error(chalk.red(retired));
+    process.exitCode = 1;
+    return true;
+  }
 
   const spec = REMOTE_PASSTHROUGH[command];
   if (!spec) {

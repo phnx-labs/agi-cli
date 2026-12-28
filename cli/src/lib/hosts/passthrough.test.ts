@@ -140,6 +140,18 @@ describe('maybeRunOnHost — local short-circuits (no SSH attempted)', () => {
     expect(await maybeRunOnHost('ps', ['ps', '--device', 'mac'])).toBe(false);
   });
 
+  it('refuses a removed spelling before it reaches a peer, whatever the flag order', async () => {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await maybeRunOnHost('sync', ['sync', '--device', 'peer', 'status', '--no-tty'])).toBe(true);
+      expect(process.exitCode).toBe(1);
+      expect(await maybeRunOnHost('sync', ['sync', '--json', '--device', 'peer', 'status'])).toBe(true);
+      expect(err.mock.calls.map((c) => String(c[0])).join('\n')).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+    } finally {
+      err.mockRestore();
+    }
+  });
+
   it('leaves feed host lists to the command-level fleet aggregator', async () => {
     expect(await maybeRunOnHost('feed', ['feed', '--device', 'mac', '--json'])).toBe(false);
   });
