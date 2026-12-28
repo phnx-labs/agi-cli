@@ -94,20 +94,32 @@ describe('startDetached (integration: daemon stays alive)', () => {
           fleet: { version: 1, scope: 'fleet', capturedAt, remoteDeviceCount: 3, sessions },
           local: { version: 1, scope: 'local', capturedAt: capturedAt - 16_000, sessions },
         };
-        fs.writeFileSync(path.join(cache, '.active-sessions.json'), JSON.stringify({ version: 1, entries }));
+        const snapshot = path.join(cache, '.active-sessions.json');
+        fs.writeFileSync(snapshot, JSON.stringify({ version: 1, entries }));
         const list = (params: Record<string, unknown>) =>
           callDaemon<{ capturedAt: number; sessions: unknown[] }>('ps.list', params, { endpoint });
-        const roster = await list({ json: true });
-        expect(roster).toMatchObject({
-          capturedAt, remoteDeviceCount: 3, machineCount: 2, warnings: [],
-          sessions: sessions.map(s => ({ ...s, ticketId: null, viewingIn: null })),
+        expect(await list({ json: true })).toMatchObject({
+          capturedAt, remoteDeviceCount: 3, machineCount: 2, warnings: [], sessions,
         });
-        const output = execFileSync(process.execPath, [DIST_ENTRY, 'ps', '--json'], {
-          cwd: dir,
-          env: { HOME: dir, AGENTS_REAL_HOME: dir, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' },
-          encoding: 'utf8',
-        });
-        expect(output).toBe(JSON.stringify(roster.sessions, null, 2) + '\n');
+        entries.fleet.sessions = [];
+        fs.writeFileSync(snapshot, JSON.stringify({ version: 1, entries }));
+        const cli = (args: string[], overrides: Record<string, string> = {}) =>
+          execFileSync(process.execPath, [DIST_ENTRY, 'ps', ...args], {
+            cwd: dir,
+            env: { HOME: dir, AGENTS_REAL_HOME: dir, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', ...overrides },
+            encoding: 'utf8',
+          });
+        const expected = sessions.map(s => ({
+          ...s, ticketId: null, project: 'other', confirmedProject: null, prLink: null, viewingIn: null,
+        }));
+        expect(cli(['--json'])).toBe(JSON.stringify(expected, null, 2) + '\n');
+        const text = cli([]);
+        expect(text).toContain('▸ unit-a (1)');
+        expect(text).toContain('▸ unit-b (1)');
+        expect(text).toContain('across 2 machines.');
+        for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID']) {
+          expect(cli(['--json'], { [key]: key === 'AGENTS_SYNC_MACHINE_ID' ? 'unit-c' : path.join(dir, key) })).toBe('[]\n');
+        }
         expect(await list({ statuses: ['working'] })).toMatchObject({ sessions: [], machineCount: 0 });
         const refreshed = await list({ local: true, maxAgeMs: 60_000 });
         expect(refreshed.capturedAt).toBeGreaterThanOrEqual(capturedAt);

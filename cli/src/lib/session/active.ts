@@ -2031,7 +2031,7 @@ export function filterActiveSessionsByHostScope(
 }
 
 export async function gatherActiveSessions(
-  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean; maxAgeMs?: number; onWarning?: (message: string) => void } = {},
+  opts: { local?: boolean; hosts?: string[]; forceRefresh?: boolean; maxAgeMs?: number; skipDaemon?: boolean; onWarning?: (message: string) => void } = {},
 ): Promise<{
   sessions: ActiveSession[];
   capturedAt?: number;
@@ -2058,7 +2058,7 @@ export async function gatherActiveSessions(
     const loaded = await loadFleetActiveSessions({
       forceRefresh,
       maxAgeMs: opts.maxAgeMs,
-      gather: () => gatherActiveSessionsLive(opts, forceRefresh ? 0 : opts.maxAgeMs),
+      gather: () => gatherActiveSessionsLive(opts, forceRefresh || opts.skipDaemon ? 0 : opts.maxAgeMs),
     });
     return {
       sessions: loaded.sessions,

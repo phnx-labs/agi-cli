@@ -95,6 +95,8 @@ function liveAge(params: Record<string, unknown>): number {
 }
 
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
+  type Roster = Awaited<ReturnType<typeof import('../../commands/ps-roster.js').gatherPsRoster>>;
+  const pending = new Map<string, WarmRead<Roster>>();
   return {
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);
@@ -105,14 +107,27 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
         if (!status) throw new DaemonRpcError('INVALID_PARAMS', 'unknown ps status');
         return status;
       });
-      return gatherPsRoster({
+      const options = {
         maxAgeMs, statuses,
         local: params.local === true,
         json: params.json === true,
         waitingOnly: params.waitingOnly === true,
         bookmarksOnly: params.bookmarksOnly === true,
         includeLead: params.includeLead === true,
+      };
+      const key = JSON.stringify(options);
+      const current = pending.get(key);
+      if (current) return (await current.refresh()).value;
+      const read = new WarmRead(async () => {
+        const value = await gatherPsRoster(options);
+        return { value, capturedAt: value.capturedAt ?? Date.now() };
       });
+      pending.set(key, read);
+      try {
+        return (await read.refresh()).value;
+      } finally {
+        pending.delete(key);
+      }
     },
     'fleet.fanout': async (params) => {
       const args = stringList(params.args, 'args') ?? [];
