@@ -3,6 +3,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 BLOOD="$(scripts/toolchain.sh)"
+"$BLOOD" pkg fetch
 "$BLOOD" check
 "$BLOOD" lint
 "$BLOOD" test
