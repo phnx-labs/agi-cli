@@ -1,7 +1,7 @@
 namespace agents
 
 /// What `line` prints with `testdata/home` as the home directory, on the machine `alder`.
-priv fn run(line: str) -> (str, str, u8) needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Tty }
+priv fn run(line: str) -> (str, str, u8) needs { std.sys.Fs, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Tty, std.sys.Process }
     fails { std.Malformed, store.Fatal, daemon.Error, std.sys.IoError }
 {
     provide {
@@ -43,7 +43,7 @@ test "devices list without stats reports the last known state" {
 
 test "an uncovered path exits 3 and prints nothing on stdout" {
     provide { std.sys.Host } {
-        let got = run("view --json")?
+        let got = run("view")?
         assert got.0 == "" && got.2 == 3
     }
 }

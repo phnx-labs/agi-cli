@@ -1,0 +1,213 @@
+/// The usage cache (`~/.agents/.cache/claude-usage.json`), read only: `view` never fetches usage.
+namespace usage
+
+/// What `view` prints when an account has no usage yet.
+pub const NOT_COLLECTED: str = "Usage not collected yet — run `agents view --refresh` to fetch it."
+
+/// One rate-limit window.
+pub struct Window { key: str, used: f64, resets: Option<i64>, json: std.json.Value, minutes: Option<f64> }
+
+/// Why the account cannot run now: the reason, when it lifts and when it was noted.
+pub struct Unavailable { reason: str, resets: Option<i64>, noted: Option<i64> }
+
+/// The last usage seen for one account.
+pub struct Snapshot {
+    captured: Option<i64>,
+    windows: Vec<Window>,
+    plan: Option<str>,
+    unavailable: Option<Unavailable>,
+    json: std.json.Value,
+}
+
+/// A snapshot, and whether usage still has to be collected.
+pub struct Usage { snapshot: Option<Snapshot>, missing: bool }
+
+/// The cached usage of `key` at `now`.
+pub fn read(cache: std.json.Value, key: str, now: i64) -> Usage {
+    let Option.Some(entry) = js.get_present(cache, key) else { return Usage { snapshot: .None, missing: true } }
+    let Option.Some(s) = snapshot(entry, now) else { return Usage { snapshot: .None, missing: true } }
+    let missing = s.windows.len() == 0 && s.plan is .None && s.unavailable is .None
+    Usage { snapshot: .Some(s), missing: missing }
+}
+
+priv fn snapshot(entry: std.json.Value, now: i64) -> Option<Snapshot> {
+    let captured = js.date(js.member(entry, "capturedAt"))
+    let fresh: Vec<Window> = []
+    let stale: Vec<Window> = []
+    for w in js.items(js.member(entry, "windows")) {
+        let parsed = window(w)
+        if is_fresh(parsed, captured, now) { fresh.push(parsed) } else { stale.push(parsed) }
+    }
+    let expired: Vec<std.json.Value> = []
+    for w in stale {
+        if !(fresh.any { f => f.key == w.key }) { expired.push(w.json.clone()) }
+    }
+    let unavailable = unavailable_of(js.member(entry, "unavailable"), now)
+    let plan = js.get_text(entry, "plan")
+    let hint = js.get_text(entry, "refreshHint")
+    if fresh.len() == 0 && expired.len() == 0 && unavailable is .None && (plan ?? "").len() == 0 && (hint ?? "").len() == 0 &&
+        !refuses_a_model(entry, now) { return .None }
+
+    let out = js.Object.new()
+    out.set("source", js.text("last_seen"))
+    out.set("sourceLabel", js.text("last seen live account data"))
+    out.set("capturedAt", js.iso_or_null(captured))
+    let shown: Vec<std.json.Value> = []
+    for w in fresh { shown.push(w.json.clone()) }
+    out.set("windows", js.list(shown))
+    if expired.len() > 0 { out.set("staleWindows", js.list(expired)) }
+    out.set("plan", js.text_or_null(plan))
+    out.set("refreshHint", js.text_or_null(hint))
+    if unavailable is .Some(u) {
+        let why = js.Object.new()
+        why.set("reason", js.text(u.reason))
+        if u.resets is .Some(t) { why.set("resetsAt", js.text(js.iso(t))) }
+        if u.noted is .Some(t) { why.set("notedAt", js.text(js.iso(t))) }
+        out.set("unavailable", why.finish())
+    }
+    if js.get_text(entry, "freshnessSource") is .Some(source) {
+        let from = js.Object.new()
+        from.set("source", js.text(source))
+        if js.get(entry, "pollerDevice") is .Some(poller) { from.set("poller", poller) }
+        out.set("freshness", from.finish())
+    }
+    .Some(Snapshot { captured: captured, windows: fresh, plan: plan, unavailable: unavailable, json: out.finish() })
+}
+
+priv fn window(w: std.json.Value) -> Window {
+    let resets = js.date(js.member(w, "resetsAt"))
+    let out = js.Object.new()
+    for key in ["key", "label", "shortLabel", "usedPercent"] {
+        if js.get(w, key) is .Some(v) { out.set(key, v) }
+    }
+    out.set("resetsAt", js.iso_or_null(resets))
+    if js.get(w, "windowMinutes") is .Some(v) { out.set("windowMinutes", v) }
+    Window {
+        key: js.get_text(w, "key") ?? "", used: js.get_number(w, "usedPercent") ?? 0.0, resets: resets,
+        json: out.finish(), minutes: js.get_number(w, "windowMinutes"),
+    }
+}
+
+priv fn is_fresh(w: Window, captured: Option<i64>, now: i64) -> bool {
+    if w.resets is .Some(t) { if t <= now { return false } }
+    if captured is .Some(at) {
+        if w.minutes is .Some(minutes) { if at.to_f64() + minutes * 60000.0 <= now.to_f64() { return false } }
+    }
+    true
+}
+
+priv fn unavailable_of(v: std.json.Value, now: i64) -> Option<Unavailable> {
+    if !v.is_object() { return .None }
+    if (js.get_text(v, "reason") ?? "") == "out_of_credits" {
+        let Option.Some(noted) = js.date(js.member(v, "notedAt")) else { return .None }
+        if now - noted >= 3600000 { return .None }
+        return .Some(Unavailable { reason: "out_of_credits", resets: .None, noted: .Some(noted) })
+    }
+    let Option.Some(resets) = js.date(js.member(v, "resetsAt")) else { return .None }
+    if resets > now { .Some(Unavailable { reason: "session_limit", resets: .Some(resets), noted: .None }) } else { .None }
+}
+
+priv fn refuses_a_model(entry: std.json.Value, now: i64) -> bool {
+    for e in js.entries(js.member(entry, "modelRefusals")) { if refusal_holds(e.1, now) { return true } }
+    false
+}
+
+priv fn refusal_holds(refusal: std.json.Value, now: i64) -> bool {
+    if js.date(js.member(refusal, "resetsAt")) is .Some(t) { t > now } else { true }
+}
+
+/// Whether Claude refused `model` to `key` and the refusal still holds.
+pub fn model_refused(cache: std.json.Value, key: str, model: str, now: i64) -> bool {
+    let refusals = js.member(js.member(cache, key), "modelRefusals")
+    if js.get_present(refusals, family(model)) is .Some(refusal) { refusal_holds(refusal, now) } else { false }
+}
+
+/// Whether Claude refused `key` any model.
+pub fn has_refusals(cache: std.json.Value, key: str) -> bool {
+    js.entries(js.member(js.member(cache, key), "modelRefusals")).len() > 0
+}
+
+/// The Claude family in a model name, or the whole name.
+priv fn family(model: str) -> str {
+    let name = std.text.lower(model.trim().clone())
+    for part in name.split("-") {
+        for word in part.split(" ") {
+            for f in ["fable", "sonnet", "opus", "haiku"] {
+                if word == f { return f.clone() }
+                if word.starts_with(f) && std.text.is_ascii_digit(word.byte(f.len())) { return f.clone() }
+            }
+        }
+    }
+    name
+}
+
+/// The windows that have not reset, without the Sonnet-only one unless it is all there is.
+priv fn blocking(s: Snapshot, now: i64) -> Vec<Window> {
+    let live: Vec<Window> = []
+    let main: Vec<Window> = []
+    for w in s.windows {
+        if w.resets is .Some(t) { if t <= now { continue } }
+        live.push(w.clone())
+        if w.key != "sonnet_week" { main.push(w.clone()) }
+    }
+    if main.len() > 0 { main } else { live }
+}
+
+priv fn most_used(windows: Vec<Window>) -> f64 {
+    let most = windows[0].used
+    for w in windows { if w.used > most { most = w.used } }
+    most
+}
+
+/// `rate_limited`, `available`, or `.None` when the snapshot does not say.
+pub fn status(s: Option<Snapshot>, now: i64) -> Option<str> {
+    let Option.Some(snap) = s else { return .None }
+    if snap.unavailable is .Some(u) {
+        if u.reason == "out_of_credits" { return .Some("rate_limited") }
+        if u.resets is .Some(t) { if t > now { return .Some("rate_limited") } }
+    }
+    if snap.windows.len() == 0 { return .None }
+    let windows = blocking(snap, now)
+    if windows.len() == 0 { return .Some("available") }
+    .Some(if most_used(windows) >= 100.0 { "rate_limited" } else { "available" })
+}
+
+/// The quota line of an account.
+pub struct Quota { status: Option<str>, used: Option<f64>, stale: bool, captured: Option<i64>, resets: Option<i64>, reason: Option<str> }
+
+/// What `usage` says about an account whose login says `account_status`.
+pub fn quota(u: Usage, account_status: Option<str>, now: i64) -> Quota {
+    let captured: Option<i64> = if u.snapshot is .Some(s) { s.captured } else { .None }
+    let windows: Vec<Window> = if u.snapshot is .Some(s) { s.windows.clone() } else { [] }
+    if windows.len() == 0 {
+        let state = account_status.clone()
+        let resets: Option<i64> = .None
+        if u.snapshot is .Some(s) { if s.unavailable is .Some(why) {
+            state = .Some(if why.reason == "out_of_credits" { "out_of_credits" } else { "rate_limited" })
+            resets = why.resets
+        } }
+        let reason: Option<str> = if state is .Some(_) { .None } else { .Some(if u.missing { NOT_COLLECTED } else { "usage unavailable" }) }
+        return Quota { status: state, used: .None, stale: false, captured: captured, resets: resets, reason: reason }
+    }
+    let Option.Some(snap) = u.snapshot.clone() else { return Quota { status: .None, used: .None, stale: false, captured: .None, resets: .None, reason: .None } }
+    let live = blocking(snap, now)
+    let state = if (account_status ?? "") == "out_of_credits" { account_status.clone() } else { status(u.snapshot, now) }
+    let used = if live.len() > 0 { (most_used(live) + 0.5).floor() } else { 0.0 }
+    if (state ?? "") != "rate_limited" && used >= 100.0 { used = 99.0 }
+    let resets: Option<i64> = .None
+    for w in live { if w.resets is .Some(t) { resets = .Some(if resets is .Some(r) { std.num.min(r, t) } else { t }) } }
+    Quota { status: state, used: .Some(used), stale: true, captured: captured, resets: resets, reason: .None }
+}
+
+/// The quota as `view --json` writes it.
+pub fn Quota.json(q: Quota) -> std.json.Value {
+    let out = js.Object.new()
+    out.set("status", js.text_or_null(q.status))
+    out.set("verdict", js.text(q.status ?? "unavailable"))
+    out.set("usedPercent", if q.used is .Some(n) { js.number(n) } else { .Null })
+    out.set("stale", js.bool(q.stale))
+    out.set("capturedAt", js.iso_or_null(q.captured))
+    out.set("resetsAt", js.iso_or_null(q.resets))
+    out.set("unavailableReason", js.text_or_null(q.reason))
+    out.finish()
+}

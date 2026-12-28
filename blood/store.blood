@@ -2,9 +2,9 @@
 /// them, the central `agents.yaml` layers and each device's document.
 namespace store
 
-/// A failure whose message the user sees; the command exits 1.
+/// A failure whose message the user sees; the command exits with `code`, 3 for what the trial does not cover.
 @derive(std.Show)
-pub struct Fatal { message: str }
+pub struct Fatal { message: str, code: u8 = 1 }
 
 /// The user's home, as `process.env.HOME`.
 pub fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "" }
@@ -97,6 +97,39 @@ pub fn read_meta() -> std.json.Value needs { std.sys.Fs, std.sys.Env } {
             for i in 0..keys.len() { out.set(keys.get(i), values.get(i)) }
         }
     }
+    out.finish()
+}
+
+/// `read_meta` with this machine's own layers over it: its defaults, accounts and other settings.
+pub fn read_machine_meta() -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { Fatal } {
+    let out = js.Object.spread(read_meta())
+    let system = parse_yaml((read_optional(agents_path(".system/agents.yaml")) ?? .None) ?? "") ?? std.json.Value.Null
+    let machine = machine_id()
+    let devices = std.sys.Env.var("AGENTS_DEVICES_DIR") ?? agents_path(".history/devices")
+    let pins = js.parse((read_optional("$devices/pins-$machine.json") ?? .None) ?? "") ?? std.json.Value.Null
+    let path = document_path(machine)
+    let doc = parse_yaml((read_optional(path) ?? .None) ?? "") ?? std.json.Value.Null
+    for key in ["agents", "isolatedAgents"] {
+        let merged = js.Object.new()
+        for layer in [js.member(doc, key), if key == "agents" { js.member(system, key) } else { .Null }, js.member(out.finish(), key), js.member(pins, key)] {
+            for e in js.entries(layer) { merged.set(e.0, e.1) }
+        }
+        out.set(key, merged.finish())
+    }
+    for key in ["fleet", "hosts", "accounts"] {
+        if js.get(doc, key) is .Some(v) {
+            if !v.is_object() { fail Fatal { message: "Device config corrupted at $path: $key must be a map." } }
+        }
+    }
+    for e in js.entries(js.member(doc, "accounts")) {
+        if js.one_of(e.0, ["native", "bindings", "homes", "pendingConnects", "slots"]) && !e.1.is_object() {
+            fail Fatal { message: "Device config corrupted at $path: accounts.${e.0} must be a map." }
+        }
+    }
+    for e in js.entries(doc) {
+        if !js.one_of(e.0, ["agents", "isolatedAgents", "routines", "config", "browser", "fleet", "hosts", "accounts", "projectRoot", "defaultBrowserProfile"]) { out.set(e.0, e.1) }
+    }
+    out.set("deviceAccounts", js.member(doc, "accounts"))
     out.finish()
 }
 

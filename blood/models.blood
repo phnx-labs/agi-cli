@@ -1,0 +1,264 @@
+/// The model an installation runs by default, and the user's named harnesses (`~/.agents/profiles`).
+namespace models
+
+/// `{model, source}` as `view --json` writes it, `null` when nothing names a model.
+pub fn configured(meta: std.json.Value, h: harness.Harness, label: str, home: str, now: i64) -> std.json.Value
+    needs { std.sys.Fs, std.sys.Env }
+    fails { store.Fatal }
+{
+    if run_default(meta, h.id, label)? is .Some(model) { return answer(js.text(model), "run-default") }
+    if native(h, home) is .Some(model) { return answer(js.text(model), "config") }
+    if h.id == "opencode" { if opencode_recent(installs.home(h.id, label)) is .Some(model) { return answer(js.text(model), "cli-default") } }
+    let Option.Some(source) = catalog_source(h, label)? else { return .Null }
+    let Option.Some(at) = proc.stat(source) else { return .Null }
+    let mtime = (at.modified.ns / 1000000000).to_f64() * 1000.0 + (at.modified.ns % 1000000000).to_f64() / 1000000.0
+    let cache = js.parse((store.read_optional(store.agents_path(".cache/.models-cache.json")) ?? .None) ?? "") ?? std.json.Value.Null
+    let entry = if (js.get_number(cache, "schema") ?? 0.0) == 5.0 { js.member(js.member(cache, "entries"), "${h.id}@$label") } else { std.json.Value.Null }
+    let listed = js.items(js.member(js.member(entry, "catalog"), "models"))
+    let tried = js.get_number(entry, "attemptedAt") ?? 0.0
+    let known = (js.get_text(entry, "sourcePath") ?? "") == source && (js.get_number(entry, "mtime") ?? 0.0) == mtime &&
+        (listed.len() > 0 || now.to_f64() - tried < 86400000.0)
+    if !known {
+        if h.id == "muse" { return answer(js.text("muse-spark-1.2"), "cli-default") }
+        fail store.Fatal { message: "agents (blood trial): not ported: reading the models of ${h.id}@$label out of $source", code: 3 }
+    }
+    for m in listed { if js.is_bool(m, "isDefault", true) { return answer(js.member(m, "id"), "cli-default") } }
+    answer(js.text("default"), "cli-default")
+}
+
+priv fn answer(model: std.json.Value, source: str) -> std.json.Value {
+    let out = js.Object.new()
+    out.set("model", model)
+    out.set("source", js.text(source))
+    out.finish()
+}
+
+/// `run.defaults` for `id`: the central file, then each project's `agents.yaml` from the outermost in, `<id>:<label>` over `<id>:*`.
+priv fn run_default(meta: std.json.Value, id: str, label: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let configs: Vec<std.json.Value> = [js.member(meta, "run")]
+    let path = ""
+    let user = store.agents_path("agents.yaml")
+    for part in (proc.resolve(".") ?? "").split("/") {
+        if part.len() == 0 { continue }
+        path = "$path/$part"
+        if "$path/agents.yaml" == user { continue }
+        let Option.Some(text) = store.read_optional("$path/agents.yaml") ?? .None else { continue }
+        configs.push(js.member(store.parse_yaml(text) ?? std.json.Value.Null, "run"))
+    }
+    let model: Option<str> = .None
+    for run in configs {
+        for selector in ["$id:*", "$id:$label"] {
+            let Option.Some(v) = js.get(js.member(js.member(run, "defaults"), selector), "model") else { continue }
+            let text = (v.as_str() ?? "").trim().clone()
+            if text.len() == 0 { fail store.Fatal { message: "Invalid model in run.defaults.$selector: expected a non-empty string." } }
+            model = .Some(text)
+        }
+    }
+    model
+}
+
+/// The `model` in the harness's own settings under `home`.
+priv fn native(h: harness.Harness, home: str) -> Option<str> needs { std.sys.Fs } {
+    let jsonc = h.id == "opencode"
+    let paths: Vec<str> = if jsonc { ["$home/.config/opencode/opencode.jsonc", "$home/.config/opencode/opencode.json"] } else { ["$home/${h.config}/settings.json"] }
+    for path in paths {
+        let text = (store.read_optional(path) ?? .None) ?? ""
+        let model = js.get_text(js.parse(if jsonc { without_comments(text) } else { text }) ?? std.json.Value.Null, "model") ?? ""
+        if model.trim().len() > 0 { return .Some(model) }
+    }
+    .None
+}
+
+/// JSON with `//` and `/* */` comments outside strings removed.
+pub fn without_comments(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let quoted = false
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        let next: u8 = if i + 1 < text.len() { text.byte(i + 1) } else { 0 }
+        if quoted && b == '\\' {
+            out.push_byte(b)
+            if i + 1 < text.len() { out.push_byte(next) }
+            i += 2
+            continue
+        }
+        if b == '"' { quoted = !quoted }
+        if !quoted && b == '/' && next == '/' {
+            while i < text.len() && text.byte(i) != '\n' { i += 1 }
+            continue
+        }
+        if !quoted && b == '/' && next == '*' {
+            i += 2
+            while i + 1 < text.len() && !(text.byte(i) == '*' && text.byte(i + 1) == '/') { i += 1 }
+            i += 2
+            continue
+        }
+        out.push_byte(b)
+        i += 1
+    }
+    out.into_str_lossy()
+}
+
+priv fn opencode_recent(home: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let path = identity.first_existing(identity.xdg_dirs(home, "XDG_STATE_HOME", ".local/state"), "model.json") ?? return .None
+    let recent = js.items(js.member(js.parse((store.read_optional(path) ?? .None) ?? "") ?? std.json.Value.Null, "recent"))
+    if recent.len() == 0 { return .None }
+    let model = js.get_text(recent[0], "modelID") ?? ""
+    let provider = js.get_text(recent[0], "providerID") ?? ""
+    if model.len() == 0 { return .None }
+    .Some(if provider.len() > 0 { "$provider/$model" } else { model })
+}
+
+/// The file `h`'s model list comes from.
+priv fn catalog_source(h: harness.Harness, label: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let root = installs.dir(h.id, label)
+    let own = "$root/node_modules/.bin/${h.command}"
+    match h.id {
+        "claude" => first_of(["$root/node_modules/@anthropic-ai/claude-code/cli.js", "$root/node_modules/@anthropic-ai/claude-code/bin/claude.exe"]),
+        "codex" => first_of(codex_binaries(root)),
+        "cursor" | "muse" => on_path(h.command),
+        "opencode" => first_of([own]),
+        "openclaw" | "antigravity" | "kimi" => if installs.exists(own) { .Some(own) } else { on_path(h.command) },
+        "grok" => {
+            let path = installs.binary(h, label)?
+            if proc.stat(path) is .Some(s) { if s.kind is .File && s.len > 1048576 { return .Some(path) } }
+            .None
+        },
+        _ => .None,
+    }
+}
+
+priv fn first_of(paths: Vec<str>) -> Option<str> needs { std.sys.Fs } {
+    for path in paths { if installs.exists(path) { return .Some(path.clone()) } }
+    .None
+}
+
+priv fn on_path(command: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() == 0 { continue }
+        if proc.stat("$dir/$command") is .Some(s) { if s.kind is .File { return .Some("$dir/$command") } }
+    }
+    .None
+}
+
+/// Every place an npm release of Codex puts its binary, this machine's own first.
+priv fn codex_binaries(root: str) -> Vec<str> {
+    let all = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl", "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"]
+    let cpu = if std.os.host_cpu() is .Aarch64 { "aarch64" } else { "x86_64" }
+    let mine = "$cpu-${if std.os.target() is .MacOs { "apple-darwin" } else { "unknown-linux-musl" }}"
+    let ordered: Vec<str> = [mine.clone()]
+    for t in all { if t != mine { ordered.push(t.clone()) } }
+    let out: Vec<str> = []
+    for t in ordered {
+        let os = if t.contains("apple") { "darwin" } else if t.contains("linux") { "linux" } else { "win32" }
+        let package = "codex-$os-${if t.contains("aarch64") { "arm64" } else { "x64" }}"
+        for name in [package, "codex"] {
+            out.push("$root/node_modules/@openai/$name/vendor/$t/bin/codex")
+            out.push("$root/node_modules/@openai/$name/vendor/$t/codex/codex")
+        }
+    }
+    out
+}
+
+/// The user's named harnesses, by name.
+pub fn profiles() -> Vec<std.json.Value> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, std.json.Value)> = []
+    for entry in installs.list(store.agents_path("profiles")) {
+        if !entry.0.ends_with(".yml") { continue }
+        let name = entry.0[0..entry.0.len() - 4].clone()
+        let path = store.agents_path("profiles/$name.yml")
+        let doc = store.parse_yaml((store.read_optional(path) ?? .None) ?? "") ?? std.json.Value.Null
+        if !valid_name(name) || js.get_trimmed(js.member(doc, "host"), "agent") is .None { continue }
+        let shown = truthy(js.member(doc, "name")).as_str() ?? name
+        if !valid_name(shown) { fail store.Fatal { message: "Invalid profile name '$shown'. Use letters, digits, dash, underscore (max 48 chars)." } }
+        if js.member(doc, "auth").is_object() && truthy(js.member(doc, "account")).is_null() {
+            fail store.Fatal { message: "agents (blood trial): not ported: moving the login in $path to an account", code: 3 }
+        }
+        out.push((shown, profile(doc, shown)))
+    }
+    out.sort_by { (a: (str, std.json.Value), b: (str, std.json.Value)) -> std.Ordering => js.compare_names(a.0, b.0) }
+    let rows: Vec<std.json.Value> = []
+    for p in out { rows.push(p.1.clone()) }
+    rows
+}
+
+priv fn valid_name(name: str) -> bool {
+    if name.len() == 0 || name.len() > 49 { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        if !std.text.is_ascii_alnum(b) && (i == 0 || (b != '-' && b != '_')) { return false }
+    }
+    true
+}
+
+/// `v`, or `null` for the values JavaScript counts as false.
+priv fn truthy(v: std.json.Value) -> std.json.Value {
+    let falsy = v.is_null() || (v.as_str() ?? "x").len() == 0 || !(v.as_bool() ?? true) || (v.as_f64() ?? 1.0) == 0.0
+    if falsy { .Null } else { v.clone() }
+}
+
+priv fn profile(doc: std.json.Value, name: str) -> std.json.Value needs { std.sys.Env } {
+    let host = js.member(doc, "host")
+    let agent = js.get_text(host, "agent") ?? ""
+    let version = truthy(js.member(host, "version"))
+    let provider = js.get_text(doc, "provider") ?? ""
+    if provider.len() == 0 { provider = "-" }
+    let env = js.member(doc, "env")
+    let words: Vec<str> = []
+    for dashed in name.split("-") { for word in dashed.split("_") { words.push(display_name(word)) } }
+    let out = js.Object.new()
+    out.set("name", js.text(name))
+    out.set("label", js.text(std.text.join(words, " ")))
+    out.set("agent", js.text(agent))
+    out.set("host", js.text(if version.is_null() { agent } else { "$agent@${version.as_str() ?? version.encode()}" }))
+    out.set("hostVersion", js.member(host, "version"))
+    out.set("provider", js.text(provider))
+    out.set("model", model_of(env))
+    out.set("auth", js.text(auth_label(env, provider)))
+    out.set("path", js.text(store.agents_path("profiles/$name.yml")))
+    out.set("description", js.member(doc, "description"))
+    out.set("forkedFrom", js.member(doc, "forkedFrom"))
+    out.finish()
+}
+
+priv fn model_of(env: std.json.Value) -> std.json.Value {
+    for key in ["ANTHROPIC_MODEL", "ANTHROPIC_SMALL_FAST_MODEL", "OPENAI_MODEL", "GEMINI_MODEL", "GROK_MODEL", "OPENCODE_MODEL"] {
+        let v = truthy(js.member(env, key))
+        if !v.is_null() { return v }
+    }
+    for e in js.entries(env) {
+        if (e.0 == "MODEL" || e.0.ends_with("_MODEL")) && !truthy(e.1).is_null() { return e.1.clone() }
+    }
+    js.text("-")
+}
+
+/// The provider, with who an inline token belongs to or its ends.
+priv fn auth_label(env: std.json.Value, provider: str) -> str {
+    for key in ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY", "XAI_API_KEY"] {
+        let token = js.get_text(env, key) ?? ""
+        if token.len() == 0 { continue }
+        let claimed = identity.claims(token)
+        for claim in ["email", "preferred_username", "username", "sub"] {
+            let who = js.get_text(claimed, claim) ?? ""
+            if who.len() > 0 { return "$provider $who" }
+        }
+        let n = token.len()
+        return if n <= 12 { "$provider ${token[0..std.num.min(3, n)]}...${token[n - std.num.min(2, n)..n]}" }
+            else { "$provider ${token[0..6]}...${token[n - 4..n]}" }
+    }
+    provider.clone()
+}
+
+priv fn display_name(word: str) -> str {
+    match std.text.lower(word) {
+        "deepseek" => "DeepSeek",
+        "openai" => "OpenAI",
+        "xai" => "xAI",
+        "gpt" => "GPT",
+        "mistralai" => "Mistral",
+        "moonshot" | "moonshotai" => "Moonshot AI",
+        "anthropic" | "claude" | "grok" | "meta" | "mistral" | "qwen" | "gemini" | "kimi" | "cohere" | "perplexity" => identity.capitalized(std.text.lower(word)),
+        _ => identity.capitalized(word),
+    }
+}

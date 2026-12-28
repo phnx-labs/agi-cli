@@ -1,0 +1,492 @@
+/// Who is signed in to a harness home, read from the login files the harness itself wrote.
+/// No token leaves this module: callers get addresses, ids and yes or no.
+namespace identity
+
+/// The account a home is signed in to.
+pub struct Account {
+    signed_in: bool,
+    key: Option<str>,
+    usage_key: Option<str>,
+    id: Option<str>,
+    email: Option<str>,
+    plan: Option<str>,
+    status: Option<str>,
+    credits: Option<(f64, str)>,
+    last_active: Option<i64>,
+    org_type: std.json.Value,
+    org_name: std.json.Value,
+}
+
+/// What a lookup reads besides the home itself.
+pub struct Lookup {
+    meta: std.json.Value,
+    last_active: std.json.Value,
+    now: i64,
+    keychain: Option<bool>,
+    known: Map<str, Account>,
+    stores: Map<str, Option<Vec<(str, std.json.Value)>>>,
+}
+
+/// Nobody.
+pub fn Account.none() -> Account {
+    Account {
+        signed_in: false, key: .None, usage_key: .None, id: .None, email: .None, plan: .None, status: .None,
+        credits: .None, last_active: .None, org_type: .Null, org_name: .Null,
+    }
+}
+
+/// The key usage is cached under.
+pub fn Account.lookup_key(a: Account) -> Option<str> { if a.usage_key is .Some(_) { a.usage_key.clone() } else { a.key.clone() } }
+
+/// The account as people read it.
+pub fn Account.label(a: Account) -> str {
+    if a.email is .Some(email) {
+        let kind = a.org_type.as_str() ?? ""
+        let org = a.org_name.as_str() ?? ""
+        return if (kind == "claude_team" || kind == "claude_enterprise") && org.len() > 0 { "$email ($org)" } else { email.clone() }
+    }
+    if !a.signed_in { return "" }
+    if a.id is .Some(id) { "id:$id" } else { "signed in" }
+}
+
+/// Who `home` is signed in to for `h`.
+pub fn read(mut from: Lookup, h: harness.Harness, home: str) -> Account
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let key = "${h.id}:$home"
+    if from.known.lookup(key) is .Some(found) { return found.clone() }
+    let out = login(mut from, h, home)?
+    out.last_active = last_active(mut from, h, home)
+    let _ = from.known.insert(key, out.clone())
+    out
+}
+
+priv fn login(mut from: Lookup, h: harness.Harness, home: str) -> Account
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    match h.id {
+        "claude" => claude(from.meta, home),
+        "codex" => codex(home, from.now),
+        "cursor" => cursor(h, home),
+        "grok" => grok(h, home),
+        "antigravity" => antigravity(mut from, h, home),
+        "kimi" => kimi(h, home),
+        "droid" => droid(h, home),
+        "opencode" => opencode(mut from, home)?,
+        "muse" => muse(h, home),
+        _ => Account.none(),
+    }
+}
+
+priv fn read_json(path: str) -> std.json.Value needs { std.sys.Fs } {
+    js.parse((store.read_optional(path) ?? .None) ?? "") ?? std.json.Value.Null
+}
+
+/// `path` under `home`, or under the user's own home for a harness whose login every version shares.
+priv fn login_file(h: harness.Harness, home: str, path: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    if installs.exists("$home/$path") { return .Some("$home/$path") }
+    let slots = store.agents_path(".history/accounts")
+    if h.slots || home == slots || home.starts_with("$slots/") { return .None }
+    let shared = "${installs.real_home()}/$path"
+    if installs.exists(shared) { .Some(shared) } else { .None }
+}
+
+/// `id:label=value:…` of the parts that have a value.
+priv fn key_of(id: str, parts: Vec<(str, Option<str>)>) -> Option<str> {
+    let out: Vec<str> = []
+    for p in parts { if p.1 is .Some(v) { if v.len() > 0 { out.push("${p.0}=$v") } } }
+    if out.len() == 0 { .None } else { .Some("$id:${std.text.join(out, ":")}") }
+}
+
+/// The claims of a JWT, unverified; `null` when it is not one.
+pub fn claims(token: str) -> std.json.Value {
+    let parts = token.split(".")
+    if parts.len() < 2 { return .Null }
+    let body = std.enc.base64_decode_vec_with(parts[1].clone(), .UrlNoPad, .Lenient) ?? return .Null
+    js.parse(std.text.from_utf8_lossy(body)) ?? std.json.Value.Null
+}
+
+/// `s` with its first letter in capitals.
+pub fn capitalized(s: str) -> str { if s.len() == 0 { "" } else { "${std.text.upper(s[0..1].clone())}${s[1..s.len()]}" } }
+
+/// Whether Claude's file login under `home` is known to be empty. macOS keeps it in the Keychain.
+priv fn claude_blank(home: str) -> bool needs { std.sys.Fs } {
+    if std.os.target() is .MacOs { return false }
+    let token = (store.read_optional("$home/.claude/.oauth_token") ?? .None) ?? ""
+    if token.trim().len() > 0 { return false }
+    let Result.Ok(found) = try store.read_optional("$home/.claude/.credentials.json") else { return false }
+    let Option.Some(text) = found else { return true }
+    let oauth = js.member(js.parse(text) ?? std.json.Value.Null, "claudeAiOauth")
+    if !oauth.is_object() { return false }
+    js.get_trimmed(oauth, "accessToken") is .None && js.get_trimmed(oauth, "refreshToken") is .None
+}
+
+priv fn claude(meta: std.json.Value, home: str) -> Account needs { std.sys.Fs } {
+    let own = "$home/.claude/.claude.json"
+    let config = read_json(if installs.exists(own) { own } else { "$home/.claude.json" })
+    let oa = js.member(config, "oauthAccount")
+    if !oa.is_object() { return Account.none() }
+    let email = js.get_trimmed(oa, "emailAddress")
+    let account = js.get_trimmed(oa, "accountUuid")
+    let org = js.get_trimmed(oa, "organizationUuid")
+    if email is .Some(address) {
+        if account is .None && org is .None {
+            let parts = accounts.identity_parts(meta, "claude", address)
+            account = js.get_trimmed(parts, "account")
+            org = js.get_trimmed(parts, "org")
+        }
+        if claude_blank(home) { return Account.none() }
+    }
+    let out = Account.none()
+    out.email = email.clone()
+    out.id = account.clone()
+    out.key = key_of("claude", [("account", account), ("org", org.clone())])
+    out.usage_key = key_of("claude", [("org", org)])
+    out.signed_in = email is .Some(_)
+    out.status = if email is .Some(_) { .Some("available") } else { .None }
+    out.org_type = js.member(oa, "organizationType")
+    out.org_name = js.member(oa, "organizationName")
+    let kind = out.org_type.as_str() ?? ""
+    let billing = js.get_text(oa, "billingType") ?? ""
+    out.plan = if kind.len() > 0 { .Some(claude_plan(kind)) }
+        else if billing == "stripe_subscription" { .Some("Pro") }
+        else if billing.len() > 0 { .Some(billing) } else { .None }
+    let grant = js.member(js.member(js.member(config, "overageCreditGrantCache"), js.get_text(oa, "organizationUuid") ?? ""), "info")
+    let minor = js.get_number(grant, "amount_minor_units") ?? 0.0
+    if js.is_bool(grant, "available", true) && minor != 0.0 {
+        let currency = js.get_text(grant, "currency") ?? ""
+        out.credits = .Some((minor / 100.0, if currency.len() > 0 { currency } else { "USD" }))
+    }
+    out
+}
+
+priv fn claude_plan(kind: str) -> str {
+    let name = if kind.starts_with("claude_") { kind[7..kind.len()].clone() } else { kind.clone() }
+    let words: Vec<str> = []
+    for word in name.split("_") { if word.len() > 0 { words.push(capitalized(word)) } }
+    std.text.join(words, " ")
+}
+
+priv fn codex(home: str, now: i64) -> Account needs { std.sys.Fs } {
+    let tokens = js.member(read_json("$home/.codex/auth.json"), "tokens")
+    let token = js.get_text(tokens, "id_token") ?? ""
+    if token.len() == 0 { token = js.get_text(tokens, "access_token") ?? "" }
+    let claimed = claims(token)
+    if !claimed.is_object() { return Account.none() }
+    let auth = js.member(claimed, "https://api.openai.com/auth")
+    let account = js.get_trimmed(auth, "chatgpt_account_id")
+    let user = if (js.get_text(auth, "chatgpt_user_id") ?? "").len() > 0 { js.get_trimmed(auth, "chatgpt_user_id") } else { js.get_trimmed(auth, "user_id") }
+    let orgs = js.items(js.member(auth, "organizations"))
+    let org: Option<str> = if orgs.len() > 0 { js.get_trimmed(orgs[0], "id") } else { .None }
+    let out = Account.none()
+    let email = js.get_text(claimed, "email") ?? ""
+    out.email = if email.len() > 0 { .Some(email.clone()) } else { .None }
+    out.signed_in = email.len() > 0
+    out.id = account.clone()
+    out.key = key_of("codex", [("account", account), ("user", user), ("org", org)])
+    out.usage_key = out.key.clone()
+    let plan = js.get_text(auth, "chatgpt_plan_type") ?? ""
+    out.plan = if plan.len() > 0 { .Some(capitalized(plan)) } else { .None }
+    if js.date(js.member(auth, "chatgpt_subscription_active_until")) is .Some(until) {
+        out.status = .Some(if until < now { "out_of_credits" } else { "available" })
+    }
+    out
+}
+
+priv fn cursor(h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env } {
+    let Option.Some(path) = login_file(h, home, ".cursor/cli-config.json") else { return Account.none() }
+    let info = js.member(read_json(path), "authInfo")
+    let email = js.get_text(info, "email")
+    let id = if js.get_present(info, "authId") is .Some(_) { js.get_trimmed(info, "authId") } else { js.get_trimmed(info, "userId") }
+    if email is .None && id is .None { return Account.none() }
+    let Option.Some(auth) = login_file(h, home, ".cursor/auth.json") else { return Account.none() }
+    if (js.get_text(read_json(auth), "accessToken") ?? "").len() == 0 { return Account.none() }
+    let out = Account.none()
+    out.signed_in = true
+    out.email = email.clone()
+    out.id = id.clone()
+    out.key = key_of("cursor", [("user", id)])
+    out
+}
+
+priv fn grok(h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env } {
+    let Option.Some(path) = login_file(h, home, ".grok/auth.json") else { return Account.none() }
+    let data = read_json(path)
+    let rows: Vec<std.json.Value> = [data.clone()]
+    for e in js.entries(data) { rows.push(e.1.clone()) }
+    let best: Option<std.json.Value> = .None
+    for row in rows {
+        if js.get_text(row, "refresh_token") is .None && js.get_text(row, "email") is .None { continue }
+        let at = js.get_text(row, "create_time") ?? ""
+        let newer = if best is .Some(b) { js.compare_names(at, js.get_text(b, "create_time") ?? "") is .Greater } else { true }
+        if newer { best = .Some(row.clone()) }
+    }
+    let Option.Some(row) = best else { return Account.none() }
+    let id = if js.get_present(row, "user_id") is .Some(_) { js.get_trimmed(row, "user_id") } else { js.get_trimmed(row, "principal_id") }
+    let out = Account.none()
+    out.signed_in = true
+    out.email = js.get_text(row, "email")
+    out.id = id.clone()
+    out.key = key_of("grok", [("user", id), ("org", js.get_trimmed(row, "team_id"))])
+    out
+}
+
+priv fn antigravity(mut from: Lookup, h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out = Account.none()
+    if login_file(h, home, ".gemini/antigravity-cli/antigravity-oauth-token") is .Some(path) {
+        let Option.Some(data) = js.parse((store.read_optional(path) ?? .None) ?? "") else { return out }
+        let token = js.get_text(js.member(data, "token"), "refresh_token") ?? ""
+        if token.len() > 0 {
+            out.signed_in = true
+            if js.get_trimmed(data, "id_token_email") is .Some(email) { out.email = .Some(std.text.lower(email)) }
+            if out.email is .Some(_) { out.key = key_of("antigravity", [("email", out.email.clone())]) } else {
+                let claimed = claims(token)
+                let sub = if js.get_present(claimed, "sub") is .Some(_) { js.get_trimmed(claimed, "sub") } else { js.get_trimmed(claimed, "user_id") }
+                let digest = std.enc.hex_str(std.crypto.sha256(token))
+                out.key = key_of("antigravity", [("sub", .Some(sub ?? digest[0..16].clone()))])
+            }
+            out.usage_key = out.key.clone()
+            return out
+        }
+    }
+    if !in_keychain(mut from) { return out }
+    out.signed_in = true
+    out.key = .Some("antigravity:sub=keychain")
+    out.usage_key = out.key.clone()
+    out
+}
+
+/// Whether the system keychain holds Antigravity's login. Asks for the item's attributes, never the secret.
+priv fn in_keychain(mut from: Lookup) -> bool needs { std.sys.Env, std.sys.Process } {
+    if (std.sys.Env.var("AGENTS_NO_KEYCHAIN_PROBE") ?? "") == "1" { return false }
+    if from.keychain is .Some(known) { return known }
+    let found = if std.os.target() is .MacOs { proc.capture("security", ["find-generic-password", "-s", "gemini", "-a", "antigravity"], 3) }
+        else { proc.capture("secret-tool", ["lookup", "service", "gemini", "username", "antigravity"], 3) }
+    from.keychain = .Some(found is .Some(_))
+    found is .Some(_)
+}
+
+priv fn kimi(h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env } {
+    let Option.Some(path) = login_file(h, home, ".kimi-code/credentials/kimi-code.json") else { return Account.none() }
+    let token = js.get_text(read_json(path), "access_token") ?? ""
+    if token.len() == 0 { return Account.none() }
+    let claimed = claims(token)
+    let id = if js.get_present(claimed, "user_id") is .Some(_) { js.get_trimmed(claimed, "user_id") } else { js.get_trimmed(claimed, "sub") }
+    let out = Account.none()
+    out.signed_in = true
+    out.id = id.clone()
+    out.key = key_of("kimi", [("user", id)])
+    out
+}
+
+priv fn droid(h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env } {
+    let Option.Some(path) = login_file(h, home, ".factory/auth.v2.file") else { return Account.none() }
+    let out = Account.none()
+    out.signed_in = true
+    let Option.Some(key) = login_file(h, home, ".factory/auth.v2.key") else { return out }
+    let login = decrypt((store.read_optional(path) ?? .None) ?? "", (store.read_optional(key) ?? .None) ?? "") ?? return out
+    let claimed = claims(js.get_text(login, "access_token") ?? "")
+    let email = js.get_text(claimed, "email") ?? ""
+    if email.len() == 0 { return out }
+    out.email = .Some(email)
+    out.id = if js.get_present(claimed, "org_id") is .Some(_) { js.get_trimmed(claimed, "org_id") } else { js.get_trimmed(login, "active_organization_id") }
+    out.key = key_of("droid", [("org", out.id.clone())])
+    out
+}
+
+/// Droid's login file: `iv:tag:ciphertext`, AES-256-GCM, each part base64.
+priv fn decrypt(blob: str, key: str) -> Option<std.json.Value> {
+    let parts = blob.trim().split(":")
+    if parts.len() < 3 { return .None }
+    let secret = base64(key.trim().clone())
+    if secret.len() != 32 { return .None }
+    let sealed = base64(parts[2].clone())
+    for b in base64(parts[1].clone()) { sealed.push(b) }
+    let plain = gcm.open(secret, base64(parts[0].clone()), sealed) ?? return .None
+    js.parse(std.text.from_utf8_lossy(plain))
+}
+
+priv fn base64(s: str) -> Vec<u8> { std.enc.base64_decode_vec_with(s, .Standard, .Lenient) ?? [] }
+
+priv fn opencode(mut from: Lookup, home: str) -> Account needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { store.Fatal } {
+    for dir in xdg_dirs(home, "XDG_DATA_HOME", ".local/share") {
+        let Option.Some(found) = opencode_logins(mut from, dir)? else { continue }
+        if found.len() == 0 { return Account.none() }
+        let logins = found.clone()
+        logins.sort_by { (a: (str, std.json.Value), b: (str, std.json.Value)) -> std.Ordering => js.compare_names(a.0, b.0) }
+        let out = Account.none()
+        out.signed_in = true
+        let names: Vec<str> = []
+        for l in logins {
+            if !names.contains(l.0) { names.push(l.0.clone()) }
+            let claimed = claims(js.get_text(l.1, "access") ?? "")
+            let profile = js.member(claimed, "https://api.openai.com/profile")
+            let email = if js.get_present(profile, "email") is .Some(_) { js.get_text(profile, "email") } else { js.get_text(claimed, "email") }
+            if out.email is .None && (email ?? "").contains("@") { out.email = email }
+            let plan = js.get_text(js.member(claimed, "https://api.openai.com/auth"), "chatgpt_plan_type") ?? ""
+            if out.plan is .None && plan.len() > 0 { out.plan = .Some(capitalized(plan)) }
+        }
+        out.id = .Some(std.text.join(names, "+"))
+        out.key = key_of("opencode", [("providers", out.id.clone())])
+        return out
+    }
+    Account.none()
+}
+
+/// Where OpenCode keeps `kind` files for `home`, most specific first.
+pub fn xdg_dirs(home: str, variable: str, fallback: str) -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = ["$home/$fallback/opencode"]
+    let set = std.sys.Env.var(variable) ?? ""
+    if set.len() > 0 { out.push("$set/opencode") }
+    out.push("${installs.real_home()}/$fallback/opencode")
+    out
+}
+
+/// The complete logins in an OpenCode data directory, `.None` when it holds no login store.
+priv fn opencode_logins(mut from: Lookup, dir: str) -> Option<Vec<(str, std.json.Value)>> needs { std.sys.Fs, std.sys.Process } fails { store.Fatal } {
+    if from.stores.lookup(dir) is .Some(known) { return known.clone() }
+    let all = opencode_store(dir)?
+    let out: Option<Vec<(str, std.json.Value)>> = .None
+    if all is .Some(rows) {
+        let kept: Vec<(str, std.json.Value)> = []
+        for r in rows { if complete_login(r.1) { kept.push(r.clone()) } }
+        out = .Some(kept)
+    }
+    let _ = from.stores.insert(dir.clone(), out.clone())
+    out
+}
+
+/// OpenCode 2 keeps logins in SQLite, which the `sqlite3` program reads; its answer comes over a pipe.
+priv fn opencode_store(dir: str) -> Option<Vec<(str, std.json.Value)>> needs { std.sys.Fs, std.sys.Process } fails { store.Fatal } {
+    let db = "$dir/opencode.db"
+    if installs.exists(db) {
+        if proc.capture("sqlite3", ["-version"], 3) is .None {
+            fail store.Fatal { message: "cannot read $db: the sqlite3 program is not installed" }
+        }
+        let base: Vec<str> = ["-init", "/dev/null", "-readonly", "-json", db]
+        let ask = base.clone()
+        ask.push("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'credential'")
+        let Option.Some(table) = proc.capture("sqlite3", ask, 10) else { return .None }
+        if table.trim().len() > 0 {
+            base.push("SELECT integration_id, value FROM credential WHERE integration_id IS NOT NULL AND (active IS NULL OR active != 0)")
+            let Option.Some(text) = proc.capture("sqlite3", base, 10) else { return .None }
+            let rows: Vec<(str, std.json.Value)> = []
+            for row in js.items(js.parse(text) ?? std.json.Value.Null) {
+                if js.parse(js.get_text(row, "value") ?? "") is .Some(login) { rows.push((js.get_text(row, "integration_id") ?? "", login)) }
+            }
+            return .Some(rows)
+        }
+    }
+    let Option.Some(text) = store.read_optional("$dir/auth.json") ?? .None else { return .None }
+    .Some(js.entries(js.parse(text) ?? std.json.Value.Null))
+}
+
+priv fn complete_login(login: std.json.Value) -> bool {
+    match js.get_text(login, "type") ?? "" {
+        "oauth" => has(login, "access") || has(login, "refresh"),
+        "api" | "key" => has(login, "key"),
+        "wellknown" => has(login, "key") && has(login, "token"),
+        _ => false,
+    }
+}
+
+priv fn has(login: std.json.Value, key: str) -> bool { (js.get_text(login, key) ?? "").len() > 0 }
+
+priv fn muse(h: harness.Harness, home: str) -> Account needs { std.sys.Fs, std.sys.Env } {
+    let out = Account.none()
+    for name in ["META_API_KEY", "MODEL_API_KEY"] {
+        if (std.sys.Env.var(name) ?? "").trim().len() == 0 { continue }
+        out.signed_in = true
+        out.id = .Some("env")
+        out.key = .Some("muse:auth=env")
+        return out
+    }
+    let Option.Some(path) = login_file(h, home, ".config/muse/auth.json") else { return out }
+    let data = read_json(path)
+    if !muse_has_token(data, 0) { return out }
+    out.signed_in = true
+    out.email = muse_email(data, 0)
+    out.id = .Some(out.email.clone() ?? "file")
+    out.key = if out.email is .Some(_) { key_of("muse", [("email", out.email.clone())]) } else { .Some("muse:auth=file") }
+    out
+}
+
+priv fn muse_has_token(v: std.json.Value, depth: u64) -> bool {
+    if depth > 4 || !v.is_object() { return false }
+    if (js.get_text(v, "access_token") ?? "").len() > 0 || (js.get_text(v, "api_key") ?? "").len() > 0 { return true }
+    for e in js.entries(v) { if muse_has_token(e.1, depth + 1) { return true } }
+    false
+}
+
+priv fn muse_email(v: std.json.Value, depth: u64) -> Option<str> {
+    if depth > 4 || !v.is_object() { return .None }
+    for key in ["user_email", "email"] { if js.get_text(v, key) is .Some(s) { if s.contains("@") { return .Some(s) } } }
+    for e in js.entries(v) { if muse_email(e.1, depth + 1) is .Some(s) { return .Some(s) } }
+    .None
+}
+
+/// Whether `home` itself holds a login file for `h`.
+pub fn has_credential(mut from: Lookup, h: harness.Harness, home: str) -> bool needs { std.sys.Fs, std.sys.Process } fails { store.Fatal } {
+    if h.id == "opencode" {
+        let found = opencode_logins(mut from, "$home/.local/share/opencode")?
+        return if found is .Some(rows) { rows.len() > 0 } else { false }
+    }
+    for path in h.credentials {
+        if installs.exists("$home/$path") { return h.id != "claude" || !claude_blank(home) }
+    }
+    false
+}
+
+/// Whether a run from `home` would be signed in: a harness with a known login file needs it in `home`.
+pub fn launchable(mut from: Lookup, h: harness.Harness, home: str, a: Account) -> bool needs { std.sys.Fs, std.sys.Process } fails { store.Fatal } {
+    if !a.signed_in { return false }
+    if h.credentials.len() == 0 { return true }
+    has_credential(mut from, h, home)?
+}
+
+/// When `home` last wrote a session, from the five-minute cache or the files; else when its login changed.
+priv fn last_active(mut from: Lookup, h: harness.Harness, home: str) -> Option<i64> needs { std.sys.Fs, std.sys.Env } {
+    if h.sessions.len() > 0 {
+        let entry = js.member(from.last_active, "${h.id}:$home")
+        let age = from.now - (js.get_number(entry, "computedAt") ?? 0.0).to_i64()
+        if age >= 0 && age < 300000 {
+            if js.get_number(entry, "mtimeMs") is .Some(ms) { return .Some(ms.to_i64()) }
+        } else if newest("$home/${h.sessions}", h.session_ext, 0) is .Some(ms) { return .Some(ms) }
+    }
+    let config: Option<str> = match h.id {
+        "claude" => .Some("$home/.claude.json"),
+        "codex" => .Some("$home/.codex/auth.json"),
+        "opencode" => first_existing(xdg_dirs(home, "XDG_DATA_HOME", ".local/share"), "opencode.db"),
+        _ => .None,
+    }
+    let Option.Some(path) = config else { return .None }
+    let Option.Some(s) = proc.stat(path) else { return .None }
+    .Some((s.modified.ns + 500000) / 1000000)
+}
+
+/// The first of `dirs` that holds `name`, as a path to it.
+pub fn first_existing(dirs: Vec<str>, name: str) -> Option<str> needs { std.sys.Fs } {
+    for dir in dirs { if installs.exists("$dir/$name") { return .Some("$dir/$name") } }
+    .None
+}
+
+/// When the newest `ext` file under `dir` changed, at most five folders down.
+priv fn newest(dir: str, ext: str, depth: u64) -> Option<i64> needs { std.sys.Fs } {
+    if depth > 5 { return .None }
+    let best: Option<i64> = .None
+    for entry in std.sys.Fs.list(dir) ?? [] {
+        let path = "$dir/${entry.name}"
+        let folder = entry.kind is .Dir
+        if entry.kind is .Symlink {
+            let Option.Some(s) = proc.stat(path) else { continue }
+            folder = s.kind is .Dir
+        }
+        let at: Option<i64> = .None
+        if folder { at = newest(path, ext, depth + 1) }
+        else if entry.name.ends_with(ext) { if proc.stat(path) is .Some(s) { at = .Some(s.modified.ns / 1000000) } }
+        if at is .Some(ms) { if best is .None || ms > (best ?? 0) { best = .Some(ms) } }
+    }
+    best
+}

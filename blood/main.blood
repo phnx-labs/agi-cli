@@ -6,7 +6,7 @@ pub const VERSION: str = "1.23.127"
 
 /// Runs `args`; anything outside the trial says so rather than guessing.
 priv fn dispatch(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, daemon.Error, std.sys.IoError }
 {
     let line = std.text.join(args, " ")
@@ -35,6 +35,16 @@ priv fn dispatch(args: Vec<str>) -> u8
             })?
             return 0
         }
+    }
+    if args.len() >= 1 && args[0] == "view" && args.contains("--json") {
+        let only: Option<str> = .None
+        for a in args[1..args.len()] {
+            if a == "--json" { continue }
+            if a.starts_with("-") || only is .Some(_) || !(harness.all().any { h => h.id == a }) { return unported(line) }
+            only = .Some(a.clone())
+        }
+        view.json(only)?
+        return 0
     }
     unported(line)
 }
@@ -72,7 +82,7 @@ priv fn unported(what: str) -> u8 needs { std.sys.Stdio } {
 
 /// `dispatch`, after the setup check every command but `--version` makes.
 priv fn start(args: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, daemon.Error, std.sys.IoError }
 {
     if args.len() > 0 && !args[0].starts_with("-") { require_setup()? }
@@ -83,9 +93,9 @@ priv fn start(args: Vec<str>) -> u8
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         try { start(std.os.args())? } catch {
-            store.Fatal { message } => {
+            store.Fatal { message, code } => {
                 std.sys.Stdio.eprintln(message)
-                1
+                code
             },
             daemon.Error.Unavailable => unported("probing devices without the daemon"),
             daemon.Error.Refused { message } => {

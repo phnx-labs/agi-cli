@@ -1,0 +1,130 @@
+/// AES-256-GCM opening for a nonce of any length: `std.crypto` takes 12 bytes only, and Droid seals its login with 16.
+namespace gcm
+
+/// 16 bytes, big-endian.
+@derive(Copy)
+priv struct Block { hi: u64, lo: u64 }
+
+/// The plaintext of `sealed` (`ciphertext` then its 16-byte tag), or `.None` when the key or tag is wrong.
+pub fn open(key: [u8], nonce: [u8], sealed: [u8]) -> Option<Vec<u8>> {
+    if key.len != 32 || nonce.len == 0 || sealed.len < 16 { return .None }
+    let table = sbox()
+    let round_keys = expand(key, table)
+    let h = load(encrypt(bytes(Block { hi: 0, lo: 0 }), round_keys, table), 0)
+    let end = sealed.len - 16
+    let counter = if nonce.len == 12 { Block { hi: word(nonce, 0), lo: word(nonce, 8) | 1 } } else { ghash(h, nonce, nonce.len) }
+    let sum = ghash(h, sealed, end)
+    let mask = load(encrypt(bytes(counter), round_keys, table), 0)
+    let tag = load(sealed, end)
+    if (sum.hi ^ mask.hi ^ tag.hi) | (sum.lo ^ mask.lo ^ tag.lo) != 0 { return .None }
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < end {
+        counter.lo = (counter.lo >> 32 << 32) | (((counter.lo & 0xffffffff) + 1) & 0xffffffff)
+        let pad = encrypt(bytes(counter), round_keys, table)
+        for j in 0..std.num.min(16, end - i) { out.push(sealed[i + j] ^ pad[j]) }
+        i += 16
+    }
+    .Some(out)
+}
+
+/// 8 bytes at `at`, zeros past the end.
+priv fn word(from: [u8], at: u64) -> u64 {
+    let out: u64 = 0
+    for i in at..at + 8 { out = (out << 8) | (if i < from.len { from[i].to_u64() } else { 0 }) }
+    out
+}
+
+priv fn load(from: [u8], at: u64) -> Block { Block { hi: word(from, at), lo: word(from, at + 8) } }
+
+priv fn bytes(x: Block) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for half in [x.hi, x.lo] { for i in 0..8 { out.push(((half >> (56 - 8 * i)) & 0xff).to_u8()) } }
+    out
+}
+
+/// GHASH of the first `len` bytes with no associated data.
+priv fn ghash(h: Block, data: [u8], len: u64) -> Block {
+    let y = Block { hi: 0, lo: 0 }
+    let at: u64 = 0
+    while at < len {
+        let next = load(data[0..len], at)
+        y = multiply(Block { hi: y.hi ^ next.hi, lo: y.lo ^ next.lo }, h)
+        at += 16
+    }
+    multiply(Block { hi: y.hi, lo: y.lo ^ (len * 8) }, h)
+}
+
+priv fn multiply(x: Block, h: Block) -> Block {
+    let hi: u64 = 0
+    let lo: u64 = 0
+    let v_hi = h.hi
+    let v_lo = h.lo
+    for half in [x.hi, x.lo] {
+        for i in 0..64 {
+            if (half >> (63 - i)) & 1 == 1 {
+                hi = hi ^ v_hi
+                lo = lo ^ v_lo
+            }
+            let carry = v_lo & 1
+            v_lo = (v_lo >> 1) | ((v_hi & 1) << 63)
+            v_hi = (v_hi >> 1) ^ (if carry == 1 { 0xe100000000000000 } else { 0 })
+        }
+    }
+    Block { hi: hi, lo: lo }
+}
+
+/// `a` times two in AES's field.
+priv fn double(a: u8) -> u8 { (a << 1u8) ^ (if a >= 128u8 { 0x1bu8 } else { 0u8 }) }
+
+/// AES's substitution table: walks the field by 3 and by its inverse at once.
+priv fn sbox() -> Vec<u8> {
+    let out: Vec<u8> = Vec.filled(256, 0x63u8)
+    let p = 1u8
+    let q = 1u8
+    for _i in 0..255 {
+        p = p ^ double(p)
+        for by in [1u8, 2u8, 4u8] { q = q ^ (q << by) }
+        if q >= 128u8 { q = q ^ 0x09u8 }
+        out[p.to_u64()] = q ^ q.rotate_right(7) ^ q.rotate_right(6) ^ q.rotate_right(5) ^ q.rotate_right(4) ^ 0x63u8
+    }
+    out
+}
+
+/// The 15 round keys, one after another.
+priv fn expand(key: [u8], table: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for i in 0..32 { out.push(key[i]) }
+    let round = 1u8
+    while out.len() < 240 {
+        let n = out.len()
+        let word: Vec<u8> = [out[n - 4], out[n - 3], out[n - 2], out[n - 1]]
+        if n % 32 == 0 {
+            word = [table[word[1].to_u64()] ^ round, table[word[2].to_u64()], table[word[3].to_u64()], table[word[0].to_u64()]]
+            round = double(round)
+        } else if n % 32 == 16 {
+            word = [table[word[0].to_u64()], table[word[1].to_u64()], table[word[2].to_u64()], table[word[3].to_u64()]]
+        }
+        for i in 0..4 { out.push(out[n - 32 + i] ^ word[i]) }
+    }
+    out
+}
+
+priv fn encrypt(block: [u8], round_keys: Vec<u8>, table: Vec<u8>) -> Vec<u8> {
+    let state: Vec<u8> = []
+    for i in 0..16 { state.push(block[i] ^ round_keys[i]) }
+    for round in 1..15 {
+        let shifted: Vec<u8> = []
+        for i in 0..16 { shifted.push(table[state[(i + 4 * (i % 4)) % 16].to_u64()]) }
+        for i in 0..16 {
+            let mixed = shifted[i]
+            if round < 14 {
+                let c = i / 4 * 4
+                let all = shifted[c] ^ shifted[c + 1] ^ shifted[c + 2] ^ shifted[c + 3]
+                mixed = mixed ^ all ^ double(shifted[i] ^ shifted[c + (i + 1) % 4])
+            }
+            state[i] = mixed ^ round_keys[round * 16 + i]
+        }
+    }
+    state
+}

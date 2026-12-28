@@ -1,0 +1,205 @@
+/// Installed harness versions under `~/.agents/.history/versions`: labels, records, binaries and defaults.
+namespace installs
+
+/// The smallest file taken for a Grok binary.
+priv const MIN_GROK_BYTES: u64 = 1000000
+
+/// `~/.agents/.history/versions/<id>/<label>`.
+pub fn dir(id: str, label: str) -> str needs { std.sys.Env } { store.agents_path(".history/versions/$id/$label") }
+
+/// The home an installation runs with.
+pub fn home(id: str, label: str) -> str needs { std.sys.Env } { "${dir(id, label)}/home" }
+
+/// Whether something is at `path`, links followed.
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// The names in `path`, sorted, with whether each is a directory itself.
+pub fn list(path: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
+    let out: Vec<(str, bool)> = []
+    for entry in std.sys.Fs.list(path) ?? [] { out.push((entry.name.clone(), entry.kind is .Dir)) }
+    out.sort_by { (a: (str, bool), b: (str, bool)) -> std.Ordering => a.0.cmp(b.0) }
+    out
+}
+
+/// The installation record of `label`, `null` when it has none.
+pub fn record(id: str, label: str) -> std.json.Value needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let path = "${dir(id, label)}/installation.json"
+    let Option.Some(text) = store.read_optional(path) ?? .None else { return .Null }
+    let Option.Some(v) = js.parse(text) else { fail corrupted(path, "not valid JSON") }
+    if !v.is_object() { fail corrupted(path, "expected a JSON object") }
+    let Option.Some(schema) = js.get_number(v, "schema") else { fail corrupted(path, "missing numeric \"schema\"") }
+    if schema > 1.0 {
+        fail store.Fatal {
+            message: "Installation record at $path was written by a newer agents-cli (schema ${js.number_text(schema)} > 1). Upgrade agents-cli.",
+        }
+    }
+    for key in ["id", "agent", "label", "releaseVersion", "createdAt", "updatedAt"] {
+        if (js.get_text(v, key) ?? "").len() == 0 { fail corrupted(path, "missing string \"$key\"") }
+    }
+    if js.items(js.member(v, "history")).len() == 0 { fail corrupted(path, "\"history\" must be a non-empty array") }
+    if js.get(v, "updatePolicy") is .Some(policy) {
+        let name = policy.as_str() ?? ""
+        if name != "latest" && name != "pinned" { fail corrupted(path, "unknown update policy") }
+    }
+    v
+}
+
+priv fn corrupted(path: str, detail: str) -> store.Fatal {
+    store.Fatal { message: "Installation record corrupted at $path: $detail." }
+}
+
+/// The release `label` holds, or the label itself when nothing recorded one.
+pub fn release(id: str, label: str) -> str needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    js.get_text(record(id, label)?, "releaseVersion") ?? label
+}
+
+/// The installations of `h`, oldest release first. Harnesses that share one binary list one.
+pub fn versions(h: harness.Harness, meta: std.json.Value) -> Vec<str>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let out: Vec<str> = []
+    for entry in list(store.agents_path(".history/versions/${h.id}")) {
+        if entry.1 && installed(h, entry.0)? { out.push(entry.0.clone()) }
+    }
+    out.sort_by { (a: str, b: str) -> std.Ordering => compare(a, b) }
+    if !h.shares_binary() || out.len() == 0 { return out }
+    if linked(h) is .Some(label) { if out.contains(label) { return [label] } }
+    if default_of(meta, "agents", h.id) is .Some(label) { if out.contains(label) { return [label] } }
+    if out.len() > 1 { if live(h) is .Some(label) { if out.contains(label) { return [label] } } }
+    [out[out.len() - 1].clone()]
+}
+
+/// The installation `h`'s config directory links to.
+priv fn linked(h: harness.Harness) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let Result.Ok(target) = try std.sys.Fs.read_link("${real_home()}/${h.config}") else { return .None }
+    let parts = target.split("/")
+    for i in 0..parts.len() {
+        if parts[i] == "versions" && i + 3 < parts.len() && parts[i + 3] == "home" { return .Some(parts[i + 2].clone()) }
+    }
+    .None
+}
+
+/// The user's own home, even when `HOME` points at an isolated one.
+pub fn real_home() -> str needs { std.sys.Env } {
+    let set = std.sys.Env.var("AGENTS_REAL_HOME") ?? ""
+    if set.len() > 0 { set } else { store.home() }
+}
+
+/// The release the shared binary of `h` reports.
+pub fn live(h: harness.Harness) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let Option.Some(program) = proc.find(h.command, ["${store.home()}/.local/bin"]) else { return .None }
+    proc.version(program)
+}
+
+/// `meta.<key>.<id>`: the default (`agents`) or isolated default (`isolatedAgents`) installation.
+pub fn default_of(meta: std.json.Value, key: str, id: str) -> Option<str> { js.get_text(js.member(meta, key), id) }
+
+/// Whether `label` keeps to its own configuration.
+pub fn isolated(id: str, label: str) -> bool needs { std.sys.Fs, std.sys.Env } { exists("${dir(id, label)}/.isolated") }
+
+priv fn installed(h: harness.Harness, label: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let root = dir(h.id, label)
+    for name in [h.package.clone(), h.legacy_package.clone()] {
+        if h.package.len() == 0 || name.len() == 0 { continue }
+        let text = store.read_optional("$root/node_modules/$name/package.json") ?? .None
+        let Option.Some(manifest) = js.parse(text ?? "") else { continue }
+        let bin = js.member(manifest, "bin")
+        let named = bin.as_str() ?? js.get_text(bin, h.command) ?? first_text(bin)
+        if named.len() > 0 { return exists("$root/node_modules/$name/$named") }
+        break
+    }
+    exists(binary(h, label)?)
+}
+
+priv fn first_text(v: std.json.Value) -> str {
+    let all = js.entries(v)
+    if all.len() == 0 { "" } else { all[0].1.as_str() ?? "" }
+}
+
+/// Where the binary of `label` is, or would be.
+pub fn binary(h: harness.Harness, label: str) -> str needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    if h.id == "grok" { return grok_binary(label)? }
+    if h.id == "warp" { if proc.find("warp", []) is .Some(path) { return path } }
+    if h.shares_binary() { return "${store.home()}/.local/bin/${h.command}" }
+    "${dir(h.id, label)}/node_modules/.bin/${h.command}"
+}
+
+priv fn grok_binary(label: str) -> str needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let root = "${home("grok", label)}/.grok"
+    if proc.resolve("$root/bin/grok") is .Some(current) {
+        if large_file(current) is .Some(_) { if proc.executable(current) { return current } }
+    }
+    let release = release("grok", label)?
+    let names = list("$root/downloads")
+    for entry in names {
+        if entry.0.starts_with("grok-") && entry.0.contains(release) { return "$root/downloads/${entry.0}" }
+    }
+    let best: Option<(str, i64)> = .None
+    for entry in names {
+        if !entry.0.starts_with("grok-") { continue }
+        let path = "$root/downloads/${entry.0}"
+        let Option.Some(at) = large_file(path) else { continue }
+        let newer = if best is .Some(b) { at > b.1 } else { true }
+        if newer { best = .Some((path, at)) }
+    }
+    if best is .Some(b) { b.0.clone() } else { "$root/downloads/grok-$release" }
+}
+
+/// When the file at `path` changed, if it is big enough to be a binary.
+priv fn large_file(path: str) -> Option<i64> needs { std.sys.Fs } {
+    let Option.Some(s) = proc.stat(path) else { return .None }
+    if s.kind is .File && s.len >= MIN_GROK_BYTES { .Some(s.modified.ns) } else { .None }
+}
+
+/// The installation accounts without one of their own run on.
+pub fn managed(h: harness.Harness, meta: std.json.Value) -> Option<str> needs { std.sys.Fs, std.sys.Env } {
+    let all: Vec<str> = []
+    for entry in list(store.agents_path(".history/versions/${h.id}")) {
+        if !entry.1 || !valid_label(entry.0) || isolated(h.id, entry.0) { continue }
+        if (try record(h.id, entry.0)) is .Ok(_) { all.push(entry.0.clone()) }
+    }
+    if all.contains("main") { return .Some("main") }
+    if default_of(meta, "agents", h.id) is .Some(label) { if all.contains(label) { return .Some(label) } }
+    if all.len() > 0 { .Some(all[0].clone()) } else { .None }
+}
+
+priv fn valid_label(label: str) -> bool {
+    if label.len() == 0 || label.len() > 64 || label.contains("..") { return false }
+    let bytes: [u8] = label
+    for b in bytes {
+        if !std.text.is_ascii_alnum(b) && b != '.' && b != '_' && b != '+' && b != '-' { return false }
+    }
+    true
+}
+
+/// `parseInt(part, 10) || 0` of each dot-separated part.
+priv fn numbers(label: str) -> Vec<i64> {
+    let out: Vec<i64> = []
+    for part in label.split(".") { out.push(leading_number(part)) }
+    out
+}
+
+priv fn leading_number(s: str) -> i64 {
+    let end: u64 = 0
+    while end < s.len() && std.text.is_ascii_digit(s.byte(end)) { end += 1 }
+    if end == 0 { 0 } else { std.num.parse_i64(s[0..end].clone()) ?? 0 }
+}
+
+/// Orders labels by release number, then by a trailing `-<n>`.
+pub fn compare(a: str, b: str) -> std.Ordering {
+    let x = numbers(a)
+    let y = numbers(b)
+    for i in 0..std.num.max(x.len(), y.len()) {
+        let p = if i < x.len() { x[i] } else { 0 }
+        let q = if i < y.len() { y[i] } else { 0 }
+        if p != q { return p.cmp(q) }
+    }
+    build_number(a).cmp(build_number(b))
+}
+
+priv fn build_number(label: str) -> i64 {
+    let at = label.len()
+    while at > 0 && std.text.is_ascii_digit(label.byte(at - 1)) { at -= 1 }
+    if at == label.len() || at == 0 || label.byte(at - 1) != '-' { 0 } else { leading_number(label[at..label.len()].clone()) }
+}
