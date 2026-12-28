@@ -1145,3 +1145,12 @@ export function setActiveRulesPreset(
   meta.versions[agent]![version].rulesPreset = preset;
   writeMeta(meta);
 }
+
+export function clearActiveRulesPreset(agent: AgentId, version: string): boolean {
+  const meta = readMeta();
+  const slot = meta.versions?.[agent]?.[version];
+  if (!slot?.rulesPreset) return false;
+  delete slot.rulesPreset;
+  writeMeta(meta);
+  return true;
+}

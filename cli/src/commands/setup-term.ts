@@ -7,7 +7,7 @@ import { resolveTermBin } from '../lib/term-client.js';
 import { installSetupTool } from '../lib/setup-tool-install.js';
 import { refreshToolSetup } from '../lib/setup-tool-status.js';
 
-const INSTALL_HINT = 'agents clis install term   # or: npm i -g @phnx-labs/term-cli';
+const INSTALL_HINT = 'agents setup tools --tool term   # or: npm i -g @phnx-labs/term-cli';
 
 export function isTermCliInstalled(): boolean {
   return resolveTermBin() !== null;

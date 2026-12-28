@@ -3,8 +3,7 @@ import { findExecutable } from '../platform/exec.js';
 import { findShadowingDefinition, shadowFixCommand } from './shadowing-alias.js';
 
 const LOADED_COMMAND_NAMES = [
-  'accounts', 'auth', 'view', 'inspect', 'commands', 'hooks', 'skills', 'rules', 'memory',
-  'permissions', 'mcp', 'clis', 'subagents', 'plugins', 'add', 'use',
+  'accounts', 'auth', 'view', 'inspect', 'mcp', 'plugins', 'add', 'use',
   'remove', 'rm', 'purge', 'update', 'prune', 'import',
   'projects', 'run', '_callback', 'open', 'fork', 'config',
   'models', 'doctor',
@@ -17,7 +16,7 @@ const LOADED_COMMAND_NAMES = [
 ] as const;
 
 const INLINE_COMMAND_NAMES = [
-  'perms', 'exec', 'check', 'resources', 'hq', '_internal',
+  'exec', 'check', 'resources', 'hq', '_internal',
 ] as const;
 
 export const KNOWN_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set<string>([
@@ -83,6 +82,15 @@ export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
   'webhooks',
   'logs',
   'trash',
+  'commands',
+  'hooks',
+  'skills',
+  'rules',
+  'memory',
+  'permissions',
+  'perms',
+  'subagents',
+  'clis',
 ]);
 
 const STANDALONE_TOOL_GROUPS = ['browser', 'computer', 'secrets', 'sessions'] as const;

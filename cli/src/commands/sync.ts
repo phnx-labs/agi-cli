@@ -206,7 +206,7 @@ export function registerSyncCommand(program: Command): void {
     .option('--cloud', 'Umbrella: fetch all remote state but skip the local reconcile', false)
     .option('--local', "Umbrella: reconcile resources into installed agents only (no fetch)", false)
     .option('--prune-clis', 'Umbrella: also purge stale/legacy agents-cli installs (npx-cache, pre-1.22.30, unsafe helper) when a fixed peer exists. DESTRUCTIVE and off by default — the purge never runs on an ordinary sync.', false)
-    .option('--delete', 'Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept', false)
+    .option('--delete', 'Also remove what a repo deleted: trash plugins, commands, skills, hooks and subagents that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept', false)
     .action(async (agentSpec: string | undefined, repo: string | undefined, opts: SyncOpts) => {
       await runSync(agentSpec, repo, opts);
     });
@@ -223,12 +223,12 @@ export function registerSyncCommand(program: Command): void {
       # Only the system repo's resources, into every installed Claude
       agents sync claude@all system
 
-      # Preview, then remove what the user repo deleted (plugins, commands, skills)
+      # Preview, then remove what the user repo deleted
       agents sync claude user --delete --dry-run
       agents sync claude user --delete --yes
     `,
     notes: `
-      - --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as "kept".
+      - --delete covers plugins, commands, skills, hooks and subagents (MCP and rules are left alone; rules and memory follow the files on the next sync). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as "kept".
       - Removed items go to ~/.agents/.history/trash/, so they can be restored.
       - Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.
     `,
@@ -588,6 +588,8 @@ function runDeletePass(
       ...r.removed.plugins.map((n) => `plugin ${n}`),
       ...r.removed.commands.map((n) => `command ${n}`),
       ...r.removed.skills.map((n) => `skill ${n}`),
+      ...r.removed.hooks.map((n) => `hook ${n}`),
+      ...r.removed.subagents.map((n) => `subagent ${n}`),
     ];
     if (items.length > 0) {
       any = true;

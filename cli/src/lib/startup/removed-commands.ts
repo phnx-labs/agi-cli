@@ -1,7 +1,19 @@
 export const REMOVED_COMMANDS: Readonly<Record<string, string>> = {
+  'clis': 'agents inspect <target> --clis',
+  'clis install': 'agents setup tools',
+  'commands': 'agents inspect <target> --commands',
   'events audit': 'agents events --include runs',
   'events rotate': '',
   'events stats': 'agents events --limit 0 --json',
+  'hooks': 'agents inspect <target> --hooks',
+  'hooks profile': 'agents insights perf hooks',
+  'memory': 'agents inspect <target> --memory',
+  'permissions': 'agents inspect <target> --permissions',
+  'perms': 'agents inspect <target> --permissions',
+  'rules': 'agents inspect <target> --rules',
+  'rules switch': 'agents config set rules.<agent@version>.preset <name>',
+  'skills': 'agents inspect <target> --skills',
+  'subagents': 'agents inspect <target> --subagents',
 };
 
 export function removedCommandMessage(tokens: readonly string[]): string | undefined {

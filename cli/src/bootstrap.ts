@@ -471,18 +471,6 @@ async function maybeBootstrapShimIntegration(
 
 
 
-function registerPermsAliasCommand(p: Command): void {
-  p.command('perms', { hidden: true })
-    .allowUnknownOption()
-    .allowExcessArguments()
-    .action(async () => {
-      console.log(chalk.yellow('Deprecated: Use "agents permissions" instead of "agents perms"\n'));
-      const args = process.argv.slice(2);
-      args[0] = 'permissions';
-      await program.parseAsync(['node', 'agents', ...args]);
-    });
-}
-
 function registerExecAliasCommand(p: Command): void {
   p.command('exec', { hidden: true })
     .allowUnknownOption()
@@ -644,10 +632,6 @@ async function reg(loader: ModuleLoader): Promise<void> {
 
 async function registerEagerForRequest(name: string): Promise<boolean> {
   switch (name) {
-    case 'perms':
-      registerPermsAliasCommand(program);
-      for (const loader of COMMAND_LOADERS['permissions'] ?? []) await reg(loader);
-      return true;
     case 'exec':
       registerExecAliasCommand(program);
       for (const loader of COMMAND_LOADERS['run'] ?? []) await reg(loader);

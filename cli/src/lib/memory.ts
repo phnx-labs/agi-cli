@@ -50,7 +50,7 @@ export function ensureUserMemoryDir(): string {
         '# Memory index',
         '',
         'Always-read summary of accumulated agent memory. Individual facts live',
-        'as sibling `*.md` files. Managed by `agents memory`.',
+        'as sibling `*.md` files. Edit a file here, then run `agents sync`.',
         '',
       ].join('\n'),
       'utf-8',
@@ -170,11 +170,11 @@ function rebuildMemoryIndex(dir: string): void {
   const lines = [
     '# Memory index',
     '',
-    'Always-read summary of accumulated agent memory. Managed by `agents memory`.',
+    'Always-read summary of accumulated agent memory. Edit a file here, then run `agents sync`.',
     '',
   ];
   if (facts.length === 0) {
-    lines.push('_No facts yet. Add one with `agents memory add <name> --body "..."`._', '');
+    lines.push('_No facts yet. Add a markdown file in this directory, then run `agents sync`._', '');
   } else {
     for (const file of facts) {
       const name = file.replace(/\.md$/i, '');

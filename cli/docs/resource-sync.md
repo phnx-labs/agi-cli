@@ -149,7 +149,7 @@ version's last full sync recorded it **and** it is still installed. An
 installed skill or command whose source was edited is drift, which the
 reconcile updates; it no longer reads as new and so no longer stops a
 non-interactive sync from writing anything. One you removed from the version
-(`agents skills remove`) is new again, as before.
+(deleted from the version home) is new again, as before.
 
 `agents add <agent> --yes` and `agents use <agent>@<version> --yes` on a version
 with nothing synced run a full sync, so the version gets a sync manifest at once
@@ -234,10 +234,9 @@ installed version (`claude@all`) rather than exiting with an error.
 
 ### Per-resource sync verbs (retired)
 
-`agents hooks sync`, `agents skills sync`, and `agents commands sync` were
-deprecated stubs. They have been removed; calling them now returns commander's
-unknown-command error. Use `agents sync claude --hook` (or `--skill`,
-`--command`) instead.
+`agents hooks`, `agents skills`, and `agents commands` (including their old
+`sync` verbs) are removed. Each exits 1 and names `agents inspect <target> --<kind>`.
+Install with `agents sync <agent> --hook` (or `--skill`, `--command`).
 
 ### Repo sync split
 
@@ -528,8 +527,8 @@ layer and is skipped when absent. Preset sync passes the recipe's include
 list through unchanged, so a dangling include reaches that check instead of
 being dropped first.
 
-Reading back — `agents permissions list <agent>`, and the config-file import
-behind `agents permissions add <path>` — goes through `PERMISSION_TARGETS` (`lib/permissions-registry.ts`), one entry
+Reading a permission set back — `agents inspect <target> --permissions`, which
+reads the same files sync writes — goes through `PERMISSION_TARGETS` (`lib/permissions-registry.ts`), one entry
 per allowlist-capable harness declaring its config path and how to project that
 file onto the canonical `PermissionSet`. A completeness test pins the key set to
 `capableAgents('allowlist')`, so a harness the write path handles can never be

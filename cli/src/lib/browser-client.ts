@@ -41,7 +41,7 @@ export function resolveBrowserBin(): string {
       'BROWSER_BIN_MISSING',
       'The standalone `browser` CLI was not found. Install it with:\n' +
         `  ${INSTALL_HINT}\n` +
-        'or run `agents setup browser` / `agents clis install browser`, or point $BROWSER_BIN at its executable.',
+        'or run `agents setup browser` / `agents setup tools --tool browser`, or point $BROWSER_BIN at its executable.',
     );
   }
   cachedBin = browserEntrypoint(resolved);

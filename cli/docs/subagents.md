@@ -24,7 +24,7 @@ Central storage (project > user > system):
   <name>/
     AGENT.md                           Required: frontmatter + instruction body
 
-                      agents subagents add / agents use
+                      agents sync / agents use
                      (generic engine iterates SUBAGENT_TARGETS)
                                   │
                                   ▼
@@ -71,23 +71,17 @@ detector, `listSubagentsForAgent`, `diffVersionSubagents`, and
 arm. The completeness test (`subagents-registry.test.ts`) fails if the capability
 flag and the registry entry ever disagree.
 
-## Command Reference
+## How to see, install, and remove a subagent
 
-| Command | Description |
-|---------|-------------|
-| `agents subagents list` | Table of all installed subagents with sync status across agent versions |
-| `agents subagents view [name]` | Details for one subagent: model, color, file list, sync status |
-| `agents subagents add <source>` | Install from GitHub (`gh:user/repo`) or local path, sync to agent versions |
-| `agents subagents remove [name]` | Delete from central storage and unsync from all agent versions |
+There is no `agents subagents` command.
 
-### Options
-
-| Command | Flag | Effect |
-|---------|------|--------|
-| `add` | `-a, --agents <list>` | Target specific agents or versions, comma-separated: `claude`, `openclaw`, `claude@2.1.141`, `claude@all` (omitted: prompts, or takes the defaults with `--yes`) |
-| `add` | `--names <list>` | Install only these subagents from the source (comma-separated) |
-| `add` | `-y, --yes` | Skip all prompts and confirmation |
-| `remove` | `-y, --yes` | Skip confirmation prompt |
+| You want | Do this |
+|---------|---------|
+| List them | `agents inspect <target> --subagents` |
+| Read one | `agents inspect <target> --subagents <name>` |
+| Add a shared source | `agents repos add <source>` or `agents plugins add <source>`, then `agents sync <agent> --yes` |
+| Add one definition | Put `subagents/<name>/AGENT.md` under `~/.agents/`, then `agents sync <agent> --yes` |
+| Remove one a repo deleted | Delete it from that repo, then `agents sync <agent> <repo> --delete --yes` |
 
 ## AGENT.md Schema
 
@@ -114,7 +108,7 @@ Do not modify any files. Do not commit. Read only.
 | Field | Type | Required | Description |
 |-------|------|----------|-------------|
 | `name` | string | yes | Canonical name; must match the directory name |
-| `description` | string | yes | One-line shown in `agents subagents list` |
+| `description` | string | yes | One-line shown by `agents inspect <target> --subagents` |
 | `model` | string | no | Model to use when the subagent is spawned (e.g. `claude-opus-4-7`) |
 | `color` | string | no | Terminal display color for the subagent badge |
 
@@ -125,36 +119,37 @@ Additional `.md` files in the same directory (e.g., `TOOLS.md`, `MEMORY.md`) are
 **1. List installed subagents**
 
 ```bash
-agents subagents list
+agents inspect claude --subagents
 ```
 
-**2. View details for one subagent**
+**2. View one subagent**
 
 ```bash
-agents subagents view code-reviewer
+agents inspect claude --subagents code-reviewer
 ```
 
-**3. Install from GitHub**
+**3. Install from a shared repo**
 
 ```bash
-agents subagents add gh:team/subagents --agents claude,openclaw,cursor
+agents repos add gh:team/subagents
+agents sync claude --yes
 ```
 
-**4. Install from a local directory**
+**4. Install from files you wrote**
 
-The source must contain `subagents/*/AGENT.md` entries.
+The directory must contain `subagents/<name>/AGENT.md`. Put it under `~/.agents/`, then:
 
 ```bash
-agents subagents add ~/my-subagents --agents claude
-agents subagents add ~/my-subagents --yes
+agents sync claude --yes
 ```
 
-**5. Remove a subagent**
+**5. Remove a subagent a repo deleted**
 
 ```bash
-agents subagents remove code-reviewer
-agents subagents remove code-reviewer --yes
+agents sync claude user --delete --yes
 ```
+
+A subagent with no recorded repo source is kept. Delete the directory yourself, then run `agents sync <agent> --yes`, to drop one you added by hand.
 
 ## See Also
 

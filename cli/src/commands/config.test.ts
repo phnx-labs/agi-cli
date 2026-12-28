@@ -69,6 +69,31 @@ describe('config command', () => {
     expect(getOut).toContain('claude-opus-4-8');
   });
 
+  it('stores a rules preset on the resolved installed version', () => {
+    const version = '9.9.9';
+    const binDir = path.join(home, '.agents', '.history', 'versions', 'claude', version, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, 'claude'), '#!/bin/sh\nexit 0\n');
+    fs.chmodSync(path.join(binDir, 'claude'), 0o755);
+    fs.mkdirSync(path.join(home, '.agents', '.system', 'rules', 'subrules'), { recursive: true });
+    fs.writeFileSync(
+      path.join(home, '.agents', '.system', 'rules', 'rules.yaml'),
+      'presets:\n  default:\n    subrules: [alpha]\n  alt:\n    subrules: [alpha]\n',
+    );
+    fs.writeFileSync(path.join(home, '.agents', '.system', 'rules', 'subrules', 'alpha.md'), 'ALPHA\n');
+    fs.writeFileSync(path.join(home, '.agents', 'agents.yaml'), 'agents:\n  claude: 9.9.9\n');
+
+    const setOut = runAgents(home, ['config', 'set', 'rules.claude@default.preset', 'alt']);
+    expect(setOut).toContain('rules.claude@default.preset');
+
+    const stored = fs.readFileSync(path.join(home, '.agents', '.history', 'version-resources.json'), 'utf-8');
+    expect(stored).toContain('"rulesPreset": "alt"');
+    expect(stored).toContain(version);
+
+    const getOut = runAgents(home, ['config', 'get', 'rules.claude@9.9.9.preset']);
+    expect(getOut).toContain('alt');
+  });
+
   it('sets and gets the interactive host', () => {
     runAgents(home, ['config', 'set', 'interactive.host', 'zion']);
     const getOut = runAgents(home, ['config', 'get', 'interactive.host']);

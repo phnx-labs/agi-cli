@@ -6,7 +6,9 @@ import { getEnabledExtraRepos, getProjectAgentsDir, getSystemAgentsDir, getSyste
 import { getVersionHomePath } from './installations/versions.js';
 import { listResources } from './resources.js';
 import { removeCommandFromVersion } from './commands.js';
+import { removeHookFromVersion } from './hooks/install.js';
 import { removeSkillFromVersion } from './plugins/skills.js';
+import { removeSubagentFromVersion } from './subagents.js';
 import { cleanOrphanedPluginSkills, discoverPlugins, listVersionMarketplaceNames } from './plugins/plugins.js';
 import { marketplaceNameFor, marketplaceRoot } from './plugins/plugin-marketplace.js';
 import { loadManifest, saveManifest, syncInstalledSkillSources } from './staleness/index.js';
@@ -15,7 +17,7 @@ import { getDetector } from './staleness/registry.js';
 export interface RepoRemovalReport {
   agent: AgentId;
   version: string;
-  removed: { plugins: string[]; commands: string[]; skills: string[] };
+  removed: { plugins: string[]; commands: string[]; skills: string[]; hooks: string[]; subagents: string[] };
   kept: { notFromRepo: string[]; stillProvided: string[] };
 }
 
@@ -60,7 +62,7 @@ export function pruneRepoRemovals(args: {
   const report: RepoRemovalReport = {
     agent,
     version,
-    removed: { plugins: [], commands: [], skills: [] },
+    removed: { plugins: [], commands: [], skills: [], hooks: [], subagents: [] },
     kept: { notFromRepo: [], stillProvided: [] },
   };
 
@@ -82,10 +84,14 @@ export function pruneRepoRemovals(args: {
       Object.entries({ ...manifest?.retired?.commands, ...manifest?.commands }).map(([n, e]) => [n, e.source.path]),
     ),
     skills: Object.fromEntries(syncInstalledSkillSources(manifest)),
+    hooks: Object.fromEntries(Object.entries(manifest?.hooks ?? {}).map(([n, e]) => [n, e.source.path])),
+    subagents: Object.fromEntries(Object.entries(manifest?.subagents ?? {}).map(([n, e]) => [n, e.dirPath])),
   };
   const kinds = [
     { kind: 'commands' as const, label: 'command', remove: removeCommandFromVersion },
     { kind: 'skills' as const, label: 'skill', remove: removeSkillFromVersion },
+    { kind: 'hooks' as const, label: 'hook', remove: removeHookFromVersion },
+    { kind: 'subagents' as const, label: 'subagent', remove: removeSubagentFromVersion },
   ];
   for (const { kind, label, remove } of kinds) {
     const detector = getDetector(kind, agent);
@@ -108,7 +114,7 @@ export function pruneRepoRemovals(args: {
         if (!result.success) throw new Error(`could not trash ${label} '${name}' from ${agent}@${version}: ${result.error}`);
         if (manifest) {
           delete manifest[kind][name];
-          if (manifest.retired) delete manifest.retired[kind][name];
+          if ((kind === 'commands' || kind === 'skills') && manifest.retired) delete manifest.retired[kind][name];
           if (kind === 'commands' && manifest.writtenCommands) {
             manifest.writtenCommands = manifest.writtenCommands.filter((c) => c !== name);
           }
@@ -117,7 +123,7 @@ export function pruneRepoRemovals(args: {
       report.removed[kind].push(name);
     }
   }
-  if (manifest && !dryRun && (report.removed.commands.length > 0 || report.removed.skills.length > 0)) {
+  if (manifest && !dryRun && (report.removed.commands.length > 0 || report.removed.skills.length > 0 || report.removed.hooks.length > 0 || report.removed.subagents.length > 0)) {
     saveManifest(agent, version, manifest);
   }
   return report;

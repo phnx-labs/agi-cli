@@ -13,7 +13,7 @@ Store credentials in the OS keychain and inject them into agent runs. The engine
 ## Install
 
 ```bash
-agents clis install secrets
+agents setup tools --tool secrets
 # or: npm i -g @phnx-labs/secrets-cli@0.1.8
 # or: agents setup secrets
 ```

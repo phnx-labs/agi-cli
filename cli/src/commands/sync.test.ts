@@ -179,25 +179,25 @@ describe('agents sync auto-promotion to @all', () => {
 
 
 describe('agents sync retired per-resource verbs', () => {
-  it('agents hooks sync returns commander unknown-command error', () => {
+  it('agents hooks sync names the inspect replacement', () => {
     const home = guardedHome();
     const { stderr, status } = run(['hooks', 'sync'], home);
     expect(status).not.toBe(0);
-    expect(stderr).toMatch(/unknown command|error.*unknown/i);
+    expect(stderr).toMatch(/was removed; use 'agents inspect <target> --hooks'/);
   });
 
-  it('agents skills sync returns commander unknown-command error', () => {
+  it('agents skills sync names the inspect replacement', () => {
     const home = guardedHome();
     const { stderr, status } = run(['skills', 'sync'], home);
     expect(status).not.toBe(0);
-    expect(stderr).toMatch(/unknown command|error.*unknown/i);
+    expect(stderr).toMatch(/was removed; use 'agents inspect <target> --skills'/);
   });
 
-  it('agents commands sync returns commander unknown-command error', () => {
+  it('agents commands sync names the inspect replacement', () => {
     const home = guardedHome();
     const { stderr, status } = run(['commands', 'sync'], home);
     expect(status).not.toBe(0);
-    expect(stderr).toMatch(/unknown command|error.*unknown/i);
+    expect(stderr).toMatch(/was removed; use 'agents inspect <target> --commands'/);
   });
 });
 
