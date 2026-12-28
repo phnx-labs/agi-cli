@@ -2,7 +2,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { detectSignedInRuntimes } from '../lib/crabbox/runtimes.js';
+import { getAccountInfo } from '../lib/agents.js';
+import type { AgentId } from '../lib/types.js';
 import {
   listRuns,
   loadRun,
@@ -17,6 +18,13 @@ const TASKS_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '../../bench/tasks',
 );
+
+const BROADCAST_AGENTS: AgentId[] = ['claude', 'codex', 'grok'];
+
+async function signedInBroadcastAgents(): Promise<AgentId[]> {
+  const infos = await Promise.all(BROADCAST_AGENTS.map((id) => getAccountInfo(id).catch(() => null)));
+  return BROADCAST_AGENTS.filter((_, i) => infos[i]?.signedIn);
+}
 
 function csv(value: string | undefined): string[] {
   return (
@@ -94,9 +102,7 @@ export async function handleBroadcast(opts: BroadcastOpts): Promise<void> {
   const prompt = opts.prompt ?? task!.prompt;
   let agents = csv(opts.agentsCsv);
   if (agents.length === 0) {
-    agents = (await detectSignedInRuntimes())
-      .filter((runtime) => runtime.signedIn)
-      .map((runtime) => runtime.id);
+    agents = await signedInBroadcastAgents();
   }
   if (agents.length === 0) {
     throw new Error(

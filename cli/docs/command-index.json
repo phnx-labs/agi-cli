@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 29,
-  "commands": 163,
+  "commands": 158,
   "root": {
     "name": "agents",
     "path": "",
@@ -1938,7 +1938,7 @@
           "negate": false
         }
       ],
-      "examples": "Discover & register:\n  agents devices sync            # pick which tailscale nodes to keep (TTY); writes ~/.ssh/config.d/agents\n  agents devices sync --yes      # register all non-ignored nodes\n  agents devices register box user@box.example  # add a machine tailscale does not know\n  agents devices ignore ipad165  # dismiss a node so it's never re-suggested\n  agents devices register ipad165               # undo a dismissal\n  agents devices list --ignored  # list dismissed nodes (when / which machine)\n\nInspect:\n  agents devices list            # what's registered (★ = interactive host)\n  agents devices list --health   # online/offline rollup + what needs attention\n  agents devices lease list      # disposable crabbox devices available for reuse\n\nConfigure a device:\n  agents devices config mac-mini                       # settings menu (TTY) / print (piped)\n  agents devices config mac-mini role worker           # where --device auto may place agents\n  agents devices config mark-1 description \"gpu box\"   # one-line purpose, shown in the list\n  agents devices config mac-mini agents.max-concurrent 4\n  agents devices disable mac-mini                       # leave the auto-placement pool (auto-launch.enabled off)\n  agents devices enable mac-mini                        # rejoin it\n\nAcross the fleet:\n  agents upgrade --all             # roll out the latest agents-cli everywhere\n  agents ssh --all uname -a        # run a command on every online device\n  agents view --device all         # every box: installed harnesses, accounts, usage\n  agents doctor --devices --refresh  # live sign-in check for every account on every box",
+      "examples": "Discover & register:\n  agents devices sync            # pick which tailscale nodes to keep (TTY); writes ~/.ssh/config.d/agents\n  agents devices sync --yes      # register all non-ignored nodes\n  agents devices register box user@box.example  # add a machine tailscale does not know\n  agents devices ignore ipad165  # dismiss a node so it's never re-suggested\n  agents devices register ipad165               # undo a dismissal\n  agents devices list --ignored  # list dismissed nodes (when / which machine)\n\nInspect:\n  agents devices list            # what's registered (★ = interactive host)\n  agents devices list --health   # online/offline rollup + what needs attention\n\nConfigure a device:\n  agents devices config mac-mini                       # settings menu (TTY) / print (piped)\n  agents devices config mac-mini role worker           # where --device auto may place agents\n  agents devices config mark-1 description \"gpu box\"   # one-line purpose, shown in the list\n  agents devices config mac-mini agents.max-concurrent 4\n  agents devices disable mac-mini                       # leave the auto-placement pool (auto-launch.enabled off)\n  agents devices enable mac-mini                        # rejoin it\n\nAcross the fleet:\n  agents upgrade --all             # roll out the latest agents-cli everywhere\n  agents ssh --all uname -a        # run a command on every online device\n  agents view --device all         # every box: installed harnesses, accounts, usage\n  agents doctor --devices --refresh  # live sign-in check for every account on every box",
       "subcommands": [
         {
           "name": "config",
@@ -2090,168 +2090,6 @@
           "subcommands": []
         },
         {
-          "name": "lease",
-          "path": "devices lease",
-          "aliases": [],
-          "description": "Manage the disposable cloud boxes used by `agents run --lease`.",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": [
-            {
-              "name": "list",
-              "path": "devices lease list",
-              "aliases": [
-                "ls"
-              ],
-              "description": "List warm crabbox boxes you can reuse with `agents run --box <slug>`.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--json",
-                  "description": "Output JSON",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "prune",
-              "path": "devices lease prune",
-              "aliases": [
-                "gc"
-              ],
-              "description": "Stop expired, idle lease boxes that are holding your provider quota. Safe: never stops a box in active use.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--dry-run",
-                  "description": "List reap-safe orphan boxes without stopping any",
-                  "long": "--dry-run",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": false
-                },
-                {
-                  "flags": "--yes",
-                  "description": "Stop them without the interactive confirm",
-                  "long": "--yes",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": false
-                },
-                {
-                  "flags": "--json",
-                  "description": "Output JSON",
-                  "long": "--json",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": false
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "setup",
-              "path": "devices lease setup",
-              "aliases": [],
-              "description": "One-time credential setup so `agents run --lease` works with no env var or flag.",
-              "args": [],
-              "options": [
-                {
-                  "flags": "--provider <name>",
-                  "description": "Cloud provider (only hetzner today)",
-                  "long": "--provider",
-                  "required": true,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false,
-                  "defaultValue": "hetzner"
-                },
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            },
-            {
-              "name": "stop",
-              "path": "devices lease stop",
-              "aliases": [],
-              "description": "Stop (release) a leased crabbox box now.",
-              "args": [
-                {
-                  "name": "slug",
-                  "required": true,
-                  "variadic": false,
-                  "description": ""
-                }
-              ],
-              "options": [
-                {
-                  "flags": "-h, --help",
-                  "description": "Show help",
-                  "short": "-h",
-                  "long": "--help",
-                  "required": false,
-                  "optional": false,
-                  "variadic": false,
-                  "negate": false
-                }
-              ],
-              "subcommands": []
-            }
-          ]
-        },
-        {
           "name": "list",
           "path": "devices list",
           "aliases": [
@@ -2301,15 +2139,6 @@
               "description": "full mode: add per-device core count and free/total memory",
               "short": "-f",
               "long": "--full",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--all",
-              "description": "also show ephemeral leased boxes (live crabbox call; may need bundle secrets)",
-              "long": "--all",
               "required": false,
               "optional": false,
               "variadic": false,
