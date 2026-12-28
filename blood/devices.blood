@@ -169,7 +169,7 @@ pub fn list(options: Options)
     let paint = term.Paint.detect()
     if registry.len() == 0 {
         std.sys.Stdio.write_out(if options.json { "[]\n" } else {
-            "${paint.gray("No devices. Run 'agents devices sync' or 'agents devices add <name> <user@host>'.")}\n"
+            "${paint.gray("No devices. Run 'agents devices sync' or 'agents devices register <name> <user@host>'.")}\n"
         })?
         return
     }
