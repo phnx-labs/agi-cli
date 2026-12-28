@@ -97,7 +97,34 @@ function liveAge(params: Record<string, unknown>): number {
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
   type Roster = Awaited<ReturnType<typeof import('../session/roster.js').gatherPsRoster>>;
   const pending = new Map<string, WarmRead<Roster>>();
+  type Feed = import('../feed/list.js').FeedList;
+  const feeds = new Map<string, WarmRead<Feed>>();
   return {
+    'feed.list': async (params) => {
+      if (params.home !== (process.env.HOME ?? null) || params.tz !== (process.env.TZ ?? null)) return { needsCaller: true };
+      const { gatherFeed, resolveFeedFilter } = await import('../feed/list.js');
+      for (const key of Object.keys(params)) {
+        if (key === 'home' || key === 'tz') continue;
+        if (['filter', 'project'].includes(key) ? typeof params[key] === 'string'
+          : ['flat', 'all', 'local', 'json'].includes(key) && typeof params[key] === 'boolean') continue;
+        throw new DaemonRpcError('INVALID_PARAMS', `invalid feed list option: ${key}`);
+      }
+      const options = {
+        filter: resolveFeedFilter(params.filter as string | undefined), project: params.project as string | undefined,
+        flat: params.flat === true, all: params.all === true, local: params.local === true, json: params.json === true,
+      };
+      const key = JSON.stringify(options);
+      let read = feeds.get(key);
+      if (!read) {
+        read = new WarmRead(async () => ({ value: await gatherFeed(options), capturedAt: Date.now() }));
+        feeds.set(key, read);
+      }
+      try {
+        return (await read.refresh()).value;
+      } finally {
+        if (feeds.get(key) === read) feeds.delete(key);
+      }
+    },
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);
       if (!maxAgeMs || params.hosts !== undefined) throw new DaemonRpcError('INVALID_PARAMS', 'forced and scoped reads run in the CLI');

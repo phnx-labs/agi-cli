@@ -307,6 +307,7 @@ async function claimOrReconcile(
     if (!created) throw new AnswerError(`Answer claim for '${attentionKey}' was not persisted.`, 'rail_failed');
     return { claim: created, adopted: false };
   }
+  if ('stale' in claim) throw new AnswerError('The block changed before the answer was claimed.', 'rail_failed');
   if ('unauthorized' in claim) throw new AnswerError(claim.reason, 'unauthorized');
 
   const existing = getAnswerRecord(block.blockId, root) ?? claim.existing;

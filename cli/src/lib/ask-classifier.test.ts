@@ -83,6 +83,10 @@ describe('filterBlocksForFeed', () => {
     expect(r.suppressed).toBe(true);
     expect(r.autoAnswer).toMatch(/continue/i);
     expect(listBlocks(dir)).toHaveLength(0);
+    expect(suppressStallBlock(stall, dir, mailboxRoot).suppressed).toBe(false);
+    publishBlock({ ...stall, generation: 'next' }, dir);
+    expect(suppressStallBlock(stall, dir, mailboxRoot).suppressed).toBe(false);
+    expect(listBlocks(dir)).toMatchObject([{ generation: 'next' }]);
     expect(readBox(mailboxDir('stall-1', mailboxRoot)).map((m) => m.text)).toEqual(['Yes, continue.']);
   });
 

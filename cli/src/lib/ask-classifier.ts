@@ -1,5 +1,5 @@
 import type { OpenBlock } from './feed/feed.js';
-import { recordAnswer, recordMessageReceipt, removeBlock } from './feed/feed.js';
+import { blockGeneration, recordAnswer, recordMessageReceipt, removeBlock } from './feed/feed.js';
 import { enqueue, mailboxDir } from './mailbox.js';
 
 export type AskClass =
@@ -144,6 +144,7 @@ export function suppressStallBlock(block: OpenBlock, root?: string, mailboxRoot?
       verified: true,
     },
     root,
+    { expectedGeneration: blockGeneration(block) },
   );
   if (!claim.ok) {
     return { blockId: block.blockId, class: c.class, rule: c.rule, autoAnswer: c.autoAnswer, suppressed: false };
