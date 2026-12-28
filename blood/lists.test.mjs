@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+
+const [mode, binary] = process.argv.slice(2);
+const home = process.argv[mode === '--build' ? 3 : 4];
+if (!['--build', '--check', '--record'].includes(mode) || !home) {
+  console.error('usage: lists.test.mjs --build <home> | --check <binary> <home> | --record <typescript command> <home>');
+  process.exit(2);
+}
+
+function put(rel, text) {
+  const file = join(home, rel);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, typeof text === 'string' ? text : `${JSON.stringify(text, null, 2)}\n`);
+}
+
+function npmAgent(agent, version, pkg, command) {
+  const root = `.agents/.history/versions/${agent}/${version}`;
+  put(`${root}/node_modules/${pkg}/package.json`, { name: pkg, version, bin: { [command]: 'cli.js' } });
+  put(`${root}/node_modules/${pkg}/cli.js`, '');
+  mkdirSync(join(home, root, 'home'), { recursive: true });
+}
+
+function plugin(dir, name, manifest) {
+  put(`${dir}/${name}/.claude-plugin/plugin.json`, { name, ...manifest });
+  put(`${dir}/${name}/skills/${name}-skill/SKILL.md`, `# ${name}\n`);
+}
+
+function installMarket(agent, version, config, market, name) {
+  put(`.agents/.history/versions/${agent}/${version}/home/${config}/plugins/marketplaces/${market}/plugins/${name}/.claude-plugin/plugin.json`, { name, version: '1.0.0' });
+}
+
+function build() {
+  for (const dir of ['.agents', '.agents/.system']) {
+    mkdirSync(join(home, dir), { recursive: true });
+    execFileSync('git', ['init', '-q', '-b', 'main', join(home, dir)]);
+  }
+  for (const dir of ['.history/runs', '.history/versions', '.cache/packages', '.cache/shims',
+    '.system/commands', '.system/hooks', '.system/skills', '.system/rules', '.system/permissions', '.system/subagents']) {
+    mkdirSync(join(home, '.agents', dir), { recursive: true });
+  }
+  chmodSync(join(home, '.agents'), 0o700);
+  chmodSync(join(home, '.agents/.system'), 0o700);
+
+  put('.agents/agents.yaml', [
+    'agents:', '  claude: 2.1.100', '  codex: 0.130.0',
+    'config:', '  interactiveHost: alder', '  summarizerEnabled: false', '  leadModel: sonnet',
+    'run:', '  defaults:', '    "claude:*":', '      model: best', '      mode: auto',
+    'model:', '  tiers:', '    "claude:*":', '      best: example-model-large',
+    'mcp:', '  notes:', '    command: notes-server', '    transport: stdio',
+    '',
+  ].join('\n'));
+
+  npmAgent('claude', '2.1.99', '@anthropic-ai/claude-code', 'claude');
+  npmAgent('claude', '2.1.100', '@anthropic-ai/claude-code', 'claude');
+  npmAgent('codex', '0.130.0', '@openai/codex', 'codex');
+  npmAgent('opencode', '1.2.0', '@opencode/cli', 'opencode');
+  npmAgent('kimi', '0.30.0', '@moonshot-ai/kimi-code', 'kimi');
+  put('.local/bin/droid', '');
+  mkdirSync(join(home, '.agents/.history/versions/droid/0.60.0/home'), { recursive: true });
+  put('.agents/.history/versions/goose/1.40.0/node_modules/.bin/goose', '');
+  mkdirSync(join(home, '.agents/.history/versions/goose/1.40.0/home'), { recursive: true });
+
+  plugin('.agents/.system/plugins', 'swarm', { version: '2.3.0', description: 'Fan work across parallel agents' });
+  plugin('.agents/.system/plugins', 'code', { version: '1.0.4', description: 'Commit, review and refactor workflows that keep the default branch clean' });
+  plugin('.agents/plugins', 'design', { version: '0.9.0', description: 'Design tools', agents: ['claude', 'codex'] });
+  plugin('.agents/plugins', 'Notes', { version: 3 });
+  plugin('.agents/plugins', 'write', { version: '1.1.0', description: '' });
+  put('.agents/plugins/broken/.claude-plugin/plugin.json', '{ "name": "broken", ');
+  put('.agents/plugins/README.md', 'not a plugin\n');
+
+  for (const v of ['2.1.99', '2.1.100']) {
+    installMarket('claude', v, '.claude', 'agents-system', 'swarm');
+    installMarket('claude', v, '.claude', 'agents-system', 'code');
+  }
+  installMarket('claude', '2.1.100', '.claude', 'agents-cli', 'design');
+  installMarket('codex', '0.130.0', '.codex', 'agents-system', 'swarm');
+  installMarket('droid', '0.60.0', '.factory', 'agents-system', 'swarm');
+  put('.agents/.history/versions/droid/0.60.0/home/.factory/plugins/installed_plugins.json',
+    { schemaVersion: 1, plugins: { 'swarm@agents-system': [{ scope: 'user', version: '2.3.0' }] } });
+  put('.agents/.history/versions/opencode/1.2.0/home/.config/opencode/plugins/swarm.ts', '');
+  put('.agents/.history/versions/goose/1.40.0/home/.agents/plugins/code/README.md', '');
+
+  put('.agents/mcp/linear.yaml', 'name: linear\ntransport: http\nurl: https://mcp.example.test/linear\n');
+  put('.agents/mcp/files.yaml', 'name: files\ntransport: stdio\ncommand: npx\nargs: ["-y", "@example/files-server", "/srv/data"]\nenv:\n  FILES_TOKEN: invented-token-value\n');
+  put('.agents/.history/versions/claude/2.1.100/home/.claude.json',
+    { mcpServers: { files: { command: 'npx', args: ['-y', '@example/files-server', '/srv/data'] }, linear: { type: 'http', url: 'https://mcp.example.test/linear' } } });
+  put('.agents/.history/versions/codex/0.130.0/home/.codex/config.toml', [
+    'model = "example-model"', '',
+    '[mcp_servers.files]', 'command = "npx"', 'args = ["-y", "@example/files-server", "/srv/data"]', '',
+    '[mcp_servers.files.env]', 'FILES_TOKEN = "invented-token-value"', '',
+    '[mcp_servers.scratch]', "command = 'scratch-server'", '',
+  ].join('\n'));
+  put('.agents/.history/versions/opencode/1.2.0/home/.config/opencode/opencode.jsonc',
+    '{\n  // invented\n  "mcp": { "linear": { "type": "remote", "url": "https://mcp.example.test/linear" } }\n}\n');
+  put('.agents/.history/versions/kimi/0.30.0/home/.kimi-code/mcp.json', { mcpServers: {} });
+}
+
+const env = (extra = {}) => ({
+  PATH: process.env.PATH, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
+  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', ...extra,
+});
+const CASES = [
+  ['plugins', 'list', '--json'], ['plugins', 'list'], ['plugins', 'ls'],
+];
+const NARROW = { COLUMNS: '70', FORCE_COLOR: '1' };
+const key = (args, extra) => `${extra ? 'narrow ' : ''}${args.join(' ')}`;
+
+if (mode === '--build') {
+  build();
+} else if (mode === '--record') {
+  build();
+  const [file, ...head] = binary.split(' ');
+  const out = {};
+  for (const args of CASES) for (const extra of [undefined, NARROW]) {
+    const child = spawnSync(file, [...head, ...args], { cwd: home, env: env(extra), encoding: 'utf8' });
+    out[key(args, extra)] = [child.stdout.replaceAll(home, '<home>'), child.stderr.replaceAll(home, '<home>'), child.status];
+  }
+  console.log(JSON.stringify(out, null, 1));
+} else {
+  build();
+  const expected = JSON.parse(readFileSync(new URL('./testdata/lists-output.json', import.meta.url)));
+  for (const args of CASES) for (const extra of [undefined, NARROW]) {
+    const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
+    const [stdout, stderr, status] = expected[key(args, extra)];
+    assert.deepEqual([child.stdout, child.stderr, child.status], [stdout.replaceAll('<home>', home), stderr.replaceAll('<home>', home), status], key(args, extra));
+  }
+  const handoff = (args, extra) => {
+    const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
+    assert.equal(child.status, 7, args.join(' '));
+    assert.equal(child.stdout, `${args.join('|')}\n`);
+  };
+  handoff(['plugins', 'list', '--marketplaces']);
+  chmodSync(join(home, '.agents'), 0o755);
+  handoff(['plugins', 'list', '--json']);
+}

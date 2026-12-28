@@ -5,7 +5,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`repos list` for local repos, noninteractive `ps` lists with a compatible daemon, and `view --json`.
+`repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
+`plugins list` when piped or with `--json`, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -27,7 +28,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `ps` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps`, `plugins` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
@@ -45,7 +46,8 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   Config listing and device settings stay in TypeScript because they can migrate device files.
   Listing also resolves project budgets and reads the spend ledger.
   `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
-  `plugins list` stays in TypeScript until Blood checks marketplace installs and each harness’s plugin registry.
+  `plugins` finds plugins in the system, user, extra and project repos and checks each harness's plugin directory
+  and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
   `mcp list` needs the per-version TOML, JSON, JSONC and YAML readers to include unmanaged servers and show sync status.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
@@ -60,6 +62,12 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `identity` reads OpenCode 2 logins with the `sqlite3` program.
 - `proc.find` skips the CLI's own shims, so `view` reports the real program.
 - An installation without a record goes to TypeScript, which writes one.
+- `store.prepared` sends a command to TypeScript when `~/.agents` lacks a directory TypeScript creates on every
+  config read, or `~/.agents` or `.system` is not mode 700, because TypeScript would create or chmod it first.
+- `installs.versions` asks a shared binary for its version only for `view`. `plugins list` never does, so with no
+  link or default it picks the newest label, as TypeScript does when nothing has asked the binary yet.
+- `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
+  a checkout of the user or system repo.
 
 ## Working here
 
