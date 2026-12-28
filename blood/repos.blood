@@ -91,7 +91,7 @@ priv fn details(r: std.json.Value, p: term.Paint, cols: u64) -> str {
     for key in ["pull", "push", "local"] {
         let .Some(item) = js.get(r, key) else { continue }
         let d = if key == "local" { item.clone() } else { js.member(item, "delta") }
-        let label = if key == "local" { p.gray("local    ") } else if key == "pull" { p.yellow("↓ pull   ") } else { if p.on { "\x1b[35m↑ push   \x1b[39m" } else { "↑ push   " } }
+        let label = if key == "local" { p.gray("local    ") } else if key == "pull" { p.yellow("↓ pull   ") } else { p.magenta("↑ push   ") }
         let line = ""
         for row in js.items(js.member(d, "counts")) {
             let n = js.get_number(row, "count") ?? 0.0

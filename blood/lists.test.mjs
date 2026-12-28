@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 const [mode, binary] = process.argv.slice(2);
@@ -98,12 +98,13 @@ function build() {
     '[mcp_servers.files]', 'command = "npx"', 'args = ["-y", "@example/files-server", "/srv/data"]', '',
     '[mcp_servers.files.env]', 'FILES_TOKEN = "invented-token-value"', '',
     '[mcp_servers.scratch]', "command = 'scratch-server'", '',
+    '[mcp_servers.multi]', 'command = "xé\\n\\"q"', "args = ['lit\\n']", '',
   ].join('\n'));
   put('.agents/.history/versions/opencode/1.2.0/home/.config/opencode/opencode.jsonc',
     '{\n  // invented\n  "mcp": { "linear": { "type": "remote", "url": "https://mcp.example.test/linear" } }\n}\n');
   put('.agents/.history/versions/kimi/0.30.0/home/.kimi-code/mcp.json', { mcpServers: {} });
   put('.agents/mcp/bad-args.yaml', 'name: bad-args\ntransport: stdio\ncommand: tool\nargs: [1, 2]\n');
-  put('.agents/mcp/-dash.yaml', 'name: -dash\ntransport: stdio\ncommand: tool\n');
+  put('.agents/.system/mcp/-dash.yaml', 'name: -dash\ntransport: stdio\ncommand: tool\n');
   put('.agents/mcp/notes.txt', 'ignored\n');
   put('.agents/.system/mcp/files.yml', 'name: files\ntransport: stdio\ncommand: shadowed\n');
   put('.agents/.system/mcp/search.yml', 'name: search\ntransport: http\nurl: https://search.example.test/mcp?key=invented-key\n');
@@ -148,13 +149,53 @@ for (const args of CASES) for (const extra of [undefined, NARROW]) RUNS.push({ a
 for (const args of [['plugins', 'list'], ['mcp', 'list', '--json'], ['config', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
 const key = ({ args, extra, dir }) => `${dir ? `${dir}: ` : ''}${extra ? 'narrow ' : ''}${args.join(' ')}`;
 
+const PTY = `import os, pty, subprocess, sys, tty
+master, slave = pty.openpty()
+tty.setraw(slave)
+child = subprocess.Popen(sys.argv[2:], stdin=slave if sys.argv[1] == 'tty' else subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE)
+os.close(slave)
+out = b''
+while True:
+    try:
+        chunk = os.read(master, 65536)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk
+sys.stdout.buffer.write(out)
+sys.stderr.buffer.write(child.stderr.read())
+sys.exit(child.wait())`;
+function terminal(stdin, command, extra) {
+  const pathEnv = { PATH: `${join(home, '.agents/.cache/shims')}:${process.env.PATH}`, TERM: 'xterm-256color', ...extra };
+  const child = spawnSync('python3', ['-c', PTY, stdin, ...command], { cwd: home, env: env(pathEnv), encoding: 'utf8' });
+  return [child.stdout, child.stderr, child.status];
+}
+
 const ZONES = ['UTC', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
 const localDay = (zone, ms) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
 
+const offset = (zone, ms) => {
+  const name = new Intl.DateTimeFormat('en-US', { timeZone: zone, timeZoneName: 'longOffset' }).formatToParts(new Date(ms)).find((p) => p.type === 'timeZoneName').value;
+  const [, sign, hh = '0', mm = '0'] = name.match(/^GMT(?:([+-])(\d\d):(\d\d))?$/) ?? [];
+  return (sign === '-' ? -1 : 1) * (Number(hh) * 60 + Number(mm));
+};
+const shiftedDay = (minutes, ms) => new Date(ms + minutes * 60000).toISOString().slice(0, 10);
+function daylightEdge(now) {
+  const year = new Date(now).getUTCFullYear();
+  return Intl.supportedValuesOf('timeZone').filter((zone) => {
+    if (!existsSync(`/usr/share/zoneinfo/${zone}`)) return false;
+    const standard = Math.min(offset(zone, Date.UTC(year, 0, 1)), offset(zone, Date.UTC(year, 6, 1)));
+    const current = offset(zone, now);
+    return current !== standard && [-2, 2].every((m) => shiftedDay(current, now + m * 60000) !== shiftedDay(standard, now + m * 60000));
+  }).slice(0, 1);
+}
+
 function spendToday() {
   const now = Date.now();
+  const zones = [...ZONES, ...daylightEdge(now)];
   const days = new Set();
-  for (const zone of ZONES) for (const shift of [-1, 0, 1]) days.add(localDay(zone, now + shift * 86400000));
+  for (const zone of zones) for (const shift of [-1, 0, 1]) days.add(localDay(zone, now + shift * 86400000));
   for (const ts of ['2026-03-08T09:30:00Z', '2026-03-08T10:30:00Z', '2026-11-01T08:30:00Z', '2026-11-01T09:30:00Z']) days.add(localDay('America/Los_Angeles', Date.parse(ts)));
   const project = join(home, 'work/app/src');
   const lines = [];
@@ -168,7 +209,7 @@ function spendToday() {
   put('.agents/.history/spend/ledger.jsonl', lines.join('\n'));
   const [file, ...head] = typescript.split(' ');
   const outputs = {};
-  for (const zone of ZONES) {
+  for (const zone of zones) {
     const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(now)).split(':').map(Number);
     if (hh * 60 + mm < 2 || hh * 60 + mm > 1437) continue;
     for (const args of [['config', 'list'], ['config', 'list', '--json']]) {
@@ -206,6 +247,13 @@ if (mode === '--build') {
     const [stdout, stderr, status] = expected[key(run)];
     assert.deepEqual([child.stdout, child.stderr, child.status], [stdout.replaceAll('<home>', home), stderr.replaceAll('<home>', home), status], key(run));
   }
+  const [file, ...head] = typescript.split(' ');
+  for (const args of [['plugins', 'list'], ['mcp', 'list']]) {
+    const [stdout, , status] = terminal('null', [file, ...head, ...args]);
+    const stderr = expected[args.join(' ')][1].replaceAll('<home>', home);
+    assert.deepEqual(terminal('null', [binary, ...args]), [stdout, stderr, status], `terminal stdout ${args.join(' ')}`);
+    assert.deepEqual(terminal('tty', [binary, ...args]), [`${args.join('|')}\n`, '', 7], `terminal stdin and stdout ${args.join(' ')}`);
+  }
   spendToday();
   const handoff = (args, extra) => {
     const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
@@ -221,6 +269,12 @@ if (mode === '--build') {
   rmSync(join(home, '.agents/.history/devices/auto-launch.json'));
   put('.agents/.history/spend/ledger.jsonl', '{"costUsd":0.5,"day":"2026-01-01"}\n');
   handoff(['config', 'list', '--json'], { TZ: 'Bogus/Zone' });
+  put('.agents/mcp/-twin.yaml', 'name: -twin\ntransport: stdio\ncommand: tool\n');
+  handoff(['mcp', 'list']);
+  rmSync(join(home, '.agents/mcp/-twin.yaml'));
+  put('.agents/mcp/linear-copy.yml', 'name: linear\ntransport: http\nurl: https://mcp.example.test/other\n');
+  handoff(['mcp', 'list', '--json']);
+  rmSync(join(home, '.agents/mcp/linear-copy.yml'));
   put('.agents/.history/versions/codex/0.130.0/home/.codex/config.toml', '[[profiles]]\nname = "a"\n');
   handoff(['mcp', 'list', '--json']);
   chmodSync(join(home, '.agents'), 0o755);

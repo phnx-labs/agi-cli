@@ -193,6 +193,8 @@ priv fn central(project: Option<str>, mut warnings: Vec<str>) -> Vec<(str, str)>
         if !plugins.present(dir) { continue }
         if !plugins.is_dir(dir) { fail bad("$dir is not a directory") }
         let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => fail bad("cannot list $dir") }
+        let before = warnings.len()
+        let here: Vec<str> = []
         for entry in entries {
             if !(entry.kind is .File) { continue }
             if !entry.name.ends_with(".yaml") && !entry.name.ends_with(".yml") { continue }
@@ -200,8 +202,11 @@ priv fn central(project: Option<str>, mut warnings: Vec<str>) -> Vec<(str, str)>
             let Option.Some(text) = store.read_optional(path)? else { continue }
             let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("YAML that Blood cannot read") }
             let Option.Some(found) = server(parsed, path, mut warnings)? else { continue }
+            if here.contains(found.0) { fail bad("two files in $dir name ${found.0}") }
+            here.push(found.0.clone())
             if !(out.any { o => o.0 == found.0 }) { out.push(found) }
         }
+        if warnings.len() > before + 1 { fail bad("more than one skipped file in $dir") }
     }
     out
 }

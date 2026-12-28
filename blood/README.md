@@ -78,6 +78,12 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   parse lists no servers, so guessing there would print servers TypeScript does not.
 - `mcp` sends a JSON config that starts with `{` but does not parse to TypeScript, and treats any other text as
   no servers, which is what `JSON.parse` leads TypeScript to. Goose's YAML config always lands in that second case.
+- `mcp` goes to TypeScript when one server directory holds two skipped files or two files naming the same
+  server. TypeScript takes files in the order `readdir` returns, which depends on the file system, while
+  `std.sys.Fs.list` sorts by name, so either case could print the warnings or pick the server in another order.
+- `term` paints the way chalk does: a style closes before every line break (`\n` or `\r\n`) and opens after it,
+  and a close code already inside the text reopens the style. Every command colors through it, so a value with
+  a newline, such as an MCP command, prints what TypeScript prints.
 - `mcp` and `plugins` send numeric, non-ASCII and `Object.prototype` names to TypeScript: JavaScript orders the
   first, `localeCompare` orders the second, and the third find a server on every object.
 - `config list` goes to TypeScript whenever TypeScript would first move device settings to their new homes:
@@ -87,6 +93,9 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `config list` sums today's spend from the ledger. Each line stores the local day it was written on, so only
   today needs a time zone: `std.time.local` asks the system for it, and the command goes to TypeScript when `TZ`
   names no zone file under `/usr/share/zoneinfo` or `/etc/localtime` is missing, because Node would then guess.
+  `lists.test.mjs` compares the sum under zones on both sides of UTC's date and, when one exists at that moment,
+  a zone whose date would change if daylight saving time were ignored. That last zone exists only for a few
+  hours a day, so a daylight saving mistake fails the test only in those hours.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

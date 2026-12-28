@@ -446,7 +446,7 @@ pub fn list(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, 
         return true
     }
     let p = term.Paint.detect()
-    let out = "${p.bold("Config")}\n${if p.on { "\x1b[1m\x1b[22m" } else { "" }}\n"
+    let out = "${p.bold("Config\n")}\n"
     let pad = std.text.repeat(" ", 42)
     for o in order {
         let r = rows[o.0].clone()
