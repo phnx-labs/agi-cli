@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
@@ -32,9 +33,9 @@ export async function compareFeed(ts, blood, mode) {
   const quick = mode === '--quick';
   const lib = quick ? '../cli/src/lib' : '../cli/dist/lib';
   const { FeedStreamService } = await import(`${lib}/daemon/feed-stream-service.js`);
-  const { FeedHubServer, callDaemon } = await import(`${lib}/feed/hub-server.js`);
+  const { FeedHubServer, callDaemon, feedHubSocketPath } = await import(`${lib}/feed/hub-server.js`);
   const { sharedFleetFeedHub } = await import(`${lib}/feed/watch.js`);
-  const { publishBlock } = await import(`${lib}/feed/feed.js`);
+  const { publishBlock, removeBlock } = await import(`${lib}/feed/feed.js`);
   const { appendActivityEvent } = await import(`${lib}/feed/activity.js`);
   const service = new FeedStreamService();
   const old = new FeedHubServer(sharedFleetFeedHub());
@@ -178,6 +179,59 @@ export async function compareFeed(ts, blood, mode) {
       }
       return;
     }
+    const socket = feedHubSocketPath();
+    const upstream = socket + '.real';
+    fs.renameSync(socket, upstream);
+    let change;
+    let altered = 0;
+    const relay = net.createServer(client => {
+      const peer = net.createConnection(upstream);
+      client.pipe(peer);
+      let line = '';
+      peer.setEncoding('utf8');
+      peer.on('data', chunk => { line += chunk; });
+      peer.on('end', () => {
+        const reply = JSON.parse(line);
+        const data = reply.result;
+        const blocks = data.rows ?? data.flat ?? data.groups.flatMap(group => group.blocks);
+        assert.ok(blocks.length >= 2);
+        if (change) {
+          change(blocks.at(-1));
+          altered++;
+        }
+        client.end(JSON.stringify(reply) + '\n');
+      });
+    });
+    await new Promise((resolve, reject) => relay.once('error', reject).listen(socket, resolve));
+    try {
+      for (const args of [['--local'], ['--local', '--flat'], ['--local', '--json']]) {
+        change = undefined;
+        assert.equal((await run(bin, args))[2], 0);
+        for (change of [
+          b => { b.mailboxId = 42; }, b => { b.host = false; }, b => { b.ts = null; },
+          b => { delete b.questions; }, b => { b.questions = {}; },
+        ]) await fallback(args);
+      }
+      assert.equal(altered, 15);
+      console.log('15 malformed daemon replies handed over before output');
+    } finally {
+      relay.close();
+      fs.renameSync(upstream, socket);
+    }
+    publishBlock({ ...sample, project: 'timing', sessionId: 'hours', mailboxId: 'hours', blockId: 'hours',
+      ts: new Date(Date.now() - 13_500_000).toISOString(), delayRank: { burnUsdPerHour: 0 } });
+    publishBlock({ ...sample, project: 'timing', sessionId: 'rounded', mailboxId: 'rounded', blockId: 'rounded',
+      downstreamAgents: 1, delayRank: { burnUsdPerHour: 42.75 / 1440, decisionIrreducibility: 1 } });
+    const timing = ['--local', '--flat', '--project', 'timing'];
+    const expected = await run(ts, timing);
+    const actual = await run(bin, timing);
+    for (const label of ['3h ago', 'rank:43']) {
+      assert.ok(expected[0].includes(label), 'TypeScript missing ' + label);
+      assert.ok(actual[0].includes(label), 'Blood missing ' + label);
+    }
+    assert.deepEqual(actual, expected);
+    removeBlock('hours');
+    removeBlock('rounded');
     if (!quick) {
       const stall = { ...sample, sessionId: 'stall', mailboxId: 'stall', blockId: 'stall', questions: [{ text: 'Should I continue?' }] };
       publishBlock(stall);

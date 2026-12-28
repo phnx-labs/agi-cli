@@ -5,6 +5,17 @@ priv fn count(v: std.json.Value, key: str) -> str { js.number_text(js.get_number
 priv fn items(v: std.json.Value, key: str) -> Vec<std.json.Value> { js.items(js.member(v, key)) }
 priv fn plural(n: u64, word: str) -> str { if n == 1 { "1 $word" } else { "$n ${word}s" } }
 
+priv fn valid_blocks(data: std.json.Value, key: str) -> bool {
+    if !(js.member(data, key) is .List { .. }) { return false }
+    for b in items(data, key) {
+        for name in ["mailboxId", "host", "ts"] {
+            if js.get_text(b, name) is .None { return false }
+        }
+        if !(js.member(b, "questions") is .List { .. }) { return false }
+    }
+    true
+}
+
 priv fn age(v: std.json.Value, key: str, now: i64) -> str {
     let at = js.date(js.member(v, key)) ?? return "NaNd ago"
     let secs = (now - at) / 1000
@@ -331,9 +342,15 @@ pub fn list(args: Vec<str>) -> u8
     if js.is_bool(data, "peerUpdates", true) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
     let view = field(data, "view")
     if view != (if filter == "updates" { "updates" } else if json { "json" } else { "text" }) { return 3 }
+    if view == "json" && !valid_blocks(data, "rows") { return 3 }
     if view == "text" {
         if !(js.member(data, "activity") is .List { .. }) || js.get_text(data, "self") is .None { return 3 }
-        if args.contains("--flat") && !(js.member(data, "flat") is .List { .. }) { return 3 }
+        if args.contains("--flat") || js.get_present(data, "flat") is .Some(_) {
+            if !valid_blocks(data, "flat") { return 3 }
+        }
+        for group in items(data, "groups") {
+            if !valid_blocks(group, "blocks") { return 3 }
+        }
     }
     let key = if view == "json" { "rows" } else if view == "text" { "groups" } else { "updates" }
     if !(js.member(data, key) is .List { .. }) { return 3 }
