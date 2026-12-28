@@ -3,7 +3,7 @@
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
   "groups": 42,
-  "commands": 284,
+  "commands": 269,
   "root": {
     "name": "agents",
     "path": "",
@@ -3911,6 +3911,15 @@
           "negate": false
         },
         {
+          "flags": "--teams",
+          "description": "Check local teammate availability and sign-in hints",
+          "long": "--teams",
+          "required": false,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "--diff",
           "description": "In target mode, include unified diffs for divergent files",
           "long": "--diff",
@@ -7061,35 +7070,6 @@
             }
           ],
           "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "mcp view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Show MCP server configuration (command, scope, registered agents)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
         }
       ]
     },
@@ -7752,29 +7732,9 @@
               "negate": false
             },
             {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "marketplaces",
-          "path": "plugins marketplaces",
-          "aliases": [],
-          "description": "List plugin marketplaces — one per DotAgents repo with a plugins/ directory",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit machine-readable JSON",
-              "long": "--json",
+              "flags": "--marketplaces",
+              "description": "List plugin marketplaces by repository",
+              "long": "--marketplaces",
               "required": false,
               "optional": false,
               "variadic": false,
@@ -7866,36 +7826,6 @@
             }
           ],
           "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "plugins view",
-          "aliases": [
-            "show",
-            "info"
-          ],
-          "description": "Show plugin metadata, resources, and installation status across agent versions",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
         }
       ]
     },
@@ -7917,8 +7847,8 @@
           "negate": false
         }
       ],
-      "examples": "agents projects import --from-linear  # the projects you actually track\nagents projects add rush --repo phnx-labs/rush --path apps/web\nagents projects add rush --root ~/src/rush --dir ~/src/rush-infra  # bind another dir\nagents projects set rush --add-dir ~/.agents/.system  # bind one more\nagents projects set rush --rm-dir ~/src/rush-infra    # unbind it again\nagents projects list                 # definitions only (no session scan)\nagents projects list --with-agents   # opt-in local active counts\nagents projects list --json          # machine-readable defs (AGI EXT uses this)\necho '{...}' | agents projects save --json  # create/update one def from stdin\nagents projects remove rush --json   # machine-readable removal\nagents projects status              # every project, across the whole fleet\nagents projects status rush         # one project (same body as view)\nagents projects view rush           # alias of status <name>\nagents projects status --device s0  # scope to one device (or --devices a,b,c)\nagents projects link rush --linear  # bind the Linear project (auto-suggest)\nagents run --project rush           # land an agent in the project",
-      "notes": "Definitions are hand-editable YAML in ~/.agents/projects/ and sync across\nmachines with 'agents repo push user' / 'agents repo pull user'. AGI EXT\nreads and writes only through these commands — never\n~/.agents/factory/projects.json.\n\nA project may bind several directories ('--dir' / '--add-dir'). The cwd an\nagent lands in is 'defaultPath' (else 'root') — set it with --root/--path,\nnot with --dir. Every bound directory other than that cwd rides along as\nan --add-dir grant (Claude, Codex, Cursor, Kimi, Grok consume it; others ignore).",
+      "examples": "agents projects add --from-linear  # the projects you actually track\nagents projects add rush --repo phnx-labs/rush --path apps/web\nagents projects add rush --root ~/src/rush --dir ~/src/rush-infra  # bind another dir\nagents projects edit rush --add-dir ~/.agents/.system  # bind one more\nagents projects edit rush --rm-dir ~/src/rush-infra    # unbind it again\nagents projects list                 # definitions only (no session scan)\nagents projects list --with-agents   # opt-in local active counts\nagents projects list --json          # machine-readable defs (AGI EXT uses this)\nagents projects edit sample --json < sample.json  # create/update one def from stdin\nagents projects remove rush --json   # machine-readable removal\nagents projects status              # every project, across the whole fleet\nagents projects status rush         # one project (same body as view)\nagents projects view rush           # alias of status <name>\nagents projects status --device s0  # scope to one device (or --devices a,b,c)\nagents projects link rush --linear  # bind the Linear project (auto-suggest)\nagents run --project rush           # land an agent in the project",
+      "notes": "Definitions are hand-editable YAML in ~/.agents/projects/ and sync across\nmachines with 'agents repos push user' / 'agents repos pull user'. AGI EXT\nreads and writes only through these commands — never\n~/.agents/factory/projects.json.\n\nA project may bind several directories ('--dir' / '--add-dir'). The cwd an\nagent lands in is 'defaultPath' (else 'root') — set it with --root/--path,\nnot with --dir. Every bound directory other than that cwd rides along as\nan --add-dir grant (Claude, Codex, Cursor, Kimi, Grok consume it; others ignore).",
       "subcommands": [
         {
           "name": "add",
@@ -7928,12 +7858,21 @@
           "args": [
             {
               "name": "name",
-              "required": true,
+              "required": false,
               "variadic": false,
               "description": ""
             }
           ],
           "options": [
+            {
+              "flags": "--from-linear",
+              "description": "Import the workspace's Linear projects",
+              "long": "--from-linear",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
             {
               "flags": "--root <path>",
               "description": "Repo / monorepo root (defaults to the current git repo root)",
@@ -8023,7 +7962,7 @@
           "name": "edit",
           "path": "projects edit",
           "aliases": [],
-          "description": "Open the project YAML in $EDITOR (it is hand-editable regardless).",
+          "description": "Edit the YAML in $EDITOR, change fields, or replace the definition from stdin",
           "args": [
             {
               "name": "name",
@@ -8034,39 +7973,84 @@
           ],
           "options": [
             {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "import",
-          "path": "projects import",
-          "aliases": [],
-          "description": "Import project definitions from Linear (via the `linear` CLI).",
-          "args": [],
-          "options": [
-            {
-              "flags": "--from-linear",
-              "description": "Import the workspace's Linear projects",
-              "long": "--from-linear",
+              "flags": "--json",
+              "description": "Read a complete project definition from stdin and print the saved JSON",
+              "long": "--json",
               "required": false,
               "optional": false,
               "variadic": false,
               "negate": false
             },
             {
-              "flags": "--force",
-              "description": "Overwrite existing definitions",
-              "long": "--force",
-              "required": false,
+              "flags": "--repo <owner/repo>",
+              "description": "Primary GitHub slug",
+              "long": "--repo",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--root <path>",
+              "description": "Repo / monorepo root",
+              "long": "--root",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--path <subdir>",
+              "description": "Default cwd for agents (a monorepo subdir)",
+              "long": "--path",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--description <text>",
+              "description": "One-line description shown on the card",
+              "long": "--description",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--goal <objective:measure...>",
+              "description": "Replace the goals this project serves; repeatable",
+              "long": "--goal",
+              "required": true,
+              "optional": false,
+              "variadic": true,
+              "negate": false
+            },
+            {
+              "flags": "--add-dir <path>",
+              "description": "Bind another directory to this project; repeatable",
+              "long": "--add-dir",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false,
+              "defaultValue": []
+            },
+            {
+              "flags": "--rm-dir <path>",
+              "description": "Unbind a directory from this project; repeatable",
+              "long": "--rm-dir",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false,
+              "defaultValue": []
+            },
+            {
+              "flags": "--slug <owner/repo>",
+              "description": "Slug for a single --add-dir whose origin cannot be read",
+              "long": "--slug",
+              "required": true,
               "optional": false,
               "variadic": false,
               "negate": false
@@ -8802,62 +8786,6 @@
           ]
         },
         {
-          "name": "pull",
-          "path": "projects pull",
-          "aliases": [],
-          "description": "Fast-forward every fleet checkout of a named project to its remote default branch.",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--device <name...>",
-              "description": "Scope fleet pull to one or more devices (repeatable)",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": true,
-              "negate": false
-            },
-            {
-              "flags": "--devices <names>",
-              "description": "Scope fleet pull to a comma-separated list of devices",
-              "long": "--devices",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Machine-readable output",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "agents projects pull rush                        # pull every checkout in the project\nagents projects pull rush --device yosemite-s0  # scope to one device\nagents projects pull rush --devices s0,s1       # scope to multiple devices\nagents projects pull rush --json                # machine-readable results",
-          "notes": "Only checkouts on their remote's default branch are fast-forwarded. Dirty\ntrees, local commits ahead of upstream, or a wrong branch are blocked and\nreported — never overwritten.\n\nEach checkout is verified against the project's declared repo slug before\nanything is fast-forwarded — on every device, not just this one. A path\nhosting a different repo is blocked.\n\nCheckouts absent on a device are skipped (never cloned). Blocked or failed\ncheckouts drive a non-zero exit; missing paths do not. A device that\nanswers with a result that cannot be verified is reported as unverified\nand also drives a non-zero exit; a device that never answers is reported\nas unavailable and does not.",
-          "subcommands": []
-        },
-        {
           "name": "remove",
           "path": "projects remove",
           "aliases": [
@@ -8878,136 +8806,6 @@
               "description": "Machine-readable success / error",
               "long": "--json",
               "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "save",
-          "path": "projects save",
-          "aliases": [],
-          "description": "Create or update one project from a complete ProjectDef JSON object on stdin.",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Required: read ProjectDef JSON from stdin; print the saved definition as JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "set",
-          "path": "projects set",
-          "aliases": [],
-          "description": "Change one field on a project definition, preserving everything else.",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--repo <owner/repo>",
-              "description": "Primary GitHub slug",
-              "long": "--repo",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--root <path>",
-              "description": "Repo / monorepo root",
-              "long": "--root",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--path <subdir>",
-              "description": "Default cwd for agents (a monorepo subdir)",
-              "long": "--path",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--description <text>",
-              "description": "One-line description shown on the card",
-              "long": "--description",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--goal <objective:measure...>",
-              "description": "Replace the goals this project serves; repeatable",
-              "long": "--goal",
-              "required": true,
-              "optional": false,
-              "variadic": true,
-              "negate": false
-            },
-            {
-              "flags": "--add-dir <path>",
-              "description": "Bind another directory to this project; repeatable",
-              "long": "--add-dir",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": []
-            },
-            {
-              "flags": "--rm-dir <path>",
-              "description": "Unbind a directory from this project; repeatable",
-              "long": "--rm-dir",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": []
-            },
-            {
-              "flags": "--slug <owner/repo>",
-              "description": "Slug for a single --add-dir whose origin cannot be read",
-              "long": "--slug",
-              "required": true,
               "optional": false,
               "variadic": false,
               "negate": false
@@ -10186,49 +9984,10 @@
     {
       "name": "repos",
       "path": "repos",
-      "aliases": [
-        "repo"
-      ],
+      "aliases": [],
       "description": "Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).",
       "args": [],
       "options": [
-        {
-          "flags": "-D, --device <name>",
-          "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
-          "short": "-D",
-          "long": "--device",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--remote-cwd <dir>",
-          "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
-          "long": "--remote-cwd",
-          "required": true,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
-        {
-          "flags": "--no-tty",
-          "description": "Force non-interactive output for --device runs even from a terminal.",
-          "long": "--no-tty",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": true
-        },
-        {
-          "flags": "--any",
-          "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
-          "long": "--any",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        },
         {
           "flags": "-h, --help",
           "description": "Show help",
@@ -10240,18 +9999,18 @@
           "negate": false
         }
       ],
-      "examples": "# Scaffold an editable repo (default: ~/.agents/)\nagents repos init\n\n# Scaffold a named repo at ~/.agents-work/\nagents repos init work\n\n# Register an existing repo (clones to ~/.agents-<alias>/)\nagents repos add gh:yourname/.agents-work\n\n# Register with a custom alias\nagents repos add git@github.com:acme/team-skills.git --as acme\n\n# See what's registered\nagents repos list\n\n# Report repo sync state across the whole fleet (one box: --device <name>)\nagents repos status --devices-all\n\n# View one repo's contents (git state + resource counts); omit the name for a picker\nagents repos view system\n\n# Temporarily disable without deleting\nagents repos disable acme",
+      "examples": "# Scaffold an editable repo (default: ~/.agents/)\nagents repos add --init\n\n# Scaffold a named repo at ~/.agents-work/\nagents repos add --init work\n\n# Register an existing repo (clones to ~/.agents-<alias>/)\nagents repos add gh:yourname/.agents-work\n\n# Register with a custom alias\nagents repos add git@github.com:acme/team-skills.git --as acme\n\n# See what's registered\nagents repos list\n\n# Report repo sync state across the whole fleet (one box: --device <name>)\nagents repos list --devices-all\n\n# View one repo's contents (git state + resource counts)\nagents inspect system\n\n# Temporarily disable without deleting\nagents repos disable acme",
       "notes": "Managed extras live at ~/.agents-<alias>/ as peer dirs to ~/.agents/. User-owned\nrepos can also live anywhere and be registered by path.\n\nResolution: skills/commands/hooks merge into agent version homes after the user\nrepo's, so ~/.agents/ wins on name collisions.",
       "subcommands": [
         {
           "name": "add",
           "path": "repos add",
           "aliases": [],
-          "description": "Register an existing local repo or clone a remote repo into ~/.agents-<alias>/",
+          "description": "Register a local repo, clone a remote, or initialize a new repo",
           "args": [
             {
               "name": "source",
-              "required": true,
+              "required": false,
               "variadic": false,
               "description": ""
             }
@@ -10267,9 +10026,64 @@
               "negate": false
             },
             {
+              "flags": "--init",
+              "description": "Create a repo from a template before registering it",
+              "long": "--init",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--from <source>",
+              "description": "Template for --init",
+              "long": "--from",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "--adopt",
               "description": "If the target directory already holds a git checkout, register it in place instead of erroring (even if its origin differs)",
               "long": "--adopt",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
               "required": false,
               "optional": false,
               "variadic": false,
@@ -10303,6 +10117,43 @@
           ],
           "options": [
             {
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "-h, --help",
               "description": "Show help",
               "short": "-h",
@@ -10330,47 +10181,38 @@
           ],
           "options": [
             {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
               "optional": false,
               "variadic": false,
               "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "init",
-          "path": "repos init",
-          "aliases": [],
-          "description": "Create a user-owned repo from a template and register it as an extra",
-          "args": [
+            },
             {
-              "name": "target",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--from <source>",
-              "description": "Template repo to clone from",
-              "long": "--from",
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
               "required": true,
               "optional": false,
               "variadic": false,
-              "negate": false,
-              "defaultValue": "gh:phnx-labs/.agents-system"
+              "negate": false
             },
             {
-              "flags": "--as <alias>",
-              "description": "Alias to register under (defaults to the directory name)",
-              "long": "--as",
-              "required": true,
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
+              "required": false,
               "optional": false,
               "variadic": false,
               "negate": false
@@ -10442,6 +10284,43 @@
               "negate": false
             },
             {
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "-h, --help",
               "description": "Show help",
               "short": "-h",
@@ -10458,7 +10337,7 @@
           "name": "pull",
           "path": "repos pull",
           "aliases": [],
-          "description": "Pull updates and reconcile synced device decisions. Aliases: \"system\" (~/.agents/.system/), \"user\" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: \"agents repo pull user <url>\".",
+          "description": "Pull updates and reconcile synced device decisions. Aliases: \"system\" (~/.agents/.system/), \"user\" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: \"agents repos pull user <url>\".",
           "args": [
             {
               "name": "alias",
@@ -10475,6 +10354,43 @@
           ],
           "options": [
             {
+              "flags": "--project <name>",
+              "description": "Fast-forward project checkouts across the fleet",
+              "long": "--project",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "-D, --device <name...>",
+              "description": "Scope a project pull to specific devices",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
+              "optional": false,
+              "variadic": true,
+              "negate": false
+            },
+            {
+              "flags": "--devices <names>",
+              "description": "Comma-separated devices for a project pull",
+              "long": "--devices",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--json",
+              "description": "Machine-readable project pull results",
+              "long": "--json",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "-h, --help",
               "description": "Show help",
               "short": "-h",
@@ -10485,6 +10401,8 @@
               "negate": false
             }
           ],
+          "examples": "agents repos pull user\nagents repos pull --project sample --device worker --json",
+          "notes": "Project pulls skip missing paths and refuse dirty, divergent or mismatched checkouts.",
           "subcommands": []
         },
         {
@@ -10511,6 +10429,43 @@
               "variadic": false,
               "negate": false,
               "defaultValue": "Update via agents repos push"
+            },
+            {
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
             },
             {
               "flags": "-h, --help",
@@ -10542,72 +10497,37 @@
           ],
           "options": [
             {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "sync",
-          "path": "repos sync",
-          "aliases": [],
-          "description": "Git-sync a repo: pull (and push for user/extras). Aliases: \"system\", \"user\", or a registered extra.",
-          "args": [
-            {
-              "name": "alias",
+              "flags": "-D, --device <name>",
+              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
+              "short": "-D",
+              "long": "--device",
               "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "repos view",
-          "aliases": [],
-          "description": "Show one repo's contents: git state and per-kind resource counts. Omit the name for an interactive picker.",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--brief",
-              "description": "header + git only; skip resource counts",
-              "long": "--brief",
-              "required": false,
               "optional": false,
               "variadic": false,
               "negate": false
             },
             {
-              "flags": "--json",
-              "description": "machine-readable JSON output",
-              "long": "--json",
+              "flags": "--remote-cwd <dir>",
+              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
+              "long": "--remote-cwd",
+              "required": true,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
+              "flags": "--no-tty",
+              "description": "Force non-interactive output for --device runs even from a terminal.",
+              "long": "--no-tty",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": true
+            },
+            {
+              "flags": "--any",
+              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
+              "long": "--any",
               "required": false,
               "optional": false,
               "variadic": false,
@@ -13176,38 +13096,9 @@
           "negate": false
         }
       ],
-      "examples": "# Create a team for a coordinated task\nagents teams create pricing-page\n\n# Add a teammate — name them so you can refer to them later\nagents teams add pricing-page claude \"Rewrite /v2/pricing endpoint\" --name backend\n\n# Parallel work — frontend stubs API while backend lands\nagents teams add pricing-page codex \"Build /pricing route with three-tier layout\" --name frontend\n\n# DAG dependency — QA waits for backend AND frontend to finish\nagents teams add pricing-page claude \"Run Playwright suite, fix flakes\" --name qa --after backend,frontend\n\n# Start everyone (respects --after dependencies) and watch live\nagents teams start pricing-page --watch\n\n# Delta-poll status without rereading everything\nagents teams status pricing-page --since 2026-04-24T09:00:00-07:00\n\n# Nudge a teammate that stopped with more to do — resumes its own session\nagents teams resume pricing-page backend \"Review's in — rebase-merge the PR, then release\"\n\n# Steer a still-running teammate mid-flight (delivered at its next tool call)\nagents teams message pricing-page qa \"Skip the flaky screenshot test for now\"\n\n# Wind everyone down when shipped\nagents teams disband pricing-page",
-      "notes": "A team is a named group of agents working in the background on a shared task.\nTeammate sessions show in 'sessions --teams' tagged [team/name · mode].\n\nTeammate syntax:\n  'claude'           the default Claude version on this machine\n  'claude@2.1.112'   a specific installed version (see 'agents view')\n  '<profile>'        a profile from 'agents view' — runs through 'agents\n                     run <profile>' with the profile's host harness\n\nPlacement & repos (the part people get wrong):\n  --remote-cwd does NOT place a teammate or set its repo — it is ignored on\n  'teams add' (and rejected, so you find out immediately). A teammate's\n  directory is the team's repo plus its --worktree:\n    --device <host>     run THIS teammate on <host>\n    create --repo <r>   ONE repo for the whole team (defaults to this\n                        checkout's origin). Work spanning repos → one team\n                        per repo — don't build a cross-repo team then rebuild.\n  With --enable-worktrees each teammate gets its own worktree + branch:\n    local teammate      forks from your CURRENT local HEAD — no fetch, so\n                        pull/sync the checkout first or it forks stale\n    remote (--device)   forks from the freshly-fetched origin/<default> on\n                        the host (no manual sync needed)\n\nShort aliases:\n  teams c  = create    teams a  = add       teams s  = status\n  teams rm = remove    teams d  = disband   teams ls = list",
+      "examples": "# Create a team for a coordinated task\nagents teams create pricing-page\n\n# Add a teammate — name them so you can refer to them later\nagents teams add pricing-page claude \"Rewrite /v2/pricing endpoint\" --name backend\n\n# Parallel work — frontend stubs API while backend lands\nagents teams add pricing-page codex \"Build /pricing route with three-tier layout\" --name frontend\n\n# DAG dependency — QA waits for backend AND frontend to finish\nagents teams add pricing-page claude \"Run Playwright suite, fix flakes\" --name qa --after backend,frontend\n\n# Start everyone (respects --after dependencies) and watch live\nagents teams start pricing-page --watch\n\n# Delta-poll status without rereading everything\nagents teams status pricing-page --since 2026-04-24T09:00:00-07:00\n\n# Nudge a teammate that stopped with more to do — resumes its own session\nagents teams message pricing-page backend \"Review's in — rebase-merge the PR, then release\"\n\n# Steer a still-running teammate mid-flight (delivered at its next tool call)\nagents teams message pricing-page qa \"Skip the flaky screenshot test for now\"\n\n# Wind everyone down when shipped\nagents teams disband pricing-page",
+      "notes": "A team is a named group of agents working in the background on a shared task.\nTeammate sessions show in 'sessions --teams' tagged [team/name · mode].\n\nTeammate syntax:\n  'claude'           the default Claude version on this machine\n  'claude@2.1.112'   a specific installed version (see 'agents view')\n  '<profile>'        a profile from 'agents view' — runs through 'agents\n                     run <profile>' with the profile's host harness\n\nPlacement & repos (the part people get wrong):\n  --remote-cwd does NOT place a teammate or set its repo — it is ignored on\n  'teams add' (and rejected, so you find out immediately). A teammate's\n  directory is the team's repo plus its --worktree:\n    --device <host>     run THIS teammate on <host>\n    create --repo <r>   ONE repo for the whole team (defaults to this\n                        checkout's origin). Work spanning repos → one team\n                        per repo — don't build a cross-repo team then rebuild.\n  With --enable-worktrees each teammate gets its own worktree + branch:\n    local teammate      forks from your CURRENT local HEAD — no fetch, so\n                        pull/sync the checkout first or it forks stale\n    remote (--device)   forks from the freshly-fetched origin/<default> on\n                        the host (no manual sync needed)\n\nShort aliases:\n  teams c  = create    teams a  = add       teams s  = status\n  teams d  = disband   teams ls = list",
       "subcommands": [
-        {
-          "name": "active",
-          "path": "teams active",
-          "aliases": [],
-          "description": "List every teammate running right now, across all teams (PID-alive check).",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
         {
           "name": "add",
           "path": "teams add",
@@ -13564,10 +13455,16 @@
           "aliases": [
             "d"
           ],
-          "description": "Disband the team. Stops all teammates cleanly and removes the team registry entry.",
+          "description": "Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).",
           "args": [
             {
               "name": "team",
+              "required": false,
+              "variadic": false,
+              "description": ""
+            },
+            {
+              "name": "teammate",
               "required": false,
               "variadic": false,
               "description": ""
@@ -13583,37 +13480,6 @@
               "variadic": false,
               "negate": false
             },
-            {
-              "flags": "--json",
-              "description": "Output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "doctor",
-          "path": "teams doctor",
-          "aliases": [
-            "dr"
-          ],
-          "description": "Check which agents are installed and available to join a team. Verifies CLI paths and shows an advisory sign-in hint.",
-          "args": [],
-          "options": [
             {
               "flags": "--json",
               "description": "Output machine-readable JSON",
@@ -13738,6 +13604,15 @@
               "defaultValue": "20"
             },
             {
+              "flags": "--active",
+              "description": "Show running teammates across all teams",
+              "long": "--active",
+              "required": false,
+              "optional": false,
+              "variadic": false,
+              "negate": false
+            },
+            {
               "flags": "--json",
               "description": "Output machine-readable JSON instead of formatted table",
               "long": "--json",
@@ -13830,266 +13705,7 @@
           "name": "message",
           "path": "teams message",
           "aliases": [],
-          "description": "Send a follow-up message to a teammate. A running teammate is steered via its mailbox; a stopped one is resumed — re-entering its own session with the message.",
-          "args": [
-            {
-              "name": "team",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "teammate",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "message",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-D, --device <name>",
-              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
-              "short": "-D",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--remote-cwd <dir>",
-              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
-              "long": "--remote-cwd",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-tty",
-              "description": "Force non-interactive output for --device runs even from a terminal.",
-              "long": "--no-tty",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--any",
-              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
-              "long": "--any",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--from <who>",
-              "description": "Label recorded as the sender of this message",
-              "long": "--from",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "pr-watch",
-          "path": "teams pr-watch",
-          "aliases": [],
-          "description": "Watch the PRs a team opened and react autonomously: RED CI -> spawn a fix teammate with the failure logs; new review comment -> route a bugfix teammate. Both slot into the team DAG (visible in `teams status`).",
-          "args": [
-            {
-              "name": "team",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-D, --device <name>",
-              "description": "Run this command on another machine over SSH instead of locally — a registered device, user@host, or `all` to fan out across every registered device. See `agents devices`.",
-              "short": "-D",
-              "long": "--device",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--remote-cwd <dir>",
-              "description": "Working directory on the device for --device runs. Resolves on the REMOTE device — pass a '$HOME'-relative path (single-quoted so your local shell doesn't expand it) or a valid remote absolute path; a local ~ expands here and won't exist there (/Users/you vs /home/you). No effect on 'teams add'.",
-              "long": "--remote-cwd",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--no-tty",
-              "description": "Force non-interactive output for --device runs even from a terminal.",
-              "long": "--no-tty",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": true
-            },
-            {
-              "flags": "--any",
-              "description": "With --device <cap> (a capability tag), pick any matching device instead of erroring when several match.",
-              "long": "--any",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--interval <seconds>",
-              "description": "Seconds between polls (default 30)",
-              "long": "--interval",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "30"
-            },
-            {
-              "flags": "--max-polls <n>",
-              "description": "Stop after this many polls (default: run until Ctrl-C)",
-              "long": "--max-polls",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "0"
-            },
-            {
-              "flags": "--max-waves <n>",
-              "description": "Fix waves per PR before escalating to a human (default 3)",
-              "long": "--max-waves",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "3"
-            },
-            {
-              "flags": "--once",
-              "description": "Poll a single time and exit (equivalent to --max-polls 1)",
-              "long": "--once",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Emit one JSON line per pr-watch event",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "teams remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Remove a stopped teammate's logs and metadata. Use 'stop' first to end a running teammate.",
-          "args": [
-            {
-              "name": "team",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            },
-            {
-              "name": "teammate",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--keep-logs",
-              "description": "Keep their log files on disk (default: delete them)",
-              "long": "--keep-logs",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--json",
-              "description": "Output machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "resume",
-          "path": "teams resume",
-          "aliases": [],
-          "description": "Resume a stopped teammate (completed/failed/stopped) by re-entering its own session with a message as the next user turn. If the teammate is still running, the message is steered via its mailbox instead.",
+          "description": "Steer a running teammate with a message, or resume a stopped one. Omit the message to continue its assignment.",
           "args": [
             {
               "name": "team",
@@ -14420,7 +14036,7 @@
           "name": "stop",
           "path": "teams stop",
           "aliases": [],
-          "description": "Stop a running teammate. Resume it later with `agents teams resume`. Cleans up worktree if no uncommitted changes.",
+          "description": "Stop a running teammate. Resume it later with `agents teams message`. Cleans up worktree if no uncommitted changes.",
           "args": [
             {
               "name": "team",

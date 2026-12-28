@@ -46,7 +46,7 @@ function run(home: string, ...args: string[]) {
 }
 
 describe('RUSH-2989 nested leftover aliases', () => {
-  it('unshare/audit/trends are gone from the root tree and marked retired', async () => {
+  it('unshare/audit/trends/repo are gone from the root tree and marked retired', async () => {
     const program = await buildFullCommandTree();
     const names = program.commands.flatMap((c) => [c.name(), ...c.aliases()]);
     expect(names).not.toContain('unshare');
@@ -62,7 +62,7 @@ describe('RUSH-2989 nested leftover aliases', () => {
     expect(insights?.commands.map((c) => c.name())).not.toContain('trends');
     expect(insights?.commands.map((c) => c.name())).toContain('mix');
 
-    for (const name of ['unshare', 'audit', 'trends'] as const) {
+    for (const name of ['unshare', 'audit', 'trends', 'repo'] as const) {
       expect(isKnownTopLevelCommand(name)).toBe(false);
       expect(RETIRED_TOP_LEVEL_COMMANDS.has(name)).toBe(true);
     }

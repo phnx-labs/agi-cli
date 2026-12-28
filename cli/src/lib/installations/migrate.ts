@@ -1424,7 +1424,7 @@ export async function migrateHumansToAccount(
   const committed = commitCentralConfig(userDir, LEGACY_HUMANS_FILE, 'chore(config): humans.yaml moved to account notification preferences');
   console.error(`Moved owner notification settings from ${humansFile} to your account (console Settings). Old file: ${trashed}`);
   if (!committed && fs.existsSync(path.join(userDir, '.git'))) {
-    console.error(`Could not commit the removal of ${LEGACY_HUMANS_FILE}; commit and push it with: agents repo push`);
+    console.error(`Could not commit the removal of ${LEGACY_HUMANS_FILE}; commit and push it with: agents repos push`);
   }
   if (dropped.length > 0) console.error(`No account equivalent, not migrated: ${dropped.join(', ')}`);
   return 'migrated';

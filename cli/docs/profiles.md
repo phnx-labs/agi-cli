@@ -12,9 +12,9 @@ Named bundles of host CLI, endpoint, model, and a durable account reference — 
 
 ## Overview
 
-A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repo push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness edit <name> --account <name>` repair.
+A profile pins a host agent binary to a non-default API endpoint and model. Its `account:` field stores the durable account **name** — portable across devices, since profiles sync fleet-wide with `agents repos push` while account ids are minted per-machine; the credential stays in the device keychain. Running `agents run <profile>` resolves the account at spawn time, injects the provider-specific environment, and fails before spawning if the credential is absent. A dangling ref (the account doesn't exist on this device) names the harness and the `agents harness edit <name> --account <name>` repair.
 
-A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repo push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
+A custom harness runs anywhere an agent name is accepted, not just `agents run`: as a teammate (`agents teams add <team> deepseek "…"`) and on another machine (`agents run deepseek --device <box>` — the profile must exist on the target, which `agents repos push user` handles). The profile pins its own host version and auth, so `@version` pins, balanced rotation, and account failover don't apply to it.
 
 Built-in presets cover the top open-weight models via OpenRouter (one shared key) and native CLI providers (xAI, Google). Custom profiles work with any OpenAI-compatible endpoint: Ollama, vLLM, LiteLLM Proxy. Profile YAML files live under `~/.agents/profiles/` and are resolved by name at `agents run` time.
 
@@ -40,7 +40,7 @@ The model is written to the host's model env var — `OPENCODE_MODEL` for openco
 
 `agents harness list` shows three groups: your custom harnesses, the addable built-in presets, and the native harness registry. `agents harness view <name>` and `agents harness remove <name>` round it out.
 
-A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repo push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
+A harness *is* a profile — same `~/.agents/profiles/<name>.yml`, same `agents run` resolution, same device sync via `agents repos push user`. `harness add` takes the host+model one-shot (`--host` names the host CLI, not a device) or applies a built-in preset by name or `--preset`.
 
 ### Forking a harness (`agents harness fork`)
 

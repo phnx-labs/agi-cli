@@ -21,7 +21,7 @@ For the conceptual model — what a DotAgents repo is, what resources are, and h
 
 ### Extra repos
 
-Users can register additional DotAgent repos via `agents repo add <source>`. Extras clone into `~/.agents-<alias>/` (or register an existing local path) and ship the same layout (`skills/`, `commands/`, `hooks/`, `rules/`). They participate as an additional layer below the user repo and above the system repo. Registrations live in `meta.extraRepos` in `~/.agents/agents.yaml`.
+Users can register additional DotAgent repos via `agents repos add <source>`. Extras clone into `~/.agents-<alias>/` (or register an existing local path) and ship the same layout (`skills/`, `commands/`, `hooks/`, `rules/`). They participate as an additional layer below the user repo and above the system repo. Registrations live in `meta.extraRepos` in `~/.agents/agents.yaml`.
 
 ## Memory File Mapping
 
@@ -242,14 +242,7 @@ unknown-command error. Use `agents sync claude --hook` (or `--skill`,
 ### Repo sync split
 
 Passing a DotAgent repo name as the sole argument (`agents sync system`,
-`agents sync user`) git-syncs that repo. This positional form is deprecated in
-favour of the explicit verb:
-
-```bash
-agents repo sync system    # preferred
-agents repo sync user      # preferred
-agents sync system         # deprecated — still works, prints a warning
-```
+`agents sync user`) git-syncs that repo. The system mirror only pulls. The user repo and registered extras also push local commits.
 
 ## Pruning: resources removed from source disappear from version homes
 
