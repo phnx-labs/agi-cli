@@ -10,7 +10,7 @@ const LOADED_COMMAND_NAMES = [
   'harness', 'harnesses', 'menubar', 'sync',
   'refresh-rules', 'factory', 'insights', 'trace',
   'events',
-  'ssh', 'devices', 'fleet', 'repos', 'repo', 'setup', 'uninstall', 'upgrade',
+  'ssh', 'devices', 'fleet', 'repos', 'setup', 'uninstall', 'upgrade',
   'teams', 'cloud', 'ps', 'send', 'feed', 'lead',
   'daemon',
 ] as const;
@@ -26,6 +26,7 @@ export const KNOWN_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set<string>([
 
 export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
 
+  'repo',
   'routines',
   'workflows',
   'recordings',

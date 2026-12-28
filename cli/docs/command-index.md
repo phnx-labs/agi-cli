@@ -8,9 +8,9 @@ Every `agents` command and subcommand, with its argument names and one-line desc
 
 - Full option lists live in [`command-index.json`](command-index.json); the searchable page is [`command-reference.html`](command-reference.html).
 - `agents <command> --help` shows the help for one command.
-- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`perms`, `exec`, `check`, `resources`, `hq`, `_internal`).
+- Excluded: commands Commander marks hidden, plus the deprecated aliases and tombstones registered inline in src/index.ts (`exec`, `check`, `resources`, `hq`, `_internal`).
 
-_34 command groups · 252 commands._
+_34 command groups · 237 commands._
 
 ## accounts: Browse and manage harness accounts
 
@@ -224,7 +224,6 @@ agents mcp list [agent]                    Show which MCP servers are registered
 agents mcp remove [name]                   Unregister an MCP server from agents (interactive picker if no name given)
 agents mcp trust                           Trust this project so its .agents/mcp/ servers may be registered and spawned
 agents mcp untrust                         Revoke MCP trust for this project (its .agents/mcp/ servers stop auto-applying)
-agents mcp view [name]                     Show MCP server configuration (command, scope, registered agents)
 ```
 
 ## models: Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.
@@ -244,19 +243,16 @@ agents models tier set <selector> <tier> <model>  Pin a tier to a model. selecto
 agents plugins                Bundle skills, hooks, and permissions into distributable packages
 agents plugins add <spec>     Install a plugin from a git URL or local path (format: name@source or source)
 agents plugins list           Show plugins in a table with sync status across agent versions
-agents plugins marketplaces   List plugin marketplaces — one per DotAgents repo with a plugins/ directory
 agents plugins remove [name]  Unsync a plugin from all agent versions and optionally delete its source directory
 agents plugins update [name]  Re-pull a plugin from its original source and re-sync to all versions
-agents plugins view [name]    Show plugin metadata, resources, and installation status across agent versions
 ```
 
 ## projects: Named multi-repo projects with a progress rollup.
 
 ```
 agents projects                       Named multi-repo projects with a progress rollup.
-agents projects add <name>            Define a project. Infers root and repo from the current git repo when not given.
-agents projects edit <name>           Open the project YAML in $EDITOR (it is hand-editable regardless).
-agents projects import                Import project definitions from Linear (via the `linear` CLI).
+agents projects add [name]            Define a project. Infers root and repo from the current git repo when not given.
+agents projects edit <name>           Edit the YAML in $EDITOR, change fields, or replace the definition from stdin
 agents projects link <name>           Attach an external tracker to a project definition (writes linear.projectId + name into the YAML; re-run to pick up a Linear rename).
 agents projects list                  List defined projects (definitions only by default; no session scan).
 agents projects prs                   Open pull requests: every one across your GitHub account and orgs, or one project's (list, the default); act on one (ready, review, comment, merge, close), or read and re-run failed CI (failure, rerun).
@@ -269,10 +265,7 @@ agents projects prs merge [name]      Merge one open PR, pinned to the head SHA 
 agents projects prs ready [name]      Mark one draft PR ready for review.
 agents projects prs rerun [name]      Re-run the failed jobs of one GitHub Actions workflow run.
 agents projects prs review [name]     Approve one open PR, pinned to the head SHA you reviewed.
-agents projects pull <name>           Fast-forward every fleet checkout of a named project to its remote default branch.
 agents projects remove <name>         Remove a project definition. Never touches the repo.
-agents projects save                  Create or update one project from a complete ProjectDef JSON object on stdin.
-agents projects set <name>            Change one field on a project definition, preserving everything else.
 agents projects status [nameOrPath]   Progress card for every project across the whole fleet, or one named project (alias: view). Named form also prints every milestone and the stored definition. A path argument (., .., a ~-prefixed value, a /-containing value, or --path) auto-detects the project that CONTAINS that directory.
 agents projects todo                  Quick to-dos in Linear: add one from a line of text, list yours, mark one done, undo.
 agents projects todo add <text...>    Create a to-do in Linear from one line: #project, today/tomorrow/mon..sun, ! (high) or !! (urgent).
@@ -307,20 +300,16 @@ agents ps watch                 Stream canonical live and recoverable session ro
 ```
 
 ## repos: Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
-_aliases: repo_
 
 ```
 agents repos                     Manage extra DotAgent repos alongside ~/.agents/ (for private or team skills).
-agents repos add <source>        Register an existing local repo or clone a remote repo into ~/.agents-<alias>/
+agents repos add [source]        Register a local repo, clone a remote, or initialize a new repo
 agents repos disable <alias>     Stop merging this repo during sync without deleting the clone
 agents repos enable <alias>      Re-enable a previously disabled extra repo
-agents repos init [target]       Create a user-owned repo from a template and register it as an extra
 agents repos list [alias]        Show all repos with resource-level sync (skills/commands/plugins to pull or push) and local changes.
-agents repos pull [alias] [url]  Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repo pull user <url>".
+agents repos pull [alias] [url]  Pull updates and reconcile synced device decisions. Aliases: "system" (~/.agents/.system/), "user" (~/.agents/), or any registered extra. No arg pulls all. Pass a git URL to git-back a not-yet-cloned user repo: "agents repos pull user <url>".
 agents repos push [alias]        Commit and push the user repo or a user-owned extra. Refuses to push the system repo.
 agents repos remove <alias>      Unregister an extra repo. Managed clones are deleted; external paths are kept.
-agents repos sync <alias>        Git-sync a repo: pull (and push for user/extras). Aliases: "system", "user", or a registered extra.
-agents repos view [name]         Show one repo's contents: git state and per-kind resource counts. Omit the name for an interactive picker.
 ```
 
 ## run: Execute an agent. Pass a prompt for headless runs; omit it to launch the agent interactively. With --broadcast, run the same prompt/task across an agent × model matrix.
@@ -384,20 +373,15 @@ agents sync status              Unified sync status across the fleet — what is
 
 ```
 agents teams                                      Organize AI coding agents into teams that work in parallel on a shared task.
-agents teams active                               List every teammate running right now, across all teams (PID-alive check).
 agents teams add <team> <teammate> <task>         Add a teammate to work on a task. Runs in background; returns immediately. Use 'status' to check in.
 agents teams create <team>                        Start a new team. No teammates yet; add them with `teams add`.
-agents teams disband [team]                       Disband the team. Stops all teammates cleanly and removes the team registry entry.
-agents teams doctor                               Check which agents are installed and available to join a team. Verifies CLI paths and shows an advisory sign-in hint.
+agents teams disband [team] [teammate]            Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).
 agents teams list [query]                         List your teams, most recent activity first
 agents teams logs [teammate]                      Show a teammate's concise session summary. --full (or -n <lines>) for the raw stdout. Accepts positional name, --teammate <name>, UUID, or UUID prefix.
-agents teams message <team> <teammate> <message>  Send a follow-up message to a teammate. A running teammate is steered via its mailbox; a stopped one is resumed — re-entering its own session with the message.
-agents teams pr-watch [team]                      Watch the PRs a team opened and react autonomously: RED CI -> spawn a fix teammate with the failure logs; new review comment -> route a bugfix teammate. Both slot into the team DAG (visible in `teams status`).
-agents teams remove [team] [teammate]             Remove a stopped teammate's logs and metadata. Use 'stop' first to end a running teammate.
-agents teams resume <team> <teammate> [message]   Resume a stopped teammate (completed/failed/stopped) by re-entering its own session with a message as the next user turn. If the teammate is still running, the message is steered via its mailbox instead.
+agents teams message <team> <teammate> [message]  Steer a running teammate with a message, or resume a stopped one. Omit the message to continue its assignment.
 agents teams start [team]                         Launch ready teammates independently. Failed launch/placement and blocked --after dependencies persist in status; --watch keeps draining viable DAG branches.
 agents teams status [team]                        Check in on a team: status, files touched, recent commands, last messages. Pass --verbose for the full per-teammate dump; --since for delta polling.
-agents teams stop [team] [teammate]               Stop a running teammate. Resume it later with `agents teams resume`. Cleans up worktree if no uncommitted changes.
+agents teams stop [team] [teammate]               Stop a running teammate. Resume it later with `agents teams message`. Cleans up worktree if no uncommitted changes.
 ```
 
 ## trace: Visualize a session as a trajectory — a tool-call timeline you can read at a glance. Opens a visual for a person; prints a compact trajectory for an agent.

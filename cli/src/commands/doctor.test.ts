@@ -31,7 +31,7 @@ function row(kind: ResourceDiff['kind'], name: string, status: ResourceDiff['sta
 
 describe('wrapLine', () => {
   it('wraps advisory text under its prefix', () => {
-    const lines = wrapLine('  ', 'Reconcile with `agents sync claude@latest --yes` or `agents repo pull user` (not applied on launch).', 62);
+    const lines = wrapLine('  ', 'Reconcile with `agents sync claude@latest --yes` or `agents repos pull user` (not applied on launch).', 62);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.every((line) => stringWidth(line) <= 62)).toBe(true);
     expect(lines[1].startsWith('  ')).toBe(true);
@@ -112,7 +112,7 @@ describe('computeVerdict (doctor per-version triaged health)', () => {
     expect(issue!.severity).toBe('warning');
     expect(issue!.subject).toBe('~/.agents');
     expect(issue!.impact).toContain('75 commits behind origin/main');
-    expect(issue!.fix).toBe('agents repo pull user');
+    expect(issue!.fix).toBe('agents repos pull user');
   });
 
   it('triages a MISSING commands resource as warning, a DIVERGENT as warning, an EXTRA as info — by name', () => {
@@ -242,7 +242,7 @@ describe('computeOverviewHealth (bare `agents doctor` triage across versions)', 
     expect(unwired.fix).toBe('agents sync claude@2.1.220 --yes');
     const behind = v.issues.find((i) => i.category === 'source-behind')!;
     expect(behind.subject).toBe('~/.agents');
-    expect(behind.fix).toBe('agents repo pull user');
+    expect(behind.fix).toBe('agents repos pull user');
     expect(v.issues.find((i) => i.category === 'orphan')!.severity).toBe('info');
     expect(verdictIsAutoFixable(v)).toBe(true);
   });
@@ -296,7 +296,7 @@ describe('doctor remediations point only at `agents sync` (never `doctor --fix`)
       }),
     );
     assertRemediations(v.issues);
-    expect(v.issues.find((i) => i.category === 'source-behind')!.fix).toBe('agents repo pull user');
+    expect(v.issues.find((i) => i.category === 'source-behind')!.fix).toBe('agents repos pull user');
     expect(v.issues.find((i) => i.category === 'extra')!.fix).toBe('agents prune cleanup');
   });
 
@@ -342,7 +342,7 @@ describe('healthBlockLines (triaged health rendering)', () => {
     expect(joined).toContain('✗ critical  ask-user-question-guard — on disk but not wired into settings.json');
     expect(joined).toContain('→ agents sync claude@2.1.220 --yes');
     expect(joined).toContain('⚠ warning   ~/.agents — 16 commits behind origin/main');
-    expect(joined).toContain('→ agents repo pull user');
+    expect(joined).toContain('→ agents repos pull user');
     expect(joined).toContain("heal what's auto-fixable:  agents sync claude@2.1.220 --yes");
   });
 

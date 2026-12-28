@@ -43,7 +43,7 @@ import { runUmbrellaSync, type UmbrellaFlags } from '../lib/sync-umbrella.js';
 import { verifyVersionConverged, formatResidualDrift, type ResidualDrift } from '../lib/sync-status.js';
 import { addHostOption } from '../lib/hosts/option.js';
 import { syncRepoGit, adoptUserRepoIfNeeded, recordUserRepoRemote, resolveUserRepoRemoteUrl } from '../lib/git.js';
-import { getSystemAgentsDir, getUserAgentsDir, getEnabledExtraRepos } from '../lib/state.js';
+import { getSystemAgentsDir, getUserAgentsDir, readMeta, resolveExtraRepoDir } from '../lib/state.js';
 import { registerStatusCommand } from './status.js';
 import { setHelpSections } from '../lib/help.js';
 import { pruneRepoRemovals, type RepoRemovalReport } from '../lib/sync-delete.js';
@@ -240,8 +240,8 @@ function resolveRepoGitTarget(repo: string): { dir: string; push: boolean } | nu
 
   if (repo === 'system') return { dir: getSystemAgentsDir(), push: false };
   if (repo === 'user') return { dir: getUserAgentsDir(), push: true };
-  const extra = getEnabledExtraRepos().find((e) => e.alias === repo);
-  if (extra) return { dir: extra.dir, push: true };
+  const extras = readMeta().extraRepos;
+  if (extras && Object.hasOwn(extras, repo)) return { dir: resolveExtraRepoDir(repo, extras[repo]), push: true };
   return null;
 }
 
@@ -263,7 +263,7 @@ async function runRepoGitSync(
       });
     } else {
       errLog(chalk.red(`The '${repo}' repo isn't independently git-synced.`));
-      errLog(chalk.gray('Syncable repos: system (pull-only), user, and enabled extra-repo aliases.'));
+      errLog(chalk.gray('Syncable repos: system (pull-only), user, and registered extra-repo aliases.'));
     }
     process.exitCode = 1;
     return;
@@ -276,13 +276,13 @@ async function runRepoGitSync(
     const adopted = await adoptUserRepoIfNeeded(target.dir);
     if (adopted && !adopted.success) {
       const hint = adopted.needsUrl
-        ? ' — git-back it: agents repo pull user <git-url>'
+        ? ' — git-back it: agents repos pull user <git-url>'
         : '';
       if (json) {
         emitJson({ ok: false, mode: 'repo-git', repo, error: `${adopted.error}${hint}` });
       } else {
         errLog(chalk.red(`sync ${repo} failed: ${adopted.error}`));
-        if (adopted.needsUrl) errLog(chalk.gray('  git-back it: agents repo pull user <git-url>'));
+        if (adopted.needsUrl) errLog(chalk.gray('  git-back it: agents repos pull user <git-url>'));
       }
       process.exitCode = 1;
       return;
@@ -313,6 +313,10 @@ async function runRepoGitSync(
   if (repo === 'user') {
     const u = resolveUserRepoRemoteUrl(target.dir);
     if (u) recordUserRepoRemote(target.dir, u);
+    const { reconcileDeviceDiscoveryPolicies } = await import('../lib/devices/discovery-policy.js');
+    await reconcileDeviceDiscoveryPolicies();
+    const { syncUserRepoAuthBundle } = await import('./repo.js');
+    await syncUserRepoAuthBundle(quiet || json);
   }
 
   if (json) {
@@ -391,7 +395,7 @@ async function runInteractiveReconcile(
       if (adopted?.success) {
         outLog(chalk.gray(`  adopted user in place → ${adopted.commit} (${adopted.materialized} file(s) materialized)`));
       } else if (adopted && !adopted.success) {
-        outLog(chalk.yellow(`  ! user: ${adopted.error}${adopted.needsUrl ? ' — agents repo pull user <git-url>' : ''}`));
+        outLog(chalk.yellow(`  ! user: ${adopted.error}${adopted.needsUrl ? ' — agents repos pull user <git-url>' : ''}`));
         continue;
       }
     }
@@ -638,10 +642,7 @@ async function runSync(agentSpec: string | undefined, repoArg: string | undefine
 
   let selector: string | undefined;
 
-  if (agentSpec && !opts.agent && !repoArg && listRepoNames().includes(agentSpec)) {
-    if (!quiet && !json) {
-      console.error(chalk.yellow(`Warning: 'agents sync ${agentSpec}' is deprecated. Use: agents repo sync ${agentSpec}`));
-    }
+  if (agentSpec && !opts.agent && !repoArg && (repoOnlySpec || resolveRepoGitTarget(agentSpec))) {
     if (!(deleteRepo && opts.dryRun)) await runRepoGitSync(agentSpec, quiet, outLog, errLog, json);
     if (deleteRepo && process.exitCode !== 1) {
       runDeletePass(deleteRepo, allInstalledTargets(), deleteCwd, !!opts.dryRun, json, outLog, errLog);

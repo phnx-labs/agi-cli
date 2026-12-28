@@ -6,7 +6,7 @@ import type { RemoteBackend } from '../secrets-types.js';
 import { AUTH_STORE_ALIAS, inspectReservedAuthBundle, isReservedBundleName } from '../secrets-policy.js';
 import { deviceIdentityArgs, sshTargetFor } from '../devices/connect.js';
 import { resolveDeviceProfile } from '../devices/resolve-profile.js';
-import { readyProbe, bootstrapAgentsCli } from '../hosts/ready.js';
+import { readyProbe, bootstrapAgentsCli, type ReadyProbe } from '../hosts/ready.js';
 import { buildRemoteAgentsInvocation } from '../hosts/remote-cmd.js';
 import { sshExec } from '../ssh-exec.js';
 import type { TeamsDoctorEntry } from '../teams/agents.js';
@@ -257,6 +257,21 @@ interface ProbeOptions {
   withSecrets?: boolean;
 }
 
+export function deviceInventory(ready: ReadyProbe, doctor?: string) {
+  const installedVersions = parseInstalledVersions(ready.view);
+  let installedAgents = Object.entries(installedVersions ?? {}).filter(([, versions]) => versions.length > 0).map(([id]) => id);
+  let note: string | undefined;
+  if (ready.version) {
+    try {
+      const map = JSON.parse(doctor ?? '') as Record<string, TeamsDoctorEntry>;
+      installedAgents = Object.entries(map).filter(([, entry]) => entry?.installed).map(([id]) => id);
+    } catch {
+      note = 'Doctor unavailable. Run agents upgrade on this device.';
+    }
+  }
+  return { reachable: ready.reachable, cliVersion: ready.version ?? undefined, installedAgents, installedVersions, note };
+}
+
 export function probeDevice(rawDevice: DeviceProfile, opts?: ProbeOptions): DeviceProbe {
   const device = resolveDeviceProfile(rawDevice);
   let target: string;
@@ -271,22 +286,13 @@ export function probeDevice(rawDevice: DeviceProfile, opts?: ProbeOptions): Devi
   if (!ready.reachable) {
     return { device: device.name, reachable: false, platform: device.platform, installedAgents: [], note: 'unreachable' };
   }
-  let installed: string[] = [];
-  const remoteCmd = buildRemoteAgentsInvocation(['teams', 'doctor', '--json'], undefined, hint, remoteEnv(device.platform));
-  const res = sshExec(target, remoteCmd, { timeoutMs: 30000, multiplex: true, extraSshArgs });
-  if (res.code === 0) {
-    try {
-      const map = JSON.parse(res.stdout) as Record<string, TeamsDoctorEntry>;
-      installed = Object.entries(map).filter(([, e]) => e?.installed).map(([k]) => k);
-    } catch {
-    }
+  let doctor: string | undefined;
+  if (ready.version) {
+    const remoteCmd = buildRemoteAgentsInvocation(['doctor', '--teams', '--json'], undefined, hint, remoteEnv(device.platform));
+    const res = sshExec(target, remoteCmd, { timeoutMs: 30000, multiplex: true, extraSshArgs });
+    if (res.code === 0) doctor = res.stdout;
   }
-  let installedVersions: Record<string, string[]> | undefined;
-  if (opts?.withVersions) {
-    const viewCmd = buildRemoteAgentsInvocation(['view', '--json'], undefined, hint, remoteEnv(device.platform));
-    const vres = sshExec(target, viewCmd, { timeoutMs: 30000, multiplex: true, extraSshArgs });
-    if (vres.code === 0) installedVersions = parseInstalledVersions(vres.stdout);
-  }
+  const inventory = deviceInventory(ready, doctor);
   let remoteBundles: Record<string, string> | undefined;
   if (opts?.withSecrets) {
     const listCmd = buildRemoteAgentsInvocation(['list', '--json'], undefined, hint, remoteEnv(device.platform), 'secrets');
@@ -295,11 +301,9 @@ export function probeDevice(rawDevice: DeviceProfile, opts?: ProbeOptions): Devi
   }
   return {
     device: device.name,
-    reachable: true,
+    ...inventory,
     platform: device.platform,
-    cliVersion: ready.version ?? undefined,
-    installedAgents: installed,
-    installedVersions,
+    installedVersions: opts?.withVersions ? inventory.installedVersions : undefined,
     remoteBundles,
   };
 }

@@ -90,7 +90,7 @@ async function runCapture(opts: CaptureOptions): Promise<void> {
           `${inputs.secretsBundles?.length ?? 0} secret bundle(s).`,
       ),
   );
-  console.log(chalk.gray('  Wrote agents.yaml → fleet:. Push it (`agents repo push`) and run `agents fleet apply` on any machine.'));
+  console.log(chalk.gray('  Wrote agents.yaml → fleet:. Push it (`agents repos push`) and run `agents fleet apply` on any machine.'));
 }
 
 export function registerFleetCaptureCommand(devicesCmd: Command): void {

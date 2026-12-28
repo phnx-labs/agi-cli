@@ -274,7 +274,6 @@ describe('buildRunForwardedArgs', () => {
       verbose: true,
       timeout: '30m',
       yes: true,
-      acp: true,
     });
     expect(args).toEqual([
       'run', 'claude', 'p', '--quiet',
@@ -285,7 +284,6 @@ describe('buildRunForwardedArgs', () => {
       '--json',
       '--verbose',
       '--yes',
-      '--acp',
     ]);
   });
 });
@@ -379,7 +377,6 @@ describe('buildInteractiveRunForwardedArgs', () => {
       verbose: true,
       timeout: '1h',
       yes: true,
-      acp: true,
     });
     expect(args).toEqual([
       'run', 'claude',
@@ -389,7 +386,6 @@ describe('buildInteractiveRunForwardedArgs', () => {
       '--json',
       '--verbose',
       '--yes',
-      '--acp',
     ]);
   });
 });

@@ -9,7 +9,7 @@ describe('checkRepoSlug', () => {
     const f = checkRepoSlug(def({ repo: 'muqsitnawaz/agents-cli' }), 'phnx-labs/agents-cli');
     expect(f?.message).toContain('repo is muqsitnawaz/agents-cli but origin is phnx-labs/agents-cli');
     expect(f?.message).toContain('wrong repository');
-    expect(f?.remediation).toBe('agents projects set agents-cli --repo phnx-labs/agents-cli');
+    expect(f?.remediation).toBe('agents projects edit agents-cli --repo phnx-labs/agents-cli');
   });
 
   it('says nothing when they agree', () => {
@@ -24,6 +24,6 @@ describe('checkRepoSlug', () => {
   it('offers to adopt the remote when the def has no repo at all', () => {
     const f = checkRepoSlug(def(), 'phnx-labs/agents-cli');
     expect(f?.message).toBe('no repo set; origin is phnx-labs/agents-cli');
-    expect(f?.remediation).toBe('agents projects set agents-cli --repo phnx-labs/agents-cli');
+    expect(f?.remediation).toBe('agents projects edit agents-cli --repo phnx-labs/agents-cli');
   });
 });

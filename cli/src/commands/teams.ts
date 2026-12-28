@@ -8,13 +8,11 @@ import {
   AgentManager,
   AgentStatus,
   checkCliSignedIn,
-  collectTeamsDoctorData,
   getAgentsDir,
   VALID_TASK_TYPES,
   withTeammatePrPolicy,
   type AgentType,
   type TaskType,
-  type TeamsDoctorEntry,
 } from '../lib/teams/agents.js';
 import { mailboxDir, enqueue } from '../lib/mailbox.js';
 import { resolveProvider } from '../lib/cloud/registry.js';
@@ -23,14 +21,6 @@ import { emit } from '../lib/feed/events.js';
 import { maybeShowStarNudge } from '../lib/star-nudge.js';
 import { shareRuntimeEnv } from '../lib/share-runtime.js';
 import { runSupervisor } from '../lib/teams/supervisor.js';
-import { debug } from '../lib/teams/debug.js';
-import {
-  runPrWatch,
-  DEFAULT_MAX_WAVES,
-  type WatchTarget,
-  type PrWatchSpawnAction,
-  type PrWatchEvent,
-} from '../lib/teams/pr-watch.js';
 import {
   handleSpawn,
   handleStatus,
@@ -294,7 +284,7 @@ type TeamMessageRoute =
 
 export function decideTeamMessageRoute(status: AgentStatus, hasMessage: boolean): TeamMessageRoute {
   if (status === AgentStatus.PENDING) return { kind: 'not-started' };
-  if (!hasMessage) return { kind: 'need-message' };
+  if (status === AgentStatus.RUNNING && !hasMessage) return { kind: 'need-message' };
   if (status === AgentStatus.RUNNING) return { kind: 'steer' };
   return { kind: 'resume' };
 }
@@ -549,128 +539,6 @@ export async function runOneWave(mgr: AgentManager, team: string, json: boolean)
     }
   }
   if (launched.length > 0) printFeedHint(team);
-}
-
-async function prWatchStatePath(team: string): Promise<string> {
-  const safe = team.replace(/[^A-Za-z0-9_-]/g, '_');
-  return path.join(await getAgentsDir(), `pr-watch-${safe}.json`);
-}
-
-interface PrWatchState {
-  handled: Set<string>;
-  waves: Map<string, number>;
-}
-
-async function loadPrWatchState(team: string): Promise<PrWatchState> {
-  try {
-    const raw = await fs.readFile(await prWatchStatePath(team), 'utf-8');
-    const parsed = JSON.parse(raw);
-    const handled = new Set(Array.isArray(parsed?.handled) ? (parsed.handled as string[]) : []);
-    const waves = new Map<string, number>(
-      parsed?.waves && typeof parsed.waves === 'object'
-        ? Object.entries(parsed.waves as Record<string, number>).map(([k, v]) => [k, Number(v) || 0])
-        : []
-    );
-    return { handled, waves };
-  } catch {
-    return { handled: new Set(), waves: new Map() };
-  }
-}
-
-async function savePrWatchState(team: string, state: PrWatchState): Promise<void> {
-  try {
-    await fs.writeFile(
-      await prWatchStatePath(team),
-      JSON.stringify(
-        { handled: [...state.handled], waves: Object.fromEntries(state.waves) },
-        null,
-        2
-      )
-    );
-  } catch (err) {
-    debug(`Could not persist pr-watch state for ${team}: ${(err as Error).message}`);
-  }
-}
-
-async function resolvePrWatchTargets(mgr: AgentManager, team: string): Promise<WatchTarget[]> {
-  const status = await handleStatus(mgr, team, 'all');
-  const sessions = await resolveTeammateSessions(status.agents);
-  const byPr = new Map<string, WatchTarget>();
-  for (const a of status.agents) {
-    const prUrl = a.pr_url || sessions.get(a.agent_id)?.prUrl || null;
-    if (!prUrl) continue;
-    if (byPr.has(prUrl)) continue;
-    byPr.set(prUrl, { prUrl, sourceTeammate: a.name ?? null });
-  }
-  return [...byPr.values()];
-}
-
-async function reactWithTeammate(
-  mgr: AgentManager,
-  team: string,
-  action: PrWatchSpawnAction,
-  prompt: string,
-): Promise<string | null> {
-  const uniq = action.dedupeKey.replace(/[^A-Za-z0-9]/g, '').slice(-10) || `${action.wave}`;
-  const slug = `${uniq}-w${action.wave}`;
-  const name = action.kind === 'ci-fix' ? `cifix-${slug}` : `bugfix-${slug}`;
-  const taskType: TaskType | null = action.kind === 'review-fix' ? 'bugfix' : null;
-  const after: string[] = [];
-  if (action.sourceTeammate) {
-    const resolved = await mgr.resolveAgentIdInTask(team, action.sourceTeammate);
-    if (resolved.kind === 'ok') after.push(action.sourceTeammate);
-  }
-  const baseCwd = process.cwd();
-  let worktreeName: string | null = null;
-  let worktreePath: string | null = null;
-  let cwd = baseCwd;
-  if (await isGitRepo(baseCwd)) {
-    try {
-      worktreeName = `prwatch-${name}`;
-      worktreePath = await createWorktree(baseCwd, worktreeName);
-      cwd = worktreePath;
-    } catch (err) {
-      debug(`pr-watch: could not create worktree for ${name}: ${(err as Error).message}`);
-      worktreeName = null;
-      worktreePath = null;
-      cwd = baseCwd;
-    }
-  }
-  let result;
-  try {
-    result = await handleSpawn(
-      mgr,
-      team,
-      'claude',
-      prompt,
-      cwd,
-      'edit',
-      'medium',
-      null,
-      cwd,
-      null,
-      name,
-      after,
-      null,
-      null,
-      taskType,
-      null,
-      null,
-      null,
-      null,
-      worktreeName,
-      worktreePath,
-      null,
-      null,
-      null,
-      null,
-      (await getTeam(team))?.project ?? null,
-    );
-  } catch (err) {
-    if (worktreeName) await tearDownOrphanWorktree(mgr, baseCwd, worktreeName);
-    throw err;
-  }
-  return result.name ?? shortId(result.agent_id);
 }
 
 function handle(a: { name?: string | null; session_label?: string | null; agent_id: string }): string {
@@ -1277,7 +1145,7 @@ export function registerTeamsCommands(program: Command): void {
       agents teams status pricing-page --since 2026-04-24T09:00:00-07:00
 
       # Nudge a teammate that stopped with more to do — resumes its own session
-      agents teams resume pricing-page backend "Review's in — rebase-merge the PR, then release"
+      agents teams message pricing-page backend "Review's in — rebase-merge the PR, then release"
 
       # Steer a still-running teammate mid-flight (delivered at its next tool call)
       agents teams message pricing-page qa "Skip the flaky screenshot test for now"
@@ -1311,7 +1179,7 @@ export function registerTeamsCommands(program: Command): void {
 
       Short aliases:
         teams c  = create    teams a  = add       teams s  = status
-        teams rm = remove    teams d  = disband   teams ls = list
+        teams d  = disband   teams ls = list
     `,
   });
 
@@ -1323,11 +1191,13 @@ export function registerTeamsCommands(program: Command): void {
     .option('--since <time>', 'Filter: teams active after this time (e.g. "2h", "7d", or ISO date)')
     .option('--until <time>', 'Filter: teams active before this time (e.g. "30d", or ISO date)')
     .option('-n, --limit <n>', 'Show at most this many teams (default: 20)', '20')
+    .option('--active', 'Show running teammates across all teams')
     .option('--json', 'Output machine-readable JSON instead of formatted table')
     .action(async (query: string | undefined, opts: {
       agent?: string; status?: string; since?: string; until?: string;
-      limit: string; json?: boolean;
+      active?: boolean; limit: string; json?: boolean;
     }) => {
+      if (opts.active) return listActive(opts);
       const limit = Math.max(1, parseInt(opts.limit, 10) || 20);
       const [registry, everyAgent] = await Promise.all([
         loadTeams(),
@@ -1997,55 +1867,51 @@ export function registerTeamsCommands(program: Command): void {
       }
     });
 
-  teams
-    .command('active')
-    .description('List every teammate running right now, across all teams (PID-alive check).')
-    .option('--json', 'Output machine-readable JSON')
-    .action(async (opts: { json?: boolean }) => {
-      const mgr = mkManager();
-      const running = await mgr.listRunning();
+  async function listActive(opts: { json?: boolean }) {
+    const mgr = mkManager();
+    const running = await mgr.listRunning();
 
-      if (isJsonMode(opts)) {
-        console.log(JSON.stringify({ agents: running.map((a) => ({
-          agent_id: a.agentId,
-          team: a.taskName,
-          name: a.name,
-          agent_type: a.agentType,
-          pid: a.pid,
-          started_at: a.startedAt.toISOString(),
-          cwd: a.cwd,
-          version: a.version,
-          host: a.hostName,
-        })) }, null, 2));
-        return;
-      }
+    if (isJsonMode(opts)) {
+      console.log(JSON.stringify({ agents: running.map((a) => ({
+        agent_id: a.agentId,
+        team: a.taskName,
+        name: a.name,
+        agent_type: a.agentType,
+        pid: a.pid,
+        started_at: a.startedAt.toISOString(),
+        cwd: a.cwd,
+        version: a.version,
+        host: a.hostName,
+      })) }, null, 2));
+      return;
+    }
 
-      if (running.length === 0) {
-        console.log(chalk.gray('No teammates are running right now.'));
-        return;
-      }
+    if (running.length === 0) {
+      console.log(chalk.gray('No teammates are running right now.'));
+      return;
+    }
 
-      const byTeam = new Map<string, typeof running>();
-      for (const a of running) {
-        const arr = byTeam.get(a.taskName) || [];
-        arr.push(a);
-        byTeam.set(a.taskName, arr);
-      }
+    const byTeam = new Map<string, typeof running>();
+    for (const a of running) {
+      const arr = byTeam.get(a.taskName) || [];
+      arr.push(a);
+      byTeam.set(a.taskName, arr);
+    }
 
-      for (const [team, agents] of byTeam) {
-        console.log(chalk.bold(`Team ${chalk.cyan(team)}  ${chalk.gray(`(${agents.length} working)`)}`));
-        for (const a of agents) {
-          const ident = a.name || shortId(a.agentId);
-          const pidStr = a.hostName
-            ? chalk.cyan(`on ${a.hostName}`) + (a.remotePid ? chalk.gray(` (pid ${a.remotePid})`) : '')
-            : a.pid ? chalk.yellow(`pid ${a.pid}`) : chalk.gray('pid ?');
-          const started = chalk.gray(relTime(a.startedAt.toISOString()));
-          console.log(`  ${chalk.magenta(padRight(fullName(a.agentType, a.version), 18))}  ${chalk.white(padRight(ident, 20))}  ${pidStr}  ${started}`);
-        }
-        console.log();
+    for (const [team, agents] of byTeam) {
+      console.log(chalk.bold(`Team ${chalk.cyan(team)}  ${chalk.gray(`(${agents.length} working)`)}`));
+      for (const a of agents) {
+        const ident = a.name || shortId(a.agentId);
+        const pidStr = a.hostName
+          ? chalk.cyan(`on ${a.hostName}`) + (a.remotePid ? chalk.gray(` (pid ${a.remotePid})`) : '')
+          : a.pid ? chalk.yellow(`pid ${a.pid}`) : chalk.gray('pid ?');
+        const started = chalk.gray(relTime(a.startedAt.toISOString()));
+        console.log(`  ${chalk.magenta(padRight(fullName(a.agentType, a.version), 18))}  ${chalk.white(padRight(ident, 20))}  ${pidStr}  ${started}`);
       }
-      console.log(chalk.gray(`${running.length} teammate${running.length === 1 ? '' : 's'} running. See 'agents ps' for the full cross-context view.`));
-    });
+      console.log();
+    }
+    console.log(chalk.gray(`${running.length} teammate${running.length === 1 ? '' : 's'} running. See 'agents ps' for the full cross-context view.`));
+  }
 
   addHostOption(teams.command('start [team]'))
     .description('Launch ready teammates independently. Failed launch/placement and blocked --after dependencies persist in status; --watch keeps draining viable DAG branches.')
@@ -2154,109 +2020,8 @@ export function registerTeamsCommands(program: Command): void {
       }
     });
 
-  addHostOption(teams.command('pr-watch [team]'))
-    .description('Watch the PRs a team opened and react autonomously: RED CI -> spawn a fix teammate with the failure logs; new review comment -> route a bugfix teammate. Both slot into the team DAG (visible in `teams status`).')
-    .option('--interval <seconds>', 'Seconds between polls (default 30)', '30')
-    .option('--max-polls <n>', 'Stop after this many polls (default: run until Ctrl-C)', '0')
-    .option('--max-waves <n>', `Fix waves per PR before escalating to a human (default ${DEFAULT_MAX_WAVES})`, String(DEFAULT_MAX_WAVES))
-    .option('--once', 'Poll a single time and exit (equivalent to --max-polls 1)')
-    .option('--json', 'Emit one JSON line per pr-watch event')
-    .action(async (team: string | undefined, opts: { interval: string; maxPolls: string; maxWaves: string; once?: boolean; json?: boolean }) => {
-      const mgr = mkManager();
-
-      if (!team) {
-        const picked = await pickTeamOr(mgr, 'agents teams pr-watch');
-        if (!picked) return;
-        team = picked;
-      }
-      const resolvedTeam = team;
-
-      const intervalMs = Math.max(1000, (Number.parseInt(opts.interval, 10) || 30) * 1000);
-      const maxPolls = opts.once ? 1 : Math.max(0, Number.parseInt(opts.maxPolls, 10) || 0);
-      const maxWaves = Math.max(1, Number.parseInt(opts.maxWaves, 10) || DEFAULT_MAX_WAVES);
-      const json = isJsonMode(opts);
-
-      const { handled, waves } = await loadPrWatchState(resolvedTeam);
-
-      let stopSignal = false;
-      const onSig = () => { stopSignal = true; };
-      process.once('SIGINT', onSig);
-      process.once('SIGTERM', onSig);
-
-      const emit = (e: PrWatchEvent) => {
-        if (json) { console.log(JSON.stringify(e)); return; }
-        const ts = e.timestamp.slice(11, 19);
-        if (e.type === 'poll') {
-          console.log(`[${ts}] polled ${chalk.cyan(resolvedTeam)} — ${e.targets} PR(s) under watch`);
-        } else if (e.type === 'spawned') {
-          const verb = e.action.kind === 'ci-fix' ? 'CI-fix' : 'bugfix';
-          const detail = e.action.kind === 'ci-fix'
-            ? `check ${chalk.yellow(e.action.check.name)}`
-            : `comment ${chalk.yellow('#' + e.action.comment.id)}`;
-          console.log(
-            `[${ts}] ${chalk.green('spawned')} ${verb} teammate ${chalk.cyan(e.label ?? '?')} ` +
-            `(wave ${e.action.wave}/${maxWaves}) for ${detail} on ${e.action.prUrl}`
-          );
-        } else if (e.type === 'needs-human') {
-          console.error(
-            `[${ts}] ${chalk.red('needs human')} — ${e.prUrl} still failing after ${e.waves} wave(s) ` +
-            `(${e.subject}). Not spawning again; hand it to a human.`
-          );
-        } else if (e.type === 'error') {
-          console.error(`[${ts}] ${chalk.red('error')} on ${e.prUrl}: ${e.message}`);
-        }
-      };
-
-      const reactionSettled = async (label: string): Promise<boolean> => {
-        const roster = await mgr.listByTask(resolvedTeam);
-        const teammate = roster.find((a) => a.name === label || shortId(a.agentId) === label);
-        if (!teammate) return false;
-        const s = String(teammate.status);
-        return s === 'completed' || s === 'failed' || s === 'stopped';
-      };
-
-      try {
-        const result = await runPrWatch(
-          {
-            resolveTargets: async () => {
-              await mgr.rescanFromDisk();
-              await mgr.startReady(resolvedTeam);
-              return resolvePrWatchTargets(mgr, resolvedTeam);
-            },
-            react: (action, prompt) => reactWithTeammate(mgr, resolvedTeam, action, prompt),
-            reactionSettled,
-            onEvent: emit,
-          },
-          {
-            intervalMs,
-            maxPolls,
-            maxWaves,
-            handled,
-            waves,
-            shouldStop: () => stopSignal,
-          }
-        );
-        await savePrWatchState(resolvedTeam, { handled: result.handled, waves: result.waves });
-        if (!json) {
-          const humanNote = result.neededHuman > 0
-            ? ` ${result.neededHuman} PR(s) escalated to a human.`
-            : '';
-          console.log(
-            chalk.gray(
-              `pr-watch stopped (${result.stoppedBy}) after ${result.polls} poll(s); ` +
-              `spawned ${result.spawned} follow-up teammate(s).${humanNote}`
-            )
-          );
-          console.log(chalk.gray(`Check the team:  agents teams status ${resolvedTeam}`));
-        }
-      } finally {
-        process.off('SIGINT', onSig);
-        process.off('SIGTERM', onSig);
-      }
-    });
-
   addHostOption(teams.command('stop [team] [teammate]'))
-    .description('Stop a running teammate. Resume it later with `agents teams resume`. Cleans up worktree if no uncommitted changes.')
+    .description('Stop a running teammate. Resume it later with `agents teams message`. Cleans up worktree if no uncommitted changes.')
     .option('--json', 'Output machine-readable JSON')
     .action(async (team: string | undefined, ref: string | undefined, opts: { json?: boolean }) => {
       const mgr = mkManager();
@@ -2371,10 +2136,7 @@ export function registerTeamsCommands(program: Command): void {
         dieFriction('teams', 'teammate-not-started', `Teammate '${display}' hasn't started yet (waiting on --after deps). Run \`agents teams start ${team}\` to launch it.`);
         return;
       case 'need-message':
-        if (status === AgentStatus.RUNNING) {
-          dieFriction('teams', 'steer-needs-message', `Teammate '${display}' is running — pass a message to steer it.`);
-        }
-        dieFriction('teams', 'resume-needs-message', `Teammate '${display}' is ${status} — pass a message to resume it: \`agents teams resume ${team} ${display} "<message>"\`.`);
+        dieFriction('teams', 'steer-needs-message', `Teammate '${display}' is running — pass a message to steer it.`);
         return;
       case 'steer': {
         enqueue(mailboxDir(agentId), { to: agentId, text: message!, from: opts.from });
@@ -2390,7 +2152,7 @@ export function registerTeamsCommands(program: Command): void {
       }
       case 'resume': {
         try {
-          await mgr.resumeTeammate(agentId, message!);
+          await mgr.resumeTeammate(agentId, hasMessage ? message! : 'Continue your assigned task.');
         } catch (err) {
           dieFriction('teams', 'resume-failed', (err as Error).message);
         }
@@ -2408,93 +2170,50 @@ export function registerTeamsCommands(program: Command): void {
     }
   }
 
-  addHostOption(teams.command('message <team> <teammate> <message>'))
-    .description('Send a follow-up message to a teammate. A running teammate is steered via its mailbox; a stopped one is resumed — re-entering its own session with the message.')
-    .option('--from <who>', 'Label recorded as the sender of this message')
-    .option('--json', 'Output machine-readable JSON')
-    .action(async (team: string, ref: string, message: string, opts: { json?: boolean; from?: string }) => {
-      await teamMessageAction(team, ref, message, opts);
-    });
-
-  addHostOption(teams.command('resume <team> <teammate> [message]'))
-    .description("Resume a stopped teammate (completed/failed/stopped) by re-entering its own session with a message as the next user turn. If the teammate is still running, the message is steered via its mailbox instead.")
+  addHostOption(teams.command('message <team> <teammate> [message]'))
+    .description("Steer a running teammate with a message, or resume a stopped one. Omit the message to continue its assignment.")
     .option('--from <who>', 'Label recorded as the sender of this message')
     .option('--json', 'Output machine-readable JSON')
     .action(async (team: string, ref: string, message: string | undefined, opts: { json?: boolean; from?: string }) => {
       await teamMessageAction(team, ref, message, opts);
     });
 
-  teams
-    .command('remove [team] [teammate]')
-    .alias('rm')
-    .description("Remove a stopped teammate's logs and metadata. Use 'stop' first to end a running teammate.")
-    .option('--keep-logs', 'Keep their log files on disk (default: delete them)')
-    .option('--json', 'Output machine-readable JSON')
-    .action(async (team: string | undefined, ref: string | undefined, opts: { keepLogs?: boolean; json?: boolean }) => {
-      const mgr = mkManager();
+  async function removeTeammate(team: string, ref: string, opts: { keepLogs?: boolean; json?: boolean }) {
+    const mgr = mkManager();
+    const lookup = await mgr.resolveAgentIdInTask(team, ref);
+    if (lookup.kind === 'none') {
+      dieFriction('teams', 'teammate-not-found', `No teammate matching '${ref}' in team ${team}`, 2);
+    }
+    if (lookup.kind === 'ambiguous') {
+      const shorts = lookup.matches.map(shortId).join(', ');
+      dieFriction('teams', 'teammate-ambiguous', `'${ref}' matches multiple teammates: ${shorts}. Use more characters or a name.`, 2);
+    }
+    const agentId = lookup.agentId;
 
-      if (!team) {
-        const { names } = await loadTeamRows(mgr);
-        requireDestructiveArg({
-          argName: 'team',
-          command: 'agents teams remove',
-          itemNoun: 'team',
-          available: names,
-          emptyHint: "You don't have any teams yet.",
-        });
-      }
-      if (!ref) {
-        const roster = await mgr.listByTask(team);
-        const stopped = roster.filter((a) => a.status !== 'running' && a.status !== 'pending');
-        requireDestructiveArg({
-          argName: 'teammate',
-          command: `agents teams remove ${team}`,
-          itemNoun: 'stopped teammate',
-          available: stopped.map((a) => a.name || shortId(a.agentId)),
-          emptyHint: `Team ${team} has no stopped teammates. Use 'agents teams stop' first.`,
-        });
-      }
+    const agent = await mgr.get(agentId);
+    const display = agent?.name || shortId(agentId);
 
-      const lookup = await mgr.resolveAgentIdInTask(team, ref);
-      if (lookup.kind === 'none') {
-        dieFriction('teams', 'teammate-not-found', `No teammate matching '${ref}' in team ${team}`, 2);
-      }
-      if (lookup.kind === 'ambiguous') {
-        const shorts = lookup.matches.map(shortId).join(', ');
-        dieFriction('teams', 'teammate-ambiguous', `'${ref}' matches multiple teammates: ${shorts}. Use more characters or a name.`, 2);
-      }
-      const agentId = lookup.agentId;
+    if (agent?.status === 'running' || agent?.status === 'pending') {
+      dieFriction('teams', 'remove-still-running', `Teammate '${display}' is still ${agent.status}. Run 'agents teams stop ${team} ${display}' first.`);
+    }
 
-      const agent = await mgr.get(agentId);
-      const display = agent?.name || shortId(agentId);
+    await mgr.purgeByTask(team, { agentId, keepLogs: opts.keepLogs });
 
-      if (agent?.status === 'running' || agent?.status === 'pending') {
-        dieFriction('teams', 'remove-still-running', `Teammate '${display}' is still ${agent.status}. Run 'agents teams stop ${team} ${display}' first.`);
-      }
+    if (isJsonMode(opts)) {
+      console.log(JSON.stringify({ team, agent_id: agentId, name: agent?.name ?? null, removed: true }, null, 2));
+      return;
+    }
 
-      if (!opts.keepLogs) {
-        try {
-          const dir = path.join(await getAgentsDir(), agentId);
-          await fs.rm(dir, { recursive: true, force: true });
-        } catch {
-        }
-      }
-
-      if (isJsonMode(opts)) {
-        console.log(JSON.stringify({ team, agent_id: agentId, name: agent?.name ?? null, removed: true }, null, 2));
-        return;
-      }
-
-      console.log(chalk.green(`Removed ${chalk.cyan(display)} from team ${chalk.cyan(team)}.`));
-    });
+    console.log(chalk.green(`Removed ${chalk.cyan(display)} from team ${chalk.cyan(team)}.`));
+  }
 
   teams
-    .command('disband [team]')
+    .command('disband [team] [teammate]')
     .alias('d')
-    .description('Disband the team. Stops all teammates cleanly and removes the team registry entry.')
+    .description('Remove one stopped teammate. Without a teammate, stop and disband the whole team and delete its logs (keep them with --keep-logs).')
     .option('--keep-logs', 'Keep all teammate logs on disk (default: delete them)')
     .option('--json', 'Output machine-readable JSON')
-    .action(async (team: string | undefined, opts: { keepLogs?: boolean; json?: boolean }) => {
+    .action(async (team: string | undefined, ref: string | undefined, opts: { keepLogs?: boolean; json?: boolean }) => {
       const mgr = mkManager();
 
       if (!team) {
@@ -2508,6 +2227,7 @@ export function registerTeamsCommands(program: Command): void {
         });
       }
 
+      if (ref !== undefined) return removeTeammate(team, ref, opts);
       const stopRes = await handleStop(mgr, team);
       if ('error' in stopRes) dieFriction('teams', 'stop-failed', stopRes.error);
 
@@ -2625,35 +2345,6 @@ export function registerTeamsCommands(program: Command): void {
         process.stdout.write(lines.slice(-n).join('\n'));
       } catch {
         dieFriction('teams', 'teammate-notes-not-found', `No notes on record for teammate '${teammateRef ?? agentId}' (looked in ${logPath})`, 2);
-      }
-    });
-
-  teams
-    .command('doctor')
-    .alias('dr')
-    .description('Check which agents are installed and available to join a team. Verifies CLI paths and shows an advisory sign-in hint.')
-    .option('--json', 'Output machine-readable JSON')
-    .action(async (opts: { json?: boolean }) => {
-      const data = await collectTeamsDoctorData();
-
-      if (isJsonMode(opts)) {
-        console.log(JSON.stringify(data, null, 2));
-        return;
-      }
-      console.log(chalk.bold('Who can join a team:'));
-      for (const [name, entry] of Object.entries(data)) {
-        const pretty = AGENT_NAMES[name as AgentType] || name;
-        if (entry.installed) {
-          const { signedIn, running: isRunning } = entry;
-          const hint = isRunning
-            ? chalk.gray('in use')
-            : signedIn
-              ? chalk.gray('signed in')
-              : chalk.gray('sign-in unverified');
-          console.log(`  ${chalk.green('ready')}  ${pretty.padEnd(10)} ${chalk.gray(entry.path || '')}  ${hint}`);
-        } else {
-          console.log(`  ${chalk.red('no   ')}  ${pretty.padEnd(10)} ${chalk.gray(entry.error || 'not installed')}`);
-        }
       }
     });
 }

@@ -6,14 +6,9 @@ import { execFileSync, spawnSync } from 'child_process';
 import { pathToFileURL } from 'url';
 import { createRequire } from 'module';
 import {
-  addAlwaysFreshRepo,
-  computeNetMode,
   resolveRunCwd,
-  gitToplevel,
   hostTargetGiven,
   pinLocalWhenTargetIsSelf,
-  isAlwaysFreshRepo,
-  isInsideGitWorkTree,
   parseRunPickerMarkers,
   runAccountPickerConflicts,
   runDevicePickerConflicts,
@@ -296,9 +291,7 @@ describe('run picker markers (# account, @ device)', () => {
     expect(runAccountPickerConflicts({
       resume: true,
       strategy: 'balanced',
-      lease: true,
-      box: 'warm-one',
-    })).toEqual(['--resume', '--strategy', '--lease', '--box']);
+    })).toEqual(['--resume', '--strategy']);
     expect(runAccountPickerConflicts({ device: 'worker-1' })).toEqual([]);
     expect(runAccountPickerConflicts({ account: 'work' })).toEqual(['--account work']);
   });
@@ -307,7 +300,6 @@ describe('run picker markers (# account, @ device)', () => {
     expect(runDevicePickerConflicts({ device: 'worker-1' })).toEqual(['--device worker-1']);
     expect(runDevicePickerConflicts({ on: 'worker-1', computer: 'worker-2' }))
       .toEqual(['--device worker-1', '--device worker-2']);
-    expect(runDevicePickerConflicts({ lease: true, box: 'warm-one' })).toEqual(['--lease', '--box']);
     expect(runDevicePickerConflicts({ local: true })).toEqual(['--local']);
     expect(runDevicePickerConflicts({})).toEqual([]);
   });
@@ -335,81 +327,6 @@ describe('pinLocalWhenTargetIsSelf — a --device naming this machine is a local
       expect(o.device).toBe(options.device);
       expect(o.local).toBeUndefined();
     }
-  });
-});
-
-describe('isInsideGitWorkTree — the --lease/--box pre-flight sync guard', () => {
-  it('is true inside a real git work tree', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-git-'));
-    try {
-      execFileSync('git', ['-C', dir, 'init', '-q']);
-      expect(isInsideGitWorkTree(dir)).toBe(true);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-
-  it('is false in a plain directory that is not a git repo', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-nogit-'));
-    try {
-      expect(isInsideGitWorkTree(dir)).toBe(false);
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('gitToplevel — always-fresh repo keying', () => {
-  it('returns the absolute toplevel of a real repo, null outside one', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-top-'));
-    try {
-      execFileSync('git', ['-C', dir, 'init', '-q']);
-      const top = gitToplevel(dir);
-      expect(top).not.toBeNull();
-      expect(fs.realpathSync.native(top!)).toBe(fs.realpathSync.native(dir));
-      const nogit = fs.mkdtempSync(path.join(os.tmpdir(), 'lease-notop-'));
-      try {
-        expect(gitToplevel(nogit)).toBeNull();
-      } finally {
-        fs.rmSync(nogit, { recursive: true, force: true });
-      }
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-  });
-});
-
-describe('computeNetMode — F5 tailscale vs public (RUSH-1924)', () => {
-  it('a solo one-shot --lease (no reuse context) stays public', () => {
-    expect(computeNetMode({ tailscale: undefined, reuseContext: false })).toBe('public');
-  });
-
-  it('a reuse context (--reuse/--box/picked box) defaults to the tailnet', () => {
-    expect(computeNetMode({ tailscale: undefined, reuseContext: true })).toBe('tailscale');
-  });
-
-  it('--tailscale forces the tailnet even without a reuse context', () => {
-    expect(computeNetMode({ tailscale: true, reuseContext: false })).toBe('tailscale');
-  });
-
-  it('--no-tailscale forces public even in a reuse context', () => {
-    expect(computeNetMode({ tailscale: false, reuseContext: true })).toBe('public');
-  });
-});
-
-describe('always-fresh repo set (F3 picker "remember for this repo")', () => {
-  it('membership check is exact-path', () => {
-    expect(isAlwaysFreshRepo(['/a/b'], '/a/b')).toBe(true);
-    expect(isAlwaysFreshRepo(['/a/b'], '/a/c')).toBe(false);
-    expect(isAlwaysFreshRepo([], '/a/b')).toBe(false);
-  });
-
-  it('add is idempotent and immutable', () => {
-    const base = ['/repo/one'];
-    const added = addAlwaysFreshRepo(base, '/repo/two');
-    expect(added).toEqual(['/repo/one', '/repo/two']);
-    expect(base).toEqual(['/repo/one']);
-    expect(addAlwaysFreshRepo(added, '/repo/two')).toBe(added);
   });
 });
 
