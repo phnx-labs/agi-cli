@@ -1,0 +1,10 @@
+namespace agents
+
+test "config get reads user config independently of device config" {
+    provide { std.sys.Host } {
+        assert run("config get interactive.host")?.0 == "interactive.host = \"alder\"\n"
+        assert run("config get lead.model --json")?.0 == "{\n  \"key\": \"lead.model\",\n  \"value\": null\n}\n"
+        assert run("config get daemon.enabled")?.2 == UNPORTED
+        assert run("config get interactive.host --device")?.2 == UNPORTED
+    }
+}

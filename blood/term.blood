@@ -3,8 +3,26 @@ namespace term
 @derive(std.Copy)
 pub struct Paint { on: bool }
 
+priv fn forced(value: str) -> Option<bool> {
+    if value == "" || value == "true" { return .Some(true) }
+    if value == "false" { return .Some(false) }
+    let text = value.trim()
+    let start: u64 = if text.starts_with("+") || text.starts_with("-") { 1 } else { 0 }
+    let end = start
+    while end < text.len() && std.text.is_ascii_digit(text.byte(end)) {
+        if text.byte(end) != '0' { return if text.starts_with("-") { .None } else { .Some(true) } }
+        end += 1
+    }
+    if end == start { .None } else { .Some(false) }
+}
+
+pub fn needs_node() -> bool needs { std.sys.Env } {
+    let Option.Some(v) = std.sys.Env.var("FORCE_COLOR") else { return false }
+    std.sys.Env.var("NO_COLOR") is .Some(_) || forced(v) is .None
+}
+
 pub fn Paint.detect() -> Paint needs { std.sys.Env, std.sys.Stdio } {
-    if std.sys.Env.var("FORCE_COLOR") is .Some(v) { return Paint { on: v != "0" && v != "false" } }
+    if std.sys.Env.var("FORCE_COLOR") is .Some(v) { return Paint { on: forced(v) ?? false } }
     Paint { on: std.sys.Stdio.is_tty(1) && (std.sys.Env.var("TERM") ?? "") != "dumb" }
 }
 
