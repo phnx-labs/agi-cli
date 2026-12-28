@@ -92,6 +92,26 @@ describe('filterBlocksForFeed', () => {
     }
   });
 
+  it('never replaces an intact claim, however old', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
+    try {
+      const box = path.join(dir, 'mailbox');
+      const block = makeBlock('intact', 'Should I continue?');
+      publishBlock(block, dir);
+      const marker = path.join(dir, 'answered', block.blockId + '.json');
+      const past = new Date(Date.now() - STRANDED_CLAIM_MS - 5000);
+      const claim = JSON.stringify({ answeredAt: past.toISOString(), answeredFrom: 'feed', answeredBy: 'person' });
+      fs.mkdirSync(path.dirname(marker));
+      fs.writeFileSync(marker, claim);
+      fs.utimesSync(marker, past, past);
+      expect(suppressStallBlock(block, dir, box).suppressed).toBe(false);
+      expect(fs.readFileSync(marker, 'utf8')).toBe(claim);
+      expect(readBox(mailboxDir(block.mailboxId, box))).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(process.platform === 'win32')('leaves no marker after a failed claim write and continues the read', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stall-'));
     try {
