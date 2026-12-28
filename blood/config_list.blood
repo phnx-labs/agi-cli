@@ -169,25 +169,89 @@ priv fn project_budgets() -> Vec<Vec<(str, std.json.Value)>> needs { std.sys.Fs,
     out
 }
 
-priv fn budget_rows(meta: std.json.Value, mut rows: Vec<Row>) needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+priv struct Spend { day: str, agent: str, project: str, cost: f64 }
+
+priv fn ledger() -> Vec<Spend> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<Spend> = []
+    let .Some(text) = store.read_optional(store.agents_path(".history/spend/ledger.jsonl"))? else { return out }
+    for raw in text.split("\n") {
+        let line = raw.trim().clone()
+        if line.len() == 0 { continue }
+        if line.byte(0) >= 128 || line.byte(line.len() - 1) >= 128 { fail bad("ledger line edged with non-ASCII") }
+        let Option.Some(entry) = js.parse(line) else { continue }
+        let Option.Some(cost) = js.get(entry, "costUsd") else { continue }
+        if !(cost is .Number { .. }) { continue }
+        out.push(Spend {
+            day: js.get_text(entry, "day") ?? "\u{0}", agent: js.get_text(entry, "agent") ?? "\u{0}",
+            project: js.get_text(entry, "project") ?? "\u{0}", cost: cost.as_f64() ?? 0.0,
+        })
+    }
+    out
+}
+
+priv fn zone_name_ok(name: str) -> bool {
+    if name.len() == 0 || name.starts_with("/") || name.contains("..") || name.starts_with("right/") || name.starts_with("posix/") { return false }
+    if name == "posixrules" || name == "localtime" || name == "Factory" { return false }
+    let bytes: [u8] = name
+    for b in bytes { if !(std.text.is_ascii_alnum(b) || b == '/' || b == '_' || b == '+' || b == '-') { return false } }
+    true
+}
+
+priv fn tzif(path: str) -> bool needs { std.sys.Fs } {
+    let Option.Some(s) = proc.stat(path) else { return false }
+    if !(s.kind is .File) { return false }
+    let data = std.sys.Fs.read(path) ?? []
+    data.len() > 44 && data[0] == 'T' && data[1] == 'Z' && data[2] == 'i' && data[3] == 'f'
+}
+
+pub fn today() -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if std.sys.Env.var("TZ") is .Some(name) {
+        if !zone_name_ok(name) || !tzif("/usr/share/zoneinfo/$name") { return .None }
+    } else {
+        let target = proc.resolve("/etc/localtime") ?? ""
+        if target.contains("/right/") || target.contains("/posix/") || !tzif("/etc/localtime") { return .None }
+    }
+    let at = try { std.time.local(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => { return .None } }
+    .Some(std.time.format_civil(at, "%Y-%m-%d"))
+}
+
+priv fn sum(entries: Vec<Spend>, day: str, agent: Option<str>, project: Option<str>) -> f64 {
+    let total = 0.0
+    for e in entries {
+        if project is .Some(p) { if e.project != p { continue } } else if e.day != day { continue }
+        if agent is .Some(a) { if e.agent != a { continue } }
+        total = total + e.cost
+    }
+    total
+}
+
+priv fn budget_rows(meta: std.json.Value, mut rows: Vec<Row>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { store.Fatal } {
     let cfg = coerce(js.member(meta, "budget"))
     for p in project_budgets()? { merge(mut cfg, p) }
     if !(cfg.any { e => e.0 == "on_exceed" }) { cfg.push(("on_exceed", js.text("block"))) }
+    let entries = ledger()?
+    let day = if entries.len() == 0 { "" } else { today() ?? { fail bad("no exact local time zone") } }
+    let Option.Some(cwd) = proc.resolve(".") else { fail bad("no working directory") }
+    let day_spend = sum(entries, day, .None, .None)
+    let project_spend = sum(entries, day, .None, .Some(cwd))
     let per_agent = js.Object.new()
     for e in cfg {
         if e.0 == "per_agent" {
             for a in js.entries(e.1) {
-                rows.push(Row { key: "budget.per_agent.${a.0}", value: a.1.clone(), hint: "Spent today: 0 USD" })
-                per_agent.set(a.0, js.number(0.0))
+                if a.0 == "__proto__" { fail bad("per_agent names __proto__") }
+                let spent = sum(entries, day, .Some(a.0.clone()), .None)
+                rows.push(Row { key: "budget.per_agent.${a.0}", value: a.1.clone(), hint: "Spent today: ${js.number_text(spent)} USD" })
+                per_agent.set(a.0, js.number(spent))
             }
             continue
         }
-        let hint = if e.0 == "per_day" { "Spent today: 0 USD" } else if e.0 == "per_project" { "Project spend: 0 USD" } else { "Spend cap configuration" }
+        let hint = if e.0 == "per_day" { "Spent today: ${js.number_text(day_spend)} USD" }
+            else if e.0 == "per_project" { "Project spend: ${js.number_text(project_spend)} USD" } else { "Spend cap configuration" }
         rows.push(Row { key: "budget.${e.0}", value: e.1.clone(), hint: hint })
     }
     let spend = js.Object.new()
-    spend.set("day", js.number(0.0))
-    spend.set("project", js.number(0.0))
+    spend.set("day", js.number(day_spend))
+    spend.set("project", js.number(project_spend))
     spend.set("per_agent_day", per_agent.finish())
     rows.push(Row { key: "budget.spend", value: spend.finish(), hint: "Current spend in USD (read-only)" })
 }
@@ -335,19 +399,13 @@ priv fn device_rows(doc: std.json.Value, fleet: std.json.Value, mut rows: Vec<Ro
     }
 }
 
-priv fn spend_recorded() -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
-    let .Some(text) = store.read_optional(store.agents_path(".history/spend/ledger.jsonl"))? else { return false }
-    text.trim().len() > 0
-}
-
 priv fn format(p: term.Paint, v: std.json.Value) -> str {
     if v is .Bool { value } { return if value { p.green("true") } else { p.red("false") } }
     p.cyan(v.encode())
 }
 
-pub fn list(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { store.Fatal, std.sys.IoError } {
+pub fn list(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { store.Fatal, std.sys.IoError } {
     if !store.prepared() || std.sys.Env.var("AGENTS_DAEMON_CONFIG_DIR") is .Some(_) { return false }
-    if spend_recorded()? { return false }
     let meta = store.read_machine_meta()?
     if (std.sys.Env.var("AGENTS_SKIP_MIGRATION") ?? "") != "1" && migration_pending(meta)? { return false }
     let versions = js.parse((store.read_optional(store.agents_path(".history/version-resources.json"))? ?? "")) ?? std.json.Value.Null

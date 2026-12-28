@@ -5,8 +5,9 @@ import { dirname, join } from 'node:path';
 
 const [mode, binary] = process.argv.slice(2);
 const home = process.argv[mode === '--build' ? 3 : 4];
-if (!['--build', '--check', '--record'].includes(mode) || !home) {
-  console.error('usage: lists.test.mjs --build <home> | --check <binary> <home> | --record <typescript command> <home>');
+const typescript = mode === '--check' ? process.argv[5] : undefined;
+if (!['--build', '--check', '--record'].includes(mode) || !home || (mode === '--check' && !typescript)) {
+  console.error('usage: lists.test.mjs --build <home> | --check <binary> <home> <typescript command> | --record <typescript command> <home>');
   process.exit(2);
 }
 
@@ -147,6 +148,45 @@ for (const args of CASES) for (const extra of [undefined, NARROW]) RUNS.push({ a
 for (const args of [['plugins', 'list'], ['mcp', 'list', '--json'], ['config', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
 const key = ({ args, extra, dir }) => `${dir ? `${dir}: ` : ''}${extra ? 'narrow ' : ''}${args.join(' ')}`;
 
+const ZONES = ['UTC', 'America/Los_Angeles', 'Pacific/Kiritimati', 'Pacific/Pago_Pago'];
+const localDay = (zone, ms) => new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms));
+
+function spendToday() {
+  const now = Date.now();
+  const days = new Set();
+  for (const zone of ZONES) for (const shift of [-1, 0, 1]) days.add(localDay(zone, now + shift * 86400000));
+  for (const ts of ['2026-03-08T09:30:00Z', '2026-03-08T10:30:00Z', '2026-11-01T08:30:00Z', '2026-11-01T09:30:00Z']) days.add(localDay('America/Los_Angeles', Date.parse(ts)));
+  const project = join(home, 'work/app/src');
+  const lines = [];
+  [...days].sort().forEach((day, i) => {
+    for (const [agent, costUsd] of [['claude', 0.1 * (i + 1)], ['codex', 0.2 + (i + 1) / 1000], ['grok', 0.0035]]) {
+      lines.push(JSON.stringify({ runId: `run-${i}-${agent}`, agent, project: agent === 'grok' ? '/srv/elsewhere' : project, day, model: 'example-model',
+        inputTok: 1200, outputTok: 300, cacheTok: 0, costUsd, source: 'run', ts: new Date(now).toISOString() }));
+    }
+  });
+  lines.push('{"runId":"cut-off","costUsd":0.5,"day":', JSON.stringify({ day: [...days][0], costUsd: '1' }), '');
+  put('.agents/.history/spend/ledger.jsonl', lines.join('\n'));
+  const [file, ...head] = typescript.split(' ');
+  const outputs = {};
+  for (const zone of ZONES) {
+    const [hh, mm] = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(now)).split(':').map(Number);
+    if (hh * 60 + mm < 2 || hh * 60 + mm > 1437) continue;
+    for (const args of [['config', 'list'], ['config', 'list', '--json']]) {
+      const cwd = join(home, 'work/app/src');
+      const ts = spawnSync(file, [...head, ...args], { cwd, env: env({ TZ: zone }), encoding: 'utf8' });
+      const blood = spawnSync(binary, args, { cwd, env: env({ TZ: zone }), encoding: 'utf8' });
+      assert.equal(ts.status, 0, `${zone} ${args.join(' ')}: ${ts.stderr}`);
+      assert.deepEqual([blood.stdout, blood.stderr, blood.status], [ts.stdout, ts.stderr, ts.status], `${zone} ${args.join(' ')}`);
+      outputs[`${zone} ${args.join(' ')}`] = ts.stdout;
+    }
+  }
+  const apart = ZONES.find((zone) => localDay(zone, now) !== localDay('UTC', now));
+  if (Object.keys(outputs).length > 0) {
+    assert.ok(apart, 'some zone is on another calendar day than UTC');
+    assert.notEqual(outputs[`${apart} config list --json`], outputs['UTC config list --json'], `${apart} spend differs from UTC spend`);
+  }
+}
+
 if (mode === '--build') {
   build();
 } else if (mode === '--record') {
@@ -166,6 +206,7 @@ if (mode === '--build') {
     const [stdout, stderr, status] = expected[key(run)];
     assert.deepEqual([child.stdout, child.stderr, child.status], [stdout.replaceAll('<home>', home), stderr.replaceAll('<home>', home), status], key(run));
   }
+  spendToday();
   const handoff = (args, extra) => {
     const child = spawnSync(binary, args, { cwd: home, env: env(extra), encoding: 'utf8' });
     assert.equal(child.status, 7, args.join(' '));
@@ -179,7 +220,7 @@ if (mode === '--build') {
   handoff(['config', 'list']);
   rmSync(join(home, '.agents/.history/devices/auto-launch.json'));
   put('.agents/.history/spend/ledger.jsonl', '{"costUsd":0.5,"day":"2026-01-01"}\n');
-  handoff(['config', 'list', '--json']);
+  handoff(['config', 'list', '--json'], { TZ: 'Bogus/Zone' });
   put('.agents/.history/versions/codex/0.130.0/home/.codex/config.toml', '[[profiles]]\nname = "a"\n');
   handoff(['mcp', 'list', '--json']);
   chmodSync(join(home, '.agents'), 0o755);
