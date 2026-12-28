@@ -6,9 +6,6 @@ import { parseSession } from '@phnx-labs/sessions-cli/reader';
 import {
   TOOL_INDEX_VERSION,
   TOOL_INDEX_LIMIT_ORDINAL,
-  TOOL_CHANGED_MAX_CALLS,
-  TOOL_SESSION_EVIDENCE_MAX_BYTES,
-  toolCallEvidenceBytes,
   ToolCallCollector,
   type ToolCallCollectorSnapshot,
   collectClaudeToolCalls,
@@ -120,7 +117,6 @@ interface ToolParseResult {
   resume: ToolScanResumePoint | null;
   coveredTo?: number;
   bytesRead?: number;
-  removeOrdinals?: number[];
 }
 
 async function streamJsonlToolCalls(
@@ -134,7 +130,7 @@ async function streamJsonlToolCalls(
   const stream = fs.createReadStream(session.filePath, {
     highWaterMark: 64 * 1024,
     start: from.startOffset,
-    ...(bounded ? { end: readBound.end - 1 } : {}),
+    ...(readBound ? { end: readBound.end - 1 } : {}),
   });
   const decoder = new StringDecoder('utf8');
   let pending = '';
@@ -239,81 +235,6 @@ async function streamJsonlToolCalls(
   return { calls, resume, bytesRead: stream.bytesRead };
 }
 
-function collectionLimitCall(timestamp: string): IndexedToolCall {
-  return {
-    ordinal: TOOL_INDEX_LIMIT_ORDINAL,
-    timestamp,
-    tool: 'index_limit',
-    programs: [],
-    programOccurrences: [],
-    input: 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.',
-    outcome: 'unknown',
-    parseError: 'Additional tool calls were not retained during this scan.',
-  };
-}
-
-export const COLLECTION_BYTE_BUDGET = TOOL_SESSION_EVIDENCE_MAX_BYTES - toolCallEvidenceBytes(collectionLimitCall('1970-01-01T00:00:00.000Z'));
-
-const COLLECTION_LIMIT_INPUT = collectionLimitCall('1970-01-01T00:00:00.000Z').input;
-
-function capSlicedCalls(db: Database.Database, session: SessionMeta, parsed: ToolParseResult, mode: 'replace' | 'append'): ToolParseResult {
-  const ledger = mode === 'append'
-    ? db.prepare(`SELECT call_count, evidence_bytes, parser_state FROM tool_scan_ledger WHERE session_id = ?`)
-      .get(session.id) as { call_count: number; evidence_bytes: number; parser_state: string | null } | undefined
-    : undefined;
-  const sizeOf = db.prepare(`SELECT evidence_bytes FROM tool_calls WHERE session_id = ? AND ordinal = ?`);
-  const storedMarker = ledger ? sizeOf.get(session.id, TOOL_INDEX_LIMIT_ORDINAL) as { evidence_bytes: number } | undefined : undefined;
-  let total = (ledger?.evidence_bytes ?? 0) - (storedMarker?.evidence_bytes ?? 0);
-  let count = (ledger?.call_count ?? 0) - (storedMarker ? 1 : 0);
-  let capped = parsedCapFlag(ledger?.parser_state ?? null);
-  const kept: IndexedToolCall[] = [];
-  const removeOrdinals: number[] = [];
-  const rejectedNew = new Set<number>();
-  let marker: IndexedToolCall | undefined;
-  for (const call of [...parsed.calls].sort((a, b) => a.ordinal - b.ordinal)) {
-    if (call.ordinal === TOOL_INDEX_LIMIT_ORDINAL) {
-      if (call.input === COLLECTION_LIMIT_INPUT) capped = true;
-      else marker = call;
-      continue;
-    }
-    const previous = ledger ? (sizeOf.get(session.id, call.ordinal) as { evidence_bytes: number } | undefined)?.evidence_bytes : undefined;
-    const isNew = previous === undefined;
-    const bytes = toolCallEvidenceBytes(call);
-    if (total - (previous ?? 0) + bytes > COLLECTION_BYTE_BUDGET || (isNew && count >= TOOL_CHANGED_MAX_CALLS)) {
-      capped = true;
-      if (isNew) {
-        rejectedNew.add(call.ordinal);
-      } else {
-        removeOrdinals.push(call.ordinal);
-        total -= previous;
-        count--;
-      }
-      continue;
-    }
-    total = total - (previous ?? 0) + bytes;
-    if (isNew) count++;
-    kept.push(call);
-  }
-  if (capped) marker = collectionLimitCall(session.timestamp);
-  if (marker) kept.push(marker);
-  let resume = parsed.resume;
-  if (resume && (capped || rejectedNew.size > 0)) {
-    const state = JSON.parse(resume.parserState) as ResumableSnapshot & { capped?: boolean };
-    const pending = (state.pending ?? []).filter((call) => !rejectedNew.has(call.ordinal));
-    resume = { ...resume, parserState: JSON.stringify({ ...state, pending, ...(capped ? { capped: true } : {}) }) };
-  }
-  return { ...parsed, calls: kept, resume, removeOrdinals };
-}
-
-function parsedCapFlag(parserState: string | null): boolean {
-  if (!parserState) return false;
-  try {
-    return (JSON.parse(parserState) as { capped?: boolean }).capped === true;
-  } catch {
-    return false;
-  }
-}
-
 function markUnindexable(db: Database.Database, session: SessionMeta, reason: string, stamp: { fileMtimeMs: number; fileSize: number }): void {
   const hasLedger = readToolLedger(db, session.id) !== undefined;
   try {
@@ -381,7 +302,8 @@ export async function ensureToolIndex(
     if (!session.filePath) continue;
     const sourcePath = toolEvidenceSourcePath(session.filePath, session.agent);
     const ledger = readToolLedger(db, session.id);
-    const mustStatSource = limits.verifySourceStamps || sourcePath !== session.filePath;
+    const mustStatSource = limits.verifySourceStamps || sourcePath !== session.filePath
+      || (limits.maxSliceBytes !== undefined && isResumableToolSource(session.agent));
     const indexed = !mustStatSource
       ? db.prepare(`
           SELECT file_mtime_ms, file_size FROM sessions WHERE id = ?
@@ -424,7 +346,6 @@ export async function ensureToolIndex(
     let parsed: ToolParseResult | undefined;
     try {
       parsed = await toolCallsForBackfill(item.session, item.stamp.fileSize, item.plan, limits.maxSliceBytes, sliced ? remaining : undefined);
-      if (sliced) parsed = capSlicedCalls(db, item.session, parsed, item.plan.mode);
       consumedBytes += parsed.bytesRead ?? item.readBytes;
     } catch (err) {
       consumedBytes += item.readBytes;
@@ -434,7 +355,7 @@ export async function ensureToolIndex(
     }
     try {
       const covered = parsed.coveredTo === undefined ? item.stamp : { fileMtimeMs: PARTIAL_SCAN_MTIME, fileSize: parsed.coveredTo };
-      persistToolCalls(db, item.session, parsed.calls, covered, { mode: item.plan.mode, resume: parsed.resume, removeOrdinals: parsed.removeOrdinals });
+      persistToolCalls(db, item.session, parsed.calls, covered, { mode: item.plan.mode, resume: parsed.resume });
       indexedFiles++;
       indexedCalls += parsed.calls.length;
     } catch {

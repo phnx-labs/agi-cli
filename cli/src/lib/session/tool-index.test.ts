@@ -13,8 +13,8 @@ const { TOOL_INDEX_VERSION } = await import('@phnx-labs/sessions-cli/reader');
 const {
   ensureToolIndex,
   BACKFILL_MAX_STREAM_SOURCE_BYTES,
-  COLLECTION_BYTE_BUDGET,
 } = await import('./tool-index.js');
+const { COLLECTION_BYTE_BUDGET } = await import('./tool-store.js');
 type SessionMeta = import('@phnx-labs/sessions-cli/reader').SessionMeta;
 
 afterAll(() => {
@@ -501,6 +501,48 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
       ticks++;
     }
     for (const meta of metas) expect(ids(meta.id)).toHaveLength(12);
+  }, 60_000);
+
+  it('bounds the read by the file on disk, not the size the session row last recorded', async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 60; i++) lines.push(use(`grown-${i}`, `echo ${i}`), result(`grown-${i}`, 'ok'));
+    const meta = register('grownfile', lines, 20);
+    upsertSession(meta, 'grownfile', { fileMtimeMs: 1, fileSize: 512 } as never);
+    let ticks = 0;
+    while (ticks < 200 && querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).some((s) => s.id === meta.id)) {
+      const coverage = await ensureToolIndex([meta], { maxBytes: 1024, maxSliceBytes: 512 });
+      expect(coverage.readBytes).toBeLessThanOrEqual(1024);
+      ticks++;
+    }
+    expect(ids(meta.id)).toHaveLength(60);
+  }, 60_000);
+
+  it('finishes a partial backfill after the transcript is truncated under it', async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 40; i++) lines.push(use(`trunc-${i}`, `echo ${i}`), result(`trunc-${i}`, 'ok'));
+    const meta = register('truncated', lines, 21);
+    await ensureToolIndex([meta], { maxSliceBytes: 2048 });
+    expect((getDB().prepare(`SELECT file_mtime_ms FROM tool_scan_ledger WHERE session_id = ?`).get(meta.id) as { file_mtime_ms: number }).file_mtime_ms).toBe(-1);
+    fs.writeFileSync(meta.filePath, lines.slice(0, 4).join('\n') + '\n');
+    await ensureToolIndex([meta], { maxSliceBytes: 2048 });
+    expect(querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(meta.id);
+    expect(ids(meta.id)).toEqual(['0', '1']);
+  });
+
+  it('keeps the call cap and its marker when the index scan appends to a capped session', async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 10_050; i++) lines.push(use(`capappend-${i}`, `echo ${i}`), result(`capappend-${i}`, 'ok'));
+    const meta = register('capappend', lines, 22);
+    await ensureToolIndex([meta]);
+    const st = fs.statSync(meta.filePath);
+    upsertSessionsBatch([{
+      meta, content: '', scan: { fileMtimeMs: st.mtimeMs + 1, fileSize: st.size + 10 },
+      toolCalls: [{ ordinal: 10_050, timestamp: '2026-08-03T00:00:00Z', tool: 'Bash', programs: [], programOccurrences: [], input: 'echo late', outcome: 'ok', sourceCallId: 'capappend-late' }],
+      toolScan: { fileMtimeMs: st.mtimeMs + 1, fileSize: st.size + 10 }, toolIndexMode: 'append', toolResume: null,
+    } as never]);
+    expect(ids(meta.id)).toHaveLength(10_000);
+    expect(ids(meta.id)).not.toContain('late');
+    expect(markers(meta.id)).toBe(1);
   }, 60_000);
 
   it('steps past a record bigger than a slice, keeps every later call, and keeps the marker', async () => {
