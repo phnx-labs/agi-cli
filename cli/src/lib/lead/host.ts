@@ -6,6 +6,7 @@ import * as readline from 'node:readline';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
+import { detectAuthFailure } from '../exec.js';
 import { listProjectDefsCached, projectNameForCwd, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
 import {
   LeadTurnParser, shouldRotate, summarize,
@@ -42,9 +43,6 @@ const FEED_BACKOFF_MAX_MS = 60_000;
 const DRAFT_BATCH_MS = 20_000;
 const STDERR_TAIL_CHARS = 4_000;
 const RESUME_MISSING_RE = /No session matching|No conversation found/i;
-// A resumed session stays on the account that created it; when that account can no longer sign in,
-// only a fresh session (which picks a healthy account) answers again.
-const SIGN_IN_FAILED_RE = /Failed to authenticate|OAuth session expired|OAuth token has expired|authentication_error|Invalid API key|Please run \/login/i;
 
 export const MEMORY_PROMPT =
   'Your context is about to be rotated. Write the memory your successor Lead needs, as a short Markdown list (at most 25 lines): ' +
@@ -758,25 +756,32 @@ export class LeadHost {
       state = null;
       await coldStart(true);
       roster = state!.roster ?? {};
+      this.draftInterruptRepeated = false;
+      if (trigger === 'asks' && this.draftCancelled) {
+        emit({ type: 'error', message: 'cancelled: the owner asked first' });
+        return null;
+      }
       return this.exchange(message(), emit, turnId);
     };
     let outcome: Awaited<ReturnType<LeadHost['exchange']>>;
     try {
       outcome = await this.exchange(message(), emit, turnId);
     } catch (err) {
-      const gone = err instanceof ChildGone && !briefText;
-      const resumeMissing = gone && !err.sawInit && engine === 'cold' && RESUME_MISSING_RE.test(err.stderr);
-      const signInFailed = gone && SIGN_IN_FAILED_RE.test(err.stderr);
-      if (!resumeMissing && !signInFailed) {
+      const resumeMissing = err instanceof ChildGone && !err.sawInit && engine === 'cold' && !briefText && RESUME_MISSING_RE.test(err.stderr);
+      if (!resumeMissing) {
         if (err instanceof ChildGone && err.stderr.trim()) {
           throw new Error(`${err.message}: ${err.stderr.trim().split('\n').pop()}`);
         }
         throw err;
       }
-      outcome = await startOver(resumeMissing ? 'is gone' : 'cannot sign in');
+      const fresh = await startOver('is gone');
+      if (!fresh) return null;
+      outcome = fresh;
     }
-    if (!briefText && outcome.result.isError && SIGN_IN_FAILED_RE.test(outcome.result.text)) {
-      outcome = await startOver(`cannot sign in (${outcome.result.text.split('\n')[0].slice(0, 200)})`);
+    if (!briefText && outcome.result.isError && detectAuthFailure(outcome.result.text)) {
+      const fresh = await startOver(`cannot sign in (${outcome.result.text.split('\n')[0].slice(0, 200)})`);
+      if (!fresh) return null;
+      outcome = fresh;
     }
 
     const { result, parser, initAtMs, tools } = outcome;

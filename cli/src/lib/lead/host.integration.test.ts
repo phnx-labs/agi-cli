@@ -361,6 +361,7 @@ describe('Lead host over a fake stream-json harness', () => {
       expect(sessions[0]).toBe(old);
       expect(sessions.at(-1)).not.toBe(old);
       expect(events.some((e) => e.type === 'error')).toBe(false);
+      expect(events.some((e) => e.type === 'text' && e.delta.includes('Failed to authenticate'))).toBe(false);
       expect(done(events).text).toContain('Turn 1.');
       const launches = harnessLog().slice(before).filter((l) => l.argv);
       expect(launches[0].argv).toEqual(expect.arrayContaining(['--resume', old]));
@@ -369,6 +370,27 @@ describe('Lead host over a fake stream-json harness', () => {
       expect(readSessionState(paths)!.sessionId).toBe(sessions.at(-1));
     } finally {
       delete childEnv.FAKE_LEAD_RESUME_SIGN_IN_FAILS;
+    }
+  });
+
+  it('a draft whose session cannot sign in yields to the owner instead of starting over', async () => {
+    await ask('CRASH to go cold');
+    Object.assign(childEnv, { FAKE_LEAD_RESUME_SIGN_IN_FAILS: '1', FAKE_LEAD_SIGN_IN_DELAY_MS: '300' });
+    try {
+      const draft: LeadEvent[] = [];
+      const owner: LeadEvent[] = [];
+      const drafting = host.enqueue('SLOW draft for a dead account', undefined, (e) => draft.push(e), undefined, 'asks');
+      while (!draft.some((e) => e.type === 'turn')) await new Promise((r) => setTimeout(r, 5));
+      const t0 = Date.now();
+      await host.enqueue('what needs me now?', undefined, (e) => owner.push(e));
+      await drafting;
+      expect(Date.now() - t0).toBeLessThan(3_000);
+      expect(draft.at(-1)).toMatchObject({ type: 'error', message: expect.stringContaining('owner asked first') });
+      expect(draft.filter((e) => e.type === 'turn')).toHaveLength(2);
+      expect(done(owner).text).toBeTruthy();
+    } finally {
+      delete childEnv.FAKE_LEAD_RESUME_SIGN_IN_FAILS;
+      delete childEnv.FAKE_LEAD_SIGN_IN_DELAY_MS;
     }
   });
 
