@@ -14,6 +14,7 @@ const CASES = [
   ['devices', 'list', '--bogus'], ['devices', 'list', 'extra', '--json'],
   ['config', 'list'], ['config', 'list', '--json'], ['config', 'get', 'interactive.host'],
   ['config', 'get', 'lead.model', '--json'], ['config', 'get', 'updates.auto'], ['config', 'get', 'unknown'],
+  ['repos', 'list'], ['repos', 'list', '--json'], ['repos', 'list', '--bogus'],
   ['view', '--json'],
 ];
 const NO_DEVICES = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-no-devices-'));
