@@ -1,0 +1,1 @@
+- **Failed automatic answers stay open (PHNX-4818).** If the mailbox rejects an automatic answer, a person can still answer the block. A missing receipt after a successful enqueue no longer risks another delivery. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/ask-classifier.ts`.

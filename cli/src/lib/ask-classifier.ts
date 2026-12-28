@@ -1,6 +1,6 @@
 import type { OpenBlock } from './feed/feed.js';
-import { blockGeneration, recordAnswer, recordMessageReceipt, removeBlock } from './feed/feed.js';
-import { enqueue, mailboxDir } from './mailbox.js';
+import { removeBlock } from './feed/feed.js';
+import { deliverAutomaticAnswer } from './feed-policy.js';
 
 export type AskClass =
   | 'decision'
@@ -135,39 +135,9 @@ export function suppressStallBlock(block: OpenBlock, root?: string, mailboxRoot?
     return { blockId: block.blockId, class: c.class, rule: c.rule, autoAnswer: '', suppressed: false };
   }
 
-  const claim = recordAnswer(
-    block.blockId,
-    {
-      answeredFrom: 'policy',
-      answeredBy: 'stall-suppression',
-      operatorId: 'policy',
-      verified: true,
-    },
-    root,
-    { expectedGeneration: blockGeneration(block) },
-  );
-  if (!claim.ok) {
+  if (!deliverAutomaticAnswer(block, c.autoAnswer, 'stall-suppression', root, mailboxRoot)) {
     return { blockId: block.blockId, class: c.class, rule: c.rule, autoAnswer: c.autoAnswer, suppressed: false };
   }
-
-  let event = 'feed.stall.enqueue.failed';
-  try {
-    const msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), {
-      to: block.mailboxId,
-      text: c.autoAnswer,
-      from: 'stall-suppression',
-      blockId: block.blockId,
-    });
-    event = 'feed.stall.receipt.failed';
-    recordMessageReceipt(
-      block.blockId,
-      { msgId, status: 'queued', at: new Date().toISOString(), from: 'stall-suppression' },
-      root,
-    );
-  } catch {
-    console.warn(JSON.stringify({ event, blockId: block.blockId }));
-  }
-
   removeBlock(block.blockId, root);
   return {
     blockId: block.blockId,
