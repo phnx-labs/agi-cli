@@ -20,7 +20,7 @@ pub fn World.load() -> World needs { std.sys.Fs, std.sys.Env, std.sys.Process, s
     let now = std.sys.Clock.wall().ns / 1000000
     let harnesses = harness.all()
     let installed: Map<str, Vec<str>> = Map.new()
-    for h in harnesses { let _ = installed.insert(h.id.clone(), installs.versions(h, meta)?) }
+    for h in harnesses { let _ = installed.insert(h.id.clone(), installs.versions(h, meta, true)?) }
     World {
         look: identity.Lookup {
             meta: meta.clone(), last_active: cache("last-active.json"), now: now, keychain: .None, known: Map.new(), stores: Map.new(),

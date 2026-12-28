@@ -45,7 +45,7 @@ pub fn release(id: str, label: str) -> str needs { std.sys.Fs, std.sys.Env } fai
     js.get_text(record(id, label)?, "releaseVersion") ?? label
 }
 
-pub fn versions(h: harness.Harness, meta: std.json.Value) -> Vec<str>
+pub fn versions(h: harness.Harness, meta: std.json.Value, probe: bool) -> Vec<str>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process }
     fails { store.Fatal }
 {
@@ -57,7 +57,7 @@ pub fn versions(h: harness.Harness, meta: std.json.Value) -> Vec<str>
     if !h.shares_binary() || out.len() == 0 { return out }
     if linked(h) is .Some(label) { if out.contains(label) { return [label] } }
     if default_of(meta, "agents", h.id) is .Some(label) { if out.contains(label) { return [label] } }
-    if out.len() > 1 { if live(h) is .Some(label) { if out.contains(label) { return [label] } } }
+    if probe && out.len() > 1 { if live(h) is .Some(label) { if out.contains(label) { return [label] } } }
     [out[out.len() - 1].clone()]
 }
 

@@ -33,3 +33,4 @@ env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/sr
 wait "$ps_check" || status=$?
 if ((status)); then exit "$status"; fi
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
+node lists.test.mjs --check "$OUT/dist/bin/agents" "$OUT/lists" "bun $PWD/../cli/src/index.ts"

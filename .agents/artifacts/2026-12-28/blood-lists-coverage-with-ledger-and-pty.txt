@@ -1,0 +1,56 @@
+# fixture home from lists.test.mjs --build, plus a spend ledger of 8 lines spanning local midnight
+
+# contract.mjs, TypeScript fallback
+every case matches
+
+# contract.mjs, stand-in package whose dist/index.js only exits 3 (list commands)
+same (5461 bytes)                agents config list
+same (4984 bytes)                agents config list --json
+same (882 bytes)                 agents plugins list
+same (6252 bytes)                agents plugins list --json
+same (882 bytes)                 agents plugins ls
+DIFFERS (stderr, exit)           agents plugins list --bogus
+same (968 bytes)                 agents mcp list
+same (7074 bytes)                agents mcp list --json
+same (1561 bytes)                agents mcp list claude --json
+same (920 bytes)                 agents mcp ls -a codex
+same (6529 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list
+same (4984 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list --json
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins list
+same (6252 bytes)                FORCE_COLOR=1 COLUMNS=80 agents plugins list --json
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins ls
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents plugins list --bogus
+same (996 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp list
+same (7074 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list --json
+same (1561 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list claude --json
+same (971 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp ls -a codex
+same (5461 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list
+same (4984 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list --json
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list
+same (6252 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --json
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins ls
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --bogus
+same (968 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list
+same (7074 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list --json
+same (1561 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list claude --json
+same (920 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp ls -a codex
+
+# config list --json under TZ, stand-in package
+same :: config list --json in <home> (TZ=UTC)
+same :: config list --json in <home> (TZ=America/Los_Angeles)
+same :: config list --json in <home> (TZ=Pacific/Kiritimati)
+same :: config list --json in <home> (TZ=Pacific/Pago_Pago)
+
+# mcp list under a pseudo-terminal (script -qec), stand-in package
+same (pty) :: mcp list --json  [code 0]
+same (pty) :: mcp ls grok --json  [code 0]
+same (pty) :: mcp list </dev/null  [code 0]
+same (pty) :: mcp list -a hermes </dev/null  [code 0]
+mcp list on stdin+stdout terminal (picker): stand-in exit 3 = handed to TypeScript
+
+# medians of 21 runs on this home
+config list: TypeScript 469.9 ms, Blood 1.8 ms
+config list --json: TypeScript 472.3 ms, Blood 2.0 ms
+mcp list: TypeScript 459.9 ms, Blood 2.1 ms
+mcp list --json: TypeScript 458.8 ms, Blood 2.2 ms
+plugins list --json: TypeScript 452.5 ms, Blood 2.1 ms

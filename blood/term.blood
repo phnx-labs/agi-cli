@@ -50,7 +50,24 @@ priv fn tty_color() -> bool needs { std.sys.Env } {
 }
 
 priv fn wrap(p: Paint, open: str, close: str, s: str) -> str {
-    if p.on && s.len() > 0 { "\x1b[${open}m$s\x1b[${close}m" } else { s.clone() }
+    if !p.on || s.len() == 0 { return s.clone() }
+    let start = "\x1b[${open}m"
+    let end = "\x1b[${close}m"
+    let text = if s.contains("\x1b") { s.replace(end, "$end$start") } else { s.clone() }
+    let out = start.clone()
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) != '\n' { continue }
+        let cut = if i > from && text.byte(i - 1) == '\r' { i - 1 } else { i }
+        out.push(text[from..cut].clone())
+        out.push(end)
+        out.push(text[cut..i + 1].clone())
+        out.push(start)
+        from = i + 1
+    }
+    out.push(text[from..text.len()].clone())
+    out.push(end)
+    out
 }
 pub fn Paint.bold(p: Paint, s: str) -> str { wrap(p, "1", "22", s) }
 pub fn Paint.dim(p: Paint, s: str) -> str { wrap(p, "2", "22", s) }
@@ -176,10 +193,3 @@ pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
 }
 pub fn Paint.magenta(p: Paint, s: str) -> str { wrap(p, "35", "39", s) }
 pub fn Paint.white(p: Paint, s: str) -> str { wrap(p, "37", "39", s) }
-
-pub fn Paint.gray_lines(p: Paint, s: str) -> str {
-    if !p.on || s == "" { return s.clone() }
-    let parts: Vec<str> = []
-    for line in s.split("\n") { parts.push("\x1b[90m${line}\x1b[39m") }
-    std.text.join(parts, "\n")
-}

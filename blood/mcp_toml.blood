@@ -1,0 +1,343 @@
+namespace mcp
+
+priv const EXPLICIT: u8 = 1
+priv const IMPLICIT: u8 = 2
+priv const VALUE: u8 = 3
+priv const DOTTED: u8 = 5
+
+pub struct Toml {
+    s: str,
+    at: u64,
+    leaves: Vec<(Vec<str>, std.json.Value, bool)>,
+    kinds: Map<str, u8>,
+    current: Vec<str>,
+}
+
+priv fn stop(why: str) -> store.Fatal { store.Fatal { message: "not ported: TOML $why" } }
+
+priv fn path_key(path: Vec<str>) -> str { std.text.join(path, "\x1f") }
+
+pub fn toml(text: str) -> std.json.Value fails { store.Fatal } {
+    if text.len() >= 3 && text.byte(0) == 0xefu8 && text.byte(1) == 0xbbu8 && text.byte(2) == 0xbfu8 { fail stop("byte order mark") }
+    let t = Toml { s: text.clone(), at: 0, leaves: [], kinds: Map.new(), current: [] }
+    while t.at < t.s.len() {
+        t.blank()
+        if t.at >= t.s.len() { break }
+        let c = t.s.byte(t.at)
+        if c == '\n' || c == '\r' || c == '#' { t.end_line()?; continue }
+        if c == '[' {
+            if t.at + 1 < t.s.len() && t.s.byte(t.at + 1) == '[' { fail stop("array of tables") }
+            t.at += 1
+            t.blank()
+            let path = t.key()?
+            t.blank()
+            if t.at >= t.s.len() || t.s.byte(t.at) != ']' { fail stop("table header") }
+            t.at += 1
+            t.end_line()?
+            t.header(path)?
+            continue
+        }
+        let key = t.key()?
+        let value = t.assignment()?
+        t.end_line()?
+        t.define(key, value)?
+    }
+    build(t.leaves, 0)
+}
+
+priv fn Toml.blank(mut t: Toml) {
+    while t.at < t.s.len() && (t.s.byte(t.at) == ' ' || t.s.byte(t.at) == '\t') { t.at += 1 }
+}
+
+priv fn Toml.end_line(mut t: Toml) fails { store.Fatal } {
+    t.blank()
+    if t.at < t.s.len() && t.s.byte(t.at) == '#' {
+        while t.at < t.s.len() && t.s.byte(t.at) != '\n' {
+            let c = t.s.byte(t.at)
+            if (c < 32 && c != '\t' && c != '\r') || c == 127 { fail stop("control character in a comment") }
+            t.at += 1
+        }
+    }
+    if t.at >= t.s.len() { return }
+    if t.s.byte(t.at) == '\r' {
+        if t.at + 1 < t.s.len() && t.s.byte(t.at + 1) == '\n' { t.at += 2; return }
+        fail stop("bare carriage return")
+    }
+    if t.s.byte(t.at) == '\n' { t.at += 1; return }
+    fail stop("text after a value")
+}
+
+priv fn Toml.key(mut t: Toml) -> Vec<str> fails { store.Fatal } {
+    let parts: Vec<str> = []
+    while true {
+        t.blank()
+        if t.at >= t.s.len() { fail stop("missing key") }
+        let c = t.s.byte(t.at)
+        if c == '"' { parts.push(t.basic()?) }
+        else if c == '\'' { parts.push(t.literal()?) }
+        else {
+            let start = t.at
+            while t.at < t.s.len() && (std.text.is_ascii_alnum(t.s.byte(t.at)) || t.s.byte(t.at) == '_' || t.s.byte(t.at) == '-') { t.at += 1 }
+            if t.at == start { fail stop("bad key") }
+            parts.push(t.s[start..t.at].clone())
+        }
+        t.blank()
+        if t.at < t.s.len() && t.s.byte(t.at) == '.' { t.at += 1; continue }
+        break
+    }
+    parts
+}
+
+priv fn Toml.assignment(mut t: Toml) -> std.json.Value fails { store.Fatal } {
+    t.blank()
+    if t.at >= t.s.len() || t.s.byte(t.at) != '=' { fail stop("missing =") }
+    t.at += 1
+    t.blank()
+    t.value()?
+}
+
+priv fn Toml.header(mut t: Toml, path: Vec<str>) fails { store.Fatal } {
+    for i in 1..path.len() {
+        let k = path_key(path[0..i].to_vec())
+        let kind = t.kinds.lookup(k) ?? 0u8
+        if kind == 0u8 { let _ = t.kinds.insert(k, IMPLICIT) }
+        else if kind != EXPLICIT && kind != IMPLICIT { fail stop("header crosses a value") }
+    }
+    let k = path_key(path)
+    let kind = t.kinds.lookup(k) ?? 0u8
+    if kind != 0u8 && kind != IMPLICIT { fail stop("table defined twice") }
+    let _ = t.kinds.insert(k, EXPLICIT)
+    t.leaves.push((path.clone(), std.json.Value.Null, true))
+    t.current = path.clone()
+}
+
+priv fn Toml.define(mut t: Toml, key: Vec<str>, value: std.json.Value) fails { store.Fatal } {
+    let full = t.current.clone()
+    for i in 0..key.len() {
+        full.push(key[i].clone())
+        let k = path_key(full)
+        let kind = t.kinds.lookup(k) ?? 0u8
+        if i + 1 < key.len() {
+            if kind == 0u8 { let _ = t.kinds.insert(k, DOTTED) }
+            else if kind != DOTTED { fail stop("dotted key crosses a table") }
+        } else {
+            if kind != 0u8 { fail stop("key defined twice") }
+            let _ = t.kinds.insert(k, VALUE)
+        }
+    }
+    t.leaves.push((full, value.clone(), false))
+}
+
+priv fn Toml.value(mut t: Toml) -> std.json.Value fails { store.Fatal } {
+    if t.at >= t.s.len() { fail stop("missing value") }
+    let c = t.s.byte(t.at)
+    if c == '"' { return js.text(t.basic()?) }
+    if c == '\'' { return js.text(t.literal()?) }
+    if c == '[' { return t.array()? }
+    if c == '{' { return t.inline()? }
+    let start = t.at
+    while t.at < t.s.len() {
+        let b = t.s.byte(t.at)
+        if std.text.is_ascii_alnum(b) || b == '_' || b == '+' || b == '-' || b == '.' || b == ':' { t.at += 1 } else { break }
+    }
+    let word = t.s[start..t.at].clone()
+    if word == "true" { return js.bool(true) }
+    if word == "false" { return js.bool(false) }
+    js.number(number(word) ?? fail stop("value $word"))
+}
+
+priv fn number(word: str) -> Option<f64> {
+    let body = if word.starts_with("+") || word.starts_with("-") { word[1..word.len()].clone() } else { word.clone() }
+    let sign = if word.starts_with("-") { "-" } else { "" }
+    let parts: Vec<str> = []
+    let piece = ""
+    for i in 0..body.len() {
+        let b = body.byte(i)
+        if b >= 128 { return .None }
+        if b == '.' || b == 'e' || b == 'E' {
+            parts.push(piece.clone())
+            piece = ""
+            piece.push_byte(b)
+        } else { piece.push_byte(b) }
+    }
+    parts.push(piece)
+    let int = digits(parts[0], false) ?? return .None
+    if int.len() > 1 && int.byte(0) == '0' { return .None }
+    let text = "$sign$int"
+    let seen_exp = false
+    for i in 1..parts.len() {
+        let p = parts[i]
+        if p.starts_with(".") {
+            if i != 1 { return .None }
+            text.push(".${digits(p[1..p.len()].clone(), false) ?? return .None}")
+        } else {
+            if seen_exp { return .None }
+            seen_exp = true
+            text.push("e${digits(p[1..p.len()].clone(), true) ?? return .None}")
+        }
+    }
+    if parts.len() == 1 && int.len() > 15 { return .None }
+    (try std.num.parse_f64(text)).ok()
+}
+
+priv fn digits(raw: str, signed: bool) -> Option<str> {
+    let s = raw.clone()
+    let out = ""
+    if signed && (s.starts_with("+") || s.starts_with("-")) {
+        if s.starts_with("-") { out.push("-") }
+        s = s[1..s.len()].clone()
+    }
+    if s.len() == 0 { return .None }
+    let prev_digit = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '_' {
+            if !prev_digit || i + 1 >= s.len() || !std.text.is_ascii_digit(s.byte(i + 1)) { return .None }
+            prev_digit = false
+            continue
+        }
+        if !std.text.is_ascii_digit(b) { return .None }
+        prev_digit = true
+        out.push_byte(b)
+    }
+    .Some(out)
+}
+
+priv fn Toml.basic(mut t: Toml) -> str fails { store.Fatal } {
+    if t.s[t.at..t.s.len()].starts_with("\"\"\"") { fail stop("multi-line string") }
+    t.at += 1
+    let out = ""
+    while true {
+        if t.at >= t.s.len() { fail stop("unterminated string") }
+        let b = t.s.byte(t.at)
+        if b == '"' { t.at += 1; break }
+        if (b < 32 && b != '\t') || b == 127 { fail stop("control character in a string") }
+        if b != '\\' {
+            let end = t.at + 1
+            while end < t.s.len() && !t.s.is_char_boundary(end) { end += 1 }
+            out.push(t.s[t.at..end].clone())
+            t.at = end
+            continue
+        }
+        if t.at + 1 >= t.s.len() { fail stop("unterminated escape") }
+        let e = t.s.byte(t.at + 1)
+        t.at += 2
+        if e == 'n' { out.push("\n") }
+        else if e == 't' { out.push("\t") }
+        else if e == 'r' { out.push("\r") }
+        else if e == 'b' { out.push("\x08") }
+        else if e == 'f' { out.push("\x0c") }
+        else if e == '"' { out.push("\"") }
+        else if e == '\\' { out.push("\\") }
+        else if e == 'u' || e == 'U' {
+            let n: u64 = if e == 'u' { 4 } else { 8 }
+            if t.at + n > t.s.len() { fail stop("short unicode escape") }
+            let code: u32 = 0
+            for i in 0..n {
+                let h = t.s.byte(t.at + i)
+                let d: u32 = if std.text.is_ascii_digit(h) { (h - '0').to_u32() }
+                    else if h >= 'a' && h <= 'f' { (h - 'a').to_u32() + 10 }
+                    else if h >= 'A' && h <= 'F' { (h - 'A').to_u32() + 10 }
+                    else { fail stop("bad unicode escape") }
+                code = code * 16 + d
+            }
+            if code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) { fail stop("bad unicode scalar") }
+            out.push_scalar(code)
+            t.at += n
+        } else { fail stop("unknown escape") }
+    }
+    out
+}
+
+priv fn Toml.literal(mut t: Toml) -> str fails { store.Fatal } {
+    if t.s[t.at..t.s.len()].starts_with("'''") { fail stop("multi-line string") }
+    t.at += 1
+    let start = t.at
+    while true {
+        if t.at >= t.s.len() { fail stop("unterminated string") }
+        let b = t.s.byte(t.at)
+        if b == '\'' { break }
+        if (b < 32 && b != '\t') || b == 127 { fail stop("control character in a string") }
+        t.at += 1
+    }
+    let out = t.s[start..t.at].clone()
+    t.at += 1
+    out
+}
+
+priv fn Toml.gap(mut t: Toml) fails { store.Fatal } {
+    while t.at < t.s.len() {
+        let b = t.s.byte(t.at)
+        if b == ' ' || b == '\t' || b == '\n' { t.at += 1 }
+        else if b == '\r' {
+            if t.at + 1 < t.s.len() && t.s.byte(t.at + 1) == '\n' { t.at += 2 } else { fail stop("bare carriage return") }
+        }
+        else if b == '#' {
+            while t.at < t.s.len() && t.s.byte(t.at) != '\n' {
+                let c = t.s.byte(t.at)
+                if (c < 32 && c != '\t' && c != '\r') || c == 127 { fail stop("control character in a comment") }
+                t.at += 1
+            }
+        }
+        else { break }
+    }
+}
+
+priv fn Toml.array(mut t: Toml) -> std.json.Value fails { store.Fatal } {
+    t.at += 1
+    let items: Vec<std.json.Value> = []
+    while true {
+        t.gap()?
+        if t.at >= t.s.len() { fail stop("unterminated array") }
+        if t.s.byte(t.at) == ']' { t.at += 1; break }
+        items.push(t.value()?)
+        t.gap()?
+        if t.at >= t.s.len() { fail stop("unterminated array") }
+        if t.s.byte(t.at) == ',' { t.at += 1; continue }
+        if t.s.byte(t.at) == ']' { t.at += 1; break }
+        fail stop("array separator")
+    }
+    js.list(items)
+}
+
+priv fn Toml.inline(mut t: Toml) -> std.json.Value fails { store.Fatal } {
+    t.at += 1
+    let inner = Toml { s: t.s.clone(), at: t.at, leaves: [], kinds: Map.new(), current: [] }
+    inner.blank()
+    if inner.at < inner.s.len() && inner.s.byte(inner.at) == '}' {
+        t.at = inner.at + 1
+        return js.Object.new().finish()
+    }
+    while true {
+        let key = inner.key()?
+        let value = inner.assignment()?
+        inner.define(key, value)?
+        inner.blank()
+        if inner.at >= inner.s.len() { fail stop("unterminated inline table") }
+        let b = inner.s.byte(inner.at)
+        inner.at += 1
+        if b == '}' { break }
+        if b != ',' { fail stop("inline table separator") }
+    }
+    t.at = inner.at
+    build(inner.leaves, 0)
+}
+
+priv fn build(leaves: Vec<(Vec<str>, std.json.Value, bool)>, depth: u64) -> std.json.Value {
+    let order: Vec<str> = []
+    for leaf in leaves {
+        if leaf.0.len() > depth && !order.contains(leaf.0[depth]) { order.push(leaf.0[depth].clone()) }
+    }
+    let out = js.Object.new()
+    for key in order {
+        let sub: Vec<(Vec<str>, std.json.Value, bool)> = []
+        let direct: Option<std.json.Value> = .None
+        for leaf in leaves {
+            if leaf.0.len() <= depth || leaf.0[depth] != key { continue }
+            if leaf.0.len() == depth + 1 && !leaf.2 { direct = .Some(leaf.1.clone()) }
+            sub.push(leaf.clone())
+        }
+        out.set(key, direct ?? build(sub, depth + 1))
+    }
+    out.finish()
+}

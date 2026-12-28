@@ -195,8 +195,6 @@ When to use:
     .option('-a, --agent <agent>', 'Filter to a specific agent (alternative to positional arg)')
     .option('--json', 'Emit machine-readable JSON instead of the table/picker')
     .action(async (agentArg, options) => {
-      const spinner = ora({ text: 'Loading...', isSilent: !process.stdout.isTTY }).start();
-
       const agentInput = agentArg || options.agent;
       let filterAgent: AgentId | undefined;
       let filterVersion: string | undefined;
@@ -205,7 +203,6 @@ When to use:
         const parts = agentInput.split('@');
         const resolved = resolveAgentName(parts[0]);
         if (!resolved) {
-          spinner.stop();
           console.log(chalk.red(formatAgentError(parts[0], capableAgents('mcp'))));
           process.exit(1);
         }
@@ -214,8 +211,6 @@ When to use:
       }
 
       const rows = buildMcpRows({ filterAgent, filterVersion });
-
-      spinner.stop();
 
       await showResourceList({
         resourcePlural: 'MCP servers',

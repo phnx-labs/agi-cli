@@ -1,0 +1,211 @@
+# contract.mjs, TypeScript fallback, fixture home from lists.test.mjs --build
+same (7 bytes)                   agents --version
+same (7 bytes)                   agents -V
+same (57 bytes)                  agents projects list
+same (3 bytes)                   agents projects list --json
+same (3 bytes)                   agents devices list --json --no-stats
+same (87 bytes)                  agents devices list --no-stats
+same (3 bytes)                   agents devices list --json
+same (87 bytes)                  agents devices list
+same (87 bytes)                  agents devices list --full
+same (0 bytes)                   agents fleet ls -f
+same (87 bytes)                  agents devices
+same (0 bytes)                   agents projects list --bogus
+same (0 bytes)                   agents projects list extra more
+same (0 bytes)                   agents devices list --bogus
+same (0 bytes)                   agents devices list extra --json
+same (5449 bytes)                agents config list
+same (4972 bytes)                agents config list --json
+same (27 bytes)                  agents config get interactive.host
+same (47 bytes)                  agents config get lead.model --json
+same (20 bytes)                  agents config get updates.auto
+same (0 bytes)                   agents config get unknown
+same (163 bytes)                 agents repos list
+same (235 bytes)                 agents repos list --json
+same (0 bytes)                   agents repos list --bogus
+same (882 bytes)                 agents plugins list
+same (6252 bytes)                agents plugins list --json
+same (882 bytes)                 agents plugins ls
+same (0 bytes)                   agents plugins list --bogus
+same (968 bytes)                 agents mcp list
+same (7074 bytes)                agents mcp list --json
+same (1561 bytes)                agents mcp list claude --json
+same (920 bytes)                 agents mcp ls -a codex
+same (12269 bytes)               agents view --json  [try 2]
+same (7 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents --version
+same (7 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents -V
+same (67 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents projects list
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents projects list --json
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list --json --no-stats
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list --no-stats
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list --json
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list --full
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents fleet ls -f
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents projects list --bogus
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents projects list extra more
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list --bogus
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list extra --json
+same (6517 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list
+same (4972 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list --json
+same (47 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get interactive.host
+same (47 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get lead.model --json
+same (40 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get updates.auto
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents config get unknown
+same (203 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents repos list
+same (235 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents repos list --json
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents repos list --bogus
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins list
+same (6252 bytes)                FORCE_COLOR=1 COLUMNS=80 agents plugins list --json
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins ls
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents plugins list --bogus
+same (996 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp list
+same (7074 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list --json
+same (1561 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list claude --json
+same (971 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp ls -a codex
+same (12269 bytes)               FORCE_COLOR=1 COLUMNS=80 agents view --json
+same (7 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents --version
+same (7 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents -V
+same (57 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents projects list
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents projects list --json
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --json --no-stats
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --no-stats
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --json
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --full
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents fleet ls -f
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents projects list --bogus
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents projects list extra more
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --bogus
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list extra --json
+same (5449 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list
+same (4972 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list --json
+same (27 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get interactive.host
+same (47 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get lead.model --json
+same (20 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get updates.auto
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents config get unknown
+same (163 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents repos list
+same (235 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents repos list --json
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents repos list --bogus
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list
+same (6252 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --json
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins ls
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --bogus
+same (968 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list
+same (7074 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list --json
+same (1561 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list claude --json
+same (920 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp ls -a codex
+same (12269 bytes)               AGENTS_DEVICES_DIR=<empty devices dir> agents view --json
+every case matches
+
+# contract.mjs, stand-in package whose dist/index.js only exits 3
+DIFFERS (stdout)                 agents --version
+DIFFERS (stdout)                 agents -V
+same (57 bytes)                  agents projects list
+same (3 bytes)                   agents projects list --json
+same (3 bytes)                   agents devices list --json --no-stats
+same (87 bytes)                  agents devices list --no-stats
+same (3 bytes)                   agents devices list --json
+same (87 bytes)                  agents devices list
+same (87 bytes)                  agents devices list --full
+DIFFERS (stderr, exit)           agents fleet ls -f
+same (87 bytes)                  agents devices
+DIFFERS (stderr, exit)           agents projects list --bogus
+DIFFERS (stderr, exit)           agents projects list extra more
+DIFFERS (stderr, exit)           agents devices list --bogus
+DIFFERS (stderr, exit)           agents devices list extra --json
+same (5449 bytes)                agents config list
+same (4972 bytes)                agents config list --json
+same (27 bytes)                  agents config get interactive.host
+same (47 bytes)                  agents config get lead.model --json
+same (20 bytes)                  agents config get updates.auto
+DIFFERS (stderr, exit)           agents config get unknown
+DIFFERS (stdout, exit)           agents repos list
+DIFFERS (stdout, exit)           agents repos list --json
+DIFFERS (stderr, exit)           agents repos list --bogus
+same (882 bytes)                 agents plugins list
+same (6252 bytes)                agents plugins list --json
+same (882 bytes)                 agents plugins ls
+DIFFERS (stderr, exit)           agents plugins list --bogus
+same (968 bytes)                 agents mcp list
+same (7074 bytes)                agents mcp list --json
+same (1561 bytes)                agents mcp list claude --json
+same (920 bytes)                 agents mcp ls -a codex
+same (12269 bytes)               agents view --json
+DIFFERS (stdout)                 FORCE_COLOR=1 COLUMNS=80 agents --version
+DIFFERS (stdout)                 FORCE_COLOR=1 COLUMNS=80 agents -V
+same (67 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents projects list
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents projects list --json
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list --json --no-stats
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list --no-stats
+same (3 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents devices list --json
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices list --full
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents fleet ls -f
+same (97 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents devices
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents projects list --bogus
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents projects list extra more
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents devices list --bogus
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents devices list extra --json
+same (6517 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list
+same (4972 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list --json
+same (47 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get interactive.host
+same (47 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get lead.model --json
+same (40 bytes)                  FORCE_COLOR=1 COLUMNS=80 agents config get updates.auto
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents config get unknown
+DIFFERS (stdout, exit)           FORCE_COLOR=1 COLUMNS=80 agents repos list
+DIFFERS (stdout, exit)           FORCE_COLOR=1 COLUMNS=80 agents repos list --json
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents repos list --bogus
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins list
+same (6252 bytes)                FORCE_COLOR=1 COLUMNS=80 agents plugins list --json
+same (609 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins ls
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents plugins list --bogus
+same (996 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp list
+same (7074 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list --json
+same (1561 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list claude --json
+same (971 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents mcp ls -a codex
+same (12269 bytes)               FORCE_COLOR=1 COLUMNS=80 agents view --json
+DIFFERS (stdout)                 AGENTS_DEVICES_DIR=<empty devices dir> agents --version
+DIFFERS (stdout)                 AGENTS_DEVICES_DIR=<empty devices dir> agents -V
+same (57 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents projects list
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents projects list --json
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --json --no-stats
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --no-stats
+same (3 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --json
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --full
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents fleet ls -f
+same (87 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents devices
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents projects list --bogus
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents projects list extra more
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents devices list --bogus
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents devices list extra --json
+same (5449 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list
+same (4972 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list --json
+same (27 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get interactive.host
+same (47 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get lead.model --json
+same (20 bytes)                  AGENTS_DEVICES_DIR=<empty devices dir> agents config get updates.auto
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents config get unknown
+DIFFERS (stdout, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents repos list
+DIFFERS (stdout, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents repos list --json
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents repos list --bogus
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list
+same (6252 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --json
+same (882 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins ls
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --bogus
+same (968 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list
+same (7074 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list --json
+same (1561 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list claude --json
+same (920 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp ls -a codex
+same (12269 bytes)               AGENTS_DEVICES_DIR=<empty devices dir> agents view --json
+36 case(s) do not match
+
+# medians of 21 runs
+config list: TypeScript 469.5 ms, Blood 1.8 ms
+config list --json: TypeScript 466.7 ms, Blood 1.9 ms
+plugins list: TypeScript 461.9 ms, Blood 2.1 ms
+plugins list --json: TypeScript 464.0 ms, Blood 2.1 ms
+mcp list: TypeScript 459.8 ms, Blood 2.0 ms
+mcp list --json: TypeScript 459.3 ms, Blood 2.2 ms

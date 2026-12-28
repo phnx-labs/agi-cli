@@ -1,0 +1,23 @@
+namespace mcp
+
+test "TOML tables, dotted keys, inline tables and arrays read as nested maps" {
+    let v = toml("a = 1\n[mcp_servers.files]\ncommand = \"npx\"\nargs = [\n  \"-y\", # flag\n  'x',\n]\n[mcp_servers]\nweb = { url = \"https://example.test\", env.KEY = \"v\" }\n")?
+    let servers = js.member(v, "mcp_servers")
+    assert js.get_text(js.member(servers, "files"), "command") == Option.Some("npx")
+    assert js.items(js.member(js.member(servers, "files"), "args")).len() == 2
+    assert js.get_text(js.member(servers, "web"), "url") == Option.Some("https://example.test")
+    assert js.get_text(js.member(js.member(servers, "web"), "env"), "KEY") == Option.Some("v")
+    assert js.get_number(v, "a") == Option.Some(1.0)
+}
+
+test "TOML that smol-toml would refuse or that Blood does not read goes to TypeScript" {
+    for text in ["a = 1\na = 2\n", "[t]\n[t]\n", "a.b = 1\n[a]\n", "[[x]]\n", "s = \"\"\"long\"\"\"\n", "d = 1979-05-27\n", "n = 012\n", "t = { a = 1, }\n"] {
+        let refused = try { let _ = toml(text)?; false } catch { store.Fatal { .. } => true }
+        assert refused
+    }
+}
+
+test "JSONC comments go but slashes inside strings stay" {
+    assert strip_comments("{\"u\": \"https://x//y\" // note\n, /* c */ \"a\": 1}") == "{\"u\": \"https://x//y\" \n,  \"a\": 1}"
+    assert strip_comments("{\"a\": \"\\\"//\"}") == "{\"a\": \"\\\"//\"}"
+}

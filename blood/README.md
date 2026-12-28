@@ -5,7 +5,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon, and `view --json`.
+`config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
+`plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -27,7 +28,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `ps`, `feed` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
@@ -44,6 +45,13 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   side. When both omit TZ they share the system time zone. Older daemons require the old
   environment array and safely hand over. New daemons read HOME and TZ from that array
   for older callers.
+  `config list` gathers run defaults, user settings, this machine's device settings, the daemon's services file,
+  rule presets and spend caps, including those in `agents.yaml` files above the working directory.
+  `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
+  `plugins` finds plugins in the system, user, extra and project repos and checks each harness's plugin directory
+  and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
+  `mcp` reads the central server files, `agents.yaml` and each installed version's own config: JSON, JSONC, YAML
+  and TOML. A terminal on both stdin and stdout gets TypeScript's picker.
 - `feed` uses `feed.list` for the same ranked blocks, stall policy and activity as TypeScript.
   The caller renders ages, colors, masthead spacing, hints and warnings. Plain reads include
   peer blocks. The warm fan-out has no peer status posts, so nonlocal `--filter updates`
@@ -55,11 +63,6 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
   for the current process so roster, feed and device reads avoid spending another deadline on the socket.
   A child has a different PID and can still talk to the daemon.
-  Config listing and device settings stay in TypeScript because they can migrate device files.
-  Listing also resolves project budgets and reads the spend ledger.
-  `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
-  `plugins list` stays in TypeScript until Blood checks marketplace installs and each harness’s plugin registry.
-  `mcp list` needs the per-version TOML, JSON, JSONC and YAML readers to include unmanaged servers and show sync status.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
 
@@ -73,6 +76,35 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - `identity` reads OpenCode 2 logins with the `sqlite3` program.
 - `proc.find` skips the CLI's own shims, so `view` reports the real program.
 - An installation without a record goes to TypeScript, which writes one.
+- `store.prepared` sends a command to TypeScript when `~/.agents` lacks a directory TypeScript creates on every
+  config read, or `~/.agents` or `.system` is not mode 700, because TypeScript would create or chmod it first.
+- `installs.versions` asks a shared binary for its version only for `view`. `plugins list` never does, so with no
+  link or default it picks the newest label, as TypeScript does when nothing has asked the binary yet.
+- `mcp_toml` reads the TOML that Codex and Grok write and sends anything else to TypeScript: arrays of tables,
+  multi-line strings, dates, and every file `smol-toml` refuses, such as a key set twice. A file TypeScript cannot
+  parse lists no servers, so guessing there would print servers TypeScript does not.
+- `mcp` sends a JSON config that starts with `{` but does not parse to TypeScript, and treats any other text as
+  no servers, which is what `JSON.parse` leads TypeScript to. Goose's YAML config always lands in that second case.
+- `mcp` goes to TypeScript when one server directory holds two skipped files or two files naming the same
+  server. TypeScript takes files in the order `readdir` returns, which depends on the file system, while
+  `std.sys.Fs.list` sorts by name, so either case could print the warnings or pick the server in another order.
+- `term` paints the way chalk does: a style closes before every line break (`\n` or `\r\n`) and opens after it,
+  and a close code already inside the text reopens the style. Every command colors through it, so a value with
+  a newline, such as an MCP command, prints what TypeScript prints.
+- `mcp` and `plugins` send numeric, non-ASCII and `Object.prototype` names to TypeScript: JavaScript orders the
+  first, `localeCompare` orders the second, and the third find a server on every object.
+- `config list` goes to TypeScript whenever TypeScript would first move device settings to their new homes:
+  an `auto-launch.json` or `ignored.json`, a device doc with `agents`, `isolatedAgents`, `defaultBrowserProfile`
+  or an empty `config`, a `config` under `fleet.devices`, `fleet.discovery`, `fleet.ignored`, `hosts`, or an
+  account scoped to a device. It also goes there with `--device`, which reads another machine's settings.
+- `config list` sums today's spend from the ledger. Each line stores the local day it was written on, so only
+  today needs a time zone: `std.time.local` asks the system for it, and the command goes to TypeScript when `TZ`
+  names no zone file under `/usr/share/zoneinfo` or `/etc/localtime` is missing, because Node would then guess.
+  `lists.test.mjs` compares the sum under zones on both sides of UTC's date and, when one exists at that moment,
+  a zone whose date would change if daylight saving time were ignored. That last zone exists only for a few
+  hours a day, so a daylight saving mistake fails the test only in those hours.
+- `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
+  a checkout of the user or system repo.
 
 ## Working here
 
