@@ -31,11 +31,10 @@ pub fn normalize_host(raw: str) -> str {
     if out.len() == 0 { "unknown" } else { out }
 }
 
-/// The text of the file at `path`, or `.None` when there is none.
+/// The text of the file at `path` with bad UTF-8 replaced, as Node reads it, or `.None` when there is none.
 pub fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } fails { Fatal } {
-    try { .Some(std.sys.Fs.read_text(path)?) } catch {
+    try { .Some(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) } catch {
         std.sys.IoError { kind, .. } => if kind is .NotFound { .None } else { fail Fatal { message: "cannot read $path: ${kind.message()}" } },
-        std.Malformed { .. } => fail Fatal { message: "cannot read $path: not UTF-8" },
     }
 }
 
