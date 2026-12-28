@@ -175,7 +175,7 @@ export const CONFIG_KEYS: readonly ConfigKeySpec[] = [
       'Whether the daemon\'s automatic-update pass (PHNX-3940) may move any safely-transactional npm harness ' +
       '(Claude, Codex, …) to its latest release with no operator action. This is the fleet-wide KILL SWITCH: ' +
       'off, no harness auto-updates regardless of any updates.<agent>.auto override. On (the default), each ' +
-      "harness's own updates.<agent>.auto refines it. Per-installation pins (agents update … --to <release>) " +
+      "harness's own updates.<agent>.auto refines it. Per-installation pins (agents add --update … --to <release>) " +
       'apply on top of this either way.',
   },
   {

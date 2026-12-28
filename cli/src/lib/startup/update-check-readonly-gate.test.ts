@@ -94,7 +94,7 @@ function runCli(args: string[], home: string, extraEnv: NodeJS.ProcessEnv = {}) 
   return { status: result.status, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
 }
 
-describe('agents update --check is read-only at the bootstrap boundary (PHNX-3940)', () => {
+describe('agents add --update --check is read-only at the bootstrap boundary (PHNX-3940)', () => {
   it('bare --check previews the plan and writes nothing to disk', () => {
     const home = makeFixture();
     scratch = path.dirname(home);
@@ -102,7 +102,7 @@ describe('agents update --check is read-only at the bootstrap boundary (PHNX-394
     const beforeClaude = fs.readFileSync(p.installation('claude', '2.0.65'), 'utf-8');
     const beforeCentral = fs.readFileSync(p.central, 'utf-8');
 
-    const { status, stdout, stderr } = runCli(['update', '--check'], home);
+    const { status, stdout, stderr } = runCli(['add', '--update', '--check'], home);
     expect(status, `stderr:\n${stderr}`).toBe(0);
     expect(stdout).toMatch(/Automatic-update plan/);
 
@@ -119,7 +119,7 @@ describe('agents update --check is read-only at the bootstrap boundary (PHNX-394
     const p = paths(home);
     const beforeCodex = fs.readFileSync(p.installation('codex', '0.30.0'), 'utf-8');
 
-    const { status, stdout, stderr } = runCli([...prefix, 'update', 'codex', '--check'], home);
+    const { status, stdout, stderr } = runCli([...prefix, 'add', '--update', 'codex', '--check'], home);
     expect(status, `stderr:\n${stderr}`).toBe(0);
     expect(stdout).toMatch(/codex/);
 
@@ -141,7 +141,7 @@ describe('agents update --check is read-only at the bootstrap boundary (PHNX-394
       const record = JSON.parse(fs.readFileSync(file, 'utf8'));
       fs.writeFileSync(file, JSON.stringify({ ...record, updatePolicy: 'pinned' }));
     }
-    const { status, stderr } = runCli(['update', '--check'], home);
+    const { status, stderr } = runCli(['add', '--update', '--check'], home);
     expect(status, stderr).toBe(0);
     expect(fs.existsSync(p.central)).toBe(false);
     expect(fs.readFileSync(legacy, 'utf8')).toBe(content);
@@ -152,7 +152,7 @@ describe('agents update --check is read-only at the bootstrap boundary (PHNX-394
     scratch = path.dirname(home);
     const p = paths(home);
 
-    const { status, stderr } = runCli(['update', '--auto'], home, {
+    const { status, stderr } = runCli(['add', '--update', '--auto'], home, {
       AGENTS_NO_AUTOPULL: '1',
       AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
     });

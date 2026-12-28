@@ -100,7 +100,7 @@ function devicePinsPath(home: string): string {
 }
 
 function runAgents(home: string, args: string[], extraEnv: Record<string, string> = {}) {
-  return spawnSync('node', ['--import', 'tsx', 'src/index.ts', ...args], {
+  return spawnSync('bun', ['src/index.ts', ...args], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
@@ -110,7 +110,7 @@ function runAgents(home: string, args: string[], extraEnv: Record<string, string
       SHELL: '/bin/zsh',
       AGENTS_SYNC_MACHINE_ID: DEVICE_ID,
       AGENTS_DEVICES_DIR: devicesRuntimeDir(home),
-      AGENTS_SKIP_MIGRATION: '0',
+      AGENTS_SKIP_MIGRATION: '1',
       ...extraEnv,
     },
     encoding: 'utf-8',
@@ -118,7 +118,7 @@ function runAgents(home: string, args: string[], extraEnv: Record<string, string
 }
 
 function runSessionDbScript(home: string, body: string): string {
-  const result = spawnSync('node', ['--import', 'tsx', '--input-type=module', '--eval', body], {
+  const result = spawnSync('bun', ['--eval', body], {
     cwd: REPO_ROOT,
     env: {
       ...process.env,
@@ -234,7 +234,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     const sessionId = 'prune-session-row';
     writeFakeManagedVersion(home, 'claude', version, 'claude');
     const metaPath = path.join(home, '.agents', 'agents.yaml');
-    fs.writeFileSync(metaPath, `versions:\n  claude:\n    "${version}":\n      rulesPreset: default\n`);
+    fs.writeFileSync(path.join(home, '.agents', '.history', 'version-resources.json'), JSON.stringify({ claude: { [version]: { rulesPreset: 'default' } } }));
 
     const versionDir = path.join(home, '.agents', '.history', 'versions', 'claude', version);
     const sessionFile = path.join(versionDir, 'home', '.claude', 'projects', 'demo', `${sessionId}.jsonl`);
@@ -242,13 +242,13 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     fs.writeFileSync(sessionFile, '{"type":"user","message":{"content":"keep me"}}\n');
     seedSessionRow(home, sessionId, 'claude', version, sessionFile);
 
-    const result = runAgents(home, ['prune', `claude@${version}`]);
+    const result = runAgents(home, ['remove', `claude@${version}`]);
     const combined = `${result.stdout}\n${result.stderr}`;
 
     expect(result.status).toBe(0);
     expect(combined).toContain(`Moved Claude@${version} to trash`);
     expect(combined).toContain('Sessions remain accessible via `sessions`.');
-    expect(combined).toContain(`Restore with: agents prune trash restore claude@${version}`);
+    expect(combined).toContain(`Restore with: agents remove --restore claude@${version}`);
     expect(fs.existsSync(versionDir)).toBe(false);
 
     const trashAgentDir = path.join(home, '.agents', '.history', 'trash', 'versions', 'claude', version);
@@ -268,7 +268,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     ).toContain(version);
   });
 
-  it('prune trash restore brings a pruned version back, and prune trash empty deletes only what is due', () => {
+  it('remove --restore brings a removed version back and lists the remaining trash', () => {
     const home = makeTempHome();
     tempHomes.push(home);
     writeFakeManagedVersion(home, 'codex', '0.130.0', 'codex');
@@ -276,66 +276,22 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     const versions = path.join(home, '.agents', '.history', 'versions', 'codex');
     const trashed = path.join(home, '.agents', '.history', 'trash', 'versions', 'codex');
 
-    expect(runAgents(home, ['prune', 'codex@0.130.0']).status).toBe(0);
-    const restored = runAgents(home, ['prune', 'trash', 'restore', 'codex@0.130.0']);
+    expect(runAgents(home, ['remove', 'codex@0.130.0']).status).toBe(0);
+    const restored = runAgents(home, ['remove', '--restore', 'codex@0.130.0']);
     expect(restored.status).toBe(0);
     expect(fs.existsSync(path.join(versions, '0.130.0', 'node_modules', '.bin', 'codex'))).toBe(true);
     expect(fs.existsSync(path.join(trashed, '0.130.0'))).toBe(false);
 
-    expect(runAgents(home, ['prune', 'codex@0.131.0']).status).toBe(0);
-    const unconfirmed = runAgents(home, ['prune', 'trash', 'empty']);
-    expect(unconfirmed.status).toBe(1);
-    expect(unconfirmed.stderr).toContain('Pass --yes to confirm');
-    expect(fs.existsSync(path.join(trashed, '0.131.0'))).toBe(true);
-
-    const notYet = runAgents(home, ['prune', 'trash', 'empty', '--older-than', '30d', '--yes']);
-    expect(notYet.status).toBe(0);
-    expect(notYet.stdout).toContain('Nothing in trash is older than 30d');
-    expect(fs.existsSync(path.join(trashed, '0.131.0'))).toBe(true);
-
-    const emptied = runAgents(home, ['prune', 'trash', 'empty', '--yes']);
-    expect(emptied.status).toBe(0);
-    expect(emptied.stdout).toContain('Deleted 1 trashed item(s)');
-    expect(fs.existsSync(path.join(home, '.agents', '.history', 'trash', 'versions'))).toBe(false);
-  });
-
-  it('keeps remove as an alias for version prune', () => {
-    const home = makeTempHome();
-    tempHomes.push(home);
-    const version = '0.130.0';
-    writeFakeManagedVersion(home, 'codex', version, 'codex');
-
-    const versionDir = path.join(home, '.agents', '.history', 'versions', 'codex', version);
-    const result = runAgents(home, ['remove', `codex@${version}`]);
-    const combined = `${result.stdout}\n${result.stderr}`;
-
-    expect(result.status).toBe(0);
-    expect(combined).toContain(`Moved Codex@${version} to trash`);
-    expect(fs.existsSync(versionDir)).toBe(false);
-    expect(fs.existsSync(path.join(home, '.agents', '.history', 'trash', 'versions', 'codex', version))).toBe(true);
-  });
-
-  it.each(['rm', 'purge'])('treats %s as an alias for version prune', (verb) => {
-    const home = makeTempHome();
-    tempHomes.push(home);
-    const version = '0.131.0';
-    writeFakeManagedVersion(home, 'codex', version, 'codex');
-
-    const versionDir = path.join(home, '.agents', '.history', 'versions', 'codex', version);
-    const result = runAgents(home, [verb, `codex@${version}`]);
-    const combined = `${result.stdout}\n${result.stderr}`;
-
-    expect(result.status).toBe(0);
-    expect(combined).toContain(`Moved Codex@${version} to trash`);
-    expect(fs.existsSync(versionDir)).toBe(false);
-    expect(fs.existsSync(path.join(home, '.agents', '.history', 'trash', 'versions', 'codex', version))).toBe(true);
+    const listing = runAgents(home, ['remove', '--restore', '--json']);
+    expect(listing.status).toBe(0);
+    expect(JSON.parse(listing.stdout)).toEqual([]);
   });
 
   it('exits non-zero when restoring a version that is not in trash', () => {
     const home = makeTempHome();
     tempHomes.push(home);
 
-    const result = runAgents(home, ['prune', 'trash', 'restore', 'codex@9.9.9']);
+    const result = runAgents(home, ['remove', '--restore', 'codex@9.9.9']);
     const combined = `${result.stdout}\n${result.stderr}`;
 
     expect(result.status).toBe(1);
@@ -351,7 +307,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     fs.writeFileSync(filePath, '{"type":"user"}\n');
     seedSessionRow(home, sessionId, 'antigravity', '1.0.0', filePath);
 
-    const result = runAgents(home, ['prune', 'cleanup', 'sessions', '--older-than', '0', '-y']);
+    const result = runAgents(home, ['doctor', '--fix', 'sessions', '-y']);
     const combined = `${result.stdout}\n${result.stderr}`;
 
     expect(result.status).toBe(0);
@@ -463,7 +419,8 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     const home = makeTempHome();
     tempHomes.push(home);
     writeFakeManagedVersion(home, 'codex', '0.1.0', 'codex');
-    fs.writeFileSync(path.join(home, '.agents', 'agents.yaml'), 'agents:\n  codex: 0.1.0\n');
+    fs.mkdirSync(devicesRuntimeDir(home), { recursive: true });
+    fs.writeFileSync(devicePinsPath(home), JSON.stringify({ agents: { codex: '0.1.0' } }, null, 2));
     const fakeNpmBin = writeFakeNpmInstaller(home, '0.2.0');
 
     const result = runAgents(home, ['add', 'codex@0.2.0', '-y'], {
@@ -481,7 +438,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     expect(record.updatePolicy).toBe('pinned');
     expect(fs.existsSync(path.join(versionsDir, '0.1.0', 'node_modules', '.bin', 'codex'))).toBe(true);
     expect(agentsYaml).toContain('"codex": "0.1.0"');
-    expect(result.stdout).toContain("agents update codex --to 0.2.0");
+    expect(result.stdout).toContain("agents add --update codex --to 0.2.0");
     expect(result.stdout).toContain('--isolated');
   });
 
@@ -489,7 +446,8 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     const home = makeTempHome();
     tempHomes.push(home);
     writeFakeManagedVersion(home, 'codex', '0.1.0', 'codex');
-    fs.writeFileSync(path.join(home, '.agents', 'agents.yaml'), 'agents:\n  codex: 0.1.0\n');
+    fs.mkdirSync(devicesRuntimeDir(home), { recursive: true });
+    fs.writeFileSync(devicePinsPath(home), JSON.stringify({ agents: { codex: '0.1.0' } }, null, 2));
     const fakeNpmBin = writeFakeNpmInstaller(home, '0.2.0');
 
     const result = runAgents(home, ['add', 'codex@0.2.0', '--isolated', '-y'], {

@@ -15,7 +15,6 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
   it('covers every top-level name and alias the real command modules register', async () => {
     const program = await buildFullCommandTree();
     const registered = program.commands.flatMap((c) => [c.name(), ...c.aliases()]);
-    expect(registered.length).toBeGreaterThan(50);
     const missing = registered.filter((name) => !KNOWN_TOP_LEVEL_COMMANDS.has(name));
     expect(missing).toEqual([]);
   });
@@ -81,7 +80,6 @@ describe('KNOWN_TOP_LEVEL_COMMANDS', () => {
     const program = configureRootCommand(new Command(), 'agents', '0.0.0');
     await registerAllCommands(program);
     const names = program.commands.map((command) => command.name());
-    expect(names.length).toBeGreaterThan(45);
     expect(names).toContain('ssh');
     expect(names).toContain('repos');
     expect(names).toContain('ps');

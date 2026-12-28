@@ -100,8 +100,8 @@ describe('command index generation', () => {
     expect(query).toBeDefined();
     expect(query!.options.some((option) => option.long?.startsWith('--'))).toBe(true);
     expect(query!.options.some((option) => option.defaultValue !== undefined)).toBe(true);
-    const empty = find(nodes, 'prune trash empty');
-    expect(empty?.examples).toContain('agents prune trash empty');
+    const empty = find(nodes, 'accounts default');
+    expect(empty?.examples).toContain('agents accounts default claude');
     expect(empty?.notes?.length).toBeGreaterThan(0);
   });
 

@@ -808,7 +808,8 @@ if (helpAllRequested) {
 
 const isReadOnlyUpdatePreview =
   !isDocumentationRequest &&
-  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'update' && passedArgs.includes('--check')) ||
+  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'add' && passedArgs.includes('--update') && passedArgs.includes('--check')) ||
+   (passedArgs.find((arg) => !arg.startsWith('-')) === 'doctor' && passedArgs.includes('--fix')) ||
    passedArgs.find((arg) => !arg.startsWith('-')) === 'menubar' ||
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 
@@ -882,7 +883,12 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
         fs.mkdirSync(path.dirname(sentinel), { recursive: true });
         fs.writeFileSync(sentinel, sentinelValue);
       } catch {  }
-    } else if (
+    } else {
+      const { pendingAccountMigrationMessage } = await import('./lib/accounts/migrate.js');
+      const pending = pendingAccountMigrationMessage();
+      if (pending) process.stderr.write(pending + '\n');
+    }
+    if (!needRun &&
       fs.existsSync(path.join(getUserAgentsDir(), 'humans.yaml')) &&
       (await import('./lib/identity/client.js')).readSession()
     ) {

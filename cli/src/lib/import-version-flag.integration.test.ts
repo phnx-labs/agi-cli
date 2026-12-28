@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-describe.skipIf(process.platform === 'win32')('agents import --as', () => {
+describe.skipIf(process.platform === 'win32')('agents add --import --as', () => {
   let home: string;
 
   const versionsRoot = () => path.join(home, '.agents', '.history', 'versions', 'codex');
@@ -49,13 +49,13 @@ describe.skipIf(process.platform === 'win32')('agents import --as', () => {
   afterEach(() => { fs.rmSync(home, { recursive: true, force: true }); });
 
   it('reaches the command instead of printing the CLI version', () => {
-    const r = run('import', 'codex', '--isolated', '--as', '9.9.9', '-y');
+    const r = run('add', '--import', 'codex', '--isolated', '--as', '9.9.9', '-y');
     expect(r.out).not.toMatch(/^\d+\.\d+\.\d+\s*$/);
     expect(fs.existsSync(path.join(versionsRoot(), '9.9.9'))).toBe(true);
   }, 180_000);
 
   it('imports under the given label rather than the detected one', () => {
-    expect(run('import', 'codex', '--isolated', '--as', '9.9.9', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '--as', '9.9.9', '-y').status).toBe(0);
     expect(fs.readdirSync(versionsRoot())).toEqual(['9.9.9']);
   }, 180_000);
 
@@ -69,7 +69,7 @@ describe.skipIf(process.platform === 'win32')('agents import --as', () => {
     fs.writeFileSync(path.join(target, '.isolated'), 'x\n');
     fs.writeFileSync(path.join(target, 'home', '.codex', 'config.toml'), 'model = "stale"\n');
 
-    expect(run('import', 'codex', '--isolated', '--as', '0.146.0', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '--as', '0.146.0', '-y').status).toBe(0);
 
     expect(fs.readFileSync(path.join(target, 'home', '.codex', 'config.toml'), 'utf-8'))
       .toContain('my-local-setting');
@@ -79,7 +79,7 @@ describe.skipIf(process.platform === 'win32')('agents import --as', () => {
   }, 180_000);
 
   it('still auto-detects the version when --as is omitted', () => {
-    expect(run('import', 'codex', '--isolated', '-y').status).toBe(0);
+    expect(run('add', '--import', 'codex', '--isolated', '-y').status).toBe(0);
     expect(fs.readdirSync(versionsRoot())).toEqual(['0.144.6']);
   }, 180_000);
 });

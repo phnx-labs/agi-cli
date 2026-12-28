@@ -13,23 +13,9 @@ import type { AgentId } from '../lib/types.js';
 import { listInstalledVersions, getGlobalDefault, resolveVersion, resolveVersionAlias } from '../lib/installations/versions.js';
 import { getModelCatalog, locateModelSource } from '../lib/models.js';
 import { resolveTierMap, MODEL_TIERS } from '../lib/model-tiers.js';
-import { setTierOverride, clearTierOverride, listTierOverrides } from '../lib/model-tier-overrides.js';
 import { getModelPricing } from '../lib/pricing/index.js';
 import { terminalWidth, truncateToWidth, stringWidth } from '../lib/text/width.js';
 import { wrapJoined } from './inspect.js';
-import { setHelpSections } from '../lib/help.js';
-import {
-  formatRunDefaultEntry,
-  listRunDefaults,
-  parseRunDefaultSelector,
-  setRunDefault,
-} from '../lib/run-defaults.js';
-
-interface SetDefaultOptions {
-  mode?: string;
-  model?: string;
-}
-
 const MODEL_CAPABLE_AGENTS: AgentId[] = ['claude', 'codex', 'opencode', 'cursor', 'openclaw', 'antigravity', 'kimi', 'grok', 'droid'];
 
 const PATH_ONLY_AGENTS: ReadonlySet<AgentId> = new Set<AgentId>(['cursor']);
@@ -47,9 +33,9 @@ function fallbackPathVersion(agent: AgentId): string | null {
 }
 
 export function registerModelsCommand(program: Command): void {
-  const models = program
-    .command('models [agentSpec]')
-    .description('Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `tier set`.')
+  program
+    .command('models [agentSpec]', { hidden: true })
+    .description('Show the cost-tier map (cheap|default|best|ultra) for installed harnesses; pin overrides with `config set run.<agent@version>.tier.<tier>`.')
     .option('--all', 'Show the full raw model catalog, not just the tier map')
     .option('--cloud', 'Show per-cloud IDs (Claude only; implies --all)')
     .option('--reasoning', 'Show reasoning levels per model (Codex only; implies --all)')
@@ -78,126 +64,11 @@ export function registerModelsCommand(program: Command): void {
       }
       if (!agentSpec && !all) {
         console.log(chalk.gray('\n  `agents models <agent>` for one harness · `--all` for the full model list'));
-        console.log(chalk.gray('  `agents models tier set <agent> <tier> <model>` to override a tier'));
+        console.log(chalk.gray('  `agents config set run.<agent@version>.tier.<tier> <model>` to override a tier'));
         console.log(chalk.gray('  Permission modes (--mode plan|edit|auto|skip): `agents run --help`'));
       }
     });
 
-  const set = models
-    .command('set [selector]')
-    .description('Set the default model/mode an agent version uses for `agents run`')
-    .option('--model <model>', 'Default model or model alias, forwarded via --model')
-    .option('--mode <mode>', "Default mode: plan, edit, auto, skip. 'full' accepted as alias for skip.")
-    .action((selector: string | undefined, options: SetDefaultOptions) => {
-      try {
-        const hasFlags = options.model !== undefined || options.mode !== undefined;
-
-        if (!selector) {
-          if (hasFlags) {
-            throw new Error('Selector is required when passing --model/--mode. Example: agents models set claude@2.1.220 --model opus-5');
-          }
-          const entries = listRunDefaults();
-          if (entries.length === 0) {
-            console.log(chalk.gray('No agent defaults configured.'));
-            console.log(chalk.gray('Set one with: agents models set claude@2.1.220 --model opus-5'));
-            return;
-          }
-          console.log(chalk.bold('Agent Defaults\n'));
-          for (const entry of entries) {
-            console.log(`  ${formatRunDefaultEntry(entry)}`);
-          }
-          return;
-        }
-
-        if (!hasFlags) {
-          const parsed = parseRunDefaultSelector(selector);
-          const entry = listRunDefaults().find((e) => e.selector === parsed.selector);
-          if (!entry || (!entry.defaults.mode && !entry.defaults.model)) {
-            console.log(chalk.gray(`No default set for ${parsed.selector}.`));
-            console.log(chalk.gray(`Set one with: agents models set ${selector} --model <model>`));
-            return;
-          }
-          console.log(`  ${formatRunDefaultEntry(entry)}`);
-          return;
-        }
-
-        const entry = setRunDefault(selector, {
-          ...(options.mode !== undefined ? { mode: options.mode } : {}),
-          ...(options.model !== undefined ? { model: options.model } : {}),
-        });
-        console.log(chalk.green('Set default:'));
-        console.log(`  ${formatRunDefaultEntry(entry)}`);
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  setHelpSections(set, {
-    examples: `
-      agents models set claude@2.1.220 --model opus-5
-      agents models set 'claude:*' --mode auto --model opus
-      agents models set claude@2.1.220
-      agents models set
-    `,
-    notes: `
-      Selectors use <agent>@<version> or <agent>:<version>; * matches all versions.
-      Exact selectors override wildcard selectors field by field.
-      Writes the same store as 'agents config set run.<agent@version>.*'. Explicit flags on
-      'agents run' always win over configured defaults.
-    `,
-  });
-
-  const tierDeprecation = chalk.yellow(
-    'Deprecation: `agents models tier` is replaced by `agents config set run.<agent@version>.tier.<tier>`.',
-  );
-  const tier = models
-    .command('tier')
-    .description('Override which model a cost tier resolves to (per harness, or per agent@version).');
-
-  tier
-    .command('set <selector> <tier> <model>')
-    .description('Pin a tier to a model. selector: <agent> or <agent>@<version> (e.g. kimi, kimi@0.19.2).')
-    .action((selector: string, tierName: string, model: string) => {
-      try {
-        console.warn(tierDeprecation);
-        const entry = setTierOverride(selector, tierName, model);
-        console.log(chalk.green(`✓ ${entry.selector}  ${chalk.cyan(tierName.toLowerCase())} → ${chalk.bold(model)}`));
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  tier
-    .command('clear <selector> [tier]')
-    .description('Clear one tier (or all tiers) back to the auto guess.')
-    .action((selector: string, tierName: string | undefined) => {
-      try {
-        console.warn(tierDeprecation);
-        const changed = clearTierOverride(selector, tierName);
-        console.log(changed ? chalk.green(`✓ cleared ${selector}${tierName ? ` ${tierName}` : ''}`) : chalk.gray('nothing to clear'));
-      } catch (err) {
-        console.error(chalk.red((err as Error).message));
-        process.exit(1);
-      }
-    });
-
-  tier
-    .command('list')
-    .description('List all configured tier overrides.')
-    .action(() => {
-      console.warn(tierDeprecation);
-      const entries = listTierOverrides();
-      if (entries.length === 0) {
-        console.log(chalk.gray('No tier overrides — every tier uses the auto guess. Set one with `agents models tier set`.'));
-        return;
-      }
-      for (const e of entries) {
-        const parts = Object.entries(e.tiers).map(([t, m]) => `${chalk.cyan(t)}=${m}`);
-        console.log(`${chalk.bold(e.selector.padEnd(18))} ${parts.join('  ')}`);
-      }
-    });
 }
 
 interface PrintOptions {

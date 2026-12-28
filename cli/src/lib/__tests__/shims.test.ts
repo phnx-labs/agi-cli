@@ -92,8 +92,8 @@ describe('addShimsToPath', () => {
 });
 
 describe('SHIM_SCHEMA_VERSION', () => {
-  it('is 33 (grok follows the vendor bin/grok pointer after grok update)', () => {
-    expect(SHIM_SCHEMA_VERSION).toBe(33);
+  it('is 34 (installation update hints use agents add --update)', () => {
+    expect(SHIM_SCHEMA_VERSION).toBe(34);
   });
 });
 

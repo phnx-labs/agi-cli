@@ -73,7 +73,7 @@ describe('agents add — managed-installation branches', () => {
 
     const result = await run(['add', 'claude']);
     expect(result.out).toContain('already installed');
-    expect(result.out).toContain('agents update claude');
+    expect(result.out).toContain('agents add --update claude');
     expect(result.err).toBe('');
     expect(fs.readdirSync(path.join(home, '.agents', '.history', 'versions', 'claude'))).toEqual(['main']);
   });

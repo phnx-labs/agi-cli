@@ -51,10 +51,13 @@ describe('agents setup command group', () => {
     let hubRuns = 0;
     await runSetup(new Command(), { runHub: async () => { hubRuns += 1; } });
     expect(hubRuns).toBe(1);
-    if (process.platform === 'linux') {
-      const { agentsUrlSchemeStatus } = await import('../lib/deeplink/register.js');
-      expect(agentsUrlSchemeStatus('linux', TEST_HOME).registered).toBe(true);
-    }
+  });
+
+  it('registers no agents:// handler without an interactive terminal on a personal or desktop device', async () => {
+    const { linuxDesktopPath } = await import('../lib/deeplink/register.js');
+    await runSetup(new Command(), { runHub: async () => {} });
+    expect(fs.existsSync(linuxDesktopPath(TEST_HOME))).toBe(false);
+    expect(fs.existsSync(path.join(TEST_HOME, 'Applications', 'AgentsURLHandler.app'))).toBe(false);
   });
 
   it('runs the term, accounts and fleet phases through commands that are still registered', async () => {

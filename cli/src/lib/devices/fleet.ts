@@ -207,15 +207,16 @@ export async function fanOutDevices<T, Target extends FanOutDeviceTarget = FanOu
         reason: target.skip,
       };
     }
+    let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       let probePromise = probe(target);
       if (opts.perDeviceTimeoutMs) {
         const timeoutMs = opts.perDeviceTimeoutMs;
         probePromise = Promise.race([
           probePromise,
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error('timed out')), timeoutMs),
-          ),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error('timed out')), timeoutMs);
+          }),
         ]);
       }
       return {
@@ -229,6 +230,8 @@ export async function fanOutDevices<T, Target extends FanOutDeviceTarget = FanOu
         status: 'failed' as const,
         error: err instanceof Error ? err.message : String(err),
       };
+    } finally {
+      if (timeout) clearTimeout(timeout);
     }
   }));
 }

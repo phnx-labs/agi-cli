@@ -1051,7 +1051,7 @@ takes ~57 rows down to ~16, and the rules are unit-pinned in
   there is no `@all` for it, and dropping the version falls back to the bare
   native hint, which the shim points at the *default* version.
 - **Orphans are one line per machine.** They are cleanup-only and
-  `agents prune cleanup --all` fixes every version at once — **`--all` is load
+  `agents doctor --fix --all` fixes every version at once — **`--all` is load
   bearing**: without it cleanup sweeps only each agent's default version
   (`commands/prune.ts:298`).
 - **Duplicate version-home hooks are one line per (agent, severity).**
@@ -1084,7 +1084,7 @@ testable without a shell, PowerShell, or an installed CLI):
 **A remediation must fix EVERY version in its row, and must be a command that
 exists.** Three separate rounds of review here found remediations naming a command
 form that does not do what the row claims — `agents sync <agent>` (default version
-only), `agents repos pull` (skips the system repo), `agents prune cleanup` (default
+only), `agents repos pull` (skips the system repo), `agents doctor --fix` (default
 versions only), `agents clis install <a> <b>` (takes one name), and
 `agents run <agent>@<v>, then <cli> login` (the second command resolves through the
 shim to the *default* version, not the one that is logged out). **A named account
@@ -1665,10 +1665,9 @@ every box's account labels) has no path to recur.
 intentionally not a per-device key. Read it with
 `agents config get interactive.host`.
 
-One older spelling still works but is deprecated and prints a warning pointing
-at the replacement:
+Model and mode defaults and tier overrides are configured only through `agents config set|unset|list`. `agents models [agent]` is read-only and includes the tier map. Budget keys use `budget.<cap>` in the same config commands; `config list` includes caps and current spend.
 
-- `agents models tier` → `agents config set run.<agent@version>.tier.<tier>`
+Installation commands use `add --import <agent>`, `add --update [target]`, and visible `remove`. Bare `add --update` runs the daemon's eligible-update pass; `--check` is read-only even during startup. `remove --restore` lists trash (`--json` supported) or restores its target. `doctor --fix [target]` previews orphan/duplicate cleanup, requires confirmation or `--yes`, and supports `--dry-run` and `--all`. Startup only reports legacy account conversion. `doctor --fix accounts` previews it and requires confirmation or `--yes`; conversion holds an exclusive lock, rechecks active homes before each rename and resumes an interrupted move journal.
 
 `agents devices set-interactive` and `agents devices configure` are gone:
 `agents config set interactive.host <name>` and `agents config set
@@ -1711,7 +1710,7 @@ snapshot in sync. **Antigravity reads its resources only from the machine-wide `
 `claude`/`cursor`/`opencode`/`antigravity`/`grok`/`kimi`/`droid`/`openclaw`/`copilot` (Copilot writes per-location approvals to `~/.copilot/permissions-config.json`; **Goose is deliberately NOT allowlist-capable** — its `permission.yaml` gates whole tools (`developer__shell`, `developer__text_editor`), so a canonical rule set could not be expressed or read back faithfully; OpenClaw is tool-level only —
 blanket rules map to `~/.openclaw/openclaw.json` `tools.alsoAllow`/`tools.deny`, sub-command patterns skipped). Ask rules (`ask:` in a permission group) are written where the native config has a per-rule prompt list: Claude `permissions.ask`, OpenCode `permission.bash` value `ask`, Codex `prefix_rule` decision `prompt` in `agents-ask.rules`, Grok `action = "ask"`, Kimi `decision = "ask"`, Droid `permissionRules` decision `ask`, and Antigravity `permissions.ask`. Cursor, Copilot, OpenClaw, and Hermes have no per-rule ask list; allow and deny still sync, and the ask rules are skipped with the reason on `PERMISSION_TARGETS`. A preset include that names a missing group throws, naming the preset and the group. `00-local` is the one optional per-machine group and is skipped when its file is absent; `subagents` is `claude`/`codex`/`kimi` (≥0.29.0, Claude-shaped `<name>.md` in `~/.kimi-code/agents/`; older kimi-code compiles its agent profiles into the bundle with no filesystem loader)/`grok`/`openclaw`/`droid`/`copilot`/`antigravity`/`cursor` (≥2026.1.22). **Warp Agent CLI (`oz`)** is the coding-agent CLI on Warp's Oz platform (the shared Warp binary invoked via the `oz` symlink). Install is self-updating via `brew install --cask oz` (macOS) / the `oz-stable` apt|yum|pacman package (Linux); config lives under `~/.warp/`, the rules/context file is `AGENTS.md`, and auth is `oz login` (browser OAuth) or a `WARP_API_KEY` token for headless/CI (`oz api-key create`). Headless run is `oz agent run --prompt "<task>" [--model <id>]`; autonomy is governed by the selected agent profile (`--profile`), not a per-run permission flag, so the single `edit` mode maps to no flags (mirrors Hermes). `mcp` covers stdio + http + headers via the Claude `.mcp.json` schema at `~/.warp/.mcp.json` (project `<root>/.warp/.mcp.json`); `skills` come from `--skill` + `oz agent skills`. `hooks`/`allowlist`/`commands`/`plugins`/`subagents`/`memory` are OFF: Oz has no event→shell hook registration, its permissions are profile-based (not a Claude tool allow/deny list), slash-commands are native/server-managed, and cloud agents/profiles are server-side (no installable subagent dir). Warp is intentionally **absent from `SESSION_AGENTS`** — Oz stores conversations server-side (retrieved with auth via `oz run conversation get <id>`), so there is no local transcript for `sessions` to index — and it exposes no usage/limits endpoint, so `agents view` shows no usage bar for it.
 **Gemini is hard-deprecated.** Keep the legacy `gemini` id only for parsing old
-sessions/config; `agents add gemini`, `agents import gemini`, and
+sessions/config; `agents add gemini`, `agents add --import gemini`, and
 `agents sync gemini` fail and point users to Antigravity.
 
 **Account capabilities are a separate axis (PHNX-3940).** The table above gates

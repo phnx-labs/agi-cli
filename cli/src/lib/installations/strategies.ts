@@ -178,7 +178,7 @@ const globalBinaryStrategy: UpdateStrategy = {
     if (ctx.requested !== 'latest') {
       throw new Error(
         `${AGENTS[ctx.agent].name} is a single self-updating binary with no pinnable releases — `
-        + `it can only be updated to the current one. Re-run: agents update ${ctx.agent}@${ctx.installation.label} --to latest`
+        + `it can only be updated to the current one. Re-run: agents add --update ${ctx.agent}@${ctx.installation.label} --to latest`
       );
     }
     return 'latest';
@@ -218,7 +218,7 @@ const installScriptStrategy: UpdateStrategy = {
     if (!script.includes('VERSION') && ctx.requested !== 'latest') {
       throw new Error(
         `${AGENTS[ctx.agent].name}'s installer takes no version, so it can only be updated to the current release. `
-        + `Re-run: agents update ${ctx.agent}@${ctx.installation.label} --to latest`
+        + `Re-run: agents add --update ${ctx.agent}@${ctx.installation.label} --to latest`
       );
     }
     return ctx.requested;

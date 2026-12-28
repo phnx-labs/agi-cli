@@ -1,3 +1,6 @@
+import { pendingAccountMigrationMessage } from '../lib/accounts/migrate.js';
+import { redactSecrets, sanitizeForTerminal } from '../lib/redact.js';
+import { cleanupInstallations } from './doctor-cleanup.js';
 import type { Command } from 'commander';
 import { IsolationBoundaryError } from '../lib/installations/shims.js';
 import { explainIsolationBoundary } from '../lib/isolation-boundary-report.js';
@@ -65,7 +68,7 @@ import {
 import { terminalWidth, truncateToWidth, stringWidth, padToWidth } from '../lib/text/width.js';
 import { readRepoBehindMarkers, type FetchStatusMarker } from '../lib/auto-pull.js';
 import { detectAgentsBinaryShadows } from '../lib/binary-shadow.js';
-import { agentsUrlSchemeStatus } from '../lib/deeplink/register.js';
+import { agentsUrlSchemeStatus, foreignUrlSchemeHandler } from '../lib/deeplink/register.js';
 import { isHeadedDeviceRole, selfConfiguredDeviceRole } from '../lib/device-config.js';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -75,6 +78,10 @@ const AGENT_NAMES: Record<string, string> = Object.fromEntries(
 );
 
 interface DoctorOptions {
+  fix?: boolean;
+  all?: boolean;
+  dryRun?: boolean;
+  yes?: boolean;
   teams?: boolean;
   refresh?: boolean;
   json?: boolean;
@@ -791,7 +798,7 @@ export function computeVerdict(report: VersionResourceReport): DoctorVerdict {
       issues.push({
         severity: 'info', category: 'extra', subject: r.name,
         impact: `orphan in the version home with no source (${kind})`,
-        fix: 'agents prune cleanup',
+        fix: 'agents doctor --fix',
         text: `${r.name} extra`, color: 'magenta',
       });
     }
@@ -851,7 +858,7 @@ export function healthBlockLines(verdict: DoctorVerdict, opts: { healthySummary:
   if (hiddenInfo > 0) {
     const glyph = SEVERITY_COLOR.info(SEVERITY_GLYPH.info);
     const word = SEVERITY_COLOR.info('info'.padEnd(8));
-    lines.push(`  ${glyph} ${word}  ${chalk.gray(`+${hiddenInfo} more orphan${hiddenInfo === 1 ? '' : 's'}`)} ${chalk.gray('— agents prune cleanup')}`);
+    lines.push(`  ${glyph} ${word}  ${chalk.gray(`+${hiddenInfo} more orphan${hiddenInfo === 1 ? '' : 's'}`)} ${chalk.gray('— agents doctor --fix')}`);
   }
 
   if (opts.healFix) {
@@ -950,7 +957,7 @@ export function computeOverviewHealth(
     issues.push({
       severity: 'info', category: 'orphan', subject: label,
       impact: `${parts.join(', ')} in the version home with no source`,
-      fix: 'agents prune cleanup',
+      fix: 'agents doctor --fix',
       text: `${label} orphan`, color: 'magenta',
     });
   }
@@ -1042,7 +1049,7 @@ interface DeviceCheckResult {
 }
 
 function urlSchemeGap(): boolean {
-  return isHeadedDeviceRole(selfConfiguredDeviceRole()) && !agentsUrlSchemeStatus().registered;
+  return isHeadedDeviceRole(selfConfiguredDeviceRole()) && !agentsUrlSchemeStatus().registered && !foreignUrlSchemeHandler();
 }
 
 function checkLabel(row: SyncStatusRow): string {
@@ -1081,7 +1088,7 @@ function runCheckGate(opts: DoctorOptions, cwd: string): void {
 
   if (!drift.hasDrift) {
     const orphanNote = drift.orphanVersionCount > 0
-      ? chalk.gray(` (${drift.orphanVersionCount} version(s) carry orphans — run \`agents prune cleanup\`)`)
+      ? chalk.gray(` (${drift.orphanVersionCount} version(s) carry orphans — run \`agents doctor --fix\`)`)
       : '';
     console.log(`${chalk.gray('check:')} ${chalk.green('ok')} — ${drift.syncRows.length} version(s) in sync${orphanNote}`);
     process.exit(0);
@@ -1221,6 +1228,10 @@ async function runDevicesCheck(opts: DoctorOptions, cwd: string): Promise<void> 
 export function registerDoctorCommand(program: Command): void {
   const doctorCmd = addHostOption(program.command('doctor [target]'))
     .description('Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).')
+    .option('--fix', 'Preview cleanup or account conversion, then confirm it')
+    .option('--all', 'With --fix, sweep every installed version')
+    .option('--dry-run', 'With --fix, preview without deleting')
+    .option('-y, --yes', 'With --fix, confirm cleanup without prompting')
     .option('--json', 'Output machine-readable JSON')
     .option('--teams', 'Check local teammate availability and sign-in hints')
     .option('--diff', 'In target mode, include unified diffs for divergent files')
@@ -1235,6 +1246,11 @@ export function registerDoctorCommand(program: Command): void {
 
   setHelpSections(doctorCmd, {
     examples: `
+      agents doctor --fix --dry-run
+      agents doctor --fix versions --yes
+      agents doctor --fix accounts --dry-run
+      agents doctor --fix accounts --yes
+
       # Overview: CLI availability + sync status + orphans across all defaults
       agents doctor
 
@@ -1278,6 +1294,21 @@ export function registerDoctorCommand(program: Command): void {
   });
 
   doctorCmd.action(async (target: string | undefined, opts: DoctorOptions) => {
+      if (!opts.fix) {
+        const pending = pendingAccountMigrationMessage();
+        if (pending) console.error(pending);
+      }
+      if (opts.fix) {
+        if (opts.teams || opts.check || opts.devices || opts.adopt || opts.release || opts.json || opts.kind || opts.diff) throw new Error('--fix cannot be combined with diagnostic or launcher options.');
+        try {
+          await cleanupInstallations(target, opts);
+        } catch (error) {
+          console.error(chalk.red(redactSecrets(sanitizeForTerminal(error instanceof Error ? error.message : String(error)))));
+          process.exitCode = 1;
+        }
+        return;
+      }
+      if (opts.all || opts.dryRun || opts.yes) throw new Error('--all, --dry-run and --yes require --fix.');
     if (opts.teams) {
       const data = await collectTeamsDoctorData();
 
