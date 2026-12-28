@@ -48,7 +48,7 @@ const apply = `const result=await applyAccountMigration(['claude']); console.log
 it('excludes a second process while the first migration owns the lock', async () => {
   const marker = path.join(home, 'ready');
   const release = path.join(home, 'release');
-  const first = launch(`await applyAccountMigration(['claude'], {isActive: async (item)=>{fs.writeFileSync(${JSON.stringify(marker)},'ready'); for(let i=0;i<1000 && !fs.existsSync(${JSON.stringify(release)});i++) await new Promise(r=>setTimeout(r,10)); return isInstallationLikelyActive(item);}});`);
+  const first = launch(`await applyAccountMigration(['claude'], {isActive: async (item)=>{fs.writeFileSync(process.env.HOME+'/ready','ready'); for(let i=0;i<1000 && !fs.existsSync(process.env.HOME+'/release');i++) await new Promise(r=>setTimeout(r,10)); return isInstallationLikelyActive(item);}});`);
   try {
     await ready(marker);
     const second = await launch(apply).done;

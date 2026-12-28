@@ -1,3 +1,4 @@
+import { redactSecrets, sanitizeForTerminal } from '../lib/redact.js';
 import { cleanupInstallations } from './doctor-cleanup.js';
 import type { Command } from 'commander';
 import { IsolationBoundaryError } from '../lib/installations/shims.js';
@@ -1271,7 +1272,7 @@ export function registerDoctorCommand(program: Command): void {
         try {
           await cleanupInstallations(target, opts);
         } catch (error) {
-          console.error(chalk.red(error instanceof Error ? error.message : String(error)));
+          console.error(chalk.red(redactSecrets(sanitizeForTerminal(error instanceof Error ? error.message : String(error)))));
           process.exitCode = 1;
         }
         return;
