@@ -40,6 +40,8 @@ interface InstallationInventory {
   release: string;
   dir: string;
   home: string;
+  dirIdentity: string | null;
+  homeIdentity: string | null;
   hasBinary: boolean;
   isolated: boolean;
   launchable: boolean;
@@ -77,6 +79,7 @@ export interface HarnessMigrationPlan {
 }
 
 export interface AccountMigrationPlan {
+  pendingManifest?: string;
   at: string;
   harnesses: HarnessMigrationPlan[];
   totals: { installations: number; keep: number; slots: number; trash: number; deferred: number; skipped: number };
@@ -103,6 +106,12 @@ interface AccountMigrationManifest {
 interface AccountMigrateDeps {
   isActive?: (installation: { agent: AgentId; label: string }) => Promise<boolean>;
   now?: () => Date;
+  afterRename?: () => Promise<void>;
+}
+
+function directoryIdentity(dir: string): string | null {
+  try { const stat = fs.statSync(dir, { bigint: true }); return `${stat.dev}:${stat.ino}`; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null; throw error; }
 }
 
 const OPAQUE_LABEL = /^(?:latest|main|acct-[0-9a-f]+|\d+\.\d+.*)$/i;
@@ -116,9 +125,9 @@ function readInstallRecord(agent: AgentId, label: string): { release: string } {
     const rec = readInstallation(agent, label);
     if (rec) return { release: rec.releaseVersion };
     return { release: label };
-  } catch (err) {
+  } catch {
     throw new Error(
-      `Unreadable installation.json for ${agent}@${label}: ${err instanceof Error ? err.message : String(err)}`,
+      `Unreadable installation.json for ${agent}@${label}.`,
     );
   }
 }
@@ -163,7 +172,7 @@ function assertIdentityMatch(
 ): void {
   if (identityKey && row.identityKey !== identityKey) {
     throw new Error(
-      `Identity mismatch for ${agent}@${label}: home is '${identityKey}' but account row '${row.name}' is '${row.identityKey}'.`,
+      `Identity mismatch for ${agent}@${label}: home does not match account row '${row.name}'.`,
     );
   }
 }
@@ -197,6 +206,8 @@ async function inventoryHarness(
       release: rec.release,
       dir: getVersionDir(agent, label),
       home,
+      dirIdentity: directoryIdentity(getVersionDir(agent, label)),
+      homeIdentity: directoryIdentity(home),
       hasBinary,
       isolated: isVersionIsolated(agent, label),
       launchable,
@@ -308,7 +319,7 @@ function resolveOrRegisterAccount(
   const meta = readMeta();
   if (item.accountId) {
     const row = listNativeAccounts(meta).find((a) => a.id === item.accountId);
-    if (!row) throw new Error(`${item.agent}@${item.label} points at unknown account id '${item.accountId}'.`);
+    if (!row) throw new Error(`${item.agent}@${item.label} points at an unknown account row.`);
     assertIdentityMatch(item.agent, item.label, item.identityKey, row);
     return row;
   }
@@ -492,9 +503,9 @@ function canonicalBusy(h: HarnessMigrationPlan): boolean {
 }
 
 export function formatMigrationPlan(plan: AccountMigrationPlan): string {
-  const lines: string[] = [];
+  const lines: string[] = plan.pendingManifest ? [pendingMessage(plan.pendingManifest)] : [];
   if (plan.harnesses.length === 0 || plan.totals.installations === 0) {
-    return 'No per-account installations to fold.';
+    return [...lines, 'No per-account installations to fold.'].join('\n');
   }
   for (const h of plan.harnesses) {
     if (h.counts.installations === 0) continue;
@@ -543,7 +554,7 @@ function rewriteBindings(
     }
     const row = listNativeAccounts(readMeta()).find((a) => a.id === accountId);
     if (!row) {
-      throw new Error(`Cannot rewrite binding '${target}': account '${accountId}' is missing.`);
+      throw new Error(`Cannot rewrite binding '${target}': its account row is missing.`);
     }
     bindAccount(row.id, target, agent);
   }
@@ -602,7 +613,9 @@ function pendingMigration(): { manifestPath: string; manifest: AccountMigrationM
   if (!fs.existsSync(dir)) return;
   const pending = fs.readdirSync(dir).filter((name) => /^migration-.*\.json$/.test(name)).flatMap((name) => {
     const manifestPath = path.join(dir, name);
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as AccountMigrationManifest;
+    let manifest: AccountMigrationManifest;
+    try { manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')); }
+    catch { throw new Error(`Unreadable account migration manifest: ${manifestPath}`); }
     return manifest.status === 'planned' ? [{ manifestPath, manifest }] : [];
   });
   if (pending.length > 1) throw new Error(`Multiple unfinished account migrations in ${dir}; inspect their manifests before proceeding.`);
@@ -611,8 +624,18 @@ function pendingMigration(): { manifestPath: string; manifest: AccountMigrationM
   return unfinished;
 }
 
+function pendingMessage(manifestPath: string): string {
+  return `Incomplete account conversion: ${manifestPath}\nResume with: agents doctor --fix accounts (preview with --dry-run; confirm with --yes).`;
+}
+
+export function pendingAccountMigrationMessage(): string | undefined {
+  const pending = pendingMigration();
+  return pending && pendingMessage(pending.manifestPath);
+}
+
 export async function previewAccountMigration(): Promise<AccountMigrationPlan> {
-  return pendingMigration()?.manifest.plan ?? planAccountMigration();
+  const pending = pendingMigration();
+  return pending ? { ...pending.manifest.plan, pendingManifest: pending.manifestPath } : planAccountMigration();
 }
 
 export async function applyAccountMigration(
@@ -622,9 +645,16 @@ export async function applyAccountMigration(
 ): Promise<ApplyMigrationResult> {
   const target = path.join(getHistoryDir(), 'accounts', 'migration-lock');
   ensureLockTarget(target, '', 0o700);
-  return withFileLockAsync(target, (heartbeat) => applyLockedAccountMigration(agents, deps, heartbeat, confirmedPlan), {
-    staleMs: 10 * 60_000, acquireTimeoutMs: 0,
-  });
+  try {
+    return await withFileLockAsync(target, (heartbeat) => applyLockedAccountMigration(agents, deps, heartbeat, confirmedPlan), {
+      staleMs: 10 * 60_000, acquireTimeoutMs: 0,
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith('Could not acquire lock')) {
+      throw new Error(`Could not acquire lock ${target}.lock. A running conversion releases it when finished; after a killed process it clears on the next attempt 10 minutes after its last heartbeat. Retry agents doctor --fix accounts then.`);
+    }
+    throw error;
+  }
 }
 
 async function applyLockedAccountMigration(
@@ -644,6 +674,18 @@ async function applyLockedAccountMigration(
   manifest.map = {};
   persistManifest(manifestPath, manifest);
 
+  async function validateSource(item: InstallationInventory, from: string, current: string): Promise<void> {
+    const expected = from === item.home ? item.homeIdentity : item.dirIdentity;
+    const changed = () => new Error(`${item.agent}@${item.label}: migration source changed since preview. Nothing more was moved; inspect ${manifestPath} before resuming.`);
+    if (!expected || directoryIdentity(current) !== expected) throw changed();
+    const homeMove = manifest.moves!.find((entry) => entry.from === item.home);
+    const currentHome = from === item.home ? current
+      : homeMove && (homeMove.done || !fs.existsSync(homeMove.from)) ? homeMove.to : path.join(current, 'home');
+    if (directoryIdentity(currentHome) !== item.homeIdentity) throw changed();
+    const identity = nativeIdentityKey(await getAccountInfo(item.agent, currentHome), nativeAccountCapability(item.agent));
+    if (identity !== item.identityKey) throw changed();
+  }
+
   async function move(item: InstallationInventory, from: string, destination: string): Promise<string> {
     let step = manifest.moves!.find((entry) => entry.from === from);
     if (!step) {
@@ -653,12 +695,15 @@ async function applyLockedAccountMigration(
     }
     if (step.done) {
       if (!fs.existsSync(step.to)) throw new Error(`Migration destination is missing: ${step.to}. Inspect ${manifestPath}.`);
+      await validateSource(item, from, step.to);
       return step.to;
     }
     if (!fs.existsSync(step.from)) {
       if (!fs.existsSync(step.to)) throw new Error(`Both migration paths are missing. Inspect ${manifestPath}.`);
+      await validateSource(item, from, step.to);
     } else {
       if (fs.existsSync(step.to) && !emptyDir(step.to)) throw new Error(`Slot already exists or migration destination is occupied: ${step.to}`);
+      await validateSource(item, from, step.from);
       if (await (deps.isActive ?? defaultIsActive)(item)) {
         throw new Error(`${item.agent}@${item.label} is in use. Nothing more was moved; run agents doctor --fix accounts after it stops to resume ${manifestPath}.`);
       }
@@ -666,6 +711,7 @@ async function applyLockedAccountMigration(
       if (fs.existsSync(step.to)) fs.rmdirSync(step.to);
       fs.mkdirSync(path.dirname(step.to), { recursive: true, mode: 0o700 });
       fs.renameSync(step.from, step.to);
+      await deps.afterRename?.();
     }
     step.done = true;
     persistManifest(manifestPath, manifest);
@@ -791,6 +837,8 @@ async function applyLockedAccountMigration(
 }
 
 export async function reportAccountSlotMigrationOnUpgrade(): Promise<void> {
+  const pending = pendingAccountMigrationMessage();
+  if (pending) { process.stderr.write(pending + '\n'); return; }
   const plan = await planAccountMigration();
   const work = plan.totals.slots + plan.totals.trash + plan.totals.deferred;
   if (work === 0) return;

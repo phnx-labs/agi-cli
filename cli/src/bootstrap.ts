@@ -890,7 +890,12 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
         fs.mkdirSync(path.dirname(sentinel), { recursive: true });
         fs.writeFileSync(sentinel, sentinelValue);
       } catch {  }
-    } else if (
+    } else {
+      const { pendingAccountMigrationMessage } = await import('./lib/accounts/migrate.js');
+      const pending = pendingAccountMigrationMessage();
+      if (pending) process.stderr.write(pending + '\n');
+    }
+    if (!needRun &&
       fs.existsSync(path.join(getUserAgentsDir(), 'humans.yaml')) &&
       (await import('./lib/identity/client.js')).readSession()
     ) {

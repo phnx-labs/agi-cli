@@ -546,7 +546,7 @@ Pre-v2 layouts installed a full release per connected account (`acct-*` homes
 and leftover version dirs). Account model v2 keeps **one managed installation
 per harness** and a HOME-shaped **slot** per identity.
 
-Startup only reports the plan. Run `agents doctor --fix accounts --dry-run` to preview it, then `agents doctor --fix accounts --yes` to confirm (or confirm interactively without `--yes`). The conversion takes an exclusive lock and rechecks launch activity immediately before each move. Its write-ahead manifest lets the next confirmed invocation finish an interrupted conversion, including a home renamed before its slot record was written. A crashed process leaves the lock until its stale interval expires; a live conversion is never run concurrently. The planner:
+Startup only reports the plan. Run `agents doctor --fix accounts --dry-run` to preview it, then `agents doctor --fix accounts --yes` to confirm (or confirm interactively without `--yes`). The conversion takes an exclusive lock and rechecks launch activity immediately before each move. Its write-ahead manifest lets the next confirmed invocation finish an interrupted conversion, including a home renamed before its slot record was written. Startup and `agents doctor` name an unfinished manifest and its resume command. Resume rechecks directory identity and account identity against the original plan and refuses changed sources. A crashed process leaves the lock until the next attempt 10 minutes after its last heartbeat; the lock error names that path and wait. A live conversion is never run concurrently. The planner:
 
 1. Inventories every installation dir per harness (label, release, credential
    presence, identity, sessions under it, busy-ness).

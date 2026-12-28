@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import {
   applyAccountMigration,
+  formatMigrationPlan,
   planAccountMigration,
   rekeyAntigravitySlotIdentities,
 } from './migrate.js';
@@ -199,6 +200,10 @@ describe('accounts migrate (PHNX-3940 T7)', () => {
     const versionsRoot = path.join(getVersionsDir(), 'claude');
     const before = treeSnapshot(versionsRoot);
     const plan = await planAccountMigration(['claude'], { isActive: async () => false });
+    const text = formatMigrationPlan(plan);
+    expect(text).toContain('6 installations → 1 install + 2 slots + 4 trashed');
+    expect(text).toContain(`canonical claude@${labels.gmailNew}`);
+    expect(text).toContain('totals: 6 installations → 1 install + 2 slots + 4 trashed');
     const ours = plan.harnesses[0]!;
     expect(ours.inventory.filter((i) => allLabels.includes(i.label as typeof allLabels[number]))).toHaveLength(6);
     expect(ours.actions.filter((a) => a.kind === 'slot')).toHaveLength(2);
@@ -455,7 +460,7 @@ describe('accounts migrate (PHNX-3940 T7)', () => {
       },
     }));
     await expect(planAccountMigration(['claude'], { isActive: async () => false }))
-      .rejects.toThrow(/Identity mismatch for claude@.*: home is '.*' but account row '.*' is 'claude:account=other:org=other'/);
+      .rejects.toEqual(new Error(`Identity mismatch for claude@${label}: home does not match account row '${row.name}'.`));
     await expect(applyAccountMigration(['claude'], { isActive: async () => false }))
       .rejects.toThrow(/Identity mismatch/);
   });

@@ -102,10 +102,10 @@ describe('consolidated installation commands', () => {
     const migrated = invoke();
     expect(migrated.status, migrated.stderr).toBe(0);
     expect(migrated.stderr).toContain('agents doctor --fix accounts');
-    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(native);
+    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(fs.realpathSync(native));
     expect(run('doctor', '--fix', 'accounts', '--dry-run').status).toBe(0);
     expect(run('doctor', '--fix', 'accounts').status).toBe(1);
-    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(native);
+    expect(fs.realpathSync(path.join(home, '.claude'))).toBe(fs.realpathSync(native));
     const applied = run('doctor', '--fix', 'accounts', '--yes');
     expect(applied.status, applied.stderr).toBe(0);
     const adopted = fs.realpathSync(path.join(home, '.claude'));

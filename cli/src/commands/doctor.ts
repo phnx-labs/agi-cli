@@ -1,3 +1,4 @@
+import { pendingAccountMigrationMessage } from '../lib/accounts/migrate.js';
 import { redactSecrets, sanitizeForTerminal } from '../lib/redact.js';
 import { cleanupInstallations } from './doctor-cleanup.js';
 import type { Command } from 'commander';
@@ -1267,6 +1268,10 @@ export function registerDoctorCommand(program: Command): void {
   });
 
   doctorCmd.action(async (target: string | undefined, opts: DoctorOptions) => {
+      if (!opts.fix) {
+        const pending = pendingAccountMigrationMessage();
+        if (pending) console.error(pending);
+      }
       if (opts.fix) {
         if (opts.teams || opts.check || opts.devices || opts.adopt || opts.release || opts.json || opts.kind || opts.diff) throw new Error('--fix cannot be combined with diagnostic or launcher options.');
         try {
