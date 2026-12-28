@@ -86,19 +86,41 @@ function stringList(value: unknown, name: string): string[] | undefined {
   return value;
 }
 
+function liveAge(params: Record<string, unknown>): number {
+  const maxAgeMs = params.maxAgeMs ?? LIVE_STATUS_MAX_AGE_MS;
+  if (typeof maxAgeMs !== 'number' || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
+    throw new DaemonRpcError('INVALID_PARAMS', 'maxAgeMs must be a non-negative number');
+  }
+  return Math.min(maxAgeMs, LIVE_STATUS_MAX_AGE_MS);
+}
+
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
   return {
+    'ps.list': async (params) => {
+      const maxAgeMs = liveAge(params);
+      if (!maxAgeMs || params.hosts !== undefined) throw new DaemonRpcError('INVALID_PARAMS', 'forced and scoped reads run in the CLI');
+      const { gatherPsRoster, PS_STATUSES } = await import('../../commands/ps-roster.js');
+      const statuses = stringList(params.statuses, 'statuses')?.map(value => {
+        const status = PS_STATUSES.find(s => s === value);
+        if (!status) throw new DaemonRpcError('INVALID_PARAMS', 'unknown ps status');
+        return status;
+      });
+      return gatherPsRoster({
+        maxAgeMs, statuses,
+        local: params.local === true,
+        json: params.json === true,
+        waitingOnly: params.waitingOnly === true,
+        bookmarksOnly: params.bookmarksOnly === true,
+        includeLead: params.includeLead === true,
+      });
+    },
     'fleet.fanout': async (params) => {
       const args = stringList(params.args, 'args') ?? [];
       const noFanoutEnv = typeof params.noFanoutEnv === 'string' ? params.noFanoutEnv : '';
       const { WARM_FANOUT_READS, warmFanoutKey, fanoutTargets, captureFanoutTarget } = await import('../remote-agents-json.js');
       const read = warmFanoutKey(args, noFanoutEnv);
       if (!WARM_FANOUT_READS.has(read)) throw new DaemonRpcError('INVALID_PARAMS', `the daemon does not hold ${JSON.stringify(read)}`);
-      const maxAgeMs = params.maxAgeMs ?? LIVE_STATUS_MAX_AGE_MS;
-      if (typeof maxAgeMs !== 'number' || !Number.isFinite(maxAgeMs) || maxAgeMs < 0) {
-        throw new DaemonRpcError('INVALID_PARAMS', 'maxAgeMs must be a non-negative number');
-      }
-      const liveMaxAgeMs = Math.min(maxAgeMs, LIVE_STATUS_MAX_AGE_MS);
+      const liveMaxAgeMs = liveAge(params);
       const { targets, discoveryFailed } = await fanoutTargets();
       const captures = Object.fromEntries(await Promise.all(targets.map(async (target) => {
         const within = (liveMs: number) => (h: Held<{ code: number | null; stdout: string }>, age: number) =>
