@@ -84,6 +84,8 @@ describe('filterBlocksForFeed', () => {
     expect(r.autoAnswer).toMatch(/continue/i);
     expect(listBlocks(dir)).toHaveLength(0);
     expect(suppressStallBlock(stall, dir, mailboxRoot).suppressed).toBe(false);
+    publishBlock(stall, dir);
+    expect(suppressStallBlock(stall, dir, mailboxRoot).suppressed).toBe(false);
     publishBlock({ ...stall, generation: 'next' }, dir);
     expect(suppressStallBlock(stall, dir, mailboxRoot).suppressed).toBe(false);
     expect(listBlocks(dir)).toMatchObject([{ generation: 'next' }]);

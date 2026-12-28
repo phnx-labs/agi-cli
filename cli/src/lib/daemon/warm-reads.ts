@@ -94,6 +94,20 @@ function liveAge(params: Record<string, unknown>): number {
   return Math.min(maxAgeMs, LIVE_STATUS_MAX_AGE_MS);
 }
 
+async function shareGather<T>(pending: Map<string, WarmRead<T>>, options: object, gather: () => Promise<T>): Promise<T> {
+  const key = JSON.stringify(options);
+  let read = pending.get(key);
+  if (!read) {
+    read = new WarmRead<T>(async () => ({ value: await gather(), capturedAt: Date.now() }));
+    pending.set(key, read);
+  }
+  try {
+    return (await read.refresh()).value;
+  } finally {
+    if (pending.get(key) === read) pending.delete(key);
+  }
+}
+
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
   type Roster = Awaited<ReturnType<typeof import('../session/roster.js').gatherPsRoster>>;
   const pending = new Map<string, WarmRead<Roster>>();
@@ -102,7 +116,8 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
   return {
     'feed.list': async (params) => {
       if (params.home !== (process.env.HOME ?? null) || params.tz !== (process.env.TZ ?? null)) return { needsCaller: true };
-      const { gatherFeed, resolveFeedFilter } = await import('../feed/list.js');
+      const { gatherFeed, resolveFeedFilter, feedOverrides } = await import('../feed/list.js');
+      if (feedOverrides() || process.env.AGENTS_FEED_LOCAL === '1' && !params.local) return { needsCaller: true };
       for (const key of Object.keys(params)) {
         if (key === 'home' || key === 'tz') continue;
         if (['filter', 'project'].includes(key) ? typeof params[key] === 'string'
@@ -113,17 +128,7 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
         filter: resolveFeedFilter(params.filter as string | undefined), project: params.project as string | undefined,
         flat: params.flat === true, all: params.all === true, local: params.local === true, json: params.json === true,
       };
-      const key = JSON.stringify(options);
-      let read = feeds.get(key);
-      if (!read) {
-        read = new WarmRead(async () => ({ value: await gatherFeed(options), capturedAt: Date.now() }));
-        feeds.set(key, read);
-      }
-      try {
-        return (await read.refresh()).value;
-      } finally {
-        if (feeds.get(key) === read) feeds.delete(key);
-      }
+      return shareGather(feeds, options, () => gatherFeed(options));
     },
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);
@@ -145,25 +150,12 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
         bookmarksOnly: params.bookmarksOnly === true,
         includeLead: params.includeLead === true,
       };
-      const key = JSON.stringify(options);
-      let read = pending.get(key);
-      if (!read) {
-        read = new WarmRead(async () => {
-          const value = await gatherPsRoster(options);
-          return { value, capturedAt: value.capturedAt ?? Date.now() };
-        });
-        pending.set(key, read);
-      }
-      try {
-        const { value } = await read.refresh();
-        if (params.projection !== 'list-v1') return value;
-        const [home, tz] = Array.isArray(params.environment)
-          ? [params.environment[0], params.environment[6]]
-          : [params.home, params.tz];
-        return projectPsRoster(value, options.json, params.color === true, home, tz);
-      } finally {
-        if (pending.get(key) === read) pending.delete(key);
-      }
+      const value = await shareGather(pending, options, () => gatherPsRoster(options));
+      if (params.projection !== 'list-v1') return value;
+      const [home, tz] = Array.isArray(params.environment)
+        ? [params.environment[0], params.environment[6]]
+        : [params.home, params.tz];
+      return projectPsRoster(value, options.json, params.color === true, home, tz);
     },
     'fleet.fanout': async (params) => {
       const args = stringList(params.args, 'args') ?? [];
