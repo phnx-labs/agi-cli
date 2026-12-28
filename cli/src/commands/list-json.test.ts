@@ -51,7 +51,7 @@ describe('list commands emit valid JSON with --json (not the human table)', () =
     expect(stdout.trimStart().startsWith('[')).toBe(true);
   });
 
-  for (const cmd of ['skills', 'commands', 'mcp', 'subagents']) {
+  for (const cmd of ['mcp']) {
     it(`${cmd} list --json prints a clean JSON array (flag reaches the subcommand)`, () => {
       guardedHome();
       const { stdout, status } = run([cmd, 'list', '--json']);

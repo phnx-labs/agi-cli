@@ -86,8 +86,8 @@ export const SCENES: Scene[] = [
     caption: 'Install a skill once — synced to every agent.',
     clear: true,
     lines: [
-      { text: '$ agents skills add gh:phnx-labs/security-expert', color: W, typing: true, delay: 0 },
-      { text: 'Cloning gh:phnx-labs/security-expert...', color: D, delay: 35, spinner: true },
+      { text: '$ agents repos add gh:example/security-expert', color: W, typing: true, delay: 0 },
+      { text: 'Cloning gh:example/security-expert...', color: D, delay: 35, spinner: true },
       { text: 'Repository cloned', color: G, delay: 65 },
       { text: 'Found 1 skill(s):', color: W, delay: 75 },
       { text: '  security-expert: OWASP Top 10 vulnerability scanner', color: C, delay: 80 },
