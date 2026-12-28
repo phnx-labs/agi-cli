@@ -1,6 +1,5 @@
 
 import { readMeta, updateMeta } from './state.js';
-import { brandProfileName } from './brand.js';
 import type { ResourcePattern, ResourceProfilePreset } from './types.js';
 
 export type ProfiledResourceKind =
@@ -33,8 +32,6 @@ function getResourceProfilePreset(name: string): ResourceProfilePreset | null {
 }
 
 function getActiveResourceProfileName(): string | null {
-  const branded = brandProfileName();
-  if (branded) return branded;
   return readMeta().profiles?.active ?? null;
 }
 

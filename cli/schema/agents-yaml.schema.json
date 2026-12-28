@@ -146,12 +146,6 @@
         "broadcast": { "type": "object" }
       }
     },
-    "beta": {
-      "type": "object",
-      "properties": {
-        "enabled": { "type": "array", "items": { "type": "string" } }
-      }
-    },
     "registries": {
       "type": "object",
       "description": "MCP registries `agents mcp add <name>` looks a server up in, keyed by name: { url, enabled, apiKey? } under `mcp`."
@@ -175,10 +169,6 @@
     "extraRepos": {
       "type": "object",
       "description": "Extra DotAgent repos merged after ~/.agents/."
-    },
-    "brands": {
-      "type": "object",
-      "description": "White-label brands keyed by name."
     },
     "actors": {
       "type": "object",

@@ -48,6 +48,16 @@ describe('removedCommandMessage', () => {
     }
   });
 
+  it('names the owning command for every folded setup subcommand, AGI Menu argv shapes untouched', () => {
+    expect(removedCommandMessage(['setup', 'term', '--install-only'])).toBe("error: 'agents setup term' was removed; use 'agents setup tools --tool term'.");
+    expect(removedCommandMessage(['setup', 'fleet', '--yes'])).toBe("error: 'agents setup fleet' was removed; use 'agents devices sync'.");
+    expect(removedCommandMessage(['setup', 'url-scheme', 'register'])).toBe("error: 'agents setup url-scheme' was removed; use 'agents setup'.");
+    expect(removedCommandMessage(['setup', 'mine', 'init', 'jack'])).toBe("error: 'agents setup mine' was removed; nothing replaces it.");
+    for (const argv of [['setup', 'status', '--tool', 'all', '--json'], ['setup', 'browser', '--install-only'], ['setup', 'secrets', '--terminal'], ['setup', 'tools', '--tool', 'term']]) {
+      expect(removedCommandMessage(argv), argv.join(' ')).toBeUndefined();
+    }
+  });
+
   it('makes the real CLI exit 1 on stderr without running anything', () => {
     const run = spawnSync('bun', [path.join(CLI_ROOT, 'src', 'index.ts'), 'events', 'stats', '--json'], { encoding: 'utf-8' });
     expect(run.status).toBe(1);

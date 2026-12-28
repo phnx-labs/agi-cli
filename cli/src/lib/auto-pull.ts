@@ -102,11 +102,9 @@ function spawnWorker(args: string[]): void {
   if (!fs.existsSync(workerPath)) return;
 
   try {
-    const { AGENTS_BRAND: _brand, ...unbrandedEnv } = process.env;
     const child = spawn(process.execPath, [workerPath, ...args], {
       ...backgroundSpawnOptions(),
       stdio: 'ignore',
-      env: unbrandedEnv,
     });
     child.unref();
   } catch {

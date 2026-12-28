@@ -272,9 +272,10 @@ shared restore key across the user's devices, and the existing
 `sessions/<machine>/<agent>/<session>` object layout is unchanged.
 
 The managed endpoint itself (`sessions.agents-cli.sh` — the Worker + R2 bucket) is
-provisioned once, by an operator, with `agents setup session-backup` (it was
+provisioned once, by an operator, from a checkout of this repo with
+`bun cli/scripts/provision-session-backup.ts` (it was `agents setup session-backup`, and before that
 `agents sessions backup-setup`; Cloudflare credentials come from the `cloudflare`
-secrets bundle, e.g. `secrets exec cloudflare -- agents setup session-backup`). It is
+secrets bundle, e.g. `secrets exec cloudflare -- bun cli/scripts/provision-session-backup.ts`). It is
 idempotent: re-running redeploys the current Worker template in place. This is not a
 per-user step. A signed-in user backs up with zero setup, and the BYO path never
 touches the endpoint.

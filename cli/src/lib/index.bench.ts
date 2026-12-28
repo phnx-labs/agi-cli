@@ -28,12 +28,6 @@ import { isGitRepo } from './git.js';
 import { emit, redactArgs, _resetForTest } from './feed/events.js';
 import { stampProvenance } from './event-provenance.js';
 import { installMenubarLaunchAgentOnUpgrade } from './menubar/install-menubar.js';
-import {
-  resolveBrandName,
-  activeBrandName,
-  isBranded,
-  disabledCommandsForActiveBrand,
-} from './brand.js';
 // resolves and type-checks normally -- no @ts-expect-error needed here.
 import { spawnDetachedSync } from '../../dist/lib/auto-pull.js';
 import { loadDoctor, loadVersions, loadPrune, loadSessions } from '../cli/command-registry.js';
@@ -219,12 +213,9 @@ const VIEW_COMMAND_SPEC = distUrl('commands/view.js');
 const DOCTOR_COMMAND_SPEC = distUrl('commands/doctor.js');
 const SESSIONS_COMMAND_SPEC = distUrl('commands/sessions.js');
 const MENUBAR_INSTALL_SPEC = distUrl('lib/menubar/install-menubar.js');
-const BRAND_SPEC = distUrl('lib/brand.js');
-const AGENTS_REGISTRY_SPEC = distUrl('lib/agents.js');
 const VERSIONS_SPEC = distUrl('lib/installations/versions.js');
 const PRIMITIVES_SPEC = distUrl('lib/agent-spec/primitives.js');
 const STATE_SPEC = distUrl('lib/state.js');
-const TYPES_SPEC = distUrl('lib/types.js');
 
 const COMMANDER_SPEC = pathToFileURL(
   createRequire(import.meta.url).resolve('commander'),
@@ -237,7 +228,7 @@ afterAll(() => {
   try { fs.rmSync(COMPILE_CACHE_DIR, { recursive: true, force: true }); } catch {  }
 });
 
-const EAGER_MINUS_BRAND = [
+const EAGER_GRAPH = [
   DEV_BUILD_SPEC,
   SELF_UPDATE_SPEC,
   COMMAND_REGISTRY_SPEC,
@@ -250,7 +241,6 @@ const EAGER_MINUS_BRAND = [
   FORMAT_SPEC,
   STATE_SPEC,
 ];
-const EAGER_WITH_BRAND = [...EAGER_MINUS_BRAND, BRAND_SPEC];
 
 (function preflightColdImports(): void {
   for (const spec of [
@@ -268,19 +258,15 @@ const EAGER_WITH_BRAND = [...EAGER_MINUS_BRAND, BRAND_SPEC];
     DOCTOR_COMMAND_SPEC,
     SESSIONS_COMMAND_SPEC,
     MENUBAR_INSTALL_SPEC,
-    BRAND_SPEC,
-    AGENTS_REGISTRY_SPEC,
     VERSIONS_SPEC,
     PRIMITIVES_SPEC,
     STATE_SPEC,
-    TYPES_SPEC,
     COMMANDER_SPEC,
   ])
     coldEval([spec]);
-  coldEval(EAGER_MINUS_BRAND);
-  coldEval(EAGER_WITH_BRAND);
+  coldEval(EAGER_GRAPH);
   coldEval([EVENTS_SPEC, EVENT_PROVENANCE_SPEC, FORMAT_SPEC]);
-  coldEval([...EAGER_WITH_BRAND, VIEW_COMMAND_SPEC]);
+  coldEval([...EAGER_GRAPH, VIEW_COMMAND_SPEC]);
   coldEval([COMMANDER_SPEC], COMPILE_CACHE_ENV);
   coldEval([COMMANDER_SPEC], COMPILE_CACHE_ENV);
   coldEval([], COMPILE_CACHE_ENV);
@@ -607,80 +593,8 @@ describe('installMenubarLaunchAgentOnUpgrade() — warm in-process call on THIS 
   });
 });
 
-describe('brand.js eager import (index.ts:514) — cold module import, the graph paid before resolveBrandName()/disabledCommandsForActiveBrand() can even run, on EVERY invocation incl. the unbranded fast path', () => {
-  bench('FLOOR: bare `node --input-type=module -e ""` — same spawn cost every row below also pays; subtract it', () => {
-    coldEval([]);
-  }, COLD_OPTS);
-
-  bench('lib/brand.js alone — the exact specifier statically imported at index.ts:514 (brand.ts is 134 lines; this row is dominated by its own static imports, not its own body)', () => {
-    coldEval([BRAND_SPEC]);
-  }, COLD_OPTS);
-
-  bench('lib/agents.js alone — REGRESSION BASELINE (RUSH-2331): brand.ts no longer imports this; was the sole eager edge into agents/versions. agents.ts still imports versions.ts for on-demand callers', () => {
-    coldEval([AGENTS_REGISTRY_SPEC]);
-  }, COLD_OPTS);
-
-  bench('lib/versions.js alone — the graph agents.ts:26 imports back from (circular with agents.ts, versions.ts:35), 3738 lines, the largest static-import fan-out in this package: resources.ts, resource-profiles.ts, permissions.ts, mcp.ts, convert.ts, import.ts, subagents.ts, hooks.ts, capabilities.ts, plugins.ts, rules/compose.ts, staleness/*, memory.ts, project-resources.ts, @inquirer/prompts (versions.ts:17-68)', () => {
-    coldEval([VERSIONS_SPEC]);
-  }, COLD_OPTS);
-
-  bench('lib/state.js alone — brand.ts\'s other real import (types.js is type-only, erased at compile). Already paid separately at index.ts:513 regardless of the brand edge, so this row is the baseline the marginal-cost group below needs', () => {
-    coldEval([STATE_SPEC]);
-  }, COLD_OPTS);
-
-  bench('lib/types.js alone — the third brand.ts import (brand.ts:21 `import type { BrandConfig } from \'./types.js\'`), erased at compile so this row prices only its OWN static value imports, not a type-only reference', () => {
-    coldEval([TYPES_SPEC]);
-  }, COLD_OPTS);
-});
-
-describe('brand.js MARGINAL cost on top of the rest of the eager graph — does self-update.js already pay for what brand.js needs?', () => {
-  bench('EAGER_MINUS_BRAND: the 12 other index.ts eager local imports (index.ts:16,36,86-95,124,208,209,211-215,513), no brand.js edge', () => {
-    coldEval(EAGER_MINUS_BRAND);
-  }, COLD_OPTS);
-
-  bench('EAGER_WITH_BRAND: same 12 + lib/brand.js (index.ts:514) — the delta vs the row above is brand.js\'s real marginal startup cost once self-update.js\'s own versions.js->agents.js edge has already run in this process', () => {
-    coldEval(EAGER_WITH_BRAND);
-  }, COLD_OPTS);
-});
-
-describe('resolveBrandName() / disabledCommandsForActiveBrand() — warm in-process calls (index.ts:241, 1244), real ~/.agents/agents.yaml on this box', () => {
-  const ORIGINAL_AGENTS_BRAND = process.env.AGENTS_BRAND;
-  afterAll(() => {
-    if (ORIGINAL_AGENTS_BRAND === undefined) delete process.env.AGENTS_BRAND;
-    else process.env.AGENTS_BRAND = ORIGINAL_AGENTS_BRAND;
-  });
-
-  bench('resolveBrandName() unbranded (AGENTS_BRAND unset) — index.ts:241, one env read + DEFAULT_CLI_NAME return, no regex test on the unset path (brand.ts:34-38)', () => {
-    delete process.env.AGENTS_BRAND;
-    resolveBrandName();
-  });
-
-  bench('activeBrandName() unbranded — resolveBrandName() + one string compare, returns null (brand.ts:41-44)', () => {
-    delete process.env.AGENTS_BRAND;
-    activeBrandName();
-  });
-
-  bench('isBranded() unbranded — activeBrandName() + one null check (brand.ts:47-49)', () => {
-    delete process.env.AGENTS_BRAND;
-    isBranded();
-  });
-
-  bench('disabledCommandsForActiveBrand() unbranded — index.ts:1244, short-circuits at getActiveBrandConfig (brand.ts:86: `if (!name) return null`) BEFORE readMeta() ever runs. This is the real cost every unbranded invocation on this fleet pays today: zero fs syscalls', () => {
-    delete process.env.AGENTS_BRAND;
-    disabledCommandsForActiveBrand();
-  });
-
-  bench('resolveBrandName() branded — AGENTS_BRAND set to a real-shaped name, regex-validated and returned as-is (brand.ts:36)', () => {
-    process.env.AGENTS_BRAND = 'agents-cli-bench-nonexistent-brand';
-    resolveBrandName();
-  });
-
-  bench('disabledCommandsForActiveBrand() with AGENTS_BRAND set to a real-shaped but unconfigured name — the branded-invocation floor: getBrandConfig (brand.ts:75) -> listBrands (brand.ts:70) -> readMeta() (state.ts:1124), a real ~/.agents/agents.yaml stat+read+parse (warm-cached after the first sample; see docblock), even though the brand does not exist in this box\'s real meta.brands and cfg ends up undefined', () => {
-    process.env.AGENTS_BRAND = 'agents-cli-bench-nonexistent-brand';
-    disabledCommandsForActiveBrand();
-  });
-
-  bench('readMeta() alone, warm — the exact hop the branded row above pays (state.ts:1124), isolated from brand.ts\'s own dispatch so its warm cache-hit cost (state.ts:1127-1134) can be read on its own', () => {
+describe('readMeta() — warm in-process call, real ~/.agents/agents.yaml on this box', () => {
+  bench('readMeta() alone, warm — its cache-hit cost (state.ts:1127-1134)', () => {
     readMeta();
   });
 });
@@ -768,7 +682,7 @@ describe('eager startup module graph — selected cold import contributors', () 
   }, COLD_OPTS);
 
   bench('eager graph then commands/view.js — real shared-cache shape for one command', () => {
-    coldEval([...EAGER_WITH_BRAND, VIEW_COMMAND_SPEC]);
+    coldEval([...EAGER_GRAPH, VIEW_COMMAND_SPEC]);
   }, COLD_OPTS);
 });
 

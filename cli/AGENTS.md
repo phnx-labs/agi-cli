@@ -15,9 +15,14 @@ module map, build, and release mechanics the README does not.
 > Phoenix Labs · FSL-1.1-Apache-2.0. Repo-wide policy (conventions, code review, security)
 > lives in the root [AGENTS.md](../AGENTS.md).
 
-`agents setup` is the re-runnable onboarding hub. It reports live readiness for
-core, browser, computer, secrets, term, accounts, fleet, and preferences, then
-delegates each selected phase to its existing `agents setup <capability>` wizard.
+`agents setup` is the re-runnable onboarding hub. It registers the `agents://` URL
+scheme when it is missing, reports live readiness for core, browser, computer,
+secrets, term, accounts, fleet, and preferences, then runs the command that owns each
+selected phase: `agents setup browser|computer|secrets`, `agents setup tools --tool
+term`, `agents accounts add claude`, `agents devices sync`, and the in-hub preferences
+step (`PHASE_COMMANDS`, [`src/commands/setup.ts`](src/commands/setup.ts)). The other
+setup subcommands were cut with the move to 23 command groups (PHNX-4818) and each
+exits 1 naming its replacement (`REMOVED_COMMANDS`).
 `agents setup status --json` is the non-interactive view of the same probes.
 `agents setup tools` installs or upgrades the standalone `sessions`, `browser`,
 `secrets`, `computer` and `term` CLIs to the releases pinned in
@@ -68,7 +73,7 @@ The agents-owned verbs moved: live roster and lifecycle to `agents ps`
 (`stop`/`focus`/`detach`/`watch`; `migrate` and `preview` were removed later, PHNX-4818), resume to `agents run auto
 --resume <id>`, inject to `agents send --channel session`, fork to `agents fork`,
 index maintenance to `agents daemon index`, usage stats to `agents insights
-resources`, and the operator backup provisioning to `agents setup session-backup`.
+resources`, and the operator backup provisioning to `bun cli/scripts/provision-session-backup.ts`.
 
 `agents feed watch --json` is the canonical thin-client operator stream: it
 composes the existing session watcher with feed attention, activity, and **tool
@@ -752,7 +757,7 @@ signs out nothing else).
   account service for local/private backends.
 - The CLI never reads another product's credentials (e.g. `~/.rush/user.yaml`); each surface
   holds its own copy of the same Phoenix bearer. The surfaces that use it are the managed
-  session-backup Worker (`sessions export --to-r2`, provisioned by `agents setup session-backup`), which verifies the bearer at
+  session-backup Worker (`sessions export --to-r2`, provisioned by `bun cli/scripts/provision-session-backup.ts`), which verifies the bearer at
   `${PHOENIX_ID_BASE}/api/v1/auth/me`, and owner notifications, which send it to rush/api
   (`RUSH_PROXY_BASE`, default `https://api.phoenix.so`, `src/lib/rush-api.ts`). A worker never
   receives this bearer; it gets a `notify`-scoped device token instead (see owner
@@ -1014,7 +1019,8 @@ is `logout-unprovable`,
 `duplicate-hook-drift`, `host-cli-missing`, `host-cli-invalid`,
 `rc-secret-export`, `env-secret-export`, `auth-bundle-wrong-backend`, `exec-policy`, `stale-cli` and `binary-shadow`,
 plus `leaked-daemon` (a `__daemon-run` no unit main PID or daemon.pid owns, W4/PHNX-3736)
-and `menubar` (an AGI Menu duplicate, stale or replaced helper, or ad-hoc signature; macOS only, PHNX-4227). (RUSH-2162 moved
+`menubar` (an AGI Menu duplicate, stale or replaced helper, or ad-hoc signature; macOS only, PHNX-4227)
+and `url-scheme` (no agents:// handler on a personal or desktop device; `agents setup` registers it, PHNX-4818). (RUSH-2162 moved
 `never-synced` and `duplicate-hook-drift` to warning — both are stale-sync states
 one `agents sync` resolves.)
 
@@ -1818,7 +1824,7 @@ tool-call index; searching it is the standalone `sessions --include tools`, PHNX
 `discover.ts`, `pid-registry.ts`, `recovery.ts`, `mirror.ts`, `presence.ts`, `watch.ts`,
 `remote*`, `projection.ts`, `session-cache.ts`), CLI/fleet selector resolution
 (`selection.ts`). `sync/` keeps only the provisioning of
-the managed session-backup Worker (`agents setup session-backup`); the Worker script
+the managed session-backup Worker (`bun cli/scripts/provision-session-backup.ts`); the Worker script
 and its `DEFAULT_SESSIONS_*` names come from `@phnx-labs/sessions-cli/backup`, and
 the backup client itself is the standalone `sessions export --to-r2` / `import --from-r2`.
 Transcript reads are the standalone `sessions` CLI; agents-cli runs its bin

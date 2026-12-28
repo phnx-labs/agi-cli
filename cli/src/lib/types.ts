@@ -92,7 +92,6 @@ export interface BudgetConfig {
   require_confirm_over?: number;
 }
 
-export type BetaFeatureName = 'factory';
 
 export type ChalkColor = 'magenta' | 'green' | 'blue' | 'cyan' | 'yellowBright' | 'redBright' | 'whiteBright' | 'blueBright' | 'greenBright' | 'magentaBright' | 'cyanBright';
 
@@ -245,9 +244,6 @@ export interface Manifest {
   agents?: Partial<Record<AgentId, string>>;
   run?: RunConfig;
   budget?: BudgetConfig;
-  beta?: {
-    enabled?: BetaFeatureName[];
-  };
   dependencies?: Record<string, string>;
   mcp?: Record<string, McpServerConfig>;
   defaults?: {
@@ -474,13 +470,6 @@ export interface ExtraRepoConfig {
   enabled: boolean;
 }
 
-export interface BrandConfig {
-  name: string;
-  disabledCommands?: string[];
-  profile?: string;
-  enabled: boolean;
-}
-
 export interface ActorConfig {
   kind?: 'human' | 'agent';
   name?: string;
@@ -525,16 +514,12 @@ export interface Meta {
   feed?: {
     broadcast?: FeedBroadcastConfig;
   };
-  beta?: {
-    enabled?: BetaFeatureName[];
-  };
   registries?: Record<RegistryType, Record<string, RegistryConfig>>;
   profiles?: ResourceProfilesConfig;
   versions?: Partial<Record<AgentId, Record<string, VersionResources>>>;
   source?: string;
   projectRoot?: string;
   extraRepos?: Record<string, ExtraRepoConfig>;
-  brands?: Record<string, BrandConfig>;
   actors?: Record<string, ActorConfig>;
   seededPresets?: string[];
   hooks?: Record<string, ManifestHook>;
