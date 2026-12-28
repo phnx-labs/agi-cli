@@ -639,6 +639,13 @@ export async function runDaemon(): Promise<void> {
     log('WARN', `tmux hook reconcile failed: ${(err as Error).message}`);
   }
 
+  try {
+    const { repairFeedHooks } = await import('../feed/hooks.js');
+    for (const warning of repairFeedHooks()) log('WARN', `Feed hook setup warning: ${warning}`);
+  } catch (err) {
+    log('WARN', `Feed hook setup failed: ${(err as Error).message}`);
+  }
+
   const warnBrokenServicesConfig = () => {
     const problem = daemonServicesConfigProblem();
     if (problem) log('WARN', `${problem}. Until then the daemon reads every service as on (one that was off at start runs after agents daemon restart) and logs at info.`);
