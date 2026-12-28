@@ -16,8 +16,9 @@ priv fn dispatch(args: Vec<str>) -> u8
         let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
         return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }
     }
-    if args.len() >= 2 && js.one_of(args[0], ["repos", "plugins"]) && args[1] == "list" {
+    if args.len() >= 2 && js.one_of(args[0], ["repos", "plugins", "mcp"]) && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        if args[0] == "mcp" { return if mcp.list(flags.contains("--json"))? { 0 } else { UNPORTED } }
         if args[0] == "plugins" { return if plugins.list(flags.contains("--json"))? { 0 } else { UNPORTED } }
         return if repos.list(flags.contains("--json"))? { 0 } else { UNPORTED }
     }

@@ -1,0 +1,4 @@
+name: sample
+transport: stdio
+command: sample-tool
+args: [serve, --local]
