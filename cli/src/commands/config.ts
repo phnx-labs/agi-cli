@@ -16,7 +16,7 @@ import {
   type ParsedRunConfigKey,
   type ParsedDeviceConfigKey,
 } from '../lib/config-keys.js';
-import { registerBudgetCommand } from './budget.js';
+import { budgetSnapshot, getBudgetValue, setBudgetValue, parseBudgetAmount } from '../lib/budget/config.js';
 import {
   resolveRunDefaults,
   setRunDefaultModel,
@@ -91,6 +91,8 @@ export function parseLeadAccount(raw: string): string {
 
 function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown {
   switch (parsed.scope) {
+    case 'budget':
+      return parseBudgetAmount(parsed.property, raw);
     case 'run':
       return raw.trim();
     case 'interactive':
@@ -154,6 +156,9 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
 
 function setConfig(parsed: ParsedConfigKey, value: unknown): void {
   switch (parsed.scope) {
+    case 'budget':
+      setBudgetValue(parsed.property, value);
+      return;
     case 'run': {
       const selector = `${parsed.agent}:${parsed.version}`;
       if (parsed.property === 'tier') {
@@ -223,6 +228,11 @@ function setConfig(parsed: ParsedConfigKey, value: unknown): void {
 
 function unsetConfig(parsed: ParsedConfigKey): boolean {
   switch (parsed.scope) {
+    case 'budget': {
+      const had = getBudgetValue(parsed.property) !== undefined;
+      setBudgetValue(parsed.property, undefined);
+      return had;
+    }
     case 'run': {
       const selector = `${parsed.agent}:${parsed.version}`;
       if (parsed.property === 'tier') {
@@ -296,6 +306,8 @@ function unsetConfig(parsed: ParsedConfigKey): boolean {
 
 function getConfig(parsed: ParsedConfigKey): unknown {
   switch (parsed.scope) {
+    case 'budget':
+      return getBudgetValue(parsed.property);
     case 'run': {
       const defaults = resolveRunDefaults(parsed.agent, parsed.version);
       if (parsed.property === 'tier') {
@@ -494,15 +506,14 @@ export function registerConfigCommand(program: Command): void {
       agents config get run.claude@*.model
       agents config unset run.claude@*.tier.best
       agents config list
-      agents config budget
-      agents config budget set per_day 50
+      agents config set budget.per_day 50
     `,
     notes: `
       Every agent/harness reference uses agent@version. Use * for all versions.
       Tier overrides are part of the run namespace: run.<agent@version>.tier.<tier>.
       Project root is auto-inferred from the current Git repository when unset.
       A list key takes the whole list: comma-separated, or a JSON array for names with commas.
-      Spend caps live under \`agents config budget\` (not a top-level command).
+      Spend caps use budget.<cap>; config list includes current spend.
     `,
   });
 
@@ -516,6 +527,13 @@ export function registerConfigCommand(program: Command): void {
         const entries: Array<{ key: string; value: unknown; hint: string }> = [];
 
         if (!opts.device) {
+          const budget = budgetSnapshot();
+          for (const [key, value] of Object.entries(budget.config)) {
+            if (key === 'per_agent') {
+              for (const [agent, cap] of Object.entries(value as Record<string, number>)) entries.push({ key: `budget.per_agent.${agent}`, value: cap, hint: `Spent today: ${budget.perAgentSpend[agent] ?? 0} USD` });
+            } else entries.push({ key: `budget.${key}`, value, hint: key === 'per_day' ? `Spent today: ${budget.daySpend} USD` : key === 'per_project' ? `Project spend: ${budget.projectSpend} USD` : 'Spend cap configuration' });
+          }
+          entries.push({ key: 'budget.spend', value: { day: budget.daySpend, project: budget.projectSpend, per_agent_day: budget.perAgentSpend }, hint: 'Current spend in USD (read-only)' });
           entries.push(...listRunConfigEntries());
           entries.push(...listCentralConfigEntries());
           entries.push(...listDeviceConfigEntries(machineId()));
@@ -599,5 +617,5 @@ export function registerConfigCommand(program: Command): void {
       }
     });
 
-  registerBudgetCommand(config);
+
 }

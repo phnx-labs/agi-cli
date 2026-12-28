@@ -20,9 +20,9 @@ agents add codex                          # install the one managed installation
 agents accounts add codex work            # native sign-in in a separate account slot
 agents run codex#work
 agents view codex                         # account-first, duplicate identities folded
-agents update codex                       # move the managed installation to the latest release
-agents update codex --to 0.153.4          # pin it to a concrete release (expert)
-agents update codex --check               # read-only update eligibility
+agents add --update codex                       # move the managed installation to the latest release
+agents add --update codex --to 0.153.4          # pin it to a concrete release (expert)
+agents add --update codex --check               # read-only update eligibility
 agents config set updates.auto false      # global automatic-update kill switch
 agents config set updates.auto true
 agents config set updates.codex.auto false
@@ -31,7 +31,7 @@ agents config set updates.codex.auto false
 Bare `agents add <harness>` installs the managed installation when the harness
 is absent and reuses it when present — it never creates a second home.
 `agents add <harness>@<release>` is the expert pin of that SAME installation:
-it is exactly `agents update <harness> --to <release>`, printing so when a
+it is exactly `agents add --update <harness> --to <release>`, printing so when a
 managed installation already exists. Creating a second, separate home requires
 `--isolated` (see [§Isolated Installs](#isolated-installs)).
 `agents accounts add <harness> [name]` is the taught way to add another account
@@ -66,9 +66,9 @@ updated by terminating its sessions. Download or verification failure leaves the
 working release and its credential home intact. Vendor updaters remain disabled
 inside managed npm installations so they cannot bypass that transaction.
 
-An explicit `agents update <harness> --to <release>` pins the managed
+An explicit `agents add --update <harness> --to <release>` pins the managed
 installation. `--to latest` clears the pin. The legacy `@<label>` selector
-(`agents update <harness>@<label>`) still addresses a specific installation in
+(`agents add --update <harness>@<label>`) still addresses a specific installation in
 pre-v2 layouts with several installations. Historical `@2.1.112` selectors
 address the stable installation originally named `2.1.112`; they are not
 immutable release promises.
@@ -165,7 +165,7 @@ filesystem or exec use.
 
 ### Two meanings of `latest`
 
-- **Install/update** — `agents add claude@latest` or `agents update claude` →
+- **Install/update** — `agents add claude@latest` or `agents add --update claude` →
   the newest release published on **npm** (`getLatestNpmVersion`, network),
   carried by the one managed installation.
 - **Resolve** — `agents view/run/sync claude@latest` → the newest **installed**
@@ -214,7 +214,7 @@ agents add claude
 ```
 
 `agents add claude@2.1.112` with the managed installation already present does
-NOT take this path — it pins the existing installation (`agents update claude
+NOT take this path — it pins the existing installation (`agents add --update claude
 --to 2.1.112`), which stages the release in a sibling directory, launches it
 there, and only then swaps it in. `--isolated` is the only way `add` creates a
 second home.
@@ -346,7 +346,7 @@ removal and is restored intact. Two consequences follow from the marker:
   NOT an isolated install, and its picker only lists isolated versions — so a
   normal/default install (and the real `~/.<agent>`) can never be removed by
   accident. Removal is still a soft-delete to trash, recoverable via
-  `agents prune trash restore` until `agents prune trash empty` deletes it for good
+  `agents remove --restore` until manually deleted
   (`--older-than 30d` keeps anything trashed more recently).
 
 `--isolated` cannot be combined with `--project` (an isolated copy is
@@ -384,7 +384,7 @@ code rather than a check every future call site must remember:
 Clearing a global default is always allowed — `removeVersion` clears one as the last
 non-isolated version goes away, which is the moment an agent *becomes* isolated-only.
 
-`agents add` (without `--isolated`) and `agents import` additionally check the
+`agents add` (without `--isolated`) and `agents add --import` additionally check the
 boundary at the command entry point. That is not redundant: **import registers the
 adopted install as a normal version first**, so by the time it reaches
 `setGlobalDefault` the agent already has a non-isolated version and the primitive
@@ -402,7 +402,7 @@ reopening the hole.
 
 ### Bringing an existing install into the sandbox
 
-`agents import <agent> --isolated` is the mirror of a plain import. Where the latter
+`agents add --import <agent> --isolated` is the mirror of a plain import. Where the latter
 *adopts* — moving `~/.<agent>` into a version home, symlinking the original away,
 setting the global default and creating a shim — `--isolated` **copies**:
 
@@ -465,7 +465,7 @@ resolve to a directory that is not there.
 
 Remove the isolated version with `agents remove <agent>@<version> --isolated`.
 To adopt an existing native config into agents-cli instead, use
-`agents import <agent>` after removing every isolated copy for that agent.
+`agents add --import <agent>` after removing every isolated copy for that agent.
 
 ## Resource Syncing
 
@@ -546,14 +546,7 @@ Pre-v2 layouts installed a full release per connected account (`acct-*` homes
 and leftover version dirs). Account model v2 keeps **one managed installation
 per harness** and a HOME-shaped **slot** per identity.
 
-```bash
-agents accounts migrate --dry-run                 # print the plan; touch nothing
-agents accounts migrate --apply                   # move homes, trash empties/duplicates
-agents accounts migrate --dry-run --device worker-1
-```
-
-`--dry-run` is the default. `--apply` is required to write; an ordinary CLI
-upgrade only prints the report. The planner:
+The existing startup state migration applies this conversion once after upgrade. It retries on a later invocation when a home is busy or conversion fails; no completion sentinel is written until conversion finishes. `agents add --update --check` remains read-only and skips migration. The planner:
 
 1. Inventories every installation dir per harness (label, release, credential
    presence, identity, sessions under it, busy-ness).
@@ -576,7 +569,7 @@ upgrade only prints the report. The planner:
    `projects/<cwd-key>` under the home) in the same transaction.
 5. Defers any home `isInstallationLikelyActive` reports busy. Never moves it.
 
-Everything is reversible: `agents prune trash restore <agent>@<label>` puts a trashed
+Everything is reversible: `agents remove --restore <agent>@<label>` puts a trashed
 install back, and a manifest at `~/.agents/.history/accounts/migration-<ts>.json`
 maps old label → new slot. The manifest is written with the full plan and
 `status: planned` before the first irreversible move, then updated after each

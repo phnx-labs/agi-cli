@@ -27,7 +27,7 @@ function runRealMigration(): void {
     ['-e', `import { runMigration } from ${JSON.stringify(modulePath)}; await runMigration();`],
     {
       cwd: process.cwd(),
-      env: { ...process.env, HOME: testHome, AGENTS_SYNC_MACHINE_ID: 'testdev' },
+      env: { ...process.env, HOME: testHome, AGENTS_REAL_HOME: testHome, AGENTS_SYNC_MACHINE_ID: 'testdev' },
       stdio: 'pipe',
     },
   );
@@ -121,9 +121,12 @@ describe('runMigration', () => {
     runRealMigration();
 
     const historyDir = path.join(userDir, '.history');
+    const accountsDir = path.join(historyDir, 'accounts');
+    const manifestFile = fs.readdirSync(accountsDir).find((name) => name.startsWith('migration-'))!;
+    const manifest = JSON.parse(fs.readFileSync(path.join(accountsDir, manifestFile), 'utf8'));
+    expect(manifest.status).toBe('complete');
     const newUserOverlap = path.join(historyDir, 'versions', 'claude', '2.0.50', 'home', '.claude');
-
-    expect(fs.existsSync(path.join(historyDir, 'versions', 'claude', '2.0.99', 'home', '.claude', '.credentials.json'))).toBe(true);
+    expect(fs.existsSync(path.join(manifest.map['claude@2.0.99'], 'home', '.claude', '.credentials.json'))).toBe(true);
     expect(fs.existsSync(path.join(systemDir, 'versions', 'claude', '2.0.99'))).toBe(false);
 
     expect(fs.readFileSync(path.join(newUserOverlap, 'skills', 'mq', 'SKILL.md'), 'utf-8')).toBe('fresh-from-sync');
@@ -134,6 +137,8 @@ describe('runMigration', () => {
 
     const newTarget = fs.readlinkSync(symlinkPath);
     expect(path.resolve(path.dirname(symlinkPath), newTarget)).toBe(path.resolve(newUserOverlap));
+    runRealMigration();
+    expect(fs.readdirSync(accountsDir).filter((name) => name.startsWith('migration-'))).toHaveLength(1);
   });
 
   describe('migratePermissionSetsToPresets', () => {

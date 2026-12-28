@@ -1604,9 +1604,9 @@ export function printTrashFooter(moved: Array<{ agent: AgentId; version: string 
   console.log(chalk.gray('Sessions remain accessible via `sessions`.'));
   if (moved.length === 1) {
     const { agent, version } = moved[0];
-    console.log(chalk.gray(`Restore with: agents prune trash restore ${agent}@${version}`));
+    console.log(chalk.gray(`Restore with: agents remove --restore ${agent}@${version}`));
   } else {
-    console.log(chalk.gray('Restore with: agents prune trash restore <agent>@<version>  (run `agents prune trash list` to see)'));
+    console.log(chalk.gray('Restore with: agents remove --restore <agent>@<version>  (run `agents remove --restore` to see)'));
   }
 }
 

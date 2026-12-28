@@ -453,7 +453,7 @@ fi
 
 if ! "\$AGENTS_BIN" __launch-lease "\$AGENT" "\$VERSION" "\$\$"; then
   echo "agents: could not safely coordinate this launch with a possibly in-progress update of \$AGENT@\$VERSION." >&2
-  echo "  Check: agents update \$AGENT@\$VERSION --check    Retry once any update finishes." >&2
+  echo "  Check: agents add --update \$AGENT@\$VERSION --check    Retry once any update finishes." >&2
   exit 1
 fi
 
@@ -671,7 +671,14 @@ export function isSymlinkAdoptedHarness(agent: AgentId): boolean {
 }
 
 export function repointAdoptedConfigToHome(agent: AgentId, home: string): { success: boolean; error?: string } {
-  if (!isSymlinkAdoptedHarness(agent)) return { success: true };
+  if (!isSymlinkAdoptedHarness(agent)) {
+    try {
+      if (!fs.lstatSync(getAgentConfigPath(agent)).isSymbolicLink()) return { success: true };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { success: true };
+      throw error;
+    }
+  }
   const lock = acquireAuthOperationLock(agent);
   try {
     lock.assertHeld();
@@ -861,7 +868,7 @@ fi
 
 if ! HOME="$AGENTS_REAL_HOME" ${agentsBin} __launch-lease "${agent}" "${version}" "\$\$"; then
   echo "agents: could not safely coordinate this launch with a possibly in-progress update of ${agent}@${version}." >&2
-  echo "  Check: agents update ${agent}@${version} --check    Retry once any update finishes." >&2
+  echo "  Check: agents add --update ${agent}@${version} --check    Retry once any update finishes." >&2
   exit 1
 fi
 ${managedEnv}

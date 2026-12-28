@@ -24,7 +24,7 @@ import {
   setGlobalDefault,
   softDeleteVersionDir,
 } from '../installations/versions.js';
-import { removeVersionedAlias } from '../installations/shims.js';
+import { getAgentConfigPath, removeVersionedAlias, repointAdoptedConfigToHome } from '../installations/shims.js';
 import { countSessionsWithFilePrefix, reindexMovedSessionPaths } from '../session/db.js';
 import { atomicWriteFileSync } from '../fs-atomic.js';
 import { getHistoryDir, readMeta, updateMeta } from '../state.js';
@@ -743,6 +743,29 @@ export async function applyAccountMigration(
     invalidateInstalledVersionsCache(h.agent);
   }
 
+  for (const h of plan.harnesses) {
+    const configPath = getAgentConfigPath(h.agent);
+    if (!fs.existsSync(path.dirname(configPath))) continue;
+    let target: string;
+    try {
+      if (!fs.lstatSync(configPath).isSymbolicLink()) continue;
+      target = path.resolve(path.dirname(configPath), fs.readlinkSync(configPath));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    const configRelative = path.relative(os.homedir(), AGENTS[h.agent].configDir);
+    const item = h.inventory.find((entry) => path.join(entry.home, configRelative) === target);
+    if (!item) continue;
+    const move = remaps.find(({ from }) => item.home === from || item.home.startsWith(from + path.sep));
+    if (!move) continue;
+    const accountId = h.actions.find((action) => action.label === item.label)?.accountId;
+    const home = accountId && provisionedSlotExists(h.agent, accountId)
+      ? slotDir(h.agent, accountId)
+      : path.join(move.to, path.relative(move.from, item.home));
+    const result = repointAdoptedConfigToHome(h.agent, home);
+    if (!result.success) throw new Error(result.error);
+  }
   const sessionsReindexed = reindexMovedSessionPaths(remaps);
   manifest.status = 'complete';
   persistManifest(manifestPath, manifest);
@@ -750,16 +773,16 @@ export async function applyAccountMigration(
   return { plan, manifest, manifestPath, sessionsReindexed };
 }
 
-export async function reportAccountSlotMigrationOnUpgrade(): Promise<void> {
+export async function migrateAccountSlotsOnUpgrade(): Promise<void> {
   const plan = await planAccountMigration();
-  const work = plan.totals.slots + plan.totals.trash + plan.totals.deferred;
-  if (work === 0) return;
-  const summary = formatMigrationPlan(plan);
-  process.stderr.write(
-    `[agents] Account model v2: ${plan.totals.installations} leftover per-account installation(s) can fold into slots.\n`
-    + `${summary}\n`
-    + `Dry-run (this upgrade does not move anything). Apply with: agents accounts migrate --apply\n`,
-  );
+  if (plan.totals.slots + plan.totals.trash + plan.totals.deferred === 0) return;
+  const result = await applyAccountMigration();
+  process.stderr.write(`[agents] Account migration: ${result.manifestPath}\n`);
+  if (result.plan.totals.deferred > 0) {
+    const message = 'Account migration deferred busy installations; it will retry on the next invocation.';
+    process.stderr.write(`[agents] ${message}\n`);
+    throw new Error(message);
+  }
 }
 
 export function rekeyAntigravitySlotIdentities(): number {

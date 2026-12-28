@@ -1,3 +1,4 @@
+import { cleanupInstallations } from './doctor-cleanup.js';
 import type { Command } from 'commander';
 import { IsolationBoundaryError } from '../lib/installations/shims.js';
 import { explainIsolationBoundary } from '../lib/isolation-boundary-report.js';
@@ -73,6 +74,10 @@ const AGENT_NAMES: Record<string, string> = Object.fromEntries(
 );
 
 interface DoctorOptions {
+  fix?: boolean;
+  all?: boolean;
+  dryRun?: boolean;
+  yes?: boolean;
   refresh?: boolean;
   json?: boolean;
   diff?: boolean;
@@ -771,7 +776,7 @@ export function computeVerdict(report: VersionResourceReport): DoctorVerdict {
       issues.push({
         severity: 'info', category: 'extra', subject: r.name,
         impact: `orphan in the version home with no source (${kind})`,
-        fix: 'agents prune cleanup',
+        fix: 'agents doctor --fix',
         text: `${r.name} extra`, color: 'magenta',
       });
     }
@@ -831,7 +836,7 @@ export function healthBlockLines(verdict: DoctorVerdict, opts: { healthySummary:
   if (hiddenInfo > 0) {
     const glyph = SEVERITY_COLOR.info(SEVERITY_GLYPH.info);
     const word = SEVERITY_COLOR.info('info'.padEnd(8));
-    lines.push(`  ${glyph} ${word}  ${chalk.gray(`+${hiddenInfo} more orphan${hiddenInfo === 1 ? '' : 's'}`)} ${chalk.gray('— agents prune cleanup')}`);
+    lines.push(`  ${glyph} ${word}  ${chalk.gray(`+${hiddenInfo} more orphan${hiddenInfo === 1 ? '' : 's'}`)} ${chalk.gray('— agents doctor --fix')}`);
   }
 
   if (opts.healFix) {
@@ -930,7 +935,7 @@ export function computeOverviewHealth(
     issues.push({
       severity: 'info', category: 'orphan', subject: label,
       impact: `${parts.join(', ')} in the version home with no source`,
-      fix: 'agents prune cleanup',
+      fix: 'agents doctor --fix',
       text: `${label} orphan`, color: 'magenta',
     });
   }
@@ -1057,7 +1062,7 @@ function runCheckGate(opts: DoctorOptions, cwd: string): void {
 
   if (!drift.hasDrift) {
     const orphanNote = drift.orphanVersionCount > 0
-      ? chalk.gray(` (${drift.orphanVersionCount} version(s) carry orphans — run \`agents prune cleanup\`)`)
+      ? chalk.gray(` (${drift.orphanVersionCount} version(s) carry orphans — run \`agents doctor --fix\`)`)
       : '';
     console.log(`${chalk.gray('check:')} ${chalk.green('ok')} — ${drift.syncRows.length} version(s) in sync${orphanNote}`);
     process.exit(0);
@@ -1197,6 +1202,10 @@ async function runDevicesCheck(opts: DoctorOptions, cwd: string): Promise<void> 
 export function registerDoctorCommand(program: Command): void {
   const doctorCmd = addHostOption(program.command('doctor [target]'))
     .description('Diagnose CLI availability, sync status, and resource divergence (optionally for a specific agent[@version]).')
+    .option('--fix', 'Preview and remove orphan resources or duplicate versions, with confirmation')
+    .option('--all', 'With --fix, sweep every installed version')
+    .option('--dry-run', 'With --fix, preview without deleting')
+    .option('-y, --yes', 'With --fix, confirm cleanup without prompting')
     .option('--json', 'Output machine-readable JSON')
     .option('--diff', 'In target mode, include unified diffs for divergent files')
     .option('--kind <kinds>', 'Restrict to comma-separated resource kinds (commands,skills,hooks,rules,mcp,permissions,subagents,plugins,memory)')
@@ -1210,6 +1219,9 @@ export function registerDoctorCommand(program: Command): void {
 
   setHelpSections(doctorCmd, {
     examples: `
+      agents doctor --fix --dry-run
+      agents doctor --fix versions --yes
+
       # Overview: CLI availability + sync status + orphans across all defaults
       agents doctor
 
@@ -1250,6 +1262,12 @@ export function registerDoctorCommand(program: Command): void {
   });
 
   doctorCmd.action(async (target: string | undefined, opts: DoctorOptions) => {
+      if (opts.fix) {
+        if (opts.check || opts.devices || opts.adopt || opts.release || opts.json || opts.kind || opts.diff) throw new Error('--fix cannot be combined with diagnostic or launcher options.');
+        await cleanupInstallations(target, opts);
+        return;
+      }
+      if (opts.all || opts.dryRun || opts.yes) throw new Error('--all, --dry-run and --yes require --fix.');
       const cwd = opts.cwd ? opts.cwd : process.cwd();
 
       if (opts.check) {

@@ -291,6 +291,6 @@ describe('renderFleetSummary (default view)', () => {
     ]);
     const text = renderFleetSummary(report, {}).map(stripAnsi).join('\n');
     expect(text).toContain('1 device carries orphaned versions');
-    expect(text).toContain('agents prune');
+    expect(text).toContain('agents remove');
   });
 });

@@ -9,10 +9,11 @@ const entrypoint = path.join(repoRoot, 'src/index.ts');
 
 function runAgents(home: string, args: string[], extraEnv: Record<string, string> = {}): string {
   return execFileSync('bun', [entrypoint, ...args], {
-    cwd: repoRoot,
+    cwd: home,
     env: {
       ...process.env,
       HOME: home,
+      AGENTS_REAL_HOME: home,
       AGENTS_NO_AUTOPULL: '1',
       AGENTS_SKIP_MIGRATION: '1',
       AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',

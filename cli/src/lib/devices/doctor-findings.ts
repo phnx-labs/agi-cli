@@ -229,7 +229,7 @@ export function remediationFor(finding: DoctorFinding): string {
     case 'cli-missing':
       return agent ? `agents add ${agent}` : 'agents add <agent>';
     case 'orphan':
-      return 'agents prune cleanup --all';
+      return 'agents doctor --fix --all';
     case 'repo-behind':
       return `agents repo pull ${finding.version ?? 'user'}`;
     case 'repo-drift':

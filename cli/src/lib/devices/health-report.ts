@@ -470,7 +470,7 @@ export function renderFleetSummary(
   const orphaned = rows.filter((r) => r.orphans.length > 0).length;
   if (orphaned > 0) {
     const subject = orphaned === 1 ? '1 device carries' : `${orphaned} devices carry`;
-    lines.push(chalk.gray(`${subject} orphaned versions · run  ${chalk.cyan('agents prune')}  to reclaim disk`));
+    lines.push(chalk.gray(`${subject} orphaned versions · run  ${chalk.cyan('agents remove')}  to reclaim disk`));
   }
   const freshBits = [
     cachedAge,

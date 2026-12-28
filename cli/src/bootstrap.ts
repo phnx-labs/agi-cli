@@ -815,7 +815,8 @@ if (helpAllRequested) {
 
 const isReadOnlyUpdatePreview =
   !isDocumentationRequest &&
-  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'update' && passedArgs.includes('--check')) ||
+  ((passedArgs.find((arg) => !arg.startsWith('-')) === 'add' && passedArgs.includes('--update') && passedArgs.includes('--check')) ||
+   (passedArgs.find((arg) => !arg.startsWith('-')) === 'doctor' && passedArgs.includes('--fix')) ||
    passedArgs.find((arg) => !arg.startsWith('-')) === 'menubar' ||
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 
@@ -875,7 +876,7 @@ if (
 if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isReadOnlyUpdatePreview) {
   try {
     const sentinel = getMigratedSentinelPath();
-    const sentinelValue = 'v22';
+    const sentinelValue = 'v23';
     let needRun = true;
     try {
       if (fs.existsSync(sentinel) && fs.readFileSync(sentinel, 'utf-8').trim() === sentinelValue) {

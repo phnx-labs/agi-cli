@@ -5,10 +5,10 @@ import { findShadowingDefinition, shadowFixCommand } from './shadowing-alias.js'
 const LOADED_COMMAND_NAMES = [
   'accounts', 'auth', 'view', 'inspect', 'commands', 'hooks', 'skills', 'rules', 'memory',
   'permissions', 'mcp', 'clis', 'subagents', 'plugins', 'add', 'use',
-  'remove', 'rm', 'purge', 'update', 'prune', 'import',
+  'remove',
   'projects', 'run', '_callback', 'open', 'fork', 'config',
   'models', 'doctor',
-  'harness', 'harnesses', 'menubar', 'sync',
+  'harness', 'menubar', 'sync',
   'refresh-rules', 'factory', 'insights', 'trace',
   'events',
   'ssh', 'devices', 'fleet', 'repos', 'repo', 'setup', 'uninstall', 'upgrade',
@@ -26,6 +26,7 @@ export const KNOWN_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set<string>([
 ]);
 
 export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
+  'prune', 'rm', 'purge', 'update', 'import', 'harnesses',
 
   'routines',
   'workflows',

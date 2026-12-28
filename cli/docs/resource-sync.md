@@ -330,7 +330,7 @@ non-project layers) and confirms the home now matches source.
 - **Scope.** Only a full reconcile is verified. An interactive subset-selection
   and a repo-/kind-scoped sync deliberately touch only part of the home, so the
   rest legitimately still differs and is not that run's responsibility.
-- **`orphan` never counts.** Sync does not remove orphans (`agents prune`'s job),
+- **`orphan` never counts.** Sync does not remove orphans (`agents remove`'s job),
   so an installed-with-no-source resource is not "unfinished sync".
 
 Pruning is **manifest-bounded**, so it never over-deletes:
@@ -409,12 +409,12 @@ agents sync --repo user --delete             # umbrella sync (fetch + reconcile)
 - **Trash, not delete.** Plugins go to `~/.agents/.history/trash/plugins/` and are
   unregistered from `settings.json` (and Droid/Copilot's installed lists);
   commands and skills go through `removeCommandFromVersion` /
-  `removeSkillFromVersion`, the same trash path `agents prune cleanup` uses.
+  `removeSkillFromVersion`, the same trash path `agents doctor --fix` uses.
 - **What it covers.** Plugins, commands and skills only, and only on harnesses
   whose capability table supports that kind for the version (`supports()`), with a
   staleness detector for commands and skills. Hooks, MCP servers, subagents and rules
   are never swept by `--delete`; remove those with
-  `agents prune cleanup`. A plugin that cannot be trashed fails the command with
+  `agents doctor --fix`. A plugin that cannot be trashed fails the command with
   its name instead of being skipped.
 - **Order.** When the sync fetches first (`agents sync <repo> --delete`, the
   umbrella `--repo <repo> --delete`), the sweep runs after the fetch, so a
@@ -614,7 +614,7 @@ write, so the flat copy is the only way its plugin skills exist). A harness
 flagged `nativePluginSkills` in the agent table (Claude Code) loads them
 itself, namespaced `<plugin>:<skill>`, so sync does not flatten there and a
 top-level copy from an earlier sync is swept as an orphan on the next full
-sync (`agents sync claude`) or by `agents prune cleanup skills`.
+sync (`agents sync claude`) or by `agents doctor --fix skills`.
 
 ```
 Source: ~/.agents/plugins/<name>/        Per-version destination:
@@ -693,7 +693,7 @@ Behavior rules, per `syncPluginToVersion` in `src/lib/plugins/plugins.ts` and
    repo) the sweep falls back to the name-only test so an unrelated sync never
    trashes a plugin whose source simply is not reachable in this context. Trashed
    copies soft-delete to `~/.agents/.history/trash/plugins/`; `diffVersionPlugins()`
-   surfaces the same orphans for `agents prune`.
+   surfaces the same orphans for `agents remove`.
 
 ## Key Functions
 
