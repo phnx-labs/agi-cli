@@ -498,6 +498,13 @@ describe('Lead host pinned to an account by lead.account', () => {
   let pinned: LeadHost;
   let pinnedPaths: LeadPaths;
   let pinnedLog: string;
+  const pinnedEnv: NodeJS.ProcessEnv = {};
+  const pinnedLaunches = () => fs.readFileSync(pinnedLog, 'utf-8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.argv);
+  const pinnedAsk = async (text: string) => {
+    const events: LeadEvent[] = [];
+    await sendRequest((await connectHost(project))!, { op: 'ask', text }, (e) => events.push(e as unknown as LeadEvent));
+    return events;
+  };
 
   beforeAll(async () => {
     pinnedLog = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'lead-account-')), 'harness.ndjson');
@@ -511,7 +518,7 @@ describe('Lead host pinned to an account by lead.account', () => {
       version: '9.9.9-test',
       harness: (args) => ({ command: process.execPath, args: [FAKE_CLAUDE, ...args] }),
       feed: null,
-      childEnv: { PATH: process.env.PATH, HOME: process.env.HOME, FAKE_LEAD_LOG: pinnedLog, FAKE_LEAD_SOCKET: pinnedPaths.socket },
+      childEnv: Object.assign(pinnedEnv, { PATH: process.env.PATH, HOME: process.env.HOME, FAKE_LEAD_LOG: pinnedLog, FAKE_LEAD_SOCKET: pinnedPaths.socket }),
       fetchTickets: async () => [],
       fetchPrs: async () => [],
     });
@@ -522,16 +529,52 @@ describe('Lead host pinned to an account by lead.account', () => {
     await pinned.shutdown();
   });
 
-  it('launches every session on claude#<account> and reports the account in the record and status', async () => {
-    const socket = await connectHost(project);
-    const events: LeadEvent[] = [];
-    await sendRequest(socket!, { op: 'ask', text: 'hello there' }, (e) => events.push(e as unknown as LeadEvent));
-    expect(done(events).text).toBeTruthy();
-    const launch = fs.readFileSync(pinnedLog, 'utf-8').trim().split('\n').map((l) => JSON.parse(l)).find((l) => l.argv);
-    expect(launch.argv.slice(0, 2)).toEqual(['run', 'claude#work']);
+  it('launches every session on claude#<account> and reports the account in the record, session and status', async () => {
+    expect(done(await pinnedAsk('hello there')).text).toBeTruthy();
+    expect(pinnedLaunches()[0].argv.slice(0, 2)).toEqual(['run', 'claude#work']);
     expect(readHostRecord(pinnedPaths)).toMatchObject({ model: 'sonnet', account: 'work' });
+    expect(readSessionState(pinnedPaths)).toMatchObject({ account: 'work' });
     let status: LeadStatus | null = null;
     await sendRequest((await connectHost(project))!, { op: 'status' }, (s) => { status = s as unknown as LeadStatus; });
     expect(status).toMatchObject({ project, model: 'sonnet', account: 'work' });
   });
+
+  it('starts fresh, never resumes, a session another account created', async () => {
+    const old = readSessionState(pinnedPaths)!;
+    await pinnedAsk('CRASH now');
+    writeSessionState(pinnedPaths, { ...old, account: 'other' });
+    const before = pinnedLaunches().length;
+    const events = await pinnedAsk('still there?');
+    expect(done(events).text).toBeTruthy();
+    const launch = pinnedLaunches()[before].argv;
+    expect(launch).not.toContain('--resume');
+    expect(launch).toEqual(expect.arrayContaining(['claude#work', '--session-id']));
+    expect(readSessionState(pinnedPaths)).toMatchObject({ account: 'work' });
+    expect(readSessionState(pinnedPaths)!.sessionId).not.toBe(old.sessionId);
+  });
+
+  it('starts fresh in the same turn when this session cannot open the keychain the resumed login needs', async () => {
+    const old = readSessionState(pinnedPaths)!.sessionId;
+    await pinnedAsk('CRASH once more');
+    pinnedEnv.FAKE_LEAD_RESUME_ERROR = "Claude cannot open the login keychain on 'zion' from this session (an SSH login keeps it locked).";
+    try {
+      expect(done(await pinnedAsk('back?')).text).toBeTruthy();
+      expect(readSessionState(pinnedPaths)!.sessionId).not.toBe(old);
+    } finally {
+      delete pinnedEnv.FAKE_LEAD_RESUME_ERROR;
+    }
+  });
+
+  it('starts fresh in the same turn when the resume cannot run on this account', async () => {
+    const old = readSessionState(pinnedPaths)!.sessionId;
+    await pinnedAsk('CRASH again');
+    pinnedEnv.FAKE_LEAD_RESUME_ERROR = 'Native resume is unavailable: the session belongs to another account.';
+    try {
+      expect(done(await pinnedAsk('back?')).text).toBeTruthy();
+      expect(readSessionState(pinnedPaths)!.sessionId).not.toBe(old);
+    } finally {
+      delete pinnedEnv.FAKE_LEAD_RESUME_ERROR;
+    }
+  });
+
 });

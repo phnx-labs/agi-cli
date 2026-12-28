@@ -7,6 +7,7 @@ import type { RosterSnapshot } from './roster.js';
 export interface LeadSessionState {
   sessionId: string;
   model: string;
+  account?: string;
   startedAtMs: number;
   turns: number;
   briefed: boolean;

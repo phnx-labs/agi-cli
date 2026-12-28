@@ -1,4 +1,6 @@
 
+import { isHeadedDeviceRole, selfConfiguredDeviceRole } from '../device-config.js';
+import { claudeLoginKeychainLocked } from '../harness/adapters/claude.js';
 import * as fs from 'fs';
 import * as path from 'path';
 import { isAgentId, type AgentId, type RunStrategy } from '../types.js';
@@ -543,6 +545,7 @@ export async function collectRunCandidates(agent: AgentId): Promise<RotateCandid
   const meta = readMeta();
   const pausedKeys = pausedNativeIdentityKeys(meta, agent);
   const binaryLabel = resolveManagedInstallation(agent)?.label ?? versions[0];
+  const nativeLoginShut = agent === 'claude' && isHeadedDeviceRole(selfConfiguredDeviceRole()) && claudeLoginKeychainLocked();
 
   type CandidateRow = {
     agent: AgentId;
@@ -592,7 +595,7 @@ export async function collectRunCandidates(agent: AgentId): Promise<RotateCandid
         email: launchable ? info.email : null,
         usageStatus: launchable ? info.usageStatus : null,
         plan: launchable ? info.plan : null,
-        signedIn: launchable && slotOk,
+        signedIn: launchable && slotOk && !nativeLoginShut,
         authVerdict: effectiveVerdict,
         authCheckedAt: (() => {
           if (authHealth) return authHealth.checkedAt;
@@ -635,7 +638,7 @@ export async function collectRunCandidates(agent: AgentId): Promise<RotateCandid
         email: launchable ? info.email : null,
         usageStatus: launchable ? info.usageStatus : null,
         plan: launchable ? info.plan : null,
-        signedIn: launchable,
+        signedIn: launchable && !nativeLoginShut,
         authVerdict,
         authCheckedAt: authHealth?.checkedAt ?? null,
         lastActive: info.lastActive,
