@@ -33,7 +33,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   configured models, and the table of harnesses.
   Config listing and device settings stay in TypeScript because they can migrate device files.
   Listing also resolves project budgets and reads the spend ledger.
-  `repos` groups local and upstream changes by resource. TypeScript handles wide tables, interactive terminals and fleet queries.
+  `repos` groups local and upstream changes by resource. TypeScript handles wide tables and fleet queries.
   `plugins list` stays in TypeScript until Blood checks marketplace installs and each harness’s plugin registry.
   `mcp list` needs the per-version TOML, JSON, JSONC and YAML readers to include unmanaged servers and show sync status.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors

@@ -70,8 +70,8 @@ priv fn delta(changes: Vec<(str, str)>) -> std.json.Value {
     out.finish()
 }
 
-priv fn divergence(dir: str, range: str, commits: u64) -> std.json.Value needs { std.sys.Process } {
-    let diff = proc.capture("git", ["-C", dir.clone(), "diff", "--name-status", range.clone()], 5) ?? ""
+priv fn divergence(dir: str, range: str, commits: u64) -> std.json.Value needs { std.sys.Process } fails { store.Fatal } {
+    let Option.Some(diff) = proc.capture("git", ["-C", dir.clone(), "diff", "--name-status", range.clone()], 5) else { fail store.Fatal { message: range.clone() } }
     let changes: Vec<(str, str)> = []
     for line in diff.split("\n") {
         if line == "" { continue }
@@ -164,8 +164,8 @@ priv fn status_row(dir: str, row: js.Object) -> std.json.Value needs { std.sys.P
     let result = js.Object.spread(row.finish())
     result.set("branch", js.text(branch))
     result.set("tracking", js.bool(tracking))
-    if behind > 0 { result.set("pull", divergence(dir, "HEAD...@{upstream}", behind)) }
-    if ahead > 0 { result.set("push", divergence(dir, "@{upstream}...HEAD", ahead)) }
+    if behind > 0 { result.set("pull", divergence(dir, "HEAD...@{upstream}", behind)?) }
+    if ahead > 0 { result.set("push", divergence(dir, "@{upstream}...HEAD", ahead)?) }
     result.set("clean", js.bool(changes.len() == 0))
     if changes.len() > 0 { result.set("local", delta(changes)) }
     result.set("url", js.text(url))
@@ -173,11 +173,19 @@ priv fn status_row(dir: str, row: js.Object) -> std.json.Value needs { std.sys.P
     result.finish()
 }
 
-pub fn list(json: bool) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+pub fn list(json: bool) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty }
     fails { store.Fatal, std.sys.IoError }
 {
-    let cols = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if !json && (std.sys.Stdio.is_tty(1) || cols >= 120) { return false }
+    let cols: u64 = 0
+    if !json {
+        if std.sys.Stdio.is_tty(1) {
+            let out = std.os.from_raw(1)
+            if (try std.sys.Tty.winsize(out)) is .Ok(size) { cols = size.cols.to_u64() }
+            let _ = std.os.into_raw(move out)
+        }
+        if cols == 0 { cols = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "0") ?? return false }
+        if cols >= 120 { return false }
+    }
     let user = "${store.home()}/.agents"
     let targets: Vec<(str, str)> = [("system", "$user/.system"), ("user", user.clone())]
     for pair in extras()? { targets.push(pair.clone()) }
