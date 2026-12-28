@@ -180,7 +180,7 @@ function formatSnapshotAge(ageMs: number): string {
 export async function pickRunDevice(opts: { agent: AgentId; accountLabel?: string }): Promise<string | null> {
   const { rows, snapshotAgeMs } = readRunDeviceRows(opts);
   if (rows.length === 0) {
-    throw new Error('No devices are registered. Add one with: agents devices add <name>');
+    throw new Error('No devices are registered. Add one with: agents devices register <name> <user@host>');
   }
 
   if (!isInteractiveTerminal()) {

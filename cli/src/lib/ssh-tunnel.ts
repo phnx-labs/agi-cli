@@ -17,7 +17,7 @@ export async function resolveRemoteDevice(
 
   const device = await getDevice(name);
   if (!device) {
-    throw new Error(`Unknown device '${name}'. Register it with \`agents devices add\` / \`agents devices sync\`, then retry.`);
+    throw new Error(`Unknown device '${name}'. Register it with \`agents devices register <name> <user@host>\` / \`agents devices sync\`, then retry.`);
   }
   if (opts.expectPlatform && device.platform !== opts.expectPlatform) {
     const what = opts.forWhat ?? `this command`;

@@ -1,8 +1,8 @@
 ---
 name: devices
-description: "Register and connect to your machines over Tailscale SSH with agents-cli. Use this skill to sync devices from the tailnet, list them, open a shell on another machine, or see agent sessions running across your whole fleet."
-argument-hint: "[sync|list|show|add|set|ssh|update|run|fleet]"
-allowed-tools: Bash(agents devices*), Bash(agents fleet*), Bash(agents ssh*), Bash(agents ps*), Bash(agents run*), Bash(agents hosts*), Bash(agents events*)
+description: "Register and connect to your machines over SSH with agents-cli. Use this skill to sync devices from the tailnet, list them, open a shell on another machine, run a command or an upgrade on every machine, or see agent sessions running across your whole fleet."
+argument-hint: "[sync|list|show|register|config|ssh|upgrade]"
+allowed-tools: Bash(agents devices*), Bash(agents ssh*), Bash(agents ps*), Bash(agents run*), Bash(agents upgrade*), Bash(agents view*), Bash(agents doctor*), Bash(agents events*)
 user-invocable: true
 ---
 
@@ -10,52 +10,60 @@ user-invocable: true
 
 Manage a registry of SSH device profiles and reach your other machines. The
 registry self-populates from `tailscale status --json`, so on a tailnet you
-rarely hand-enter a host. This skill teaches the `agents devices` /
-`agents fleet` (alias) and `agents ssh` CLIs, plus the fleet-wide
-`agents ps` view.
-
-`agents fleet` is a synonym for `agents devices` — every subcommand works under
-either name (`agents fleet list` == `agents devices list`).
+rarely hand-enter a host. This skill teaches `agents devices`, `agents ssh`,
+the fleet-wide `--all` / `--device all` forms, and the fleet-wide `agents ps`
+view.
 
 ## Register devices
 
 ```bash
-# Ingest the tailnet into device profiles. In a terminal this opens a
-# checkbox to register/unregister nodes; --yes registers every non-ignored one.
+# Ingest the tailnet into device profiles and write ~/.ssh/config.d/agents.
+# In a terminal this opens a checkbox to register/unregister nodes;
+# --yes registers every non-ignored one.
 agents devices sync
 agents devices sync --yes
 
-# Register or dismiss a single discovered node.
+# Register a discovered node by name, or any machine by address.
 agents devices register <name>
+agents devices register <name> user@host --platform linux
+
 agents devices ignore <name>      # never suggest it again
-agents devices unignore <name>    # undo an ignore
+agents devices register <name>    # undo an ignore
+agents devices list --ignored     # what is dismissed, when, and by which box
+
+agents devices remove <name>      # drop it from the registry
 ```
+
+`devices sync` writes the `Host` stanzas to `~/.ssh/config.d/agents`, so plain
+`ssh <name>` works once `~/.ssh/config` has `Include config.d/agents`; sync
+prints the line to add when it is missing.
 
 ## Inspect
 
 ```bash
-agents devices list               # platform, address, reachability (alias: ls)
+agents devices list               # platform, spec, load, role, description
 agents devices list --json        # registry as a JSON array (for scripts/hooks)
+agents devices list --health      # online/offline rollup + what needs attention
 agents devices show <name>        # full profile for one device
 ```
 
 `list` marks the machine you are on with `▸ <name>  ← this machine`.
 
-## Add / edit manually
+## Configure a device
 
 ```bash
-# target is user@host or host; platform is windows | linux | macos
-agents devices add <name> <target> --platform linux
-
-# Update fields on an existing device.
-agents devices set <name> --user muqsit --platform macos
-agents devices set <name> --auth password --bundle <secrets-bundle>
-
-agents devices rm <name>          # remove from the registry (alias: remove)
+agents devices config <name> role worker           # where --device auto may place agents
+agents devices config <name> role personal         # your laptop: never auto-placed
+agents devices config <name> description "gpu box"
+agents devices config <name> ssh.user <user>
+agents devices config <name> ssh.auth password     # password auth…
+agents devices config <name> ssh.bundle <bundle>   # …from this secrets bundle
+agents devices disable <name>                      # leave the auto-placement pool
+agents devices enable <name>                       # rejoin it
 ```
 
 Auth is either `key` (system ssh agent / on-disk keys) or `password` (pulled
-from a Keychain-backed secrets bundle — never stored on disk).
+from a secrets bundle, never stored on disk).
 
 ## Connect
 
@@ -67,26 +75,26 @@ agents ssh <name>
 agents ssh <name> uname -a
 ```
 
-## Fleet-wide rollout
+## Across the fleet
 
 ```bash
 # Roll out the latest agents-cli to every online registered device.
-agents fleet update
-agents fleet update 1.20.62     # pin a version / dist-tag
+agents upgrade --all
+agents upgrade --all 1.20.62      # pin a version / dist-tag
 
-# Run an arbitrary command on every online device; offline ones are skipped.
-agents fleet run uname -a
-agents fleet run 'agents --version'
+# Run a command on every online device; offline ones are skipped.
+agents ssh --all uname -a
+agents ssh --all --argv '["printf","%s","a b"]'   # exact tokens, no shell
+
+agents view --device all          # per box: harnesses, versions, ready accounts
+agents doctor --devices --refresh # live sign-in check for every account on every box
+agents sync --device all          # resync resources on every box
 ```
 
-Both print a per-device result table (`ok` / `failed` / `skipped`).
-
-To use plain `ssh <name>`, render the registry into your ssh config:
-
-```bash
-agents devices render            # print the Host stanzas to stdout
-agents devices render --write    # write ~/.ssh/config.d/agents
-```
+`ssh --all` and `upgrade --all` print a per-device result table
+(`ok` / `failed` / `skipped`). Upgrade the whole fleet together: a box on an
+older agents-cli reports "older agents-cli on <box>; run 'agents upgrade'
+there" rather than the newer health and sign-in data.
 
 ## Fleet-wide active sessions
 
@@ -97,7 +105,7 @@ registered, online devices over SSH:
 ```bash
 agents ps           # this machine + every online device
 agents ps --local   # this machine only (no SSH fan-out)
-agents ps --device zion --device mac-mini   # specific machines
+agents ps --device box-a --device box-b   # specific machines
 agents ps --json    # merged, machine-tagged, for scripts
 ```
 
@@ -106,17 +114,18 @@ devices are registered, it prints a tip pointing you at `agents devices sync`.
 
 ## Dispatch a run to a machine
 
-Offload `agents run` itself to a registered host over SSH — it follows live by
+Offload `agents run` itself to a registered device over SSH. It follows live by
 default; `--no-follow` detaches and returns immediately.
 
 ```bash
 agents run claude "profile this build" --device gpu-box   # run there, follow live
 agents run claude "..." --device gpu-box --no-follow        # detach
+agents run claude "..." --device auto                       # least-loaded worker
 
 agents events logs             # list dispatched runs and their status
 agents ps stop <id>            # terminate a hung/detached run
-agents events logs --device gpu-box   # pick a run on that host
-agents events logs <id> -f        # follow a host-task log
+agents events logs --device gpu-box   # pick a run on that device
+agents events logs <id> -f        # follow a dispatched run's log
 ```
 
 `agents events logs <id>` shows a dispatched run's output or a local session by id,
@@ -125,18 +134,14 @@ filters with `--device`/`--agent`/`--version`, and `-f` follows a live one;
 `agents ps stop <id>` SIGTERMs a dispatched run's remote process group from this machine and
 keeps the log for later inspection.
 
-Registered devices are part of the host pool automatically: they appear in
-`agents hosts list` (SOURCE `devices`), resolve as `--device` targets by name,
-and join capability routing once tagged (`agents hosts add <device> --cap gpu`
-enrolls straight from the device profile — no target needed). Password-auth
-devices are listed but can't carry a dispatch (BatchMode ssh); switch them with
-`agents devices set <name> --auth key`. Devices also work as cloud task targets
-(`agents cloud run "…" --device <device>`).
+Password-auth devices are listed but can't carry a dispatch (BatchMode ssh);
+switch them with `agents devices config <name> ssh.auth key`. Devices also work
+as cloud task targets (`agents cloud run "…" --device <device>`).
 
 ## Tips
 
-- Reachability in `list` is a snapshot from the last `sync`; rerun `sync` to
-  refresh it.
-- iOS/tablet nodes can't run the CLI and are skipped by the `--active` fan-out.
-- A device with password auth needs a bundle: `agents devices set <name>
-  --auth password --bundle <name>`.
+- Reachability in `list` is a snapshot; `agents devices list --health --refresh`
+  measures it again.
+- iOS/tablet nodes can't run the CLI and are skipped by the fleet fan-outs.
+- A device with password auth needs a bundle:
+  `agents devices config <name> ssh.bundle <bundle>`.

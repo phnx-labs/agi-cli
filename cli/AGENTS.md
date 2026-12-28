@@ -996,7 +996,7 @@ question, and a new health check goes in the one whose scope it matches.
 
 | Command | Scope | Answers |
 |---|---|---|
-| `agents fleet status` | Coarse **device** health across the fleet | Are devices online, do they have the agent CLIs installed, are they signed in, what is the agents-cli **version skew**, how many agents are running on each box. NOT fine-grained resource divergence. Publish-own/read-union: each daemon publishes only its own row (no N² ssh probe, RUSH-2061); the reader unions peers on demand (`--local --json` is the per-host publish endpoint). |
+| `agents devices list --health` | Coarse **device** health across the fleet | Are devices online, do they have the agent CLIs installed, are they signed in, what is the agents-cli **version skew**, how many agents are running on each box. NOT fine-grained resource divergence. Publish-own/read-union: each daemon publishes only its own row (no N² ssh probe, RUSH-2061); the reader unions peers on demand (`--local --json` is the per-host publish endpoint). |
 | `agents inspect <agent>[@version]` | Deep **single-harness** diagnosis | Per-resource diff between one version home and its resolved sources; manifest staleness; orphans. One harness, one machine. |
 | `agents doctor` | **Umbrella** — overall fleet + harness health | Local diagnostics (CLI presence, per-version sign-in, per-version sync, orphans) **and** cross-device divergence, rendered as the prioritized critical-at-top + per-computer hybrid below. The single command a user runs to discover problems before runtime. |
 
@@ -1153,20 +1153,23 @@ resource / agent-version / config-repo present on one box but missing on another
   and each box's per-version sign-in into the hybrid via `fleetDivergenceToFindings`
   / `signInToFindings` / `renderFindings`
   ([`src/lib/devices/doctor-findings.ts`](src/lib/devices/doctor-findings.ts)).
-- `agents fleet status` reuses the same comparator inside `buildFleetHealthReport`
+- `agents devices list --health` reuses the same comparator inside `buildFleetHealthReport`
   ([`src/lib/devices/health-report.ts`](src/lib/devices/health-report.ts)) to add a
   per-device `divergence` warning to its rollup.
 
 Read-only by default — divergence detection never installs or syncs. `--json`
 carries a stable `fleet` divergence block for the VS Code extension / Agency.
 
-**Per-device harness/account readiness lives in `agents devices harnesses` /
-`agents devices accounts` (RUSH-2003).** A fourth fleet lens, distinct from the
-three diagnostics above: not "is the fleet healthy?" (`fleet status`) or "is a
-token live?" (`fleet ping`), but "what can each box actually *run* right now?" —
-per installed `agent@version`, its account, signed-in, quota, and a single `ready`
-verdict (signed in AND not rate-limited). `harnesses` is the per-install view;
-`accounts` collapses installs that share one account. The collector
+**Per-device harness/account readiness lives in `agents view --device all` /
+`agents accounts list --fleet` (RUSH-2003; the `devices harnesses` and `devices
+accounts` verbs were folded into them, PHNX-4818).** A fourth fleet lens, distinct
+from the three diagnostics above: not "is the fleet healthy?" (`devices list
+--health`) or "is a token live?" (`doctor --devices --refresh`), but "what can each
+box actually *run* right now?" — per installed harness, its version count and the
+`runReady` verdict (signed in AND not rate-limited) with the ready accounts, read
+from each box's own `agents view --json` (`summarizeViewInventory`,
+[`src/lib/hosts/passthrough.ts`](src/lib/hosts/passthrough.ts)). This machine's own
+rows come from the collector
 ([`collectLocalHarnessInventory`](src/lib/devices/harness-inventory.ts)) reuses
 `getAccountInfo` (identity), the daemon-warmed usage cache via
 `getUsageInfoByIdentity({ readOnly })` (quota — never blocks on a per-account
@@ -1192,8 +1195,10 @@ account picker and an unattended one fails loud with `NO_VERIFIED_USAGE`
 (`formatNoVerifiedUsageError`); the stale candidates survive only in
 `rotation.healthy` for bounded post-rejection failover. The distinction is
 `hasStaleUsage` (a present-but-old number) vs blind (no number to be misled by).
-The fan-out mirrors `fleet ping` (probe self in process, SSH each peer's
-`devices harnesses --local --json` worker, same per-device + overall deadlines).
+No-agent `--device auto` placement asks the same question with
+`probeAnyAgentReady` ([`src/lib/teams/placement-probe.ts`](src/lib/teams/placement-probe.ts)):
+this box from the collector in process, each peer from the `agents view --json`
+readiness probe placement already runs, so every peer, old or new, answers it.
 Everything but the collector is pure and unit-tested
 ([`harness-inventory.test.ts`](src/lib/devices/harness-inventory.test.ts)). Agent
 coverage is `ALL_AGENT_IDS`-driven, so a new harness is included automatically.
@@ -1518,7 +1523,8 @@ is `resolveTmuxWrap` ([`src/lib/exec.ts`](src/lib/exec.ts)) — three outcomes
 
 `devices.<name>.role` (stored as `role`) says what a device is for fleet-wide —
 `worker` (agents run here) or `personal` (a machine you sit at).
-`agents devices role <name> <role>` is the task-shaped spelling. Marking any
+`agents devices config <name> role <role>` sets it (`--unset` clears it) and
+prints the pool `--device auto` now draws from. Marking any
 device `worker` turns automatic placement into an allowlist: `--device auto` then
 picks only from the marked workers, in every caller (`run`, `teams`, `ssh auto`,
 the generic `--device auto` passthrough, and the AGI EXT launch commands, which
@@ -1607,20 +1613,19 @@ of `role`: one line saying what the box is FOR — "gpu box — cuda 12.4", "rel
 runner" — where `role` is the two-value placement switch. Like `role` it is
 **shared**: it lives in the device's tracked `devices/<name>/agents.yaml`
 `config.description` and syncs with `agents repos push/pull`, and any box may set
-it for any device. `agents devices describe <name> <text>` is the task-shaped
-spelling (thin sugar over `agents devices config <name> description` — one
-store, two names), and the default `agents devices list` renders it as the tail
+it for any device. `agents devices config <name> description <text>` sets it,
+and the default `agents devices list` renders it as the tail
 column next to a `spec` cell (cores / total RAM / total disk) and `load`, `mem`,
 `disk` used columns (RUSH-3062). It is validated as a single
 line capped at 80 characters — a newline or an over-long value is rejected
 loudly, never truncated. It is NOT `notes`: `notes` stays an appended list of
 long-form operator scratch that is never shown in device listings.
 
-`agents devices ignored` lists the tailnet nodes dismissed from auto-discovery —
+`agents devices list --ignored` lists the tailnet nodes dismissed from auto-discovery —
 each with when it was dismissed and which machine dismissed it, read from the
 tracked `fleet.ignored` block that `agents devices ignore` writes and
 `agents repos push/pull` syncs. The `agents devices list` footer names how many
-are hidden so a dismissed box is never silently absent; `agents devices unignore
+are hidden so a dismissed box is never silently absent; `agents devices register
 <name>` puts one back (RUSH-3062).
 
 Native-account names (set at `agents accounts add <harness> <name>`) are the same kind of fleet-wide

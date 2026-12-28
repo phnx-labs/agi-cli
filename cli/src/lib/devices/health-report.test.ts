@@ -214,12 +214,12 @@ describe('buildFleetAttentionItems (only real, actionable problems)', () => {
     expect(offline[0].fix).toBe('check the box');
   });
 
-  it('merges config drift and a stark CLI gap into one `agents fleet apply` item per box', () => {
+  it('merges config drift and a stark CLI gap into one `agents sync --device` item per box', () => {
     const report = buildFleetHealthReport([
       row({ name: 'multi', online: 'online', sync: stale, clis: clis(1, 9) }),
     ]);
     const items = buildFleetAttentionItems(report);
-    const apply = items.filter((i) => i.fix === 'agents fleet apply --device multi');
+    const apply = items.filter((i) => i.fix === 'agents sync --device multi');
     expect(apply).toHaveLength(1);
     expect(apply[0].detail).toContain('config drift');
     expect(apply[0].detail).toContain('only 1 of 9');
@@ -240,7 +240,7 @@ describe('buildFleetAttentionItems (only real, actionable problems)', () => {
     ]);
     const skew = buildFleetAttentionItems(report).find((i) => i.subject === 'version skew')!;
     expect(skew.detail).toBe('2× 1.20.73 · 1× 1.20.74');
-    expect(skew.fix).toBe('agents upgrade --fleet');
+    expect(skew.fix).toBe('agents upgrade --all');
   });
 
   it('a fully-healthy fleet has zero attention items', () => {

@@ -11,7 +11,7 @@ const LOADED_COMMAND_NAMES = [
   'harness', 'menubar', 'sync',
   'refresh-rules', 'factory', 'insights', 'trace',
   'events',
-  'ssh', 'devices', 'fleet', 'repos', 'setup', 'uninstall', 'upgrade',
+  'ssh', 'devices', 'repos', 'setup', 'uninstall', 'upgrade',
   'teams', 'cloud', 'ps', 'send', 'feed', 'lead',
   'daemon',
 ] as const;
@@ -85,6 +85,7 @@ export const RETIRED_TOP_LEVEL_COMMANDS: ReadonlySet<string> = new Set([
   'webhooks',
   'logs',
   'trash',
+  'fleet',
 ]);
 
 const STANDALONE_TOOL_GROUPS = ['browser', 'computer', 'secrets', 'sessions'] as const;

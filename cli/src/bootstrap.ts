@@ -559,6 +559,16 @@ function registerInternalCommand(p: Command): void {
 }
 
 async function runUpgrade(version: string | undefined, options: UpgradeOptions): Promise<void> {
+      if (options.all) {
+        const { upgradeEveryDevice } = await import('./lib/devices/fleet-rollout.js');
+        try {
+          await upgradeEveryDevice(version);
+        } catch (err) {
+          console.error(chalk.red(err instanceof Error ? err.message : String(err)));
+          process.exitCode = 1;
+        }
+        return;
+      }
       const { default: ora } = await import('ora');
       const { confirm } = await import('@inquirer/prompts');
       const { isInteractiveTerminal, isPromptCancelled } = await import('./lib/format.js');

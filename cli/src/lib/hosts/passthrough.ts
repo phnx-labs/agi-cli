@@ -94,8 +94,6 @@ export const OWN_HOST_COMMANDS = new Set([
   'hosts',
   'ssh',
   'devices',
-  'fleet',
-  'apply',
 ]);
 
 const STRIP_SPECS: StripSpec[] = ROUTING_OPTION_SPECS;
@@ -221,16 +219,41 @@ function safeJsonParse(stdout: string): unknown {
   }
 }
 
+interface ViewRunReadyRow {
+  agent?: string;
+  versions?: unknown[];
+  runReady?: { ready?: boolean; reason?: string; accounts?: Array<{ name?: string; ready?: boolean; reason?: string }> };
+}
+
+export function summarizeViewInventory(rows: ViewRunReadyRow[]): string {
+  const installed = rows.filter((r) => typeof r.agent === 'string' && (r.versions?.length ?? 0) > 0);
+  const count = installed.reduce((n, r) => n + (r.versions?.length ?? 0), 0);
+  if (count === 0) return 'no agents installed';
+  const ready = installed.filter((r) => r.runReady?.ready === true).length;
+  const known = installed.filter((r) => typeof r.runReady?.ready === 'boolean').length;
+  const head = `${count} version${count === 1 ? '' : 's'}` + (known > 0 ? chalk.gray(` · ${ready}/${installed.length} harnesses ready`) : '');
+  const agentW = Math.max(...installed.map((r) => r.agent!.length));
+  const lines = installed.map((r) => {
+    const n = r.versions?.length ?? 0;
+    const versions = `${n} version${n === 1 ? '' : 's'}`.padEnd(12);
+    const accounts = r.runReady?.accounts ?? [];
+    const readyNames = accounts.filter((a) => a.ready).map((a) => a.name).filter(Boolean);
+    const state = r.runReady === undefined
+      ? chalk.gray('readiness unknown (older agents-cli)')
+      : r.runReady.ready
+        ? chalk.green('ready') + (readyNames.length ? chalk.gray(` ${readyNames.join(', ')}`) : '')
+        : chalk.yellow(`not ready: ${r.runReady.reason ?? 'unknown'}`);
+    return `        ${r.agent!.padEnd(agentW)}  ${chalk.gray(versions)} ${state}`;
+  });
+  return [head, ...lines].join('\n');
+}
+
 function summarizeViewResult(forwarded: string[], json: unknown): string {
   const agentArg = forwarded.find((a, i) => i > 0 && !a.startsWith('-'));
   const agent = agentArg
     ? (Array.isArray(json) ? (json[0] as any) : (json as any))
     : undefined;
-  if (!agentArg) {
-    const rows = Array.isArray(json) ? json : [];
-    const count = rows.reduce((n, r: any) => n + (r.versions?.length ?? 0), 0);
-    return count === 0 ? 'no agents installed' : `${count} version${count === 1 ? '' : 's'}`;
-  }
+  if (!agentArg) return summarizeViewInventory(Array.isArray(json) ? json : []);
   if (!agent || !Array.isArray(agent.versions) || agent.versions.length === 0) {
     return 'not installed';
   }
@@ -342,7 +365,8 @@ function renderFleetRoster(
         text = summarizeResult(command, forwarded, r.value);
       }
       const selfNote = isSelf ? chalk.cyan('   ← this machine') : '';
-      console.log(` ${prefix} ${r.name.padEnd(nameW)}  ${glyph}  ${text}${selfNote}`);
+      const [first, ...rest] = text.split('\n');
+      console.log([` ${prefix} ${r.name.padEnd(nameW)}  ${glyph}  ${first}${selfNote}`, ...rest].join('\n'));
     }
     console.log('');
   }
@@ -572,7 +596,7 @@ export function streamAgentsOnHost(
   if (code === 255) {
     console.error(
       chalk.red(`${host.name}: unreachable over SSH (asleep, offline, or host key changed?).`) +
-        chalk.gray(' Check: agents devices status'),
+        chalk.gray(' Check: agents devices list --health'),
     );
   }
   return code;

@@ -256,9 +256,9 @@ describe('buildRunDeviceChoices', () => {
 });
 
 describe('pickRunDevice', () => {
-  it('throws before any prompt when the registry holds no devices, naming agents devices add', async () => {
+  it('throws before any prompt when the registry holds no devices, naming agents devices register', async () => {
     await expect(picker.pickRunDevice({ agent: 'claude' }))
-      .rejects.toThrow('No devices are registered. Add one with: agents devices add <name>');
+      .rejects.toThrow('No devices are registered. Add one with: agents devices register <name> <user@host>');
   });
 
   it('off a TTY fails loud, naming the non-interactive forms', async () => {

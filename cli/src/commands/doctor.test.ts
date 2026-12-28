@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth, withLiveAuthRows } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -743,4 +743,102 @@ describe('doctor when the standalone `secrets` CLI is missing (PHNX-3989)', () =
     expect(r.stdout + r.stderr).not.toMatch(/\n\s+at /);
     expect(r.stdout + r.stderr).not.toContain('secrets-client.ts');
   });
+});
+
+describe('renderAuthMatrix — `doctor --devices --refresh` live sign-in (was `devices ping`)', () => {
+  it('counts signed-in accounts per harness per device and names the fix for revoked and older peers', () => {
+    const at = Date.now();
+    const lines = renderAuthMatrix([
+      { host: 'box-a', rows: [
+        { agent: 'claude', version: '2.1.0', health: { verdict: 'live', checkedAt: at } },
+        { agent: 'claude', version: '2.1.1', health: { verdict: 'revoked', checkedAt: at } },
+      ] },
+      { host: 'box-b', rows: [], error: "older agents-cli on box-b; run 'agents upgrade' there (or 'agents upgrade --all')" },
+      { host: 'box-c', rows: [], error: 'unreachable — line one\nline two' },
+    ] as Parameters<typeof renderAuthMatrix>[0]).map(stripAnsi);
+    expect(lines[0]).toBe('Live sign-in');
+    expect(lines.find((l) => l.includes('box-a'))).toMatch(/box-a\s+1\/2\s+1 revoked — re-login/);
+    expect(lines.find((l) => l.includes('box-b'))).toContain("run 'agents upgrade' there");
+    expect(lines.find((l) => l.includes('box-c'))).toContain('unreachable — line one line two');
+  });
+});
+
+describe('liveFleetAuth — classifying a peer without sign-in rows', () => {
+  it('names an old CLI only when the peer answered without authRows, and keeps a real probe failure', async () => {
+    const results = [
+      { name: 'old-box', online: true, agents: {} },
+      { name: 'broken-box', online: true, agents: {} },
+      { name: 'gone-box', online: false, error: 'ssh: connect timed out', agents: {} },
+    ];
+    const payloads = new Map([
+      ['old-box', { inventory: null, secretFindings: [] }],
+      ['broken-box', null],
+    ]);
+    const errors = new Map([['broken-box', "invalid JSON from 'agents doctor --json' (Unexpected token)"]]);
+    const out = await liveFleetAuth(null, results, payloads, errors);
+    expect(out.map((r) => r.error)).toEqual([
+      "older agents-cli on old-box; run 'agents upgrade' there (or 'agents upgrade --all')",
+      "sign-in probe failed — invalid JSON from 'agents doctor --json' (Unexpected token)",
+      'unreachable — ssh: connect timed out',
+    ]);
+  });
+});
+
+describe('withLiveAuthRows — a refreshed overview always carries sign-in rows', () => {
+  it('adds live authRows to an overview served from the cache when --refresh asked for them', async () => {
+    const cached = JSON.stringify({ clis: {}, findings: [] });
+    const out = JSON.parse(await withLiveAuthRows(cached, true));
+    expect(Array.isArray(out.authRows)).toBe(true);
+    expect(out.findings).toEqual([]);
+  });
+
+  it('leaves the cached overview untouched without --refresh', async () => {
+    const cached = JSON.stringify({ clis: {} });
+    expect(await withLiveAuthRows(cached, false)).toBe(cached);
+  });
+});
+
+describe('`agents doctor --devices --refresh` exit status (was `devices ping --strict`)', () => {
+  const TESTDATA = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata');
+
+  function fakePeerBin(doctorFixture: string): string {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fake-doctor-peer-'));
+    const bin = path.join(dir, 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'ssh'), `#!/bin/sh\nfor a; do last="$a"; done\nHOME='${dir}' exec sh -c "$last"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'agents'), [
+      '#!/bin/sh',
+      'case "$*" in',
+      "  'doctor --teams --json') echo '{}' ;;",
+      `  'doctor --json --refresh') cat '${path.join(TESTDATA, doctorFixture)}' ;;`,
+      '  *) exit 1 ;;',
+      'esac',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    return bin;
+  }
+
+  function runAgainstPeer(fixture: string, ...extra: string[]): { status: number | null; stdout: string } {
+    seedHome([]);
+    const bin = fakePeerBin(fixture);
+    const env = { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_NO_UPDATE_CHECK: '1', PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+    const reg = spawnSync('bun', [INDEX, 'devices', 'register', 'peer', 'ops@peer.example.ts.net', '--platform', 'linux'], { encoding: 'utf-8', env, timeout: 30_000 });
+    expect(reg.status).toBe(0);
+    const r = spawnSync('bun', [INDEX, 'doctor', '--devices', '--refresh', '--device', 'peer', ...extra], { encoding: 'utf-8', env, timeout: 60_000 });
+    fs.rmSync(path.dirname(bin), { recursive: true, force: true });
+    return { status: r.status, stdout: r.stdout ?? '' };
+  }
+
+  it.skipIf(process.platform === 'win32')('exits 1 when a peer reports a revoked account, in text and JSON', () => {
+    const text = runAgainstPeer('doctor-peer-revoked.json');
+    expect(stripAnsi(text.stdout)).toMatch(/peer\s+0\/1/);
+    expect(text.status).toBe(1);
+    const json = runAgainstPeer('doctor-peer-revoked.json', '--json');
+    expect(JSON.parse(json.stdout).auth[0].rows[0].health.verdict).toBe('revoked');
+    expect(json.status).toBe(1);
+  }, 120_000);
+
+  it.skipIf(process.platform === 'win32')('exits 0 when every account the peer reports is live', () => {
+    expect(runAgainstPeer('doctor-peer-live.json', '--json').status).toBe(0);
+  }, 120_000);
 });

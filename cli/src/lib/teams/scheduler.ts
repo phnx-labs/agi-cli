@@ -65,9 +65,9 @@ export function formatNoViableMessage(excluded: ExcludedDevice[], agentLabel?: s
     : `No viable device in the team pool for ${agent}.`;
   const anyUnreachable = excluded.some((e) => e.reason === 'unreachable');
   const hint = anyNotInstalled
-    ? " Run 'agents devices ping' to see which devices have the agent installed + signed in, or add the agent to a pool device."
+    ? " Run 'agents view --device all' to see which devices have the agent installed + signed in, or add the agent to a pool device."
     : anyUnreachable
-      ? " Add a device to the pool, raise a cap, or wait for the pool to free up / come back online ('agents devices ping')."
+      ? " Add a device to the pool, raise a cap, or wait for the pool to free up / come back online ('agents view --device all')."
       : allCapped
         ? " Raise a cap with 'agents devices config <name> agents.max-concurrent N' or add a device to the pool."
         : excluded.some((e) => e.reason === 'disk-low')

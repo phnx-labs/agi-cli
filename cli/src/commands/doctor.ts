@@ -7,7 +7,7 @@ import { explainIsolationBoundary } from '../lib/isolation-boundary-report.js';
 import { addHostOption } from '../lib/hosts/option.js';
 import { buildRemoteAgentsInvocation } from '../lib/hosts/remote-cmd.js';
 import { loadDevices } from '../lib/devices/registry.js';
-import { fanOutDevices, planFleetTargets, remoteFleetTargets, type FanOutDeviceTarget } from '../lib/devices/fleet.js';
+import { fanOutDevices, peerCommandError, planFleetTargets, remoteFleetTargets, type FanOutDeviceTarget } from '../lib/devices/fleet.js';
 import { enterDoctorOverviewGate, writeDoctorOverviewCache } from '../lib/devices/doctor-overview-cache.js';
 import { fleetDialTarget } from '../lib/devices/connect.js';
 import { compareFleetInventories, FLEET_HOOK_RUNTIME_STATES, type FleetInventory, type FleetVersionSignIn } from '../lib/devices/fleet-divergence.js';
@@ -52,7 +52,7 @@ import { inspectDuplicateVersionHooks, type DuplicateVersionHook, type HookWirin
 import { inspectReservedAuthBundle } from '../lib/secrets-policy.js';
 import { isVersionIsolated } from '../lib/installations/versions.js';
 import { computeDrift, checkSyncStatus, countOrphans, computeSourceBehind, type SyncStatusRow, type OrphanRow } from '../lib/drift.js';
-import { readAuthHealthCache, summarizeHostAuth } from '../lib/auth-health.js';
+import { authCellColor, isDeadVerdict, readAuthHealthCache, summarizeHostAuth, summarizeVerdicts, writeFleetAuthRows, type AuthCellColor, type AuthProbeRow } from '../lib/auth-health.js';
 import { resolveOwnerCredential } from '../lib/owner-notify.js';
 import { unifiedDiff, colorizeUnifiedDiff } from '../lib/diff-text.js';
 import { listCliStatus, listCliStatusAsync } from '../lib/cli-resources.js';
@@ -167,6 +167,7 @@ interface DeviceDoctorResult {
 interface RemoteDoctorPayload {
   inventory: FleetInventory | null;
   secretFindings: DoctorFinding[];
+  authRows?: AuthProbeRow[];
 }
 
 /**
@@ -315,10 +316,10 @@ async function probeFleetTarget(target: FleetTarget): Promise<DeviceDoctorResult
 
 export const FLEET_INVENTORY_TIMEOUT_MS = 180_000;
 
-async function probeFleetInventory(target: FleetTarget): Promise<RemoteDoctorPayload | null> {
+async function probeFleetInventory(target: FleetTarget, refresh = false): Promise<RemoteDoctorPayload> {
   const isWin = /^win/i.test((target.os ?? '').trim());
   const remoteCmd = buildRemoteAgentsInvocation(
-    ['doctor', '--json'],
+    refresh ? ['doctor', '--json', '--refresh'] : ['doctor', '--json'],
     undefined,
     isWin ? 'windows' : undefined,
     isWin ? undefined : { PATH: '$HOME/.agents/.cache/shims:$HOME/.local/bin:$PATH' },
@@ -328,16 +329,19 @@ async function probeFleetInventory(target: FleetTarget): Promise<RemoteDoctorPay
     multiplex: true,
     extraSshArgs: target.extraSshArgs,
   });
-  if (res.code !== 0) return null;
+  if (res.timedOut) throw new Error(`timed out after ${FLEET_INVENTORY_TIMEOUT_MS / 1000}s running 'agents doctor --json${refresh ? ' --refresh' : ''}'`);
+  if (res.code !== 0) throw new Error(peerCommandError(target.name, res.stderr, res.code));
+  let parsed: { fleet?: unknown; findings?: unknown; authRows?: unknown };
   try {
-    const parsed = JSON.parse(res.stdout) as { fleet?: unknown; findings?: unknown };
-    return {
-      inventory: asFleetInventory(parsed.fleet),
-      secretFindings: asRemoteSecretFindings(parsed.findings, target.name),
-    };
-  } catch {
-    return null;
+    parsed = JSON.parse(res.stdout);
+  } catch (err) {
+    throw new Error(`invalid JSON from 'agents doctor --json' (${err instanceof Error ? err.message : 'parse error'})`);
   }
+  return {
+    inventory: asFleetInventory(parsed.fleet),
+    secretFindings: asRemoteSecretFindings(parsed.findings, target.name),
+    ...(Array.isArray(parsed.authRows) ? { authRows: parsed.authRows as AuthProbeRow[] } : {}),
+  };
 }
 
 export function asFleetInventory(value: unknown): FleetInventory | null {
@@ -409,10 +413,14 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
 
   const [remoteResults, inventoryResults] = await Promise.all([
     fanOutDevices(targets, probeFleetTarget),
-    fanOutDevices(targets, probeFleetInventory),
+    fanOutDevices(targets, (t) => probeFleetInventory(t, !!opts.refresh)),
   ]);
   const payloadByName = new Map<string, RemoteDoctorPayload | null>();
-  for (const r of inventoryResults) payloadByName.set(r.name, r.status === 'ok' ? (r.value ?? null) : null);
+  const inventoryErrors = new Map<string, string>();
+  for (const r of inventoryResults) {
+    payloadByName.set(r.name, r.status === 'ok' ? (r.value ?? null) : null);
+    if (r.status === 'failed' && r.error) inventoryErrors.set(r.name, r.error);
+  }
   results.push(...remoteResults.map((r): DeviceDoctorResult => {
     const payload = payloadByName.get(r.name) ?? null;
     const inventory = payload?.inventory ?? undefined;
@@ -517,9 +525,17 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
     findings.push(...fleetDivergenceToFindings(divergence.divergences, divergence.baseline));
   }
 
+  const auth = opts.refresh ? await liveFleetAuth(singleName ? null : localName, results, payloadByName, inventoryErrors) : undefined;
+  if (auth && hasRevokedSignIn(auth)) process.exitCode = 1;
+
   if (opts.json) {
-    console.log(JSON.stringify({ devices: results, fleet: divergence, findings }, null, 2));
+    console.log(JSON.stringify({ devices: results, fleet: divergence, findings, ...(auth ? { auth } : {}) }, null, 2));
     return;
+  }
+
+  if (auth) {
+    for (const line of renderAuthMatrix(auth)) console.log(line);
+    console.log();
   }
 
   const header = `${chalk.gray('agents doctor ·')} ${chalk.hex('#a3e635')(String(results.length))} ${chalk.gray('devices · baseline')} ${chalk.hex('#a3e635')(localName)}`;
@@ -1225,7 +1241,7 @@ export function registerDoctorCommand(program: Command): void {
     .option('--release <agent>', 'Undo --adopt: restore the native launcher agents-cli previously adopted')
     .option('--devices', 'Check agent readiness AND cross-device harness divergence (missing resources/versions, repo drift) on every registered device')
     .option('--check', 'CI drift gate: exit non-zero when any installed version is out of sync (stale or never-synced), zero when clean. Combine with --devices to gate the whole fleet.')
-    .option('--refresh', 'Bypass the cached overview snapshot: recompute the bare `doctor --json` overview live and refresh the shared cache that the menu-bar and other pollers read')
+    .option('--refresh', 'Recompute live instead of reading caches: the bare `doctor --json` overview (refreshing the shared cache the menu bar and other pollers read) plus a real request for every agent account on this box; with --devices, that live sign-in check runs on every device, writes the shared auth-health cache `agents view` reads, and exits 1 when an account is revoked')
     .option('-q, --quiet', 'With --check, suppress per-version lines; print only the one-line verdict');
 
   setHelpSections(doctorCmd, {
@@ -1264,6 +1280,9 @@ export function registerDoctorCommand(program: Command): void {
       # Fleet: agent readiness + cross-device divergence (missing plugins/skills,
       # agent-version gaps, .agents/.system repo drift) vs this machine
       agents doctor --devices
+
+      # Fleet: also complete a real request for every account on every device
+      agents doctor --devices --refresh
 
       # CI drift gate: exit 1 if anything drifted (stale/never-synced), 0 if clean
       agents doctor --check
@@ -1385,7 +1404,7 @@ export function registerDoctorCommand(program: Command): void {
         if (opts.json) {
           const gate = await enterDoctorOverviewGate({ forceRefresh: !!opts.refresh });
           if (gate.cached !== null) {
-            console.log(gate.cached);
+            console.log(await withLiveAuthRows(gate.cached, !!opts.refresh));
             return;
           }
           releaseOverviewGate = gate.release;
@@ -1484,7 +1503,7 @@ export function registerDoctorCommand(program: Command): void {
           };
           writeDoctorOverviewCache(overviewPayload);
           releaseOverviewGate?.();
-          console.log(JSON.stringify(overviewPayload, null, 2));
+          console.log(await withLiveAuthRows(JSON.stringify(overviewPayload, null, 2), !!opts.refresh));
           return;
         }
 
@@ -1538,4 +1557,80 @@ export function registerDoctorCommand(program: Command): void {
         renderTargetText(r, { showDiff, requestedKinds });
       });
     });
+}
+
+interface FleetAuthHostResult {
+  host: string;
+  rows: AuthProbeRow[];
+  error?: string;
+}
+
+export async function withLiveAuthRows(cachedOverview: string, refresh: boolean): Promise<string> {
+  if (!refresh) return cachedOverview;
+  const { refreshLocalFleetAuthState } = await import('../lib/daemon-ticks.js');
+  const { authRows } = await refreshLocalFleetAuthState({ force: true });
+  return JSON.stringify({ ...JSON.parse(cachedOverview), authRows }, null, 2);
+}
+
+function hasRevokedSignIn(results: FleetAuthHostResult[]): boolean {
+  return results.some((host) => host.rows.some((row) => isDeadVerdict(row.health.verdict)));
+}
+
+export async function liveFleetAuth(
+  localName: string | null,
+  results: DeviceDoctorResult[],
+  payloads: Map<string, RemoteDoctorPayload | null>,
+  probeErrors: Map<string, string> = new Map(),
+): Promise<FleetAuthHostResult[]> {
+  const out: FleetAuthHostResult[] = [];
+  if (localName) {
+    const { refreshLocalFleetAuthState } = await import('../lib/daemon-ticks.js');
+    out.push({ host: localName, rows: (await refreshLocalFleetAuthState({ force: true })).authRows });
+  }
+  for (const r of results) {
+    if (r.name === localName) continue;
+    const payload = payloads.get(r.name);
+    const probeError = probeErrors.get(r.name);
+    if (payload?.authRows) {
+      writeFleetAuthRows(r.name, payload.authRows);
+      out.push({ host: r.name, rows: payload.authRows });
+    } else if (!r.online) {
+      out.push({ host: r.name, rows: [], error: r.error ? `unreachable — ${r.error}` : 'unreachable' });
+    } else if (payload) {
+      out.push({ host: r.name, rows: [], error: `older agents-cli on ${r.name}; run 'agents upgrade' there (or 'agents upgrade --all')` });
+    } else {
+      out.push({ host: r.name, rows: [], error: probeError?.startsWith('older agents-cli') ? probeError : `sign-in probe failed — ${probeError ?? 'no answer'}` });
+    }
+  }
+  return out;
+}
+
+const CELL_PAINT: Record<AuthCellColor, (s: string) => string> = {
+  green: chalk.green,
+  yellow: chalk.yellow,
+  red: chalk.red,
+  gray: chalk.gray,
+  dim: chalk.dim,
+};
+
+export function renderAuthMatrix(results: FleetAuthHostResult[]): string[] {
+  const present = new Set<string>();
+  for (const r of results) for (const row of r.rows) present.add(row.agent);
+  const agents = ALL_AGENT_IDS.filter((a) => present.has(a));
+  const cellW = 6;
+  const nameW = Math.max(6, ...results.map((r) => r.host.length));
+  const lines: string[] = [chalk.bold('Live sign-in')];
+  lines.push(chalk.gray(`  ${'Device'.padEnd(nameW)}  ${agents.map((a) => a.slice(0, cellW).padEnd(cellW)).join(' ')}`));
+  for (const r of results) {
+    const cells = agents.map((a) => {
+      const summary = summarizeVerdicts(r.rows.filter((row) => row.agent === a).map((row) => row.health.verdict));
+      if (summary.total === 0) return chalk.dim('·'.padEnd(cellW));
+      return CELL_PAINT[authCellColor(summary)](`${summary.live + summary.present}/${summary.total}`.padEnd(cellW));
+    });
+    const dead = r.rows.filter((row) => isDeadVerdict(row.health.verdict)).length;
+    const note = r.error ? chalk.yellow(`  ${r.error.replace(/\s+/g, ' ').trim().slice(0, 120)}`) : dead > 0 ? chalk.red(`  ${dead} revoked — re-login`) : '';
+    lines.push(`  ${r.host.padEnd(nameW)}  ${cells.join(' ')}${note}`);
+  }
+  lines.push(chalk.gray('  cell = signed-in/total accounts · green live · gray signed-in (unverifiable: codex/grok) · yellow expired (self-refreshes) · red revoked (re-login)'));
+  return lines;
 }

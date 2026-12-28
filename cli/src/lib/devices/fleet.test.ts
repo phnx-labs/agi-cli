@@ -4,8 +4,9 @@ import {
   remoteFleetTargets,
   fanOutDevices,
   fleetHealthSkip,
-  raceFleetPingDeadline,
+  peerCommandError,
   runFleet,
+  runLocalCommand,
   skipLabel,
   upgradeCommand,
   type FanOutDeviceTarget,
@@ -107,7 +108,27 @@ describe('fleetHealthSkip (gate version+doctor dials on the reachability verdict
   });
 });
 
+describe('runLocalCommand argv mode', () => {
+  it('passes each token as one argument, so spaces and shell metacharacters stay literal', () => {
+    const res = runLocalCommand(['printf', '%s', 'safe; printf UNEXPECTED'], { argv: true });
+    expect(res.code).toBe(0);
+    expect(res.stdout).toBe('safe; printf UNEXPECTED');
+  });
+});
+
 describe('runFleet', () => {
+  it('hands argv mode to both the ssh runner and the local runner', () => {
+    const targets: FleetTarget[] = [{ device: device({ name: 'self-box' }) }, { device: device({ name: 'peer' }) }];
+    const seen: Array<{ argv?: boolean } | undefined> = [];
+    runFleet(targets, ['printf', 'a b'], {
+      self: 'self-box',
+      argv: true,
+      runner: (_d, _c, o) => { seen.push(o); return { code: 0, stdout: '', stderr: '' }; },
+      localRunner: (_c, o) => { seen.push(o); return { code: 0, stdout: '', stderr: '' }; },
+    });
+    expect(seen).toEqual([{ argv: true }, { argv: true }]);
+  });
+
   it('skips offline targets and reports per-device ok/failed', () => {
     const targets: FleetTarget[] = [
       { device: device({ name: 'a' }) },
@@ -271,36 +292,15 @@ describe('skipLabel', () => {
   });
 });
 
-describe('runFleetPing overall-deadline (RUSH-2041)', () => {
-  it('exits promptly and marks all remotes failed/skipped when the overall deadline fires before probes settle', async () => {
-    const OVERALL_TIMEOUT_MS = 50;
+describe('peerCommandError (mixed-version fleet)', () => {
+  it('names agents upgrade when a peer predates the command it was asked to run', () => {
+    expect(peerCommandError('box-a', "error: unknown option '--local'\n", 1))
+      .toBe("older agents-cli on box-a; run 'agents upgrade' there (or 'agents upgrade --all')");
+    expect(peerCommandError('box-a', "error: 'agents devices list' was removed; use 'x'.", 1)).toContain("run 'agents upgrade'");
+  });
 
-    const remoteTargets: FanOutDeviceTarget[] = [
-      { name: 'worker-a' },
-      { name: 'worker-b' },
-      { name: 'offline-c', skip: 'offline' as const },
-    ];
-
-    const hangingFanOut = new Promise<Awaited<ReturnType<typeof fanOutDevices<string[], FanOutDeviceTarget>>>>(() => {
-    });
-
-    const start = Date.now();
-    const remote = await raceFleetPingDeadline(hangingFanOut, remoteTargets, OVERALL_TIMEOUT_MS);
-    const elapsed = Date.now() - start;
-
-    expect(elapsed).toBeLessThan(OVERALL_TIMEOUT_MS * 20);
-
-    expect(remote).toHaveLength(3);
-    const byName = Object.fromEntries(remote.map((r) => [r.name, r]));
-
-    expect(byName['worker-a'].status).toBe('failed');
-    expect(byName['worker-a'].error).toBe('fleet ping overall deadline exceeded');
-
-    expect(byName['worker-b'].status).toBe('failed');
-    expect(byName['worker-b'].error).toBe('fleet ping overall deadline exceeded');
-
-    expect(byName['offline-c'].status).toBe('skipped');
-    expect(byName['offline-c'].reason).toBe('offline');
-    expect(byName['offline-c'].error).toBeUndefined();
-  }, 2000);
+  it('passes any other failure through unchanged', () => {
+    expect(peerCommandError('box-a', 'Permission denied (publickey).\n', 255)).toBe('Permission denied (publickey).');
+    expect(peerCommandError('box-a', '', 3)).toBe('exit 3');
+  });
 });
