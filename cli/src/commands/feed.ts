@@ -258,13 +258,14 @@ function renderOutcomeGroup(group: OutcomeGroup, localHost: string): void {
     renderBlock(b, localHost, '  ');
   }
 }
-function renderAnswerResult(result: FeedAnswerResult): string {
+export function renderAnswerResult(result: FeedAnswerResult): string {
   switch (result.status) {
     case 'failed':
       return `Not delivered: ${result.reason ?? 'unknown failure'} — answering again is safe.`;
     case 'unknown':
       return `Delivery unconfirmed: ${result.reason ?? 'no rail reported a receipt.'} Run \`agents feed answer ${result.attentionKey} --check\` rather than resending.`;
     case 'already_answered':
+      if (result.reason) return `Already answered — ${result.reason}`;
       return `Already answered — ${result.receipt?.status ?? 'claimed'}${result.receipt ? ` as ${result.receipt.msgId}` : ''} at ${result.receipt?.at ?? result.attempt}.`;
     default:
       return `Delivered ${result.receipt?.msgId} (${result.receipt?.status}).`;
