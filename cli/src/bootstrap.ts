@@ -51,6 +51,7 @@ import {
   registerAllCommands,
   type ModuleLoader,
 } from './cli/command-registry.js';
+import { removedCommandMessage } from './lib/startup/removed-commands.js';
 import { closestTopLevelCommand } from './lib/startup/spellcheck.js';
 import {
   applyGlobalHelpConventions,
@@ -712,7 +713,8 @@ const requestedCommandIndex = commandTokenIndex(passedArgs);
 const requestedCommand = requestedCommandIndex === undefined ? undefined : passedArgs[requestedCommandIndex];
 const removedGroupMessage = requestedCommand === undefined
   ? undefined
-  : removedToolGroupMessage(requestedCommand, passedArgs.slice(requestedCommandIndex! + 1));
+  : removedToolGroupMessage(requestedCommand, passedArgs.slice(requestedCommandIndex! + 1))
+    ?? removedCommandMessage(passedArgs.slice(requestedCommandIndex!));
 if (removedGroupMessage) {
   console.error(removedGroupMessage);
   process.exit(1);

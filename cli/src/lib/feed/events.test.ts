@@ -6,7 +6,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import lockfile from 'proper-lockfile';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  emit, emitAsync, emitStart, emitCommand, emitFriction, query, rotate, stats,
+  emit, emitAsync, emitStart, emitCommand, emitFriction, query, rotate,
   redactPrompt, redactArgs, truncate,
   detectCaller,
   levelFor, isEventType, EVENT_TYPES,
@@ -623,41 +623,6 @@ describeEventsIo('events', () => {
 
       expect(query({ module: 'custom-override-trigger' })).toHaveLength(1);
       expect(fs.existsSync(path.join(logsDir, 'events.1.jsonl.gz'))).toBe(true);
-    });
-  });
-
-  describe('stats', () => {
-    it('returns aggregate statistics', () => {
-      setupLogsDir();
-      emit('secrets.get', { module: 'secrets' });
-      emit('info', { module: 'test' });
-      emit('warn', { module: 'test' });
-
-      const s = stats({ days: 1 });
-      expect(s.totalEvents).toBe(3);
-      expect(s.byLevel.audit).toBe(1);
-      expect(s.byLevel.info).toBe(1);
-      expect(s.byLevel.warn).toBe(1);
-      expect(s.byEvent['secrets.get']).toBe(1);
-      expect(s.byModule.secrets).toBe(1);
-      expect(s.fileCount).toBe(1);
-    });
-
-    it('groups events by actor (RUSH-2020)', () => {
-      process.env.AGENTS_ACTOR = 'grace@example.com';
-      process.env.AGENTS_ACTOR_KIND = 'human';
-      resetActorCache();
-      try {
-        setupLogsDir();
-        emit('info', { module: 'test' });
-        emit('warn', { module: 'test' });
-        const s = stats({ days: 1 });
-        expect(s.byActor['grace@example.com']).toBe(2);
-      } finally {
-        delete process.env.AGENTS_ACTOR;
-        delete process.env.AGENTS_ACTOR_KIND;
-        resetActorCache();
-      }
     });
   });
 

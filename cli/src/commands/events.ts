@@ -2,13 +2,12 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import * as fs from 'fs';
-import { getLogsPath, stats, rotate, type EventRecord, type EventType, type EventLevel } from '../lib/feed/events.js';
+import { getLogsPath, type EventRecord, type EventType, type EventLevel } from '../lib/feed/events.js';
 import { readUnifiedEvents } from '../lib/event-stream.js';
 import { parseFamilyList, EVENT_FAMILIES, type EventFamily } from '../lib/event-families.js';
 import { ingestBatch } from '../lib/events-ingest.js';
 import { parseSince } from '../lib/hooks/cache.js';
 import { setHelpSections } from '../lib/help.js';
-import { registerAuditCommands } from './audit.js';
 import { registerEventsLogsCommand } from './events-logs.js';
 
 export function resolveEventsLimit(raw: string | undefined): number | undefined {
@@ -172,7 +171,7 @@ export function addEventsReadOptions(command: Command): Command {
   return command;
 }
 
-export async function runEventsCommand(options: EventsOptions, forceAudit: boolean = false): Promise<void> {
+export async function runEventsCommand(options: EventsOptions): Promise<void> {
   if (options.follow) {
     await followLog();
     return;
@@ -196,10 +195,6 @@ export async function runEventsCommand(options: EventsOptions, forceAudit: boole
     return;
   }
 
-  const includeActivity = (includeFamilies !== undefined || excludeFamilies !== undefined)
-    ? true
-    : !forceAudit;
-
   const fetched = readUnifiedEvents({
     startDate,
     eventTypes: options.event && options.event.length ? (options.event as EventType[]) : undefined,
@@ -211,7 +206,7 @@ export async function runEventsCommand(options: EventsOptions, forceAudit: boole
     command: options.command,
     module: options.module,
     limit: limit === undefined ? undefined : limit + 1,
-    includeActivity,
+    includeActivity: true,
     includeFamilies,
     excludeFamilies,
   });
@@ -234,61 +229,6 @@ export async function runEventsCommand(options: EventsOptions, forceAudit: boole
   if (truncated) console.log(chalk.yellow(capNote));
 }
 
-function humanBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function levelColor(level: string): string {
-  if (level === 'audit') return chalk.magenta(level);
-  if (level === 'warn') return chalk.yellow(level);
-  if (level === 'debug') return chalk.gray(level);
-  return chalk.blue(level);
-}
-
-export async function runEventsStats(opts: { since?: string; json?: boolean }): Promise<void> {
-  let days = 7;
-  if (opts.since) {
-    try {
-      const d = parseSince(opts.since);
-      days = Math.max(1, Math.ceil((Date.now() - d.getTime()) / 86_400_000));
-    } catch (err) {
-      console.error(chalk.red((err as Error).message));
-      process.exitCode = 2;
-      return;
-    }
-  }
-  const s = stats({ days });
-  if (opts.json) {
-    console.log(JSON.stringify(s, null, 2));
-    return;
-  }
-  console.log(chalk.bold(`Event statistics (last ${days} day${days === 1 ? '' : 's'})\n`));
-  console.log(`  Total events:  ${s.totalEvents}`);
-  console.log(`  Log files:     ${s.fileCount} (${humanBytes(s.totalBytes)})`);
-  console.log(`  Log path:      ${chalk.gray(getLogsPath())}`);
-  if (Object.keys(s.byLevel).length) {
-    console.log(chalk.bold('\n  By level:'));
-    for (const [k, v] of Object.entries(s.byLevel).sort((a, b) => b[1] - a[1])) {
-      console.log(`    ${levelColor(k).padEnd(20)} ${v}`);
-    }
-  }
-  if (Object.keys(s.byEvent).length) {
-    console.log(chalk.bold('\n  By event (top 15):'));
-    for (const [k, v] of Object.entries(s.byEvent).sort((a, b) => b[1] - a[1]).slice(0, 15)) {
-      console.log(`    ${chalk.cyan(k).padEnd(30)} ${v}`);
-    }
-  }
-  if (Object.keys(s.byModule).length) {
-    console.log(chalk.bold('\n  By module:'));
-    for (const [k, v] of Object.entries(s.byModule).sort((a, b) => b[1] - a[1])) {
-      console.log(`    ${k.padEnd(20)} ${v}`);
-    }
-  }
-  console.log();
-}
-
 export function registerEventsCommand(program: Command): void {
   const events = addEventsReadOptions(program
     .command('events')
@@ -297,7 +237,7 @@ export function registerEventsCommand(program: Command): void {
 Examples:
   agents events                          Everything — ops + agent activity
   agents events --exclude commands       Drop CLI command.start/end noise
-  agents events --include runs           Dispatched-run outcomes (was audit list)
+  agents events --include runs           Dispatched-run outcomes
   agents events --include activity       Agent milestones only
   agents events --include ops            Operational events only
   agents events --include security       Audit-level (secrets, command.*, daemon, …)
@@ -305,47 +245,13 @@ Examples:
   agents events --module secrets --bundle share
   agents events --event pr.opened --since 7d
   agents events -f                       Live tail (operational)
-  agents events stats
-  agents events rotate --days 7
-  agents events audit                    Alias of: events --include runs
   agents events logs <run-id> -f         Follow one dispatched run's log`)
     .action((_options: EventsOptions, command: Command) =>
       runEventsCommand(command.optsWithGlobals() as EventsOptions));
 
   registerEmitSubcommand(events);
 
-  events
-    .command('stats')
-    .description('Show aggregate event statistics')
-    .option('--since <time>', 'Window size (e.g. 7d, 30d; default 7d)')
-    .option('--json', 'Output stats as JSON')
-    .action(async (opts: { since?: string; json?: boolean }) => runEventsStats(opts));
-
-  events
-    .command('rotate')
-    .description('Apply event retention and the storage ceiling immediately')
-    .option('--days <n>', 'Retention period in days (default 7)', '7')
-    .option('--max-mb <n>', 'Total event storage ceiling in MiB (default 50)', '50')
-    .action((opts: { days?: string; maxMb?: string }) => runEventsRotate(opts));
-
-  registerAuditCommands(events);
   registerEventsLogsCommand(events);
-}
-
-export function runEventsRotate(opts: { days?: string; maxMb?: string }): void {
-  const days = Math.max(1, parseInt(opts.days ?? '7', 10) || 7);
-  const maxMb = Math.max(1, parseInt(opts.maxMb ?? '50', 10) || 50);
-  const result = rotate(days, maxMb * 1024 * 1024);
-  const removed = result.removedByAge + result.removedBySize;
-  if (removed > 0) {
-    console.log(
-      `Removed ${removed} event file${removed === 1 ? '' : 's'} ` +
-      `(${result.removedByAge} by age, ${result.removedBySize} by size); ` +
-      `reclaimed ${humanBytes(result.bytesReclaimed)}.`,
-    );
-  } else {
-    console.log(chalk.gray(`No event files removed (retention ${days} days, ceiling ${maxMb} MiB).`));
-  }
 }
 
 function collect(value: string, previous: string[]): string[] {

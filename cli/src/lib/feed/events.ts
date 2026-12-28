@@ -1075,61 +1075,6 @@ export function queryToolUsageForSessions(
 }
 
 
-interface EventStats {
-  totalEvents: number;
-  byLevel: Record<string, number>;
-  byEvent: Record<string, number>;
-  byModule: Record<string, number>;
-  byUser: Record<string, number>;
-  byActor: Record<string, number>;
-  fileCount: number;
-  totalBytes: number;
-}
-
-export function stats(options: { days?: number } = {}): EventStats {
-  const days = options.days ?? 7;
-  const startDate = new Date();
-  startDate.setDate(startDate.getDate() - days);
-
-  const records = query({ startDate, limit: 100_000 });
-
-  const byLevel: Record<string, number> = {};
-  const byEvent: Record<string, number> = {};
-  const byModule: Record<string, number> = {};
-  const byUser: Record<string, number> = {};
-  const byActor: Record<string, number> = {};
-
-  for (const r of records) {
-    const lvl = r.level ?? levelFor(r.event as EventType);
-    byLevel[lvl] = (byLevel[lvl] ?? 0) + 1;
-    byEvent[r.event] = (byEvent[r.event] ?? 0) + 1;
-    if (r.module) byModule[r.module] = (byModule[r.module] ?? 0) + 1;
-    const user = `${r.osUser ?? '?'}@${r.hostname}`;
-    byUser[user] = (byUser[user] ?? 0) + 1;
-    if (r.actor) byActor[r.actor] = (byActor[r.actor] ?? 0) + 1;
-  }
-
-  let fileCount = 0;
-  let totalBytes = 0;
-  try {
-    const files = listEventLogFiles();
-    fileCount = files.length;
-    totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-  } catch {  }
-
-  return {
-    totalEvents: records.length,
-    byLevel,
-    byEvent,
-    byModule,
-    byUser,
-    byActor,
-    fileCount,
-    totalBytes,
-  };
-}
-
-
 export function getLogsPath(): string {
   return eventsPath();
 }

@@ -4,7 +4,7 @@ import * as path from 'path';
 import { gzipSync } from 'node:zlib';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  emit, query, rotate, stats,
+  emit, query, rotate,
   _resetForTest,
 } from '../lib/feed/events.js';
 
@@ -70,17 +70,6 @@ describe('event log data path', () => {
     const results = query({ module: 'cloud' });
     expect(results.length).toBe(1);
     expect(results[0].taskId).toBe('gz-task');
-  });
-
-  it('stats aggregates across event types and levels', () => {
-    setupLogsDir();
-    emit('teams.create', { module: 'teams' });
-    emit('teams.add', { module: 'teams' });
-    emit('info', { module: 'test' });
-
-    const s = stats({ days: 1 });
-    expect(s.totalEvents).toBe(3);
-    expect(s.byModule.teams).toBe(2);
   });
 
   it('rotate removes old files and returns count', () => {
