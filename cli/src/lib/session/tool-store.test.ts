@@ -153,14 +153,17 @@ describe('persistToolCalls', () => {
       .toBeLessThanOrEqual(256);
   });
 
-  it('keeps the collection marker when an append is refused inside the last marker-sized bytes, and after a later small append', () => {
+  it.each([
+    ['115 bytes left', 'marker-reserve', '2026-08-03T00:00:00Z', 115],
+    ['nothing left and a long session timestamp', 'marker-reserve-long', '2026-08-03T00:00:00.000+00:00', 0],
+  ])('keeps the collection marker when an append is refused with %s, and after a later small append', (_label, id, timestamp, left) => {
     const db = getDB();
-    const filePath = path.join(TEST_HOME, 'marker-reserve.jsonl');
+    const filePath = path.join(TEST_HOME, `${id}.jsonl`);
     fs.writeFileSync(filePath, '{}\n');
-    const session = { id: 'marker-reserve', shortId: 'marker-r', agent: 'claude', timestamp: '2026-08-03T00:00:00Z', filePath } as SessionMeta;
+    const session = { id, shortId: id.slice(0, 8), agent: 'claude', timestamp, filePath } as SessionMeta;
     const stamp = { fileMtimeMs: 1, fileSize: 3 };
-    const call = (ordinal: number, input: string) => ({ ordinal, timestamp: session.timestamp, tool: 'Bash', programs: [], programOccurrences: [], input, outcome: 'ok' as const });
-    const target = COLLECTION_BYTE_BUDGET - 115;
+    const call = (ordinal: number, input: string) => ({ ordinal, timestamp: '2026-08-03T00:00:00Z', tool: 'Bash', programs: [], programOccurrences: [], input, outcome: 'ok' as const });
+    const target = COLLECTION_BYTE_BUDGET - left;
     const calls = [];
     let total = 0;
     for (let i = 0; total + toolCallEvidenceBytes(call(i, 'w'.repeat(60_000))) < target; i++) {
@@ -177,8 +180,7 @@ describe('persistToolCalls', () => {
 
     expect(persistToolCalls(db, session, [call(calls.length, 'v'.repeat(400))], stamp, { mode: 'append' })).toBe(0);
     expect(marker()).toEqual([{ input: 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.' }]);
-    expect(toolCallEvidenceBytes(call(calls.length + 1, ''))).toBeLessThanOrEqual(115);
-    expect(persistToolCalls(db, session, [call(calls.length + 1, '')], stamp, { mode: 'append' })).toBe(1);
+    expect(persistToolCalls(db, session, [call(calls.length + 1, '')], stamp, { mode: 'append' })).toBe(toolCallEvidenceBytes(call(calls.length + 1, '')) <= left ? 1 : 0);
     expect(marker()).toEqual([{ input: 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.' }]);
     expect(db.prepare(`SELECT call_count, evidence_bytes FROM tool_scan_ledger WHERE session_id = ?`).get(session.id))
       .toEqual(db.prepare(`SELECT COUNT(*) AS call_count, SUM(evidence_bytes) AS evidence_bytes FROM tool_calls WHERE session_id = ?`).get(session.id));

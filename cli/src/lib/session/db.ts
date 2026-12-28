@@ -2775,10 +2775,11 @@ export function querySessionsWithStaleTimeline(limit: number): Array<{ id: strin
 export function querySessionsForDeferredToolIndex(limit: number): SessionMeta[] {
   const db = getDB();
   const rows = db.prepare(`
-    SELECT * FROM sessions
-    WHERE file_path IS NOT NULL AND file_path <> '' AND archived_at IS NULL
-      AND agent IN ('kimi', 'grok')
-    ORDER BY last_activity DESC, timestamp DESC
+    SELECT s.* FROM sessions s
+    WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
+      AND s.agent IN ('kimi', 'grok')
+      AND NOT EXISTS (SELECT 1 FROM tool_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
+    ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(limit) as SessionRow[];
   return rows.map(rowToMeta);
@@ -2790,6 +2791,7 @@ export function querySessionsMissingToolIndex(limit: number, toolIndexVersion: n
     LEFT JOIN tool_scan_ledger l ON l.session_id = s.id
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ? OR l.file_mtime_ms = ${PARTIAL_SCAN_MTIME})
+      AND NOT EXISTS (SELECT 1 FROM tool_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(toolIndexVersion, limit) as SessionRow[];
@@ -3570,7 +3572,7 @@ export function queryResourceUsageStats(
 export function resourceUsageCoverage(): { covered: number; scanned: number; total: number } {
   const db = getDB();
   const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
-    AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o WHERE o.file_path = s.file_path AND o.session_id <> s.id)`;
+    AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)`;
   const covered = (db.prepare(`
     SELECT COUNT(DISTINCT r.session_id) AS n
     FROM session_resource_usage r
@@ -3594,6 +3596,10 @@ function stampResourceLedger(
   stamp: { fileMtimeMs: number; fileSize: number },
   resourceCount: number,
 ): void {
+  db.prepare(`
+    DELETE FROM resource_scan_ledger
+    WHERE file_path = ? AND session_id <> ? AND session_id NOT IN (SELECT id FROM sessions WHERE archived_at IS NULL)
+  `).run(filePath, sessionId);
   db.prepare(`
     INSERT INTO resource_scan_ledger
       (session_id, file_path, file_mtime_ms, file_size, extractor_version, indexed_at, resource_count)
@@ -3629,7 +3635,7 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     LEFT JOIN resource_scan_ledger l ON l.session_id = s.id
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ?)
-      AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o WHERE o.file_path = s.file_path AND o.session_id <> s.id)
+      AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o JOIN sessions os ON os.id = o.session_id WHERE o.file_path = s.file_path AND o.session_id <> s.id AND os.archived_at IS NULL)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(RESOURCE_INDEX_VERSION, limit) as SessionRow[];

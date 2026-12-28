@@ -239,6 +239,19 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(after.scanned).toBe(before.scanned + 1);
   });
 
+  it('lets a live session take over a transcript path an archived session holds in the ledger', () => {
+    const handed = path.join(SEED_FILES_DIR, 'handed-over.jsonl');
+    fs.writeFileSync(handed, backfillTranscript());
+    seedSession('sessHandOld', { timestamp: '2026-09-06T00:00:00.000Z', filePath: handed });
+    expect(backfillResourceUsage(1).updated).toBe(1);
+    getDB().prepare(`UPDATE sessions SET archived_at = 1 WHERE id = 'sessHandOld'`).run();
+    seedSession('sessHandNew', { timestamp: '2026-09-05T00:00:00.000Z', filePath: handed });
+    const before = resourceUsageCoverage();
+    expect(backfillResourceUsage(1)).toMatchObject({ scanned: 1, updated: 1, failed: 0 });
+    expect(rowsFor('sessHandNew').length).toBeGreaterThan(0);
+    expect(resourceUsageCoverage().scanned).toBe(before.scanned + 1);
+  });
+
   it('leaves rows with no transcript path out of the batch, and sizes a Grok session by the transcript it parses', () => {
     for (const n of [1, 2, 3]) {
       seedSession(`sessRemote${n}`, { timestamp: `2026-08-0${n}T00:00:00.000Z` });

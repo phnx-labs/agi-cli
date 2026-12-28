@@ -301,10 +301,15 @@ export async function ensureToolIndex(
     readBytes: number;
   }> = [];
   let skippedFiles = 0;
+  const liveLedgerOwner = db.prepare(`
+    SELECT 1 FROM tool_scan_ledger l JOIN sessions o ON o.id = l.session_id
+    WHERE l.file_path = ? AND l.session_id <> ? AND o.archived_at IS NULL
+  `);
 
   for (const session of sessions) {
     if (!session.filePath) continue;
     const sourcePath = toolEvidenceSourcePath(session.filePath, session.agent);
+    if (liveLedgerOwner.get(canonicalToolLedgerPath(sourcePath), session.id)) continue;
     const ledger = readToolLedger(db, session.id);
     const mustStatSource = limits.verifySourceStamps || sourcePath !== session.filePath
       || (limits.maxSliceBytes !== undefined && isResumableToolSource(session.agent));
@@ -341,6 +346,7 @@ export async function ensureToolIndex(
   let indexedCalls = 0;
   let consumedBytes = 0;
   let attemptedFiles = 0;
+  let partialFiles = 0;
   for (const item of pending) {
     if (attemptedFiles >= maxFiles) break;
     const sliced = limits.maxSliceBytes !== undefined && isResumableToolSource(item.session.agent);
@@ -361,13 +367,14 @@ export async function ensureToolIndex(
       const covered = parsed.coveredTo === undefined ? item.stamp : { fileMtimeMs: PARTIAL_SCAN_MTIME, fileSize: parsed.coveredTo };
       indexedCalls += persistToolCalls(db, item.session, parsed.calls, covered, { mode: item.plan.mode, resume: parsed.resume });
       indexedFiles++;
+      if (parsed.coveredTo !== undefined) partialFiles++;
     } catch {
       skippedFiles++;
     }
   }
   if (indexedFiles > 0) maintainSessionSearchIndex(db);
 
-  const remainingFiles = Math.max(0, pending.length - attemptedFiles);
+  const remainingFiles = Math.max(0, pending.length - attemptedFiles) + partialFiles;
   const limitedSessionIds = new Set<string>();
   const sessionIds = sessions.map((session) => session.id);
   for (let offset = 0; offset < sessionIds.length; offset += 500) {

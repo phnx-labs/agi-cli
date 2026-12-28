@@ -552,6 +552,46 @@ describe('the daemon reads a large resumable transcript in bounded slices', () =
     expect(markers(meta.id)).toBe(1);
   }, 60_000);
 
+  it('reports a sliced pass that left a transcript partial as incomplete', async () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 40; i++) lines.push(use(`halfway-${i}`, `echo ${i}`), result(`halfway-${i}`, 'ok'));
+    const meta = register('halfway', lines, 24);
+    const coverage = await ensureToolIndex([meta], { maxSliceBytes: 2048 });
+    expect(coverage).toMatchObject({ indexedFiles: 1, complete: false });
+    expect(coverage.remainingFiles).toBeGreaterThanOrEqual(1);
+  });
+
+  it('skips sessions that share a transcript another live session owns, without spending the tick on them', async () => {
+    const lines = [use('sharedpath-0', 'echo 0'), result('sharedpath-0', 'ok')];
+    const owner = register('sharedpath', lines, 25);
+    await ensureToolIndex([owner]);
+    for (let n = 0; n < 25; n++) {
+      const at = `2098-01-01T04:${String(n).padStart(2, '0')}:00Z`;
+      upsertSession({ ...owner, id: `sharedpath-twin-${n}`, shortId: `twin${n}`, timestamp: at, lastActivity: at } as SessionMeta, `twin${n}`);
+    }
+    const behind = register('behindtwins', [use('behindtwins-0', 'echo 0'), result('behindtwins-0', 'ok')], 26);
+    getDB().prepare(`UPDATE sessions SET last_activity = '2097-01-01T00:00:00Z' WHERE id = ?`).run(behind.id);
+    expect(querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION).map((s) => s.id).filter((id) => id.startsWith('sharedpath-twin'))).toEqual([]);
+    const queue = querySessionsMissingToolIndex(100, TOOL_INDEX_VERSION);
+    const coverage = await ensureToolIndex([...Array.from({ length: 25 }, (_, n) => ({ ...owner, id: `sharedpath-twin-${n}` }) as SessionMeta), ...queue], { maxFiles: 20, maxBytes: 20 * 1024 * 1024, maxSliceBytes: 4 * 1024 * 1024 });
+    expect(coverage.skippedFiles).toBe(0);
+    expect(ids(behind.id)).toEqual(['0']);
+  });
+
+  it('lets a live session take over a transcript an archived session indexed', async () => {
+    const lines = [use('handover-0', 'echo 0'), result('handover-0', 'ok')];
+    const old = register('handover', lines, 27);
+    await ensureToolIndex([old]);
+    getDB().prepare(`UPDATE sessions SET archived_at = 1 WHERE id = ?`).run(old.id);
+    const live = { ...old, id: 'handover-live', shortId: 'handlive' } as SessionMeta;
+    upsertSession(live, 'handover-live');
+    expect(querySessionsMissingToolIndex(500, TOOL_INDEX_VERSION).map((s) => s.id)).toContain(live.id);
+    await ensureToolIndex([live], { maxSliceBytes: 4 * 1024 * 1024 });
+    expect(querySessionsMissingToolIndex(500, TOOL_INDEX_VERSION).map((s) => s.id)).not.toContain(live.id);
+    expect(ids(live.id)).toEqual(['0']);
+    expect(ids(old.id)).toEqual(['0']);
+  });
+
   it('steps past a record bigger than a slice, keeps every later call, and keeps the marker', async () => {
     const huge = writeManyCalls('hugerec', 40, 4, { hugeAt: 10 });
     const passes = await drain(huge, 2048);

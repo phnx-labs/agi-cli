@@ -152,7 +152,7 @@ function capAppendedCalls(
     if (isNew) count++;
     kept.push(call);
   }
-  if (capped) marker = collectionLimitCall(session.timestamp);
+  if (capped) marker = collectionLimitCall(new Date().toISOString());
   if (marker) kept.push(marker);
   if (!resume || rejectedNew.size === 0) return { calls: kept, resume, removeOrdinals };
   const state = JSON.parse(resume.parserState) as { pending?: Array<{ ordinal: number }> };
@@ -240,6 +240,10 @@ export function persistToolCalls(
     if (mode === 'append' && !priorLedger) {
       throw new Error('Append tool evidence requires an existing tool ledger row.');
     }
+    db.prepare(`
+      DELETE FROM tool_scan_ledger
+      WHERE file_path = ? AND session_id <> ? AND session_id NOT IN (SELECT id FROM sessions WHERE archived_at IS NULL)
+    `).run(ledgerPath, session.id);
     let removeOrdinals: number[] = [];
     if (mode === 'append' && calls.length > 0) ({ calls, resume, removeOrdinals } = capAppendedCalls(db, session, calls, resume, priorLedger!));
     let removedBytes = 0;
