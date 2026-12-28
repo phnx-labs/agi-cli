@@ -54,7 +54,8 @@ persistent host, or second publisher participates.
 ## The Blood binary
 
 The package carries `dist/bin/agents-macos-arm64`, `dist/bin/agents-linux-x64` and
-`dist/bin/agents-linux-arm64` (1.4 to 1.7 MB each). `bin` still names `dist/index.js`, so a
+`dist/bin/agents-linux-arm64` (1.4 to 1.7 MB each), which takes the tarball from 2.4 MB to
+4.9 MB and the unpacked package from 9.1 MB to 13.8 MB. `bin` still names `dist/index.js`, so a
 machine with no matching binary runs the TypeScript CLI exactly as before: Windows, Intel Macs,
 and every other platform.
 
@@ -62,8 +63,8 @@ On install, `scripts/postinstall.js` picks this machine's binary, runs its `--ve
 copies it to `dist/bin/agents` only when it exits 0 and prints the package version. It then
 points the launchers that resolve into this package at `dist/bin/agents`: `agents` and `ag` in
 npm's prefix `bin`, Bun's `~/.bun/bin` and `~/.local/bin`, plus the `teams` alias shim. A binary
-that does not start (glibc older than 2.34, macOS older than 14.4, musl) prints one warning and
-leaves every launcher on `dist/index.js`. The daemon's systemd unit or launchd plist names
+that does not start (glibc older than 2.34, macOS older than 14.4, musl) logs one warning, which
+npm shows only with `--foreground-scripts`, and leaves every launcher on `dist/index.js`. The daemon's systemd unit or launchd plist names
 `node dist/index.js __daemon-run`, and harness shims name `dist/index.js`, because those commands
 are TypeScript either way.
 

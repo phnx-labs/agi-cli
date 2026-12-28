@@ -32,7 +32,7 @@ function resolveAgentsBin() {
   const version = getVersion();
   if (probe.status !== 0 || probe.stdout.trim() !== version) {
     const why = probe.error ? probe.error.message
-      : probe.status !== 0 ? `exit status ${probe.status}${probe.stderr ? `: ${probe.stderr.trim()}` : ''}`
+      : probe.status !== 0 ? `exit status ${probe.status}${probe.stderr ? `: ${probe.stderr.trim().split('\n')[0]}` : ''}`
       : `it printed '${probe.stdout.trim()}', not ${version}`;
     console.warn(`  warning: the agents binary at ${built} failed to run (${why}).`);
     console.warn(`  'agents' runs the TypeScript CLI instead.`);
