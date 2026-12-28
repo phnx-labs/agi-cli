@@ -1347,7 +1347,7 @@ async function spawnAgent(options: ExecOptions): Promise<SpawnResult> {
       : await withInstallationLease(options.agent, version, () => spawnAgentLeased(observedOptions));
     observeTranscript();
     const outcome = { agent: options.agent, accountId: options.accountId ?? null, version: version ?? null, home: options.execHome ?? null };
-    const recordable = runsOnNativeCredential(options);
+    const recordable = runsOnNativeCredential(options, home);
     if (options.agent === 'claude' && !resolveInteractive(options) && claudeRunSignInFailed(result)) {
       if (recordable) recordRunAuthOutcome({ ...outcome, outcome: { ok: false, verdict: 'revoked', detail: 'a run could not sign in' } });
       return { ...result, exitCode: result.exitCode || 1 };
@@ -1838,9 +1838,14 @@ export function claudeRunSignInFailed(result: { exitCode: number; stdout: string
   return result.exitCode === 1 && !text.includes('\n') && CLAUDE_SIGN_IN_RESULT.test(text);
 }
 
-function runsOnNativeCredential(options: ExecOptions): boolean {
+function runsOnNativeCredential(options: ExecOptions, versionHome: string | null): boolean {
   if (options.harnessName) return false;
-  if (options.agent === 'claude' && claudeEnvCredential(options.env ?? {})) return false;
+  if (options.agent === 'claude') {
+    const inherited: Record<string, string | undefined> = { ...process.env };
+    const slotToken = versionHome ? resolveClaudeSetupToken(versionHome) : null;
+    if (slotToken && (!isHeadedDeviceRole(selfConfiguredDeviceRole()) || inherited.CLAUDE_CODE_OAUTH_TOKEN === slotToken)) delete inherited.CLAUDE_CODE_OAUTH_TOKEN;
+    if (claudeEnvCredential({ ...inherited, ...options.env })) return false;
+  }
   return !options.accountId || listNativeAccounts(readMeta()).some((account) => account.id === options.accountId);
 }
 

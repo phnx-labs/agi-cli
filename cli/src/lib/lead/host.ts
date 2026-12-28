@@ -42,7 +42,8 @@ const FEED_BACKOFF_MIN_MS = 2_000;
 const FEED_BACKOFF_MAX_MS = 60_000;
 const DRAFT_BATCH_MS = 20_000;
 const STDERR_TAIL_CHARS = 4_000;
-const RESUME_MISSING_RE = /No session matching|No conversation found|Native resume is unavailable|Cannot recover session|cannot open the login keychain/i;
+const RESUME_MISSING_RE = /No session matching|No conversation found|Native resume is unavailable|Cannot recover session/i;
+const KEYCHAIN_REFUSAL_RE = /cannot open the login keychain/i;
 
 export const MEMORY_PROMPT =
   'Your context is about to be rotated. Write the memory your successor Lead needs, as a short Markdown list (at most 25 lines): ' +
@@ -773,14 +774,15 @@ export class LeadHost {
     try {
       outcome = await this.exchange(message(), emit, turnId);
     } catch (err) {
-      const resumeMissing = err instanceof ChildGone && !err.sawInit && engine === 'cold' && !briefText && RESUME_MISSING_RE.test(err.stderr);
-      if (!resumeMissing) {
-        if (err instanceof ChildGone && err.stderr.trim()) {
-          throw new Error(`${err.message}: ${err.stderr.trim().split('\n').pop()}`);
-        }
-        throw err;
-      }
-      const fresh = await startOver('is gone');
+      const surface = (gone: unknown) => gone instanceof ChildGone && gone.stderr.trim() ? new Error(`${gone.message}: ${gone.stderr.trim().split('\n').pop()}`) : gone;
+      const resumeRefused = err instanceof ChildGone && !err.sawInit && engine === 'cold' && !briefText;
+      const keychainShut = resumeRefused && KEYCHAIN_REFUSAL_RE.test(err.stderr);
+      if (!resumeRefused || (!keychainShut && !RESUME_MISSING_RE.test(err.stderr))) throw surface(err);
+      const previous = state;
+      const fresh = await startOver(keychainShut ? 'cannot reach the login keychain' : 'is gone').catch((again: unknown) => {
+        if (keychainShut && previous) writeSessionState(this.opts.paths, previous);
+        throw surface(again);
+      });
       if (!fresh) return null;
       outcome = fresh;
     }

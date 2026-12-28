@@ -245,3 +245,14 @@ describe('claudeCredentialBypassesKeychain — what a locked keychain does not s
     expect(claudeCredentialBypassesKeychain({ CLAUDE_CONFIG_DIR: dir })).toBe(true);
   });
 });
+
+describe('a default run on a headed Mac whose keychain is locked', () => {
+  it('reaches the child when ANTHROPIC_API_KEY, an apiKeyHelper or an env token carries it', () => {
+    for (const env of [{ ANTHROPIC_API_KEY: 'k' }, { CLAUDE_CODE_OAUTH_TOKEN: 't' }]) {
+      expect(claudeLoginTrapPreflight({
+        agent: 'claude', interactive: false, deviceRole: 'personal', loginKeychainLocked: true,
+        hasWorkerCredential: claudeCredentialBypassesKeychain(env),
+      })).toBeNull();
+    }
+  });
+});
