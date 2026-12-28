@@ -2954,7 +2954,7 @@ themselves are normative in [§Secrets](#secrets) — SEC-6..SEC-14 govern.)
   (`getActiveRulesPreset(agent, version)`, `lib/state.ts:1166-1169`) for the
   resolved (agent, version) into that version's home directory before
   dispatch, on every invocation — not only after an explicit
-  `agents rules switch`/`agents add`/`agents use`
+  `agents config set rules.<agent@version>.preset`/`agents add`/`agents use`
   (`applyActiveRulesPresetAtRun`, `lib/rules/run-sync.ts:37-66`; called from
   `commands/exec.ts:2617-2620`, immediately after `defaultVersion` resolves and
   before the fallback/plain dispatch branches, so both
@@ -3237,7 +3237,7 @@ caller can `if exit==7` for "budget".
 explicit sync needed.**
 Given `claude@2.1.111` already synced with rules preset `default`, and code
 that calls `setActiveRulesPreset('claude', '2.1.111', 'cautious')` directly
-(bypassing `agents rules switch`, which would itself trigger
+(bypassing `agents config set rules.<agent@version>.preset`, which would itself trigger
 `syncResourcesToVersion`); When `agents run claude@2.1.111 "..."` executes
 next; Then `applyActiveRulesPresetAtRun` (EXEC-44) detects the preset-name
 mismatch against its sentinel, recomposes from the `cautious` preset, and

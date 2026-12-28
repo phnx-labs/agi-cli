@@ -606,7 +606,7 @@ describe('remote preview — fetched peer digest fills the pane', () => {
     setPeerDigestFetcherForTest(undefined);
     const session = remote({ id: 'fail-1', topic: 'Fix the fan-out preview' });
     buildPreview(session);
-    await new Promise((r) => setImmediate(r));
+    await vi.waitFor(() => expect(stripVTControlCharacters(buildPreview(session))).not.toContain('fetching preview'), { timeout: 10_000 });
     const after = stripVTControlCharacters(buildPreview(session));
     expect(after).toContain('no preview: peerbox did not answer through its standalone sessions CLI');
     expect(after).toContain('agents setup tools --tool sessions');

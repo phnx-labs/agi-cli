@@ -223,8 +223,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     const combined = `${result.stdout}\n${result.stderr}`;
 
     expect(result.status).toBe(1);
-    expect(combined).toContain('Selecting a command to view requires an interactive terminal.');
-    expect(combined).toContain('agents commands view plan');
+    expect(combined).toContain("error: 'agents commands' was removed; use 'agents inspect <target> --commands'.");
   });
 
   it('prunes a specific version while preserving home data and session rows', () => {
@@ -321,7 +320,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     writeCentralCommand(home, 'demo');
     writeFakeManagedVersion(home, 'codex', '0.1.0', 'codex');
 
-    const result = runAgents(home, ['commands', 'add', '--names', 'demo', '--agents', 'codex']);
+    const result = runAgents(home, ['sync', 'codex@0.1.0', '--yes']);
     const targetPath = path.join(
       home,
       '.agents',
@@ -336,7 +335,6 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Commands installed.');
     expect(fs.existsSync(targetPath)).toBe(true);
   });
 
@@ -347,7 +345,7 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     writeFakeManagedVersion(home, 'codex', '0.1.0', 'codex');
     writeFakeManagedVersion(home, 'codex', '0.2.0', 'codex');
 
-    const result = runAgents(home, ['commands', 'add', '--names', 'demo', '--agents', 'codex@0.2.0']);
+    const result = runAgents(home, ['sync', 'codex@0.2.0', '--yes']);
     const requestedPath = path.join(
       home,
       '.agents',
@@ -374,7 +372,6 @@ describe.skipIf(process.platform === 'win32')('non-interactive CLI usage', () =>
     );
 
     expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Commands installed.');
     expect(fs.existsSync(requestedPath)).toBe(true);
     expect(fs.existsSync(untouchedPath)).toBe(false);
   });

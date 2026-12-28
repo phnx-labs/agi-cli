@@ -318,24 +318,6 @@ function ensureDir(dir: string): void {
   }
 }
 
-function removeHookFiles(dir: string, name: string): void {
-  if (!fs.existsSync(dir)) {
-    return;
-  }
-  const files = fs.readdirSync(dir);
-  for (const file of files) {
-    const ext = path.extname(file);
-    const base = path.basename(file, ext);
-    if (base === name) {
-      const fullPath = path.join(dir, file);
-      const stat = fs.statSync(fullPath);
-      if (stat.isFile()) {
-        fs.unlinkSync(fullPath);
-      }
-    }
-  }
-}
-
 function collectHookFilesFromRoot(dir: string): {
   name: string;
   base: string;
@@ -459,21 +441,6 @@ function buildHookMap(entries: HookEntry[]): Map<string, HookEntry> {
     map.set(entry.name, entry);
   }
   return map;
-}
-
-function copyHook(entry: HookEntry, targetDir: string): void {
-  ensureDir(targetDir);
-  removeHookFiles(targetDir, entry.name);
-
-  const scriptTarget = path.join(targetDir, path.basename(entry.scriptPath));
-  fs.copyFileSync(entry.scriptPath, scriptTarget);
-  const scriptStat = fs.statSync(entry.scriptPath);
-  fs.chmodSync(scriptTarget, scriptStat.mode);
-
-  if (entry.dataFile) {
-    const dataTarget = path.join(targetDir, path.basename(entry.dataFile));
-    fs.copyFileSync(entry.dataFile, dataTarget);
-  }
 }
 
 export function getHooksDirInHome(agentId: AgentId, home: string): string {
@@ -1048,7 +1015,8 @@ export function diffVersionHooks(agent: AgentId, version: string): VersionHookDi
 export function removeHookFromVersion(
   agent: AgentId,
   version: string,
-  hookName: string
+  hookName: string,
+  options: { installedEntry?: boolean } = {},
 ): { success: boolean; error?: string } {
   try {
     const hooksDir = getVersionHooksDir(agent, version);
@@ -1060,12 +1028,10 @@ export function removeHookFromVersion(
 
     const files = fs.readdirSync(hooksDir);
     for (const file of files) {
-      const ext = path.extname(file);
-      const base = path.basename(file, ext);
-      if (base === hookName) {
+      const matches = options.installedEntry ? file === hookName : path.basename(file, path.extname(file)) === hookName;
+      if (matches) {
         const fullPath = path.join(hooksDir, file);
-        const stat = fs.statSync(fullPath);
-        if (stat.isFile()) {
+        if (options.installedEntry || fs.statSync(fullPath).isFile()) {
           if (!moved) {
             fs.mkdirSync(trashDir, { recursive: true, mode: 0o700 });
             moved = true;
@@ -1095,94 +1061,9 @@ export function iterHooksCapableVersions(filter?: { agent?: AgentId; version?: s
   return pairs;
 }
 
-export async function removeHook(
-  name: string,
-  agents: AgentId[]
-): Promise<{ removed: string[]; errors: string[] }> {
-  const removed: string[] = [];
-  const errors: string[] = [];
-
-  const uniqueAgents = Array.from(new Set(agents));
-  for (const agentId of uniqueAgents) {
-    const agent = AGENTS[agentId];
-    if (!agent || !agent.supportsHooks) {
-      errors.push(`${agentId}:Agent does not support hooks`);
-      continue;
-    }
-
-    try {
-      const dir = getHooksDir(agentId);
-      const filesBefore = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-      removeHookFiles(dir, name);
-      const filesAfter = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
-      if (filesBefore.length !== filesAfter.length) {
-        removed.push(`${name}:${agentId}`);
-      }
-    } catch (err) {
-      errors.push(`${name}:${agentId}:${(err as Error).message}`);
-    }
-  }
-
-  return { removed, errors };
-}
-
-export function getHookInfo(name: string): {
-  name: string;
-  path: string;
-  content: string;
-} | null {
-  const centralDir = getCentralHooksDir();
-  const hookPath = path.join(centralDir, name);
-
-  if (!fs.existsSync(hookPath)) {
-    return null;
-  }
-
-  let content = '';
-  const stat = fs.statSync(hookPath);
-  if (stat.isFile()) {
-    content = fs.readFileSync(hookPath, 'utf-8');
-  } else if (stat.isDirectory()) {
-    const files = fs.readdirSync(hookPath);
-    content = `Directory hook containing:\n${files.map((f) => `  - ${f}`).join('\n')}`;
-  }
-
-  return {
-    name,
-    path: hookPath,
-    content,
-  };
-}
-
 export function discoverHooksFromRepo(repoPath: string): string[] {
   const hooksDir = path.join(repoPath, 'hooks');
   return listHookEntriesFromDir(hooksDir).map((h) => h.name);
-}
-
-export async function installHooksCentrally(
-  source: string
-): Promise<{ installed: string[]; errors: string[] }> {
-  const installed: string[] = [];
-  const errors: string[] = [];
-
-  const centralDir = getCentralHooksDir();
-  if (!fs.existsSync(centralDir)) {
-    fs.mkdirSync(centralDir, { recursive: true });
-  }
-
-  const sharedDir = path.join(source, 'hooks');
-  const sharedHooks = listHookEntriesFromDir(sharedDir);
-
-  for (const entry of sharedHooks) {
-    try {
-      copyHook(entry, centralDir);
-      installed.push(entry.name);
-    } catch (err) {
-      errors.push(`${entry.name}: ${(err as Error).message}`);
-    }
-  }
-
-  return { installed, errors };
 }
 
 export function listCentralHooks(): HookEntry[] {
@@ -2511,7 +2392,7 @@ function registerHooksForGoose(
     fs.mkdirSync(hooksDir, { recursive: true });
     const markerPath = path.join(pluginRoot, '.agents-cli-managed');
     if (!fs.existsSync(markerPath)) {
-      fs.writeFileSync(markerPath, 'managed by agents-cli hooks sync\n', 'utf-8');
+      fs.writeFileSync(markerPath, 'managed by agents sync\n', 'utf-8');
     }
     fs.writeFileSync(
       outPath,

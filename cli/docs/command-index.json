@@ -2,8 +2,8 @@
   "schemaVersion": 1,
   "command": "agents",
   "description": "Install, configure, run, and dispatch AI coding agents (Claude, Codex, Cursor, OpenCode, Grok, Droid and more) from one CLI: version homes, synced resources, sessions, teams, browser and desktop tools, secrets, and the device fleet.",
-  "groups": 37,
-  "commands": 206,
+  "groups": 29,
+  "commands": 163,
   "root": {
     "name": "agents",
     "path": "",
@@ -946,418 +946,10 @@
       ]
     },
     {
-      "name": "clis",
-      "path": "clis",
-      "aliases": [],
-      "description": "Declare and install host CLI binaries (gh, higgsfield, glab, ...)",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "clis add",
-          "aliases": [],
-          "description": "Scaffold a new manifest at ~/.agents/clis/<name>.yaml",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--npm <pkg>",
-              "description": "declare an npm install method",
-              "long": "--npm",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--brew <formula>",
-              "description": "declare a brew install method",
-              "long": "--brew",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--script <url>",
-              "description": "declare a curl|sh install method",
-              "long": "--script",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--description <text>",
-              "description": "one-line description",
-              "long": "--description",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--homepage <url>",
-              "description": "project homepage",
-              "long": "--homepage",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "check",
-          "path": "clis check",
-          "aliases": [],
-          "description": "Exit 0 if every declared CLI is installed, 1 otherwise",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "install",
-          "path": "clis install",
-          "aliases": [],
-          "description": "Install one (by name) or all missing declared CLIs",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-y, --yes",
-              "description": "skip the confirmation prompt",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--dry-run",
-              "description": "print install commands without executing them",
-              "long": "--dry-run",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--force",
-              "description": "reinstall even when the check command currently passes",
-              "long": "--force",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "clis list",
-          "aliases": [],
-          "description": "Show all declared CLIs and whether each is installed on this host",
-          "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "clis view",
-          "aliases": [],
-          "description": "Show the parsed manifest detail",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "commands",
-      "path": "commands",
-      "aliases": [],
-      "description": "Extend agents with custom slash commands that ship behavior in markdown files",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "commands add",
-          "aliases": [],
-          "description": "Install commands from a source (GitHub, local) or pick from central storage",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, codex@0.116.0, or cursor@default",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Command names from ~/.agents/commands/ (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "commands list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show which slash commands are installed and which agent versions they are synced to",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit machine-readable JSON instead of the table/picker",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Filter to a specific agent (alternative to positional arg)",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "commands remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a command from agents (interactive picker if no name given)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Limit removal to specific agents (e.g., claude,codex)",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "commands view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read the full content of a command file with markdown rendering",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
       "name": "config",
       "path": "config",
       "aliases": [],
-      "description": "Get, set, list, and unset run defaults, tier overrides, the projects root, device options, and spend caps.",
+      "description": "Get, set, list, and unset run defaults, tier overrides, rule presets, the projects root, device options, and spend caps.",
       "args": [],
       "options": [
         {
@@ -3856,259 +3448,6 @@
       "subcommands": []
     },
     {
-      "name": "hooks",
-      "path": "hooks",
-      "aliases": [],
-      "description": "Automate workflows by running shell scripts in response to agent events",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "hooks add",
-          "aliases": [],
-          "description": "Install hooks from a source (GitHub, local) or pick from central storage",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, codex@0.116.0, or antigravity@default",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Hook names from ~/.agents/hooks/ (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "hooks list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show which hooks are installed and which events they respond to",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Filter to a specific agent (alternative to positional arg)",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-s, --scope <scope>",
-              "description": "user (global), project (repo), or all",
-              "short": "-s",
-              "long": "--scope",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "all"
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "profile",
-          "path": "hooks profile",
-          "aliases": [],
-          "description": "Per-hook timing + cache stats from recent invocations",
-          "args": [],
-          "options": [
-            {
-              "flags": "--days <n>",
-              "description": "Number of days of logs to read",
-              "long": "--days",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "7"
-            },
-            {
-              "flags": "--warn-ms <n>",
-              "description": "p99 threshold above which a hook is flagged as slow",
-              "long": "--warn-ms",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "2000"
-            },
-            {
-              "flags": "--json",
-              "description": "Emit raw JSON rows instead of the table",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--project <key>",
-              "description": "Scope to one project (see agents insights perf --help)",
-              "long": "--project",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "hooks remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a hook from agents (interactive picker if no name given)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Limit removal to specific agents",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "hooks view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read the shell script content for a hook",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
       "name": "insights",
       "path": "insights",
       "aliases": [],
@@ -5000,6 +4339,33 @@
           "negate": false
         },
         {
+          "flags": "--memory [query]",
+          "description": "list memory; pass a name (fuzzy) to show detail",
+          "long": "--memory",
+          "required": false,
+          "optional": true,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--permissions [query]",
+          "description": "list permissions; pass a name (fuzzy) to show detail",
+          "long": "--permissions",
+          "required": false,
+          "optional": true,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--clis [query]",
+          "description": "list clis; pass a name (fuzzy) to show detail",
+          "long": "--clis",
+          "required": false,
+          "optional": true,
+          "variadic": false,
+          "negate": false
+        },
+        {
           "flags": "--command <query>",
           "description": "show detail for one command by name (fuzzy)",
           "long": "--command",
@@ -5048,6 +4414,24 @@
           "flags": "--subagent <query>",
           "description": "show detail for one subagent by name (fuzzy)",
           "long": "--subagent",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--permission <query>",
+          "description": "show detail for one permission by name (fuzzy)",
+          "long": "--permission",
+          "required": true,
+          "optional": false,
+          "variadic": false,
+          "negate": false
+        },
+        {
+          "flags": "--cli <query>",
+          "description": "show detail for one cli by name (fuzzy)",
+          "long": "--cli",
           "required": true,
           "optional": false,
           "variadic": false,
@@ -5566,365 +4950,6 @@
           "aliases": [],
           "description": "Revoke MCP trust for this project (its .agents/mcp/ servers stop auto-applying)",
           "args": [],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "memory",
-      "path": "memory",
-      "aliases": [],
-      "description": "Manage portable agent memory (facts, preferences, project knowledge)",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "examples": "# List all memory facts (project > user > system)\nagents memory list\n\n# Add a fact\nagents memory add preferred-editor --body \"User prefers vim keybindings\"\n\n# View a fact\nagents memory view preferred-editor\n\n# Remove a fact from the user layer\nagents memory remove preferred-editor\n\n# Fan out to all capable installed agent versions\nagents sync --memory",
-      "notes": "Memory is the knowledge store (learned facts), distinct from rules\n(instructions / AGENTS.md persona). Stored under ~/.agents/memory/ and\nsynced into capable agents' version homes (claude/codex/openclaw/grok).\n\nFormat: MEMORY.md index + one <slug>.md file per fact.",
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "memory add",
-          "aliases": [],
-          "description": "Add or overwrite a user-layer memory fact",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "--body <text>",
-              "description": "Fact body (markdown)",
-              "long": "--body",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--sync",
-              "description": "Immediately sync to all capable installed versions",
-              "long": "--sync",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "memory list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "List memory facts from project, user, and system layers",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit machine-readable JSON",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "memory remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Remove a user-layer memory fact",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "memory view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Print a memory fact (winning layer)",
-          "args": [
-            {
-              "name": "name",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "permissions",
-      "path": "permissions",
-      "aliases": [],
-      "description": "Control what agents can access with allow/deny rules for bash, tools, and filesystem",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "permissions add",
-          "aliases": [],
-          "description": "Import permissions from an agent config, YAML, or GitHub, then apply to versions",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, codex@0.116.0, or antigravity@default",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Permission set names from ~/.agents/permissions/ (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--all",
-              "description": "Apply to all installed versions instead of just defaults",
-              "long": "--all",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--replace",
-              "description": "Replace managed permission block instead of merging (drops rules no longer in the set)",
-              "long": "--replace",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--allow-broad-permissions",
-              "description": "Allow permission packs that significantly weaken sandboxing",
-              "long": "--allow-broad-permissions",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts and confirmations",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "permissions list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show permission sets in storage or active permissions for an agent version",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-s, --scope <scope>",
-              "description": "user (global) or project (repo-specific)",
-              "short": "-s",
-              "long": "--scope",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "user"
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "permissions remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a permission set from ~/.agents/permissions/ (interactive picker if no name given)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "permissions view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read the allow and deny rules for a stored permission set",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
           "options": [
             {
               "flags": "-h, --help",
@@ -8671,228 +7696,6 @@
       ]
     },
     {
-      "name": "rules",
-      "path": "rules",
-      "aliases": [],
-      "description": "Control agent behavior by installing persistent instructions and rules",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "rules add",
-          "aliases": [],
-          "description": "Install rule files from a source (GitHub, local path) or pick from central storage",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, codex@0.116.0, or cursor@default",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Rule file names from ~/.agents/rules/ (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts and use defaults",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "rules list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show which rule files are installed. Pass agent@version to see a specific version.",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Filter to a specific agent (alternative to positional arg)",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "rules remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete user-level rule files for an agent or version",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "switch",
-          "path": "rules switch",
-          "aliases": [],
-          "description": "Choose the active rule preset for an agent version (persists in agents.yaml)",
-          "args": [
-            {
-              "name": "target",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-p, --preset <name>",
-              "description": "Preset to activate; omit for an interactive picker",
-              "short": "-p",
-              "long": "--preset",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "rules view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read the full content of a rule file with markdown rendering",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-s, --scope <scope>",
-              "description": "user (global) or project (repo-specific)",
-              "short": "-s",
-              "long": "--scope",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false,
-              "defaultValue": "user"
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
-    },
-    {
       "name": "run",
       "path": "run",
       "aliases": [],
@@ -9690,12 +8493,12 @@
           "name": "tools",
           "path": "setup tools",
           "aliases": [],
-          "description": "Install or upgrade the standalone sessions, browser, secrets, computer, and term CLIs to the versions this release pins",
+          "description": "Install pinned standalone CLIs and CLIs declared in ~/.agents/clis",
           "args": [],
           "options": [
             {
               "flags": "--tool <name...>",
-              "description": "Only these tools: sessions, browser, secrets, computer, term (repeatable or comma-separated)",
+              "description": "Only these standalone tools or declared CLI names (repeatable or comma-separated)",
               "long": "--tool",
               "required": true,
               "optional": false,
@@ -9704,7 +8507,7 @@
             },
             {
               "flags": "--dry-run",
-              "description": "Report what is below its pin without installing anything",
+              "description": "Report what would be installed without running it",
               "long": "--dry-run",
               "required": false,
               "optional": false,
@@ -9712,87 +8515,8 @@
               "negate": false
             },
             {
-              "flags": "--json",
-              "description": "Print one row per tool as JSON (installer output goes to stderr)",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "examples": "# See which tools are below the pinned release, without installing\nagents setup tools --dry-run\n\n# Bring every tool up to its pin (npm install -g <pkg>@<pin>)\nagents setup tools\n\n# Just one tool, machine-readable\nagents setup tools --tool sessions --json\n\n# Every reachable device, one at a time\nagents ssh yosemite-s1 'agents setup tools'",
-          "notes": "- A tool already at or above its pin is never downgraded or reinstalled.\n- Exit 1 when any tool is still below its pin (dry run, failed install, or an\n  older copy earlier on PATH shadowing the new one).",
-          "subcommands": []
-        }
-      ]
-    },
-    {
-      "name": "skills",
-      "path": "skills",
-      "aliases": [],
-      "description": "Add domain-specific capabilities to agents via packaged SKILL.md files",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "skills add",
-          "aliases": [],
-          "description": "Install skills from a source (GitHub, local) or pick from central storage",
-          "args": [
-            {
-              "name": "source",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, codex@0.116.0, or antigravity@default",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Skill names from ~/.agents/skills/ (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts",
-              "short": "-y",
+              "flags": "--yes",
+              "description": "Run a declared install without the confirmation prompt",
               "long": "--yes",
               "required": false,
               "optional": false,
@@ -9800,47 +8524,17 @@
               "negate": false
             },
             {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
+              "flags": "--force",
+              "description": "Reinstall a declared CLI even when its check already passes",
+              "long": "--force",
               "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "skills list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show which skills are installed and which agent versions they are synced to",
-          "args": [
-            {
-              "name": "agent",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agent <agent>",
-              "description": "Filter to a specific agent (alternative to positional arg)",
-              "short": "-a",
-              "long": "--agent",
-              "required": true,
               "optional": false,
               "variadic": false,
               "negate": false
             },
             {
               "flags": "--json",
-              "description": "Emit machine-readable JSON instead of the table/picker",
+              "description": "Print pin rows, then declared-CLI rows, as JSON",
               "long": "--json",
               "required": false,
               "optional": false,
@@ -9858,64 +8552,8 @@
               "negate": false
             }
           ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "skills remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a skill from central storage (interactive picker if no name given)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "skills view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Read skill metadata (name, description, rules count)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
+          "examples": "# See which pinned tools are below their pin, without installing\nagents setup tools --dry-run\n\n# Bring every pinned tool up to its pin, and install missing declared CLIs\nagents setup tools\n\n# One pinned tool, machine-readable\nagents setup tools --tool sessions --json\n\n# One CLI declared in ~/.agents/clis, without running a script\nagents setup tools --tool <name> --dry-run\n\n# Same install on another machine\nagents ssh <device> 'agents setup tools'",
+          "notes": "- A pinned tool already at or above its pin is never downgraded or reinstalled.\n- A name that is both a pinned tool and a declared CLI does both.\n- Declared CLIs come from ~/.agents/clis. A script install asks Proceed? first,\n  unless you pass --yes or --dry-run. Without a terminal, a bare run leaves missing\n  ones alone and says so, and a --tool that names one needs --yes.\n- Exit 1 when a pinned tool is still below its pin, or a declared CLI is missing\n  or failed. Exit 2 when --tool names nothing this command knows.",
           "subcommands": []
         }
       ]
@@ -9970,182 +8608,6 @@
         }
       ],
       "subcommands": []
-    },
-    {
-      "name": "subagents",
-      "path": "subagents",
-      "aliases": [],
-      "description": "Install specialized agent definitions that parent agents can spawn for focused tasks",
-      "args": [],
-      "options": [
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
-        }
-      ],
-      "subcommands": [
-        {
-          "name": "add",
-          "path": "subagents add",
-          "aliases": [],
-          "description": "Install subagents from a source (GitHub, local path) and sync to agent versions",
-          "args": [
-            {
-              "name": "source",
-              "required": true,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-a, --agents <list>",
-              "description": "Targets: claude, openclaw, claude@2.1.141, claude@all, all",
-              "short": "-a",
-              "long": "--agents",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "--names <list>",
-              "description": "Subagent names from the source (comma-separated)",
-              "long": "--names",
-              "required": true,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-y, --yes",
-              "description": "Skip all prompts and confirmations",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "list",
-          "path": "subagents list",
-          "aliases": [
-            "ls"
-          ],
-          "description": "Show subagents in a table with sync status across agent versions",
-          "args": [],
-          "options": [
-            {
-              "flags": "--json",
-              "description": "Emit machine-readable JSON instead of the table/picker",
-              "long": "--json",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "remove",
-          "path": "subagents remove",
-          "aliases": [
-            "rm"
-          ],
-          "description": "Delete a subagent from central storage and unsync from all agent versions",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-y, --yes",
-              "description": "Skip confirmation prompt",
-              "short": "-y",
-              "long": "--yes",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            },
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        },
-        {
-          "name": "view",
-          "path": "subagents view",
-          "aliases": [
-            "show"
-          ],
-          "description": "Show details for a specific subagent (use \"list\" to see all)",
-          "args": [
-            {
-              "name": "name",
-              "required": false,
-              "variadic": false,
-              "description": ""
-            }
-          ],
-          "options": [
-            {
-              "flags": "-h, --help",
-              "description": "Show help",
-              "short": "-h",
-              "long": "--help",
-              "required": false,
-              "optional": false,
-              "variadic": false,
-              "negate": false
-            }
-          ],
-          "subcommands": []
-        }
-      ]
     },
     {
       "name": "sync",
@@ -10382,7 +8844,7 @@
         },
         {
           "flags": "--delete",
-          "description": "Also remove what a repo deleted: trash plugins, commands and skills that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept",
+          "description": "Also remove what a repo deleted: trash plugins, commands, skills, hooks and subagents that came from that repo and no longer exist in it. Needs a repo (agents sync <repo> --delete); resources from other repos or installed by hand are kept",
           "long": "--delete",
           "required": false,
           "optional": false,
@@ -10491,8 +8953,8 @@
           "negate": false
         }
       ],
-      "examples": "# Make this machine current (fetch repos, reconcile every installed agent)\nagents sync\n\n# Sync one agent, without prompts\nagents sync claude --yes\n\n# Only the system repo's resources, into every installed Claude\nagents sync claude@all system\n\n# Preview, then remove what the user repo deleted (plugins, commands, skills)\nagents sync claude user --delete --dry-run\nagents sync claude user --delete --yes\n\n# What is drifted, missing, or behind (offers to fix it in a terminal)\nagents sync --status\nagents sync --status --json\nagents sync --status --yes",
-      "notes": "- --delete covers plugins, commands and skills (hooks, MCP, subagents and rules are left alone). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as \"kept\".\n- Removed items go to ~/.agents/.history/trash/, so they can be restored.\n- Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.",
+      "examples": "# Make this machine current (fetch repos, reconcile every installed agent)\nagents sync\n\n# Sync one agent, without prompts\nagents sync claude --yes\n\n# Only the system repo's resources, into every installed Claude\nagents sync claude@all system\n\n# Preview, then remove what the user repo deleted\nagents sync claude user --delete --dry-run\nagents sync claude user --delete --yes\n\n# What is drifted, missing, or behind (offers to fix it in a terminal)\nagents sync --status\nagents sync --status --json\nagents sync --status --yes",
+      "notes": "- --delete covers plugins, commands, skills, hooks and subagents (MCP and rules are left alone; rules and memory follow the files on the next sync). It only removes one whose recorded source is in the named repo and is gone from it. Anything from another repo, or with no recorded source (installed by hand), is kept and counted as \"kept\".\n- Removed items go to ~/.agents/.history/trash/, so they can be restored.\n- Without --delete, sync behaves as before: run --delete to clear what a repo removed after a skipped or partial sync.",
       "subcommands": []
     },
     {

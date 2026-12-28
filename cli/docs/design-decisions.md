@@ -67,6 +67,7 @@ Do not reintroduce these, and do not "restore" them as a cleanup.
 | `agents models set`, `models tier`, `config budget` | `agents config set`, `unset`, `list` with `run.<agent@version>.model`, `.mode`, `.tier.<tier>` and `budget.<cap>`; read-only `models` includes tiers | owner decision 2026-12-28, PHNX-4818 |
 | `agents harness edit`, `view`, `show`, `fork`, `rename`, `harnesses` | `harness add <existing>` edits; `harness list <name>` inspects; `harness add <name> --to-host <native> --model <id>` creates a custom harness; rename is dropped | owner decision 2026-12-28, PHNX-4818 |
 | `agents accounts migrate` | `agents doctor --fix accounts` previews and confirms the locked, resumable conversion; startup remains plan-only | owner decision 2026-12-28, PHNX-4818 |
+| `agents commands`, `hooks`, `skills`, `rules`, `memory`, `permissions` (and `perms`), `subagents`, `clis` | edit the file under `~/.agents`, `agents sync` installs it, `agents inspect <target> --<kind> [name]` shows it. `rules switch` is `agents config set rules.<agent@version>.preset <name>` (stored as `versions.<agent>.<version>.rulesPreset`). `hooks profile` is `agents insights perf hooks`. `clis install` is `agents setup tools` (`--tool`, `--dry-run`, `--yes`, `--force`). `refresh-rules` stays hidden. Gone with no replacement: choosing resources per agent version when adding (`-a`, `--names`; `agents sync <agent@version> --<kind> <names>` still picks what one version installs) or removing from one version, importing a native settings file (`permissions add <settings.json>` with `--replace` and `--allow-broad-permissions`), `rules view --scope project`, the preset picker, `rules remove`, and the `-y` short flag of `clis install` | owner decision 2026-12-28, PHNX-4818 |
 
 ## Decided, not yet removed
 
@@ -77,7 +78,6 @@ change with its own PR, never a side effect of a cleanup.
 |---|---|---|
 | `trace` stops being a top-level noun | still registered (`traces` was removed, PHNX-4227) | `cli/docs/surface-census.md` (2026-09-06) |
 | 23 visible command groups: `run`, `ps`, `fork`, `send`, `feed`, `teams`, `projects`, `devices`, `ssh`, `accounts`, `add`, `remove`, `use`, `view`, `upgrade`, `sync`, `inspect`, `doctor`, `config`, `repos`, `plugins`, `mcp`, `setup`. `lead`, `daemon`, `events`, `harness`, `auth`, `models`, `uninstall` and the commands AGI Menu calls (`menubar`, `cloud message`, `setup browser\|computer\|secrets`) stay but are hidden | being cut group by group; the other `cloud` commands and the 11 `insights` commands stay until their replacements exist | owner decision 2026-12-28, PHNX-4818 |
-| `commands`, `hooks`, `skills`, `rules`, `memory`, `permissions`, `subagents` and `clis` stop being command groups: edit the file, `agents sync` installs it, `agents inspect` shows it | still registered | owner decision 2026-12-28, PHNX-4818 |
 | Every removed command exits 1 and names its replacement on stderr, from one table | the table exists (`REMOVED_COMMANDS`, `cli/src/lib/startup/removed-commands.ts`); each removal adds its rows | owner decision 2026-12-28, PHNX-4818 |
 
 ## What an automated simplification pass may change

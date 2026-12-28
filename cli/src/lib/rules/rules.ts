@@ -143,18 +143,6 @@ export function discoverRuleFilesFromRepo(repoPath: string): string[] {
   }
 }
 
-export function uninstallInstructions(agentId: AgentId): boolean {
-  const agent = AGENTS[agentId];
-  const configDir = getUserConfigDir(agentId);
-  const targetPath = path.join(configDir, agent.instructionsFile);
-
-  if (fs.existsSync(targetPath)) {
-    fs.unlinkSync(targetPath);
-    return true;
-  }
-  return false;
-}
-
 export function listInstalledInstructionsWithScope(
   agentId: AgentId,
   cwd: string = process.cwd(),

@@ -87,7 +87,7 @@ describe('cold import per static dependency (out-of-process)', () => {
 const NO_FLAG_ARGVS: Array<[string, string[]]> = [
   ['view', ['view']],
   ['sync claude --yes', ['sync', 'claude', '--yes']],
-  ['skills list', ['skills', 'list']],
+  ['plugins list', ['plugins', 'list']],
   ['doctor', ['doctor']],
   [
     'run claude (long argv)',
