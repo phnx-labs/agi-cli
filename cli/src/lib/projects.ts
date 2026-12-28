@@ -455,7 +455,7 @@ export function resolveProjectAliases(defs: ProjectDef[]): AliasResolution {
         const back = (other.aliases ?? []).some((a) => a.toLowerCase() === def.name.toLowerCase());
         ignored.push(back
           ? `project aliases "${def.name}" -> "${other.name}" -> "${def.name}" form a cycle; ignoring "${alias}" on "${def.name}"`
-          : `project alias "${alias}" on "${def.name}" is the name of the live project "${other.name}"; ignoring it`);
+          : `project alias "${alias}" on "${def.name}" is the name of the live project "${other.name}"; skipping it`);
         continue;
       }
       claims.set(alias, [...(claims.get(alias) ?? []), def.name]);

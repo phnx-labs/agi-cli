@@ -60,7 +60,7 @@ export function autoPoolSkips(pool: string[], opts: AutoPoolOptions = {}): Map<s
     if (disabled.has(normalizeHost(host))) return [host, 'off'];
     const role = roleOf(host);
     if (role === 'personal' || role === 'desktop') return [host, role];
-    if (workersOnly && role !== 'worker') return [host, 'not-a-worker-x' as AutoPoolSkip];
+    if (workersOnly && role !== 'worker') return [host, 'not-a-worker'];
     return [host, null];
   }));
 }
