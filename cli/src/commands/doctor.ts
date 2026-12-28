@@ -319,6 +319,7 @@ async function probeFleetInventory(target: FleetTarget, refresh = false): Promis
     multiplex: true,
     extraSshArgs: target.extraSshArgs,
   });
+  if (res.timedOut) throw new Error(`timed out after ${FLEET_INVENTORY_TIMEOUT_MS / 1000}s running 'agents doctor --json${refresh ? ' --refresh' : ''}'`);
   if (res.code !== 0) throw new Error(peerCommandError(target.name, res.stderr, res.code));
   let parsed: { fleet?: unknown; findings?: unknown; authRows?: unknown };
   try {
@@ -1338,7 +1339,7 @@ export function registerDoctorCommand(program: Command): void {
         if (opts.json) {
           const gate = await enterDoctorOverviewGate({ forceRefresh: !!opts.refresh });
           if (gate.cached !== null) {
-            console.log(gate.cached);
+            console.log(await withLiveAuthRows(gate.cached, !!opts.refresh));
             return;
           }
           releaseOverviewGate = gate.release;
@@ -1407,9 +1408,6 @@ export function registerDoctorCommand(program: Command): void {
         });
 
         if (opts.json) {
-          const authRows = opts.refresh
-            ? (await (await import('../lib/daemon-ticks.js')).refreshLocalFleetAuthState({ force: true })).authRows
-            : undefined;
           const overviewPayload = {
             clis,
             signIn,
@@ -1439,7 +1437,7 @@ export function registerDoctorCommand(program: Command): void {
           };
           writeDoctorOverviewCache(overviewPayload);
           releaseOverviewGate?.();
-          console.log(JSON.stringify(authRows ? { ...overviewPayload, authRows } : overviewPayload, null, 2));
+          console.log(await withLiveAuthRows(JSON.stringify(overviewPayload, null, 2), !!opts.refresh));
           return;
         }
 
@@ -1499,6 +1497,13 @@ interface FleetAuthHostResult {
   host: string;
   rows: AuthProbeRow[];
   error?: string;
+}
+
+export async function withLiveAuthRows(cachedOverview: string, refresh: boolean): Promise<string> {
+  if (!refresh) return cachedOverview;
+  const { refreshLocalFleetAuthState } = await import('../lib/daemon-ticks.js');
+  const { authRows } = await refreshLocalFleetAuthState({ force: true });
+  return JSON.stringify({ ...JSON.parse(cachedOverview), authRows }, null, 2);
 }
 
 export async function liveFleetAuth(

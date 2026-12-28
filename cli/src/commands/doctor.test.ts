@@ -4,7 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth } from './doctor.js';
+import { wrapLine, computeVerdict, computeOverviewHealth, verdictIsAutoFixable, healthBlockLines, asFleetInventory, asRemoteSecretFindings, FLEET_INVENTORY_TIMEOUT_MS, renderAuthMatrix, liveFleetAuth, withLiveAuthRows } from './doctor.js';
 import { stripRoutingFlags, HOST_ROUTING_SPECS } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi } from '../lib/text/width.js';
 import { DOCTOR_ALL_KINDS, type DoctorKind, type ResourceDiff, type VersionResourceReport } from '../lib/doctor-diff.js';
@@ -781,5 +781,19 @@ describe('liveFleetAuth — classifying a peer without sign-in rows', () => {
       "sign-in probe failed — invalid JSON from 'agents doctor --json' (Unexpected token)",
       'unreachable — ssh: connect timed out',
     ]);
+  });
+});
+
+describe('withLiveAuthRows — a refreshed overview always carries sign-in rows', () => {
+  it('adds live authRows to an overview served from the cache when --refresh asked for them', async () => {
+    const cached = JSON.stringify({ clis: {}, findings: [] });
+    const out = JSON.parse(await withLiveAuthRows(cached, true));
+    expect(Array.isArray(out.authRows)).toBe(true);
+    expect(out.findings).toEqual([]);
+  });
+
+  it('leaves the cached overview untouched without --refresh', async () => {
+    const cached = JSON.stringify({ clis: {} });
+    expect(await withLiveAuthRows(cached, false)).toBe(cached);
   });
 });
