@@ -8,6 +8,7 @@ priv fn dispatch(args: Vec<str>) -> u8
 {
     if term.needs_node() { return UNPORTED }
     if args.len() > 0 && args[0] == "ps" { return ps.list(args)? }
+    if args.len() > 0 && args[0] == "feed" { return feed.list(args)? }
     let line = std.text.join(args, " ")
     if line == "--version" || line == "-V" {
         let Option.Some(version) = handover.version() else { return UNPORTED }

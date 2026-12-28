@@ -5,6 +5,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
+if (process.argv[2] === '--feed') {
+  const { compareFeed } = await import('./feed.test.mjs');
+  await compareFeed(process.argv[3], process.argv[4], process.argv[5]);
+  process.exit(0);
+}
+
 if (process.argv[2] === '--ps') {
   const { comparePs } = await import('./ps.test.mjs');
   await comparePs(process.argv[3], process.argv[4], process.argv[5]);

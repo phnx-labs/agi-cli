@@ -76,6 +76,7 @@ pub fn Paint.red(p: Paint, s: str) -> str { wrap(p, "31", "39", s) }
 pub fn Paint.green(p: Paint, s: str) -> str { wrap(p, "32", "39", s) }
 pub fn Paint.green_bright(p: Paint, s: str) -> str { wrap(p, "92", "39", s) }
 pub fn Paint.yellow(p: Paint, s: str) -> str { wrap(p, "33", "39", s) }
+pub fn Paint.blue(p: Paint, s: str) -> str { wrap(p, "34", "39", s) }
 pub fn Paint.cyan(p: Paint, s: str) -> str { wrap(p, "36", "39", s) }
 
 pub fn char_width(c: u32) -> u64 {

@@ -111,7 +111,7 @@ async function shareGather<T>(pending: Map<string, WarmRead<T>>, options: object
 export function warmReadMethods(reads: WarmReads): DaemonMethods {
   type Roster = Awaited<ReturnType<typeof import('../session/roster.js').gatherPsRoster>>;
   const pending = new Map<string, WarmRead<Roster>>();
-  type Feed = import('../feed/list.js').FeedList;
+  type Feed = import('../feed/list.js').FeedList | { needsCaller: true };
   const feeds = new Map<string, WarmRead<Feed>>();
   return {
     'feed.list': async (params) => {
@@ -121,14 +121,15 @@ export function warmReadMethods(reads: WarmReads): DaemonMethods {
       for (const key of Object.keys(params)) {
         if (key === 'home' || key === 'tz') continue;
         if (['filter', 'project'].includes(key) ? typeof params[key] === 'string'
-          : ['flat', 'all', 'local', 'json'].includes(key) && typeof params[key] === 'boolean') continue;
+          : ['flat', 'all', 'local', 'json', 'acceptPeerUpdates'].includes(key) && typeof params[key] === 'boolean') continue;
         throw new DaemonRpcError('INVALID_PARAMS', `invalid feed list option: ${key}`);
       }
       const options = {
         filter: resolveFeedFilter(params.filter as string | undefined), project: params.project as string | undefined,
         flat: params.flat === true, all: params.all === true, local: params.local === true, json: params.json === true,
       };
-      return shareGather(feeds, options, () => gatherFeed(options, 'daemon'));
+      const acceptPeerUpdates = params.acceptPeerUpdates !== false;
+      return shareGather(feeds, { ...options, acceptPeerUpdates }, () => gatherFeed(options, 'daemon', acceptPeerUpdates));
     },
     'ps.list': async (params) => {
       const maxAgeMs = liveAge(params);

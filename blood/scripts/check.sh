@@ -2,16 +2,19 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-scripts/parity.sh
 BLOOD="$(scripts/toolchain.sh)"
 "$BLOOD" pkg fetch
 "$BLOOD" check
 "$BLOOD" lint
-"$BLOOD" test
 OUT="$(mktemp -d /tmp/blood.XXXXXX)"
 trap 'rm -rf "$OUT"' EXIT
 mkdir -p "$OUT/dist/bin"
-"$BLOOD" build --release -o "$OUT/dist/bin/agents"
+(scripts/parity.sh && "$BLOOD" test) &
+checks=$!
+status=0
+"$BLOOD" build --release -o "$OUT/dist/bin/agents" || status=$?
+wait "$checks" || status=$?
+if ((status)); then exit "$status"; fi
 echo '{"version":"9.8.7"}' > "$OUT/package.json"
 echo 'console.log(process.argv.slice(2).join("|")); process.exit(7)' > "$OUT/dist/index.js"
 [[ "$("$OUT/dist/bin/agents" --version)" == 9.8.7 ]] || { echo "--version does not read package.json" >&2; exit 1; }
@@ -24,6 +27,10 @@ HINT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)"
 env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE_EVENT_LOG=1 AGENTS_DISABLE_PERF=1 \
   node contract.mjs --fleet-fixture "$OUT/dist/bin/agents" testdata/fleet-list.json
 node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
-env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick
+env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick &
+ps_check=$!
+env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick || status=$?
+wait "$ps_check" || status=$?
+if ((status)); then exit "$status"; fi
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
 node lists.test.mjs --check "$OUT/dist/bin/agents" "$OUT/lists" "bun $PWD/../cli/src/index.ts"

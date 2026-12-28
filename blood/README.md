@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-`config list` for this machine, `repos list` for local repos, noninteractive `ps` lists with a compatible daemon,
+`config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker, and `view --json`.
 
 The npm package does not include this binary yet.
@@ -28,7 +28,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `ps`, `plugins`, `mcp` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
@@ -52,9 +52,20 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   and Droid's registry. A terminal on both stdin and stdout gets TypeScript's picker.
   `mcp` reads the central server files, `agents.yaml` and each installed version's own config: JSON, JSONC, YAML
   and TOML. A terminal on both stdin and stdout gets TypeScript's picker.
+- `feed` uses `feed.list` for the same ranked blocks, stall policy and activity as TypeScript.
+  The caller renders ages, colors, masthead spacing, hints and warnings. Plain reads include
+  peer blocks. The warm fan-out has no peer status posts, so nonlocal `--filter updates`
+  and grouped `--filter all` text stay in TypeScript for SSH with the caller’s environment.
+  For nonlocal flat combined text Blood sends `acceptPeerUpdates: false`. The daemon
+  checks the same blocks without applying stall policy first. If no matching local block
+  is guaranteed to remain, it declines before answering anything, even if a peer might
+  have a block. This keeps the suppression digest with the caller that prints it.
+  Older daemons reject the extra parameter before gathering. Combined JSON contains only blocks.
+  Local reads can show both lanes. Caller-only environment overrides, an incompatible daemon,
+  explicit devices, dispatch, controls and subcommands hand over before output.
 - When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
   `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
-  for the current process so neither roster nor device reads spend another deadline on the socket.
+  for the current process so roster, feed and device reads avoid spending another deadline on the socket.
   A child has a different PID and can still talk to the daemon.
 - `store` reads `~/.agents` files, `daemon` and `secrets` talk to those programs, `proc` runs others, `term` colors
   and measures text, and `js` reproduces what JavaScript prints: number text, key order, `localeCompare`, dates.
@@ -107,16 +118,20 @@ B=$(blood/scripts/toolchain.sh)                 # the compiler itself
 mkdir -p cli/dist/bin && (cd blood && "$B" build --release -o ../cli/dist/bin/agents)
 node blood/contract.mjs "node $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
 node blood/contract.mjs --ps "node --no-warnings=ExperimentalWarning $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
+node blood/contract.mjs --feed "node --no-warnings=ExperimentalWarning $PWD/cli/dist/index.js" "$PWD/cli/dist/bin/agents"
 ```
 
 `cli/dist/index.js` has to be built first (`cd cli && bun run build`).
 
 
-The `--ps` check starts the feed service in a disposable home and uses a package that exits 3
+The `--ps` and `--feed` checks each start the feed service in a disposable home and use a package that exits 3
 on handover. The required `scripts/check.sh` runs the quick cases with Bun from source and
-needs `bun install --frozen-lockfile --cwd cli`. The full command above uses the built CLI.
+needs `bun install --frozen-lockfile --cwd cli`. Each full command above uses the built CLI.
 
-Append `--timeout` to the full command to run the slow regression locally. It launches Blood
+Append `--coverage` to the full `--feed` command for a multi-machine exit-3 matrix.
+It prints each handover with its arguments and expected reason and fails on unexpected exits.
+
+Append `--timeout` to either full command to run the slow regression locally. It launches Blood
 with the real TypeScript entry point and blocks only the disposable service’s event loop until
 the command exits. The 32-second limit allows one 20-second RPC deadline and CLI startup.
 
