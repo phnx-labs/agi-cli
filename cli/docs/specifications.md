@@ -876,7 +876,7 @@ Worker that sessions-cli renders (`renderSessionsWorkerScript` from
 `@phnx-labs/sessions-cli/backup`, its `src/lib/session/sync/worker-template.ts`: the
 storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle convention
 (`lib/session/sync/config.ts`), and the operator provisioning
-`agents setup session-backup` (`commands/setup-session-backup.ts`).
+`bun cli/scripts/provision-session-backup.ts` (`cli/scripts/provision-session-backup.ts`).
 
 - **SES-24 (MUST).** `sessions export --encrypt` MUST seal each
   transcript body client-side with AES-256-GCM (fresh IV) before it leaves the
@@ -1619,7 +1619,7 @@ storage-boundary half of SES-51 and all of SES-52), the `r2.backups` bundle conv
 the hidden peer verb `resolve`), `agents run <agent> --resume [id]`, `agents send
 --channel session`, `agents fork`, `agents trace`, `agents insights` (`resources`, `cost`),
 `agents daemon index` (`roots`, `optimize`, `backfill tools|resources|titles`), and
-`agents setup session-backup`; [sessions.md](sessions.md) is the reference. The read
+the operator script `bun cli/scripts/provision-session-backup.ts`; [sessions.md](sessions.md) is the reference. The read
 surface (`sessions [query]`, `<id>`, `--json`, `--resolve`, `preview`, `tail`, `trace`,
 `timeline`, `artifacts`, `bookmark`, `render`, `share`, `export`, `import`, tool-call
 search) is the standalone `sessions` CLI's. This spec governs the guarantees behind both;
@@ -2339,8 +2339,8 @@ Credential account selection adds three requirements to that funnel:
   the reserved FILE-BASED `auth` bundle keyed per-account email
   (`claude-account-token.ts`). `--json` MUST emit
   only the machine-readable result on stdout — no progress / Authorize lines,
-  never the token (`commands/accounts.ts`, `lib/auth-mint.ts` `mintAndSeed` /
-  `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
+  never the token (`commands/accounts.ts`, `lib/accounts/add.ts`,
+  `lib/auth-mint.ts` `driveSetupTokenMint`). Interactive mint is Claude-only; any other harness
   MUST fail loud with the path that actually provisions it (a token-less
   harness's per-box native login, or `agents accounts add`).
 - **EXEC-ACCOUNT-3 (MUST).** `agents run --account <name>` and a profile `account:`

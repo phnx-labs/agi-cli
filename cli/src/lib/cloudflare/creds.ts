@@ -8,15 +8,12 @@ export const DEFAULT_CF_BUNDLE = 'cloudflare';
 
 export function readCloudflareCreds(
   bundle = DEFAULT_CF_BUNDLE,
-  override?: { apiToken?: string; accountId?: string },
+  accountIdOverride?: string,
 ): { apiToken: string; accountId: string } {
-  if (override?.apiToken) {
-    return { apiToken: override.apiToken, accountId: override.accountId ?? '' };
-  }
   if (!bundleExists(bundle)) {
     throw new Error(
       `The '${bundle}' bundle does not exist. ` +
-        `Pass credentials directly with --token <t> [--account <id>], or create it: ` +
+        `Create it: ` +
         `secrets add ${bundle} CLOUDFLARE_API_TOKEN`,
     );
   }
@@ -31,13 +28,13 @@ export function readCloudflareCreds(
   };
   const apiToken = env.CLOUDFLARE_API_TOKEN || env.CF_API_TOKEN || find(/API[_-]?TOKEN|(?:^|_)TOKEN$/i);
   const accountId =
-    override?.accountId || env.CLOUDFLARE_ACCOUNT_ID || env.CF_ACCOUNT_ID || find(/ACCOUNT[_-]?ID/i);
+    accountIdOverride || env.CLOUDFLARE_ACCOUNT_ID || env.CF_ACCOUNT_ID || find(/ACCOUNT[_-]?ID/i);
   if (!apiToken) {
     const keys = Object.keys(env);
     throw new Error(
       `No Cloudflare API token in the '${bundle}' bundle ` +
         `(keys present: ${keys.length ? keys.join(', ') : 'none'}). ` +
-        `Pass it directly with --token <t> [--account <id>], or add it: ` +
+        `Add it: ` +
         `secrets add ${bundle} CLOUDFLARE_API_TOKEN`,
     );
   }

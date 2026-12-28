@@ -27,7 +27,7 @@
  *              fleet-resource-gap · hook-runtime-visibility-unavailable · orphan · duplicate-hook ·
  *              duplicate-hook-drift · host-cli-missing · host-cli-invalid ·
  *              rc-secret-export · env-secret-export · auth-bundle-wrong-backend · exec-policy · stale-cli ·
- *              binary-shadow · leaked-daemon · menubar.
+ *              binary-shadow · leaked-daemon · menubar · url-scheme.
  *   (RUSH-2162 moved never-synced and duplicate-hook-drift to WARNING: both are
  *   stale-sync states one `agents sync` resolves, not "needs you now".)
  *
@@ -127,6 +127,7 @@ export const ALL_FINDING_KINDS = [
   'owner-not-signed-in',
   'leaked-daemon',
   'menubar',
+  'url-scheme',
 ] as const;
 
 export const FINDING_SEVERITY: Record<FindingKind, FindingSeverity> = {
@@ -162,6 +163,7 @@ export const FINDING_SEVERITY: Record<FindingKind, FindingSeverity> = {
   'binary-shadow': 'warning',
   'leaked-daemon': 'warning',
   'menubar': 'warning',
+  'url-scheme': 'warning',
 };
 
 export type FindingKind = typeof ALL_FINDING_KINDS[number];
@@ -265,6 +267,8 @@ export function remediationFor(finding: DoctorFinding): string {
       return 'kill <pid>';
     case 'menubar':
       return 'agents menubar restart';
+    case 'url-scheme':
+      return 'agents setup';
     case 'owner-not-signed-in':
       return 'agents auth login';
   }
@@ -321,6 +325,7 @@ export interface LocalFindingInputs {
   ownerSignedIn?: boolean;
   binaryShadows?: AgentsBinaryShadow[];
   leakedDaemons?: LeakedDaemon[];
+  urlSchemeMissing?: boolean;
   menubar?: {
     status: Pick<MenubarStatus, 'disabledByUser' | 'stale' | 'installedVersion' | 'currentVersion' | 'instances' | 'foreignInstances'>;
     report: Pick<MenubarDoctorReport, 'signingIdentity' | 'staleRunningProcess' | 'accessibilityHintNeeded'>;
@@ -533,6 +538,13 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
   }
 
   if (input.menubar) out.push(...menubarFindings(device, input.menubar));
+
+  if (input.urlSchemeMissing) {
+    out.push(finding({
+      severity: FINDING_SEVERITY['url-scheme'], kind: 'url-scheme', device,
+      message: 'no agents:// handler is registered, so artifact links cannot resume sessions here',
+    }));
+  }
 
   return collapseAcrossVersions(out, new Set(input.isolatedVersions ?? []));
 }
@@ -967,6 +979,7 @@ function warningSubject(f: DoctorFinding): string {
   if (f.kind === 'repo-drift') return 'config repo';
   if (f.kind === 'stale-cli') return 'agents-cli';
   if (f.kind === 'binary-shadow') return 'agents-cli';
+  if (f.kind === 'url-scheme') return 'agents:// links';
   if (f.kind === 'orphan') return 'orphans';
   if (f.kind === 'rc-secret-export') return 'shell rc';
   if (f.kind === 'env-secret-export') return 'environment';

@@ -3,34 +3,23 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { fileURLToPath } from 'url';
-import { Command } from 'commander';
 
 import {
-  accountNameFromEmail,
   assertValidSetupToken,
   buildMintCommand,
   driveSetupTokenMint,
   extractClaudeSetupToken,
   extractMintUrl,
-  getMintFlow,
   hasMintedSetupToken,
-  listMintableHarnesses,
-  mintAndSeed,
   MINT_FLOWS,
-  resolveMintIdentity,
-  resolveSyncTargets,
-  seedNamedAccount,
   seedReservedAuthToken,
   seedReservedStoreKey,
   adoptLegacyReservedStoreItems,
   stripAnsi,
-  unmintableMessage,
   workerCredentialEnv,
   workerCredentialStoreKey,
 } from './auth-mint.js';
 import { harnessWorkerKinds } from './harness-auth-capabilities.js';
-import { upsertDevice } from './devices/registry.js';
-import { resetSelfHostCache } from './devices/self-host.js';
 import {
   AUTH_BUNDLE,
   claudeAccountTokenKey,
@@ -38,7 +27,6 @@ import {
   readReservedCredential,
   resolveClaudeSetupToken,
 } from './claude-account-token.js';
-import { findAccount } from './account-registry.js';
 import { _resetSecretsClientForTest, bundleBackendSync, bundleExistsSync, readAndResolveBundleEnvSync, secretsKeychainItem, storeSetSync } from './secrets-client.js';
 import { standaloneKeychainIsFileBacked, useFreshSecretsHome } from '../../tests/secrets-standalone.js';
 import type { TermDriver } from './term-driver.js';
@@ -71,18 +59,9 @@ function fakeDriver(frames: { screen: string; exited?: boolean }[]): TermDriver 
 }
 
 describe('mint flow table', () => {
-  it('lists only harnesses with a real interactive mint command', () => {
-    expect(listMintableHarnesses()).toEqual(['claude']);
+  it('claude is the one harness with a real interactive mint command', () => {
+    expect(Object.values(MINT_FLOWS).filter((f) => f.auth === 'setup-token').map((f) => f.harness)).toEqual(['claude']);
     expect(MINT_FLOWS.claude.mintArgs).toEqual(['setup-token']);
-    expect(getMintFlow('claude').provider).toBe('anthropic');
-  });
-
-  it('fails loud for a harness with no setup-token mint', () => {
-    expect(() => getMintFlow('kimi')).toThrow(/Cannot mint a setup-token for 'kimi'/);
-    expect(() => getMintFlow('grok')).toThrow(/no derivable token.*agents accounts add grok/);
-    expect(() => getMintFlow('codex')).toThrow(/OPENAI_API_KEY/);
-    expect(() => getMintFlow('not-an-agent')).toThrow(/Unknown harness/);
-    expect(unmintableMessage('droid')).toMatch(/agents accounts add/);
   });
 
   it('api-key collection flows stay in lockstep with HARNESS_AUTH worker kinds', () => {
@@ -143,41 +122,6 @@ describe('extractClaudeSetupToken — the #1767 guard', () => {
     const raw = '\x1b[1mhttps://claude.ai/oauth/authorize?state=abc\x1b[0m';
     expect(stripAnsi(raw)).toContain('https://claude.ai/oauth/authorize?state=abc');
     expect(extractMintUrl(fixture('claude-setup-token.txt'), MINT_FLOWS.claude)).toMatch(/^https:\/\/claude\.ai\/oauth\/authorize/);
-  });
-});
-
-describe('resolveMintIdentity', () => {
-  it('treats --account email as both the name source and the bundle key', () => {
-    expect(resolveMintIdentity({ account: EMAIL })).toEqual({
-      accountName: 'ada-at-example.com',
-      email: EMAIL,
-    });
-    expect(accountNameFromEmail(EMAIL)).toBe('ada-at-example.com');
-  });
-
-  it('keeps a name and requires --email when --account is not an email', () => {
-    expect(resolveMintIdentity({ account: 'work', email: EMAIL })).toEqual({
-      accountName: 'work',
-      email: EMAIL,
-    });
-    expect(() => resolveMintIdentity({ account: 'work' })).toThrow(/without an email/);
-  });
-
-  it('reads the signed-in email from a version home when flags omit it', () => {
-    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'mint-identity-home-'));
-    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    fs.writeFileSync(
-      path.join(home, '.claude', '.claude.json'),
-      JSON.stringify({ oauthAccount: { emailAddress: EMAIL } }),
-    );
-    try {
-      expect(resolveMintIdentity({ home })).toEqual({
-        accountName: 'ada-at-example.com',
-        email: EMAIL,
-      });
-    } finally {
-      fs.rmSync(home, { recursive: true, force: true });
-    }
   });
 });
 
@@ -363,223 +307,5 @@ describe('seedReservedAuthToken — the reserved file-backed auth bundle', () =>
     expect(() => seedReservedAuthToken(EMAIL, blob)).toThrow(/Not a Claude setup-token/);
     expect(bundleExistsSync(AUTH_BUNDLE)).toBe(false);
     expect(resolveClaudeSetupToken(home())).toBeNull();
-  });
-});
-
-describe.skipIf(!fileBacked)('mintAndSeed — named account + reserved auth key', () => {
-  useFreshSecretsHome();
-  const home = useSignedInHome();
-
-  it('mintAndSeed --token path writes the named account AND the reserved auth key', async () => {
-    const result = await mintAndSeed({
-      harness: 'claude',
-      account: EMAIL,
-      token: TOKEN,
-    });
-    expect(result.account).toBe('ada-at-example.com');
-    expect(result.email).toBe(EMAIL);
-    expect(result.rotated).toBe(false);
-    expect(result.fleet).toEqual([]);
-    expect(findAccount(result.account)?.auth).toBe('setup-token');
-    expect(resolveClaudeSetupToken(home())).toBe(TOKEN);
-    expect(result.authBundleKey).toBe(claudeAccountTokenKey(EMAIL));
-  });
-
-  it('rotates an existing anthropic setup-token account instead of colliding', async () => {
-    seedNamedAccount('work', TOKEN, MINT_FLOWS.claude);
-    const rotated = 'sk-ant-oat01-rotatedtokenvaluezzzzzzzzzz';
-    const result = await mintAndSeed({
-      harness: 'claude',
-      account: 'work',
-      email: EMAIL,
-      token: rotated,
-    });
-    expect(result.rotated).toBe(true);
-    expect(result.account).toBe('work');
-    expect(resolveClaudeSetupToken(home())).toBe(rotated);
-  });
-
-  it('mintAndSeed --code --json writes no progress lines; stdout is only valid JSON', async () => {
-    const logs: string[] = [];
-    const spy = vi.spyOn(console, 'log').mockImplementation((...a) => {
-      logs.push(a.map(String).join(' '));
-    });
-    const driver = fakeDriver([
-      { screen: fixture('claude-setup-token.txt') },
-      { screen: fixture('claude-setup-token-done.txt') },
-    ]);
-    try {
-      const result = await mintAndSeed({
-        harness: 'claude',
-        account: EMAIL,
-        code: 'AUTHCODE#state',
-        json: true,
-        open: false,
-        hooks: { driver, drive: { initialDelayMs: 0, pollMs: 1, timeoutMs: 400 } },
-      });
-      expect(result.account).toBe('ada-at-example.com');
-      expect(result.email).toBe(EMAIL);
-      expect(logs).toEqual([]);
-      expect(result).not.toHaveProperty('token');
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  it('mintAndSeed --code without --json prints the authorize URL on stdout', async () => {
-    const logs: string[] = [];
-    const spy = vi.spyOn(console, 'log').mockImplementation((...a) => {
-      logs.push(a.map(String).join(' '));
-    });
-    const driver = fakeDriver([
-      { screen: fixture('claude-setup-token.txt') },
-      { screen: fixture('claude-setup-token-done.txt') },
-    ]);
-    try {
-      await mintAndSeed({
-        harness: 'claude',
-        account: EMAIL,
-        code: 'AUTHCODE#state',
-        open: false,
-        hooks: { driver, drive: { initialDelayMs: 0, pollMs: 1, timeoutMs: 400 } },
-      });
-      const stdout = logs.join('\n');
-      expect(stdout).toMatch(/Authorize: https:\/\/claude\.ai\/oauth\/authorize/);
-      expect(stdout).toMatch(/Authorize URL: https:\/\/claude\.ai\/oauth\/authorize/);
-    } finally {
-      spy.mockRestore();
-    }
-  });
-
-  describe('--fleet / --device through mintAndSeed', () => {
-    const SELF = 'mint-self';
-    const PEER = 'peer-a';
-    let devicesDir: string;
-    let prevDevicesDir: string | undefined;
-    let prevMachineId: string | undefined;
-
-    beforeEach(async () => {
-      devicesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-mint-seed-devices-'));
-      prevDevicesDir = process.env.AGENTS_DEVICES_DIR;
-      prevMachineId = process.env.AGENTS_SYNC_MACHINE_ID;
-      process.env.AGENTS_DEVICES_DIR = devicesDir;
-      process.env.AGENTS_SYNC_MACHINE_ID = SELF;
-      resetSelfHostCache();
-      await upsertDevice(SELF, {
-        platform: 'linux',
-        user: 'test',
-        address: { via: 'manual', dnsName: `${SELF}.example.ts.net` },
-      });
-      await upsertDevice(PEER, {
-        platform: 'linux',
-        user: 'test',
-        address: { via: 'manual', dnsName: `${PEER}.example.ts.net` },
-      });
-      resetSelfHostCache();
-    });
-
-    afterEach(() => {
-      if (prevDevicesDir === undefined) delete process.env.AGENTS_DEVICES_DIR;
-      else process.env.AGENTS_DEVICES_DIR = prevDevicesDir;
-      if (prevMachineId === undefined) delete process.env.AGENTS_SYNC_MACHINE_ID;
-      else process.env.AGENTS_SYNC_MACHINE_ID = prevMachineId;
-      resetSelfHostCache();
-      fs.rmSync(devicesDir, { recursive: true, force: true });
-    });
-
-    it('fails loud on an unknown --device', async () => {
-      await expect(mintAndSeed({
-        harness: 'claude',
-        account: EMAIL,
-        token: TOKEN,
-        devices: ['no-such-box'],
-      })).rejects.toThrow(/Unknown device 'no-such-box'/);
-    });
-
-    it('skips --device self and returns an empty fleet list', async () => {
-      const result = await mintAndSeed({
-        harness: 'claude',
-        account: EMAIL,
-        token: TOKEN,
-        devices: [SELF],
-      });
-      expect(result.fleet).toEqual([]);
-    });
-
-    it('throws a partial-fleet-failure after seeding locally when a peer sync fails', async () => {
-      await expect(mintAndSeed({
-        harness: 'claude',
-        account: EMAIL,
-        token: TOKEN,
-        devices: [PEER],
-      })).rejects.toThrow(/Minted locally but fleet sync failed for: peer-a/);
-      expect(findAccount('ada-at-example.com')?.auth).toBe('setup-token');
-      expect(resolveClaudeSetupToken(home())).toBe(TOKEN);
-    });
-  });
-});
-
-describe('resolveSyncTargets — --fleet / --device', () => {
-  const SELF = 'mint-self';
-  const PEER_A = 'peer-a';
-  const PEER_B = 'peer-b';
-  let devicesDir: string;
-  let prevDevicesDir: string | undefined;
-  let prevMachineId: string | undefined;
-
-  beforeEach(async () => {
-    devicesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-mint-devices-'));
-    prevDevicesDir = process.env.AGENTS_DEVICES_DIR;
-    prevMachineId = process.env.AGENTS_SYNC_MACHINE_ID;
-    process.env.AGENTS_DEVICES_DIR = devicesDir;
-    process.env.AGENTS_SYNC_MACHINE_ID = SELF;
-    resetSelfHostCache();
-    fs.mkdirSync(devicesDir, { recursive: true });
-    await upsertDevice(SELF, {
-      platform: 'linux',
-      user: 'test',
-      address: { via: 'manual', dnsName: `${SELF}.example.ts.net` },
-    });
-    await upsertDevice(PEER_A, {
-      platform: 'linux',
-      user: 'test',
-      address: { via: 'manual', dnsName: `${PEER_A}.example.ts.net` },
-    });
-    await upsertDevice(PEER_B, {
-      platform: 'linux',
-      user: 'test',
-      address: { via: 'manual', dnsName: `${PEER_B}.example.ts.net` },
-    });
-    resetSelfHostCache();
-  });
-
-  afterEach(() => {
-    if (prevDevicesDir === undefined) delete process.env.AGENTS_DEVICES_DIR;
-    else process.env.AGENTS_DEVICES_DIR = prevDevicesDir;
-    if (prevMachineId === undefined) delete process.env.AGENTS_SYNC_MACHINE_ID;
-    else process.env.AGENTS_SYNC_MACHINE_ID = prevMachineId;
-    resetSelfHostCache();
-    fs.rmSync(devicesDir, { recursive: true, force: true });
-  });
-
-  it('returns no targets when neither --fleet nor --device is set', async () => {
-    expect(await resolveSyncTargets(false, [])).toEqual([]);
-  });
-
-  it('fails loud for an unknown --device name', async () => {
-    await expect(resolveSyncTargets(false, ['no-such-box'])).rejects.toThrow(
-      /Unknown device 'no-such-box'/,
-    );
-  });
-
-  it('skips a --device that is this host', async () => {
-    expect(await resolveSyncTargets(false, [SELF])).toEqual([]);
-    expect(await resolveSyncTargets(false, ['localhost'])).toEqual([]);
-  });
-
-  it('unions --fleet with named --device and drops self + duplicates', async () => {
-    expect(await resolveSyncTargets(true, [])).toEqual([PEER_A, PEER_B]);
-    expect(await resolveSyncTargets(true, [PEER_A, SELF])).toEqual([PEER_A, PEER_B]);
-    expect(await resolveSyncTargets(false, [PEER_A, PEER_A, SELF])).toEqual([PEER_A]);
   });
 });
