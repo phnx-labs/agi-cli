@@ -141,16 +141,11 @@ export function getDaemonServicesConfigPath(): string {
 
 export function readDaemonServicesConfig(): DaemonServicesConfig {
   const cfg = defaultServicesConfig();
-  try {
-    const raw = fs.readFileSync(getDaemonServicesConfigPath(), 'utf-8');
-    const parsed = yaml.parse(raw) as Record<string, unknown>;
-    if (parsed && typeof parsed === 'object' && parsed.services && typeof parsed.services === 'object') {
-      for (const id of DAEMON_SERVICE_IDS) {
-        const value = (parsed.services as Record<string, unknown>)[id];
-        if (typeof value === 'boolean') cfg.services[id] = value;
-      }
-    }
-  } catch {
+  const read = readServicesDoc();
+  if (!('doc' in read)) return cfg;
+  const services = (read.doc.services ?? {}) as Record<string, boolean>;
+  for (const id of DAEMON_SERVICE_IDS) {
+    if (typeof services[id] === 'boolean') cfg.services[id] = services[id];
   }
   return cfg;
 }
@@ -174,8 +169,15 @@ function readServicesConfigText(): string | undefined {
   }
 }
 
-function readServicesDoc(): { doc: Record<string, unknown> } | { broken: string } {
-  const raw = readServicesConfigText();
+type ServicesDocRead = { doc: Record<string, unknown> } | { broken: string; unreadable?: true };
+
+function readServicesDoc(): ServicesDocRead {
+  let raw: string | undefined;
+  try {
+    raw = readServicesConfigText();
+  } catch (err) {
+    return { broken: `cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`, unreadable: true };
+  }
   if (raw === undefined) return { doc: {} };
   let parsed: unknown;
   try {
@@ -186,8 +188,8 @@ function readServicesDoc(): { doc: Record<string, unknown> } | { broken: string 
   if (parsed === null) return { doc: {} };
   if (typeof parsed !== 'object' || Array.isArray(parsed)) return { broken: 'is not a YAML mapping' };
   const services = (parsed as Record<string, unknown>).services;
-  if (services !== undefined && services !== null) {
-    if (typeof services !== 'object' || Array.isArray(services)) return { broken: "has a 'services' value that is not a mapping of service ids to true or false" };
+  if (services !== undefined) {
+    if (services === null || typeof services !== 'object' || Array.isArray(services)) return { broken: "has a 'services' value that is not a mapping of service ids to true or false" };
     const bad = Object.entries(services).find(([, value]) => typeof value !== 'boolean');
     if (bad) return { broken: `has a non-boolean value for service '${bad[0]}'` };
   }
@@ -198,6 +200,7 @@ function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string
   fs.mkdirSync(getDaemonConfigDir(), { recursive: true });
   const read = readServicesDoc();
   if ('doc' in read) return { doc: read.doc };
+  if (read.unreadable) throw new Error(`${getDaemonServicesConfigPath()} ${read.broken}; fix its permissions, then retry`);
   const movedTo = `${getDaemonServicesConfigPath()}.broken-${Date.now()}`;
   fs.renameSync(getDaemonServicesConfigPath(), movedTo);
   return { doc: {}, movedTo };

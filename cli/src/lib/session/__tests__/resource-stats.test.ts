@@ -211,6 +211,21 @@ describe('backfillResourceUsage — the session-index tick folds history in boun
     expect(backfillResourceUsage(100)).toMatchObject({ scanned: 0 });
   });
 
+  it('lets one session own a transcript path two sessions share, without stalling the batch', () => {
+    const shared = path.join(SEED_FILES_DIR, 'shared.jsonl');
+    fs.writeFileSync(shared, backfillTranscript());
+    seedSession('sessShareA', { timestamp: '2026-09-02T00:00:00.000Z', filePath: shared });
+    seedSession('sessShareB', { timestamp: '2026-09-01T00:00:00.000Z', filePath: shared });
+    seedSession('sessAfterShare', { timestamp: '2026-08-31T00:00:00.000Z' });
+    fs.writeFileSync(path.join(SEED_FILES_DIR, 'sessAfterShare.jsonl'), backfillTranscript());
+    const first = backfillResourceUsage(3);
+    expect(first.updated).toBeGreaterThanOrEqual(2);
+    expect(rowsFor('sessAfterShare').length).toBeGreaterThan(0);
+    const owners = getDB().prepare(`SELECT session_id FROM resource_scan_ledger WHERE file_path = ?`).all(shared) as Array<{ session_id: string }>;
+    expect(owners).toHaveLength(1);
+    expect(backfillResourceUsage(100).scanned).toBe(0);
+  });
+
   it('leaves rows with no transcript path out of the batch, and sizes a Grok session by the transcript it parses', () => {
     for (const n of [1, 2, 3]) {
       seedSession(`sessRemote${n}`, { timestamp: `2026-08-0${n}T00:00:00.000Z` });

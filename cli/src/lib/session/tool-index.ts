@@ -7,6 +7,8 @@ import {
   TOOL_INDEX_VERSION,
   TOOL_INDEX_LIMIT_ORDINAL,
   TOOL_CHANGED_MAX_CALLS,
+  TOOL_SESSION_EVIDENCE_MAX_BYTES,
+  toolCallEvidenceBytes,
   ToolCallCollector,
   type ToolCallCollectorSnapshot,
   collectClaudeToolCalls,
@@ -19,7 +21,6 @@ import {
   canonicalToolLedgerPath,
   PARTIAL_SCAN_MTIME,
   persistToolCalls,
-  purgeToolCalls,
   toolEvidenceSourcePath,
   type ToolScanResumePoint,
 } from './tool-store.js';
@@ -111,7 +112,7 @@ function backfillLimitCall(session: SessionMeta, reason: string): IndexedToolCal
 
 const MISSING_SOURCE_STAMP = { fileMtimeMs: 0, fileSize: 0 };
 
-type ResumableSnapshot = ToolCallCollectorSnapshot & { oversizedSkipped?: boolean };
+type ResumableSnapshot = ToolCallCollectorSnapshot & { oversizedSkipped?: boolean; insideOversizedRecord?: boolean };
 
 interface ToolParseResult {
   calls: IndexedToolCall[];
@@ -132,8 +133,9 @@ async function streamJsonlToolCalls(
   const decoder = new StringDecoder('utf8');
   let pending = '';
   let pendingBytes = 0;
-  let droppingOversizedLine = false;
-  let skippedOversizedLine = (from.snapshot as ResumableSnapshot | undefined)?.oversizedSkipped === true;
+  const carried = from.snapshot as ResumableSnapshot | undefined;
+  let droppingOversizedLine = carried?.insideOversizedRecord === true;
+  let skippedOversizedLine = carried?.oversizedSkipped === true || droppingOversizedLine;
   let stopped = false;
   let parsedOffset = from.startOffset;
   let lineBytes = 0;
@@ -184,9 +186,18 @@ async function streamJsonlToolCalls(
     }
   };
 
+  let resumeAt = parsedOffset;
   for await (const chunk of stream) {
     consume(decoder.write(chunk as Buffer));
-    if (stopped) break;
+    if (stopped) {
+      resumeAt = parsedOffset;
+      break;
+    }
+    if (sliceEnd !== undefined && droppingOversizedLine && parsedOffset + lineBytes >= sliceEnd) {
+      stopped = true;
+      resumeAt = parsedOffset + lineBytes;
+      break;
+    }
   }
   if (stopped) {
     stream.destroy();
@@ -194,8 +205,12 @@ async function streamJsonlToolCalls(
     if (skippedOversizedLine && !calls.some((call) => call.ordinal === TOOL_INDEX_LIMIT_ORDINAL)) {
       calls.push(backfillLimitCall(session, 'At least one JSONL record exceeded the 1 MiB tool-backfill parser limit.'));
     }
-    const snapshot: ResumableSnapshot = { ...collector.snapshot(), ...(skippedOversizedLine ? { oversizedSkipped: true } : {}) };
-    return { calls, resume: { parserState: JSON.stringify(snapshot), parsedOffset }, coveredTo: parsedOffset };
+    const snapshot: ResumableSnapshot = {
+      ...collector.snapshot(),
+      ...(skippedOversizedLine ? { oversizedSkipped: true } : {}),
+      ...(resumeAt > parsedOffset ? { insideOversizedRecord: true } : {}),
+    };
+    return { calls, resume: { parserState: JSON.stringify(snapshot), parsedOffset: resumeAt }, coveredTo: resumeAt };
   }
   consume(decoder.end());
 
@@ -214,17 +229,72 @@ async function streamJsonlToolCalls(
   return { calls, resume };
 }
 
-function capSlicedCalls(session: SessionMeta, parsed: ToolParseResult): ToolParseResult {
-  const over = (call: IndexedToolCall) => call.ordinal !== TOOL_INDEX_LIMIT_ORDINAL && call.ordinal >= TOOL_CHANGED_MAX_CALLS;
-  if (!parsed.calls.some(over)) return parsed;
-  const calls = parsed.calls.filter((call) => !over(call));
-  if (!calls.some((call) => call.ordinal === TOOL_INDEX_LIMIT_ORDINAL)) {
-    calls.push({
-      ...backfillLimitCall(session, 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.'),
-      parseError: 'Additional tool calls were not retained during this scan.',
-    });
+function collectionLimitCall(timestamp: string): IndexedToolCall {
+  return {
+    ordinal: TOOL_INDEX_LIMIT_ORDINAL,
+    timestamp,
+    tool: 'index_limit',
+    programs: [],
+    programOccurrences: [],
+    input: 'Tool evidence collection stopped at the 5 MiB or 10,000-call scan limit.',
+    outcome: 'unknown',
+    parseError: 'Additional tool calls were not retained during this scan.',
+  };
+}
+
+const COLLECTION_BYTE_BUDGET = TOOL_SESSION_EVIDENCE_MAX_BYTES - toolCallEvidenceBytes(collectionLimitCall('1970-01-01T00:00:00.000Z'));
+
+function capSlicedCalls(db: Database.Database, session: SessionMeta, parsed: ToolParseResult, mode: 'replace' | 'append'): ToolParseResult {
+  const stored = mode === 'append'
+    ? db.prepare(`SELECT ordinal, evidence_bytes FROM tool_calls WHERE session_id = ? AND ordinal <> ?`)
+      .all(session.id, TOOL_INDEX_LIMIT_ORDINAL) as Array<{ ordinal: number; evidence_bytes: number }>
+    : [];
+  const sizes = new Map(stored.map((row) => [row.ordinal, row.evidence_bytes]));
+  let total = stored.reduce((sum, row) => sum + row.evidence_bytes, 0);
+  const priorState = parsed.resume ? JSON.parse(parsed.resume.parserState) as ResumableSnapshot & { capped?: boolean } : undefined;
+  let capped = mode === 'append' && (readCarriedCap(db, session.id) || priorState?.capped === true);
+  const kept: IndexedToolCall[] = [];
+  let marker: IndexedToolCall | undefined;
+  for (const call of [...parsed.calls].sort((a, b) => a.ordinal - b.ordinal)) {
+    if (call.ordinal === TOOL_INDEX_LIMIT_ORDINAL) {
+      marker = call;
+      continue;
+    }
+    const previous = sizes.get(call.ordinal) ?? 0;
+    const isNew = !sizes.has(call.ordinal);
+    const bytes = toolCallEvidenceBytes(call);
+    if (total - previous + bytes > COLLECTION_BYTE_BUDGET || (isNew && sizes.size >= TOOL_CHANGED_MAX_CALLS)) {
+      capped = true;
+      continue;
+    }
+    total = total - previous + bytes;
+    sizes.set(call.ordinal, bytes);
+    kept.push(call);
   }
-  return { calls, resume: null };
+  if (capped) marker = collectionLimitCall(session.timestamp);
+  if (marker) kept.push(marker);
+  const resume = parsed.resume && capped
+    ? { ...parsed.resume, parserState: JSON.stringify({ ...priorState, capped: true }) }
+    : parsed.resume;
+  return { ...parsed, calls: kept, resume };
+}
+
+function readCarriedCap(db: Database.Database, sessionId: string): boolean {
+  const row = db.prepare(`SELECT parser_state FROM tool_scan_ledger WHERE session_id = ?`).get(sessionId) as { parser_state: string | null } | undefined;
+  if (!row?.parser_state) return false;
+  try {
+    return (JSON.parse(row.parser_state) as { capped?: boolean }).capped === true;
+  } catch {
+    return false;
+  }
+}
+
+function markUnindexable(db: Database.Database, session: SessionMeta, reason: string, stamp: { fileMtimeMs: number; fileSize: number }): void {
+  const hasLedger = readToolLedger(db, session.id) !== undefined;
+  try {
+    persistToolCalls(db, session, [backfillLimitCall(session, reason)], stamp, { mode: hasLedger ? 'append' : 'replace', resume: null });
+  } catch {
+  }
 }
 
 function isResumableToolSource(agent: string): boolean {
@@ -299,11 +369,7 @@ export async function ensureToolIndex(
         stamp = { fileMtimeMs: stat.mtimeMs, fileSize: stat.size };
       } catch {
         if (!needsIndex(ledger, MISSING_SOURCE_STAMP)) continue;
-        try {
-          purgeToolCalls(db, session.id);
-          persistToolCalls(db, session, [backfillLimitCall(session, 'Transcript is not on this machine.')], MISSING_SOURCE_STAMP);
-        } catch {
-        }
+        markUnindexable(db, session, 'Transcript is not on this machine.', MISSING_SOURCE_STAMP);
         skippedFiles++;
         continue;
       }
@@ -330,13 +396,11 @@ export async function ensureToolIndex(
     let parsed: ToolParseResult | undefined;
     try {
       parsed = await toolCallsForBackfill(item.session, item.stamp.fileSize, item.plan, limits.maxSliceBytes);
-      if (limits.maxSliceBytes !== undefined) parsed = capSlicedCalls(item.session, parsed);
+      if (limits.maxSliceBytes !== undefined && isResumableToolSource(item.session.agent)) parsed = capSlicedCalls(db, item.session, parsed, item.plan.mode);
+      const actualRead = (parsed.coveredTo ?? item.stamp.fileSize) - item.plan.startOffset;
+      if (isResumableToolSource(item.session.agent) && actualRead > item.readBytes) consumedBytes += actualRead - item.readBytes;
     } catch (err) {
-      const reason = `Transcript could not be read for tool backfill: ${(err as Error).message}`;
-      try {
-        persistToolCalls(db, item.session, [backfillLimitCall(item.session, reason)], item.stamp);
-      } catch {
-      }
+      markUnindexable(db, item.session, `Transcript could not be read for tool backfill: ${(err as Error).message}`, item.stamp);
       skippedFiles++;
       continue;
     }

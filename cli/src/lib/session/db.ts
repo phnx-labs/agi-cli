@@ -2276,9 +2276,11 @@ export function upsertSessionsBatch(
     reconcileCodexFileOwners(db, writtenEntries.map(entry => entry.meta));
   });
   txn(enrichedEntries);
+  const partialToolScan = db.prepare(`SELECT 1 FROM tool_scan_ledger WHERE session_id = ? AND file_mtime_ms = ${PARTIAL_SCAN_MTIME}`);
   for (const entry of writtenEntries) {
     const toolScan = entry.toolScan ?? entry.scan;
     if (!toolScan || !entry.toolCalls) continue;
+    if (entry.toolIndexMode === 'append' && partialToolScan.get(entry.meta.id)) continue;
     try {
       persistToolCalls(db, entry.meta, entry.toolCalls, toolScan, {
         mode: entry.toolIndexMode ?? 'replace',
@@ -2774,7 +2776,7 @@ export function querySessionsForDeferredToolIndex(limit: number): SessionMeta[] 
   const db = getDB();
   const rows = db.prepare(`
     SELECT * FROM sessions
-    WHERE file_path IS NOT NULL
+    WHERE file_path IS NOT NULL AND file_path <> '' AND archived_at IS NULL
       AND agent IN ('kimi', 'grok')
     ORDER BY last_activity DESC, timestamp DESC
     LIMIT ?
@@ -3568,13 +3570,14 @@ export function queryResourceUsageStats(
 export function resourceUsageCoverage(): { covered: number; scanned: number; total: number } {
   const db = getDB();
   const covered = (db.prepare(`SELECT COUNT(DISTINCT session_id) AS n FROM session_resource_usage`).get() as { n: number }).n;
+  const eligible = `s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL`;
   const scanned = (db.prepare(`
     SELECT COUNT(*) AS n
     FROM resource_scan_ledger l
     JOIN sessions s ON s.id = l.session_id
-    WHERE l.extractor_version = ?
+    WHERE l.extractor_version = ? AND ${eligible}
   `).get(RESOURCE_INDEX_VERSION) as { n: number }).n;
-  const total = (db.prepare(`SELECT COUNT(*) AS n FROM sessions`).get() as { n: number }).n;
+  const total = (db.prepare(`SELECT COUNT(*) AS n FROM sessions s WHERE ${eligible}`).get() as { n: number }).n;
   return { covered, scanned, total };
 }
 
@@ -3620,6 +3623,7 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
     LEFT JOIN resource_scan_ledger l ON l.session_id = s.id
     WHERE s.file_path IS NOT NULL AND s.file_path <> '' AND s.archived_at IS NULL
       AND (l.session_id IS NULL OR l.extractor_version <> ?)
+      AND NOT EXISTS (SELECT 1 FROM resource_scan_ledger o WHERE o.file_path = s.file_path AND o.session_id <> s.id)
     ORDER BY s.last_activity DESC, s.timestamp DESC
     LIMIT ?
   `).all(RESOURCE_INDEX_VERSION, limit) as SessionRow[];
@@ -3633,7 +3637,10 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
   };
   const keepExisting = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
     const kept = (db.prepare(`SELECT COUNT(*) AS n FROM session_resource_usage WHERE session_id = ?`).get(meta.id) as { n: number }).n;
-    stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
+    try {
+      stampResourceLedger(db, meta.id, meta.filePath, stamp, kept);
+    } catch {
+    }
     resourceBackfillAttempts.delete(meta.id);
   };
   const retryOrGiveUp = (meta: SessionMeta, stamp: { fileMtimeMs: number; fileSize: number }) => {
@@ -3682,7 +3689,12 @@ export function backfillResourceUsage(limit: number, maxBytes = 20 * 1024 * 1024
       retryOrGiveUp(meta, stamp);
       continue;
     }
-    settle(meta, stamp, binds);
+    try {
+      settle(meta, stamp, binds);
+    } catch {
+      result.failed++;
+      continue;
+    }
     result.updated++;
     result.resourceRows += binds.length;
   }
