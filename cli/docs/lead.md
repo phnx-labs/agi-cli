@@ -113,9 +113,11 @@ agents lead ask ──unix socket (0600)──▶ host (agents __lead-host <proj
   `~/.agents/lead/<project>/host.sock` behind an exclusive `host.lock`. It survives the
   caller exiting, VSCodium reloads and VSCodium being closed. It exits after 4 hours without
   a request or on `agents lead stop` (which waits for the turn in flight).
-- **Version and model pinning:** `host.json` records the CLI version and `lead.model` the host
-  started with. `ask` restarts a host whose version or model differs from its own, so a
-  self-update or `agents config set lead.model` takes effect on the next ask.
+- **Version, model and account pinning:** `host.json` records the CLI version, `lead.model`
+  and `lead.account` the host started with. `ask` restarts a host whose version, model or
+  account differs from its own, so a self-update or `agents config set lead.model|lead.account`
+  takes effect on the next ask. `session.json` records the account a session ran on; a
+  session made on another account is never resumed, the next turn starts fresh from the brief.
 - **Drafting new asks:** when an attention item opens for a session of its project (an
   AskUserQuestion, a plan, or the Stop hook's `asks` / `not_done` turn verdict), the host
   queues one turn of its own for it, batching asks that arrive within 20 seconds, beside
@@ -128,7 +130,7 @@ agents lead ask ──unix socket (0600)──▶ host (agents __lead-host <proj
 - **Why a host and not the daemon:** the daemon is shared and stays on production code
   (`scripts/install.sh` does not bounce it), restarts on self-update, and has no per-request
   streaming IPC for a child it owns. A daemon restart would kill every warm Lead.
-- **Launch:** `agents run claude --headless --quiet --cwd ~/.agents/lead/<project> --model
+- **Launch:** `agents run claude[#<lead.account>] --headless --quiet --cwd ~/.agents/lead/<project> --model
   <lead.model> --effort low (--session-id <uuid> --name lead-<project> | --resume <id>) --
   --input-format stream-json --output-format stream-json --verbose --include-partial-messages
   --setting-sources local --settings <lead-settings.json> --strict-mcp-config --tools Bash
@@ -246,6 +248,10 @@ searches a Lead's transcript.
 
 `lead.model` (user scope, central `agents.yaml`, default `sonnet`) is the model passed to
 `agents run claude --model`. A running Lead keeps its model until `stop` or a rotation.
+
+`lead.account` (user scope, unset by default) is the Claude account the Lead runs on, launched
+as `agents run claude#<account>`; setting it checks the name against this box's Claude accounts.
+Unset, each session takes the account rotation picks. `agents lead status` shows it.
 
 `lead.voice.bundle` (user scope, default `elevenlabs`) is the secrets bundle `ask --speak` reads
 `ELEVENLABS_API_KEY` from.

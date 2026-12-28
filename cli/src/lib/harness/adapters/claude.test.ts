@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { claudeAdapter, claudeLoginTrapPreflight } from './claude.js';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { claudeAdapter, claudeCredentialBypassesKeychain, claudeLoginTrapPreflight } from './claude.js';
 import type { ExecConfigEnvCtx } from '../adapter.js';
 import type { ConfiguredDeviceRole } from '../../device-config.js';
 
@@ -211,7 +214,7 @@ describe('claudeLoginTrapPreflight — refuse the worker login-screen trap', () 
       });
       expect(msg).toContain("login keychain on 'zion'");
       expect(msg).toContain('security unlock-keychain');
-      expect(msg).toContain('agents run claude#<name>');
+      expect(msg).toContain('`--auth setup-token` provider account');
     }
     expect(claudeLoginTrapPreflight({
       agent: 'claude', interactive: false, deviceRole: 'personal', hasWorkerCredential: true, loginKeychainLocked: true,
@@ -227,5 +230,18 @@ describe('claudeLoginTrapPreflight — refuse the worker login-screen trap', () 
         hasWorkerCredential: false,
       }),
     ).toBeNull();
+  });
+});
+
+describe('claudeCredentialBypassesKeychain — what a locked keychain does not stop', () => {
+  it.each(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'])('%s counts as a credential', (key) => {
+    expect(claudeCredentialBypassesKeychain({ [key]: '1' })).toBe(true);
+  });
+
+  it('an apiKeyHelper in the config dir settings counts; none, or a 0 flag, does not', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-cfg-'));
+    expect(claudeCredentialBypassesKeychain({ CLAUDE_CONFIG_DIR: dir, CLAUDE_CODE_USE_BEDROCK: '0' })).toBe(false);
+    fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ apiKeyHelper: '/usr/local/bin/key' }));
+    expect(claudeCredentialBypassesKeychain({ CLAUDE_CONFIG_DIR: dir })).toBe(true);
   });
 });

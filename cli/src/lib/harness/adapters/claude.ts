@@ -73,6 +73,23 @@ fi
 
 let loginKeychainLocked: boolean | undefined;
 
+const KEYCHAIN_FREE_CREDENTIAL_ENV = ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'] as const;
+
+export function claudeEnvCredential(env: Record<string, string | undefined>): boolean {
+  return KEYCHAIN_FREE_CREDENTIAL_ENV.some((key) => Boolean(env[key]) && env[key] !== '0' && env[key] !== 'false');
+}
+
+export function claudeCredentialBypassesKeychain(env: Record<string, string | undefined>): boolean {
+  if (claudeEnvCredential(env)) return true;
+  if (!env.CLAUDE_CONFIG_DIR) return false;
+  try {
+    const settings = JSON.parse(fs.readFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), 'utf-8')) as { apiKeyHelper?: unknown };
+    return typeof settings.apiKeyHelper === 'string' && settings.apiKeyHelper.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function claudeLoginKeychainLocked(): boolean {
   if (process.platform !== 'darwin') return false;
   loginKeychainLocked ??= spawnSync('/usr/bin/security', ['show-keychain-info'], { stdio: 'ignore', timeout: 5_000 }).status !== 0;
@@ -106,7 +123,7 @@ export function claudeLoginTrapPreflight(args: {
       `Do one of these:`,
       `  • Run from the Mac's own desktop session (a Terminal there, or a Lead started from it)`,
       `  • Or unlock the keychain in this shell first:   security unlock-keychain`,
-      `  • Or run on an account with a setup-token:    agents run claude#<name> …   (agents accounts list shows which hold one)`,
+      `  • Or run on a \`--auth setup-token\` provider account:   agents run claude#<that account> …   (agents accounts list shows them)`,
       `This account's native login signs in from the desktop session of ${args.machine ?? 'this Mac'}, not from this SSH session.`,
     ].join('\n');
   }

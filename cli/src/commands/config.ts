@@ -35,6 +35,8 @@ import {
   type ConfigEntry,
 } from '../lib/device-config.js';
 import { readMeta, updateMeta } from '../lib/state.js';
+import { listNativeAccounts, readAccountRegistry } from '../lib/account-registry.js';
+import { registryAccountServesHarness } from '../lib/accounting/account-pool.js';
 import { MODEL_TIERS } from '../lib/model-tiers.js';
 import { machineId } from '../lib/machine-id.js';
 import { getProjectRoot, setProjectRoot } from '../lib/project-root.js';
@@ -75,6 +77,18 @@ function parseStringList(raw: string, key: string): string[] {
   return parsed as string[];
 }
 
+export function parseLeadAccount(raw: string): string {
+  const name = raw.trim();
+  const names = [
+    ...listNativeAccounts(readMeta()).filter((a) => a.agent === 'claude').map((a) => a.name),
+    ...Object.values(readAccountRegistry().accounts).filter((a) => registryAccountServesHarness(a, 'claude', true)).map((a) => a.name),
+  ].filter((n): n is string => Boolean(n));
+  if (!names.includes(name)) {
+    throw new Error(`lead.account '${name}' is not a Claude account here. Known: ${names.join(', ') || 'none'} (agents accounts list).`);
+  }
+  return name;
+}
+
 function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown {
   switch (parsed.scope) {
     case 'run':
@@ -92,7 +106,7 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
     case 'updates':
       return parseBool(raw, key);
     case 'lead':
-      return raw.trim();
+      return parsed.property === 'account' ? parseLeadAccount(raw) : raw.trim();
     case 'menubar': {
       const spec = configKeySpec(formatConfigKey(parsed));
       if (spec.type === 'bool') return parseBool(raw, key);

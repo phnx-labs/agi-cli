@@ -42,7 +42,7 @@ const FEED_BACKOFF_MIN_MS = 2_000;
 const FEED_BACKOFF_MAX_MS = 60_000;
 const DRAFT_BATCH_MS = 20_000;
 const STDERR_TAIL_CHARS = 4_000;
-const RESUME_MISSING_RE = /No session matching|No conversation found/i;
+const RESUME_MISSING_RE = /No session matching|No conversation found|Native resume is unavailable|Cannot recover session|cannot open the login keychain/i;
 
 export const MEMORY_PROMPT =
   'Your context is about to be rotated. Write the memory your successor Lead needs, as a short Markdown list (at most 25 lines): ' +
@@ -714,6 +714,7 @@ export class LeadHost {
       state = {
         sessionId,
         model: this.opts.model,
+        ...(this.opts.account ? { account: this.opts.account } : {}),
         startedAtMs: Date.now(),
         turns: 0,
         briefed: false,
@@ -725,8 +726,9 @@ export class LeadHost {
       this.rotatedFrom = undefined;
     };
 
-    if (state && state.rules !== LEAD_RULES_ID) {
-      this.log(`session ${state.sessionId} was briefed with older rules; starting a fresh session from the brief`);
+    if (state && (state.rules !== LEAD_RULES_ID || state.account !== this.opts.account)) {
+      const why = state.rules !== LEAD_RULES_ID ? 'was briefed with older rules' : `ran on ${state.account ?? 'a rotated account'}, not ${this.opts.account ?? 'rotation'}`;
+      this.log(`session ${state.sessionId} ${why}; starting a fresh session from the brief`);
       if (this.child) await this.stopChild();
       clearSessionState(this.opts.paths);
       state = null;

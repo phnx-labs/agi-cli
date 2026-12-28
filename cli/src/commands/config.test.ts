@@ -273,3 +273,21 @@ describe('config command', () => {
     );
   });
 });
+
+describe('lead.account validation', () => {
+  afterEach(async () => {
+    const { updateMeta } = await import('../lib/state.js');
+    updateMeta((meta) => ({ ...meta, accounts: { ...meta.accounts, native: {} } }));
+  });
+
+  it('accepts a Claude account this box knows and refuses any other name', async () => {
+    const { updateMeta } = await import('../lib/state.js');
+    const { parseLeadAccount } = await import('./config.js');
+    updateMeta((meta) => ({
+      ...meta,
+      accounts: { ...meta.accounts, native: { 'id-1': { id: 'id-1', name: 'work', agent: 'claude' as const, identityKey: 'claude:user=1', scope: 'version' as const } } },
+    }));
+    expect(parseLeadAccount(' work ')).toBe('work');
+    expect(() => parseLeadAccount('wrok')).toThrow(/lead.account 'wrok' is not a Claude account here. Known: work/);
+  });
+});

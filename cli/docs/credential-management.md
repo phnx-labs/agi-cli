@@ -594,10 +594,11 @@ syncs, so Anthropic re-prompts every run (the operator-visible re-login loop).
 set the default (`agents accounts default claude <name>`), or mint the token on a
 headed box (`agents accounts login claude#<name>`) — never "log in here." An explicit `--env CLAUDE_CODE_OAUTH_TOKEN=…` still authenticates the run (it
 merges last in `buildExecEnv`, so the gate treats it as a present credential and
-does not refuse it). It is interactive-only (the headless 401 is already loud) and
+does not refuse it). On a worker it is interactive-only (the headless 401 is already loud) and
 fires ONLY on an **explicit `role: worker`** box: the owner rule guarantees a worker holds no native login, so
 no-token there is genuinely the login screen with nothing behind it. A headed box
-uses its own native login, and an **UNMARKED** box is deliberately spared — it never
+uses its own native login and is refused only when this session cannot open its
+keychain (next paragraph), and an **UNMARKED** box is deliberately spared — it never
 receives a synced setup-token (`auth-sync` pushes only to `role=worker` peers, above),
 so it is typically an ordinary machine authenticating from a native login the operator
 never marked; gating it would false-refuse every such laptop. `--device auto` restricts
@@ -616,16 +617,28 @@ reads the blank `.credentials.json` beside the keychain item and reports `Failed
 authenticate: OAuth session expired and could not be refreshed`, for a login that
 signs in fine from the desktop session (zion, 2026-12-28: `trp`, `work`, `icloud` and
 `gmail` failed over SSH and answered `ok` from a `gui/<uid>` launchd job). The same
-preflight refuses such a run before spawn on a headed box when no token reaches the
-child, headless included, and names the fixes: run from the desktop session, `security
-unlock-keychain` in that shell, or pin a setup-token account (`claude#<name>`). It does
-not fall back to the account's setup-token on its own (invariant 7).
+preflight refuses such a run before spawn on a headed box, headless included, unless a
+credential that never touches the keychain reaches the child (`CLAUDE_CODE_OAUTH_TOKEN`,
+`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_USE_BEDROCK`/`_VERTEX`, or an
+`apiKeyHelper` in the config dir's `settings.json`: `claudeCredentialBypassesKeychain`).
+It names the fixes: run from the desktop session, `security unlock-keychain` in that
+shell, or pin a `--auth setup-token` provider account. In that session rotation also
+counts the box's native accounts as not signed in (`collectRunCandidates`), so a balanced
+run lands on a registered provider account when one exists and otherwise stops with the
+no-healthy-account error. Neither path swaps a native account for its own setup-token
+(invariant 7): a provider account is a separate credential the owner registered, which
+rotation already offers on every box, and the native login it passes over cannot sign in
+from that session anyway. A Lead whose resume is refused this way starts a fresh session
+in the same turn.
 
-**A run's sign-in result is the account's verdict on this box.** `spawnAgent` reads the
-run's own output: a Claude run that could not sign in (`error:"authentication_failed"`
-in its stream, which Claude can still report as completed, or the sign-in text on a
-non-zero exit) exits non-zero and is recorded `revoked` with `source: run` for its
-account and version, so rotation skips it for `AUTH_PROBE_MAX_AGE_MS`; a probe that
+**A run's sign-in result is the account's verdict on this box.** `spawnAgent` reads a
+headless run's own output (`claudeRunSignInFailed`): the final `result` event with
+`is_error` and a sign-in answer (`Failed to authenticate…`, `Not logged in…`, `Invalid
+API key…`, `OAuth … expired/revoked`), or in text mode that answer as the whole output on
+exit 1. A mid-stream `api_retry`, a successful result, tool output, stderr and free text
+never count. Such a run exits non-zero and is recorded `revoked` with `source: run` for its
+native account and version (a profile, provider-account or env credential is never
+recorded against the native key), so rotation skips it for `AUTH_PROBE_MAX_AGE_MS`; a probe that
 proves nothing (`unverified`) does not erase it in that window, one that proves the token
 live does. Only a run that exits 0 without that failure is recorded `live`. A refused preflight records nothing:
 a locked keychain says nothing about the account.

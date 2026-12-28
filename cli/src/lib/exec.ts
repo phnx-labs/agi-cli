@@ -15,7 +15,8 @@ import { sanitizeProcessEnv } from './secrets-client.js';
 import { resolveActor, actorEnv } from './actor.js';
 import { HARNESS_SESSION_VARS, launchIdentityEnv, launchOrigin, LAUNCH_IDENTITY_KEYS } from './launch-identity.js';
 import { expandLocalHome } from './project-root.js';
-import { getShimsDir, getHistoryDir, getRuntimeStateDir } from './state.js';
+import { getShimsDir, getHistoryDir, getRuntimeStateDir, readMeta } from './state.js';
+import { listNativeAccounts } from './account-registry.js';
 import { readCodexConfiguredModel } from './installations/shims.js';
 import { withInstallationLease } from './installations/launch-gate.js';
 import { getCliLaunch, getAgentsBinPath } from './cli-entry.js';
@@ -40,7 +41,7 @@ import { applyAddDirs } from './add-dir.js';
 import { applyActiveRulesPresetAtRun } from './rules/run-sync.js';
 import { applySystemResourcesAtRun } from './system-run-sync.js';
 import { resolveHarnessAdapter, stripForeignConfigDir } from './harness/index.js';
-import { claudeLoginKeychainLocked, claudeLoginTrapPreflight } from './harness/adapters/claude.js';
+import { claudeCredentialBypassesKeychain, claudeEnvCredential, claudeLoginKeychainLocked, claudeLoginTrapPreflight } from './harness/adapters/claude.js';
 import { resolveConfigVersion } from './harness/exec-config-version.js';
 import { getAccountInfo } from './agents.js';
 import {
@@ -1346,8 +1347,9 @@ async function spawnAgent(options: ExecOptions): Promise<SpawnResult> {
       : await withInstallationLease(options.agent, version, () => spawnAgentLeased(observedOptions));
     observeTranscript();
     const outcome = { agent: options.agent, accountId: options.accountId ?? null, version: version ?? null, home: options.execHome ?? null };
-    if (options.agent === 'claude' && claudeRunSignInFailed(result)) {
-      recordRunAuthOutcome({ ...outcome, outcome: { ok: false, verdict: 'revoked', detail: 'a run could not sign in' } });
+    const recordable = runsOnNativeCredential(options);
+    if (options.agent === 'claude' && !resolveInteractive(options) && claudeRunSignInFailed(result)) {
+      if (recordable) recordRunAuthOutcome({ ...outcome, outcome: { ok: false, verdict: 'revoked', detail: 'a run could not sign in' } });
       return { ...result, exitCode: result.exitCode || 1 };
     }
     if (options.agent === 'claude' && modelKey) {
@@ -1357,7 +1359,7 @@ async function spawnAgent(options: ExecOptions): Promise<SpawnResult> {
         return { ...result, exitCode: result.exitCode || 1 };
       }
     }
-    if (result.exitCode === 0) recordRunAuthOutcome({ ...outcome, outcome: { ok: true } });
+    if (result.exitCode === 0 && recordable) recordRunAuthOutcome({ ...outcome, outcome: { ok: true } });
     return result;
   } finally { if (observer) clearInterval(observer); }
 }
@@ -1403,7 +1405,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     const headed = isHeadedDeviceRole(deviceRole);
     const loginKeychainLocked = headed && claudeLoginKeychainLocked();
     const hasWorkerCredential = headed
-      ? loginKeychainLocked && Boolean(buildExecEnv(options).CLAUDE_CODE_OAUTH_TOKEN)
+      ? loginKeychainLocked && claudeCredentialBypassesKeychain(buildExecEnv(options) as Record<string, string | undefined>)
       : Boolean(options.env?.CLAUDE_CODE_OAUTH_TOKEN) || (versionHome ? resolveClaudeSetupToken(versionHome) !== null : false);
     const loginTrap = claudeLoginTrapPreflight({
       agent: options.agent,
@@ -1817,9 +1819,29 @@ export function detectAuthFailureEvent(logText: string, agent: AgentId): boolean
   return false;
 }
 
-export function claudeRunSignInFailed(result: { exitCode: number; stdout: string; stderr: string }): boolean {
-  if (detectAuthFailureEvent(result.stdout, 'claude')) return true;
-  return result.exitCode !== 0 && detectAuthFailure(`${result.stderr}\n${result.stdout}`);
+const CLAUDE_SIGN_IN_RESULT = /^(?:Failed to authenticate\b|Not logged in\b|Invalid API key\b|OAuth (?:access token has been revoked|session expired))/;
+
+export function claudeRunSignInFailed(result: { exitCode: number; stdout: string }): boolean {
+  let final: { is_error?: unknown; result?: unknown } | undefined;
+  for (const line of result.stdout.split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('{')) continue;
+    try {
+      const row = JSON.parse(trimmed);
+      if (row?.type === 'result') final = row;
+    } catch {
+      continue;
+    }
+  }
+  if (final) return final.is_error === true && typeof final.result === 'string' && CLAUDE_SIGN_IN_RESULT.test(final.result.trim());
+  const text = result.stdout.trim();
+  return result.exitCode === 1 && !text.includes('\n') && CLAUDE_SIGN_IN_RESULT.test(text);
+}
+
+function runsOnNativeCredential(options: ExecOptions): boolean {
+  if (options.harnessName) return false;
+  if (options.agent === 'claude' && claudeEnvCredential(options.env ?? {})) return false;
+  return !options.accountId || listNativeAccounts(readMeta()).some((account) => account.id === options.accountId);
 }
 
 export interface FallbackEntry {
