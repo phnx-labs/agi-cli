@@ -24,6 +24,21 @@ pub fn normalize_host(raw: str) -> str {
     if out.len() == 0 { "unknown" } else { out }
 }
 
+pub fn prepared() -> bool needs { std.sys.Fs, std.sys.Env } {
+    if installs.exists(agents_path(".system/meta.yaml")) { return false }
+    for rest in [
+        "", ".system", ".history", ".cache", ".cache/packages", ".history/runs", ".history/versions", ".cache/shims",
+        ".system/commands", ".system/hooks", ".system/skills", ".system/rules", ".system/permissions", ".system/subagents",
+    ] {
+        if proc.stat(agents_path(rest)) is .None { return false }
+    }
+    for rest in ["", ".system"] {
+        let Option.Some(s) = proc.stat(agents_path(rest)) else { return false }
+        if (s.mode & 0o777u16) != 0o700u16 { return false }
+    }
+    true
+}
+
 pub fn read_optional(path: str) -> Option<str> needs { std.sys.Fs } fails { Fatal } {
     try { .Some(std.text.from_utf8_lossy(std.sys.Fs.read(path)?)) } catch {
         std.sys.IoError { kind, .. } => if kind is .NotFound { .None } else { fail Fatal { message: "cannot read $path: ${kind.message()}" } },

@@ -18,9 +18,20 @@ priv fn dispatch(args: Vec<str>) -> u8
         let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
         return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }
     }
+    if args.len() >= 2 && args[0] == "config" && args[1] == "list" {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if config.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
     if args.len() >= 2 && args[0] == "repos" && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
         return if repos.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "plugins" && (args[1] == "list" || args[1] == "ls") {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if plugins.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "mcp" && (args[1] == "list" || args[1] == "ls") {
+        return if mcp.list(args[2..args.len()].to_vec())? { 0 } else { UNPORTED }
     }
     if args.len() >= 2 && args[0] == "projects" && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json", "--with-agents"]) else { return UNPORTED }

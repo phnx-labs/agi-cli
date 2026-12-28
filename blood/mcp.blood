@@ -1,0 +1,427 @@
+namespace mcp
+
+priv struct Installed { name: str, command: Option<str>, url: Option<str> }
+
+priv struct Row { name: str, source: str, description: str, targets: Vec<(str, str, bool, bool)>, synced: u64 }
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+priv fn agents() -> Vec<str> {
+    ["claude", "codex", "cursor", "opencode", "openclaw", "copilot", "amp", "goose", "antigravity", "grok", "kimi", "droid", "hermes", "muse", "warp"]
+}
+
+priv fn inherited(name: str) -> bool {
+    js.one_of(name, [
+        "constructor", "hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf",
+        "__proto__", "__defineGetter__", "__defineSetter__", "__lookupGetter__", "__lookupSetter__",
+    ])
+}
+
+priv fn check_name(name: str) fails { store.Fatal } {
+    if inherited(name) { fail bad("server name $name is an Object property") }
+    let all_digits = name.len() > 0
+    for c in name.chars() {
+        if c < 32 || c > 126 { fail bad("server name outside printable ASCII") }
+        if c < 48 || c > 57 { all_digits = false }
+    }
+    if all_digits { fail bad("numeric server name") }
+}
+
+priv fn config_path(agent: str, vh: str) -> str needs { std.sys.Env } {
+    match agent {
+        "claude" => "$vh/.claude.json",
+        "codex" => "$vh/.codex/config.toml",
+        "cursor" => "$vh/.cursor/mcp.json",
+        "opencode" => "$vh/.config/opencode/opencode.jsonc",
+        "openclaw" => "$vh/.openclaw/openclaw.json",
+        "antigravity" => "${store.home()}/.gemini/config/mcp_config.json",
+        "grok" => "$vh/.grok/config.toml",
+        "kimi" => "$vh/.kimi-code/mcp.json",
+        "droid" => "$vh/.factory/mcp.json",
+        "hermes" => "$vh/.hermes/config.yaml",
+        "muse" => "$vh/.config/muse/settings.json",
+        "warp" => "$vh/.warp/.mcp.json",
+        "copilot" => "$vh/.copilot/mcp-config.json",
+        "amp" => "$vh/.config/amp/settings.json",
+        _ => "$vh/.config/goose/config.yaml",
+    }
+}
+
+pub fn strip_comments(text: str) -> str {
+    let out = ""
+    let in_string = false
+    let escape = false
+    let kept: u64 = 0
+    let i: u64 = 0
+    let n = text.len()
+    while i < n {
+        let c = text.byte(i)
+        let next: u8 = if i + 1 < n { text.byte(i + 1) } else { 0u8 }
+        if escape { escape = false; i += 1; continue }
+        if c == '\\' && in_string { escape = true; i += 1; continue }
+        if c == '"' { in_string = !in_string; i += 1; continue }
+        if !in_string && c == '/' && (next == '/' || next == '*') {
+            out.push(text[kept..i].clone())
+            if next == '/' {
+                while i < n && text.byte(i) != '\n' { i += 1 }
+            } else {
+                i += 2
+                while i < n && !(text.byte(i) == '*' && i + 1 < n && text.byte(i + 1) == '/') { i += 1 }
+                i = std.num.min(i + 2, n)
+            }
+            kept = i
+            continue
+        }
+        i += 1
+    }
+    out.push(text[kept..n].clone())
+    out
+}
+
+priv fn json_object(text: str) -> Option<std.json.Value> fails { store.Fatal } {
+    if !text.trim().starts_with("{") { return .None }
+    let Option.Some(v) = js.parse(text) else { fail bad("JSON that Blood cannot read") }
+    .Some(v)
+}
+
+priv fn servers_of(agent: str, path: str) -> std.json.Value needs { std.sys.Fs } fails { store.Fatal } {
+    let empty = js.Object.new().finish()
+    if !plugins.present(path) { return empty }
+    let Option.Some(text) = store.read_optional(path)? else { return empty }
+    if agent == "codex" || agent == "grok" {
+        let config = toml(text)?
+        return js.get(config, "mcp_servers") ?? empty
+    }
+    if agent == "hermes" {
+        let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("YAML that Blood cannot read") }
+        if !parsed.is_object() { return empty }
+        let servers = js.member(parsed, "mcp_servers")
+        return if plugins.truthy(servers) { servers } else { empty }
+    }
+    let source = if agent == "opencode" || path.ends_with(".jsonc") { strip_comments(text) } else { text.clone() }
+    let Option.Some(config) = json_object(source)? else { return empty }
+    if agent == "opencode" {
+        let mcp = js.member(config, "mcp")
+        if !plugins.truthy(mcp) { return empty }
+        if !mcp.is_object() { fail bad("opencode mcp is not a map") }
+        let out = js.Object.new()
+        for e in js.entries(mcp) {
+            if e.1.is_null() { return empty }
+            let kind = js.get_text(e.1, "type") ?? ""
+            let command = js.member(e.1, "command")
+            if kind == "local" && plugins.truthy(command) {
+                if !command.is_array() { fail bad("opencode command is not a list") }
+                let parts = js.items(command)
+                let entry = js.Object.new()
+                if parts.len() > 0 { entry.set("command", parts[0]) }
+                entry.set("args", js.list(if parts.len() > 1 { parts[1..parts.len()].to_vec() } else { [] }))
+                out.set(e.0, entry.finish())
+            } else if kind == "remote" && plugins.truthy(js.member(e.1, "url")) {
+                let entry = js.Object.new()
+                entry.set("url", js.member(e.1, "url"))
+                out.set(e.0, entry.finish())
+            }
+        }
+        return out.finish()
+    }
+    if agent == "openclaw" {
+        let servers = js.member(js.member(config, "mcp"), "servers")
+        if !plugins.truthy(servers) { return empty }
+        if !servers.is_object() { fail bad("openclaw servers is not a map") }
+        let out = js.Object.new()
+        for e in js.entries(servers) {
+            if e.1.is_null() { return empty }
+            let entry = js.Object.new()
+            if plugins.truthy(js.member(e.1, "command")) {
+                entry.set("command", js.member(e.1, "command"))
+                if js.get(e.1, "args") is .Some(a) { entry.set("args", a) }
+            } else if plugins.truthy(js.member(e.1, "url")) {
+                entry.set("url", js.member(e.1, "url"))
+            } else { continue }
+            out.set(e.0, entry.finish())
+        }
+        return out.finish()
+    }
+    for key in ["mcpServers", "mcp_servers", "mcp"] {
+        let v = js.member(config, key)
+        if plugins.truthy(v) { return v }
+    }
+    empty
+}
+
+priv fn normalize(servers: std.json.Value) -> Vec<Installed> fails { store.Fatal } {
+    if !servers.is_object() { fail bad("MCP servers are not a map") }
+    let out: Vec<Installed> = []
+    for e in js.entries(servers) {
+        check_name(e.0)?
+        let entry = e.1
+        if entry.is_null() { fail bad("null MCP entry") }
+        let command: Option<str> = .None
+        let url: Option<str> = .None
+        if entry.is_object() {
+            let c = js.member(entry, "command")
+            let a = js.member(entry, "args")
+            if plugins.truthy(c) && c.as_str() is .None { fail bad("command is not text") }
+            if plugins.truthy(a) && !a.is_array() { fail bad("args is not a list") }
+            let words: Vec<str> = []
+            for item in js.items(a) {
+                let Option.Some(w) = item.as_str() else { fail bad("an argument is not text") }
+                words.push(w)
+            }
+            let text = c.as_str() ?? ""
+            if text.len() > 0 && words.len() > 0 { command = .Some("$text ${std.text.join(words, " ")}") }
+            else if text.len() > 0 { command = .Some(text) }
+            else if a.is_array() { command = .Some(std.text.join(words, " ")) }
+            let u = js.member(entry, "url")
+            if !u.is_null() {
+                let Option.Some(s) = u.as_str() else { fail bad("url is not text") }
+                url = .Some(s)
+            }
+        }
+        out.push(Installed { name: e.0.clone(), command: command, url: url })
+    }
+    out
+}
+
+priv fn central(project: Option<str>, mut warnings: Vec<str>) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let dirs: Vec<str> = []
+    if project is .Some(p) { dirs.push("$p/mcp") }
+    dirs.push(store.agents_path("mcp"))
+    dirs.push(store.agents_path(".system/mcp"))
+    let out: Vec<(str, str)> = []
+    for dir in dirs {
+        if !plugins.present(dir) { continue }
+        if !plugins.is_dir(dir) { fail bad("$dir is not a directory") }
+        let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => fail bad("cannot list $dir") }
+        let before = warnings.len()
+        let here: Vec<str> = []
+        for entry in entries {
+            if !(entry.kind is .File) { continue }
+            if !entry.name.ends_with(".yaml") && !entry.name.ends_with(".yml") { continue }
+            let path = "$dir/${entry.name}"
+            let Option.Some(text) = store.read_optional(path)? else { continue }
+            let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("YAML that Blood cannot read") }
+            let Option.Some(found) = server(parsed, path, mut warnings)? else { continue }
+            if here.contains(found.0) { fail bad("two files in $dir name ${found.0}") }
+            here.push(found.0.clone())
+            if !(out.any { o => o.0 == found.0 }) { out.push(found) }
+        }
+        if warnings.len() > before + 1 { fail bad("more than one skipped file in $dir") }
+    }
+    out
+}
+
+priv fn server(v: std.json.Value, path: str, mut warnings: Vec<str>) -> Option<(str, str)> fails { store.Fatal } {
+    if !v.is_object() { return .None }
+    let Option.Some(name) = js.get_text(v, "name") else { return .None }
+    if name.len() == 0 { return .None }
+    let skip = "agents-cli: skipping $path — "
+    if name.starts_with("-") {
+        warnings.push("${skip}Invalid MCP server name '$name': names cannot start with '-'")
+        return .None
+    }
+    for c in name.chars() {
+        if c > 126 { fail bad("non-ASCII server name") }
+        if c <= 32 || c == 127 {
+            warnings.push("${skip}Invalid MCP server name '$name': names cannot contain whitespace or control characters")
+            return .None
+        }
+    }
+    let transport = js.get_text(v, "transport") ?? ""
+    if transport == "http" {
+        let url = js.get_text(v, "url") ?? ""
+        if url.len() == 0 { return .None }
+        return .Some((name, url))
+    }
+    if transport != "stdio" { return .None }
+    let Option.Some(command) = js.get(v, "command") else { return .None }
+    if command.as_str() == Option.Some("") { return .None }
+    let Option.Some(cmd) = command.as_str() else {
+        warnings.push("${skip}Invalid MCP config '$name': command must be a string")
+        return .None
+    }
+    let words: Vec<str> = []
+    if js.get(v, "args") is .Some(args) {
+        let ok = args.is_array() && js.items(args).all { a => a.as_str() is .Some(_) }
+        if !ok {
+            warnings.push("${skip}Invalid MCP config '$name': args must be a string array")
+            return .None
+        }
+        for a in js.items(args) { words.push(a.as_str() ?? "") }
+    }
+    if js.get(v, "env") is .Some(env) {
+        let ok = env.is_object() && js.entries(env).all { e => e.1.as_str() is .Some(_) }
+        if !ok {
+            warnings.push("${skip}Invalid MCP config '$name': env must be a string map")
+            return .None
+        }
+    }
+    let joined = std.text.join(words, " ")
+    .Some((name, if joined.len() > 0 { "$cmd $joined" } else { cmd }))
+}
+
+priv fn manifest() -> Vec<(str, std.json.Value)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let path = store.agents_path("agents.yaml")
+    if !plugins.present(path) { return [] }
+    let Option.Some(text) = store.read_optional(path)? else { return [] }
+    let doc = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("agents.yaml that Blood cannot read") }
+    let servers = if doc.is_object() { js.member(doc, "mcp") } else { std.json.Value.Null }
+    if !plugins.truthy(servers) { return [] }
+    if !servers.is_object() { fail bad("agents.yaml mcp is not a map") }
+    js.entries(servers)
+}
+
+pub fn list(args: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let json = false
+    let filter: Option<str> = .None
+    let positional: Option<str> = .None
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i].clone()
+        if a == "--json" { json = true }
+        else if (a == "-a" || a == "--agent") && i + 1 < args.len() && !args[i + 1].starts_with("-") { filter = .Some(args[i + 1].clone()); i += 1 }
+        else if !a.starts_with("-") && positional is .None { positional = .Some(a) }
+        else { return false }
+        i += 1
+    }
+    if positional is .Some(p) { filter = .Some(p) }
+    if filter is .Some(f) { if !agents().contains(f) { return false } }
+    if !store.prepared() { return false }
+    let meta = store.read_machine_meta()?
+    let warnings: Vec<str> = []
+    let declared = central(plugins.project_dir()?, mut warnings)?
+    let declared_manifest = manifest()?
+    let targets: Vec<(str, str, Vec<Installed>)> = []
+    let defaults: Vec<(str, Option<str>)> = []
+    for id in agents() {
+        if filter is .Some(f) { if f != id { continue } }
+        for h in harness.all() {
+            if h.id != id { continue }
+            let labels = installs.versions(h, meta, false)?
+            if labels.len() > 0 { defaults.push((id.clone(), installs.default_of(meta, "agents", id))) }
+            for label in labels {
+                targets.push((id.clone(), label.clone(), normalize(servers_of(id, config_path(id, installs.home(id, label)))?)?))
+            }
+        }
+    }
+    let names: Vec<str> = []
+    for d in declared { check_name(d.0)?; if !names.contains(d.0) { names.push(d.0.clone()) } }
+    for m in declared_manifest { check_name(m.0)?; if !names.contains(m.0) { names.push(m.0.clone()) } }
+    for t in targets { for s in t.2 { if !names.contains(s.name) { names.push(s.name.clone()) } } }
+    let rows: Vec<Row> = []
+    for name in names {
+        let central_command: Option<str> = .None
+        for d in declared { if d.0 == name { central_command = .Some(d.1.clone()) } }
+        let manifest_entry: Option<std.json.Value> = .None
+        for m in declared_manifest { if m.0 == name && plugins.truthy(m.1) { manifest_entry = .Some(m.1.clone()) } }
+        let source = if central_command is .Some(_) { "central" } else if manifest_entry is .Some(_) { "manifest" } else { "unmanaged" }
+        let row_targets: Vec<(str, str, bool, bool)> = []
+        let first = ""
+        let synced: u64 = 0
+        for t in targets {
+            let found = t.2.any { s => s.name == name }
+            if found {
+                synced += 1
+                if first.len() == 0 {
+                    for s in t.2 {
+                        if s.name == name { first = if (s.command ?? "").len() > 0 { s.command ?? "" } else { s.url ?? "" } }
+                    }
+                }
+            }
+            let default = defaults.any { d => d.0 == t.0 && d.1 == Option.Some(t.1.clone()) }
+            row_targets.push((t.0.clone(), t.1.clone(), default, found))
+        }
+        let declared_command = central_command.clone() ?? ""
+        if manifest_entry is .Some(m) {
+            if central_command is .None && m.is_object() {
+                for key in ["command", "url"] {
+                    let v = js.member(m, key)
+                    if plugins.truthy(v) && v.as_str() is .None { fail bad("manifest $key is not text") }
+                    if declared_command.len() == 0 { declared_command = v.as_str() ?? "" }
+                }
+            }
+        }
+        let display = if declared_command.len() > 0 { declared_command.clone() } else { first.clone() }
+        for c in display.chars() { if c > 0xffff { fail bad("command outside the basic plane") } }
+        let row = Row { name: name.clone(), source: source, description: term.js_truncate(display, 60), targets: row_targets, synced: synced }
+        rows.push(row)
+    }
+    rows.sort_by { (a: Row, b: Row) -> std.Ordering => if a.synced != b.synced { b.synced.cmp(a.synced) } else { js.compare_names(a.name, b.name) } }
+    let p = term.Paint.detect()
+    let out = ""
+    if json {
+        let items: Vec<std.json.Value> = []
+        for r in rows {
+            let o = js.Object.new()
+            o.set("name", js.text(r.name))
+            o.set("description", js.text(r.description))
+            o.set("extra", js.text(r.source))
+            let ts: Vec<std.json.Value> = []
+            for t in r.targets {
+                let row = js.Object.new()
+                row.set("agent", js.text(t.0))
+                row.set("version", js.text(t.1))
+                row.set("isDefault", js.bool(t.2))
+                row.set("status", js.text(if t.3 { "synced" } else { "missing" }))
+                ts.push(row.finish())
+            }
+            o.set("targets", js.list(ts))
+            items.push(o.finish())
+        }
+        out = "${js.stringify_pretty(js.list(items))}\n"
+    } else if rows.len() == 0 {
+        if filter is .Some(_) { return false }
+        out = "${p.gray("No MCP servers registered. Add one with: agents mcp add <name> -- <command>")}\n"
+    } else {
+        if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return false }
+        let Option.Some(cols) = plugins.columns() else { return false }
+        out = table(rows, cols, p)
+    }
+    for w in warnings { std.sys.Stdio.eprintln(w) }
+    std.sys.Stdio.write_out(out)?
+    true
+}
+
+priv fn table(rows: Vec<Row>, cols: u64, p: term.Paint) -> str needs { std.sys.Env } {
+    let syncs: Vec<str> = []
+    let name_w: u64 = 4
+    let sync_max: u64 = 6
+    for r in rows {
+        let pairs: Vec<(str, bool)> = []
+        for t in r.targets { pairs.push(("${t.0}@${t.1}", t.3)) }
+        let s = plugins.sync_summary(pairs, p)
+        sync_max = std.num.max(sync_max, term.width(s))
+        syncs.push(s)
+        name_w = std.num.max(name_w, term.width(r.name))
+    }
+    name_w = std.num.min(22, name_w)
+    let sync_w = std.num.min(sync_max, std.num.max(14, cols * 32 / 100))
+    let fixed = name_w + 1 + 11 + 1 + sync_w
+    let out = ""
+    if cols >= fixed + 24 {
+        let desc_w = cols - fixed
+        out.push("${std.text.join([plugins.cell("Name", name_w, "bold", p), plugins.cell("Source", 10, "bold", p), plugins.cell("Description", desc_w, "bold", p), p.bold("Synced")], " ").trim_end()}\n")
+        out.push("${p.gray(std.text.repeat("─", cols))}\n")
+        for i in 0..rows.len() {
+            let sync = syncs[i].clone()
+            if term.width(sync) > sync_w { sync = p.gray(term.truncate(plugins.strip(sync), sync_w)) }
+            let desc = rows[i].description.clone()
+            let line = std.text.join([plugins.cell(rows[i].name, name_w, "cyan", p), plugins.cell(rows[i].source, 10, "", p), plugins.cell(desc, desc_w, "gray", p), sync], " ")
+            out.push("${line.trim_end()}\n")
+        }
+    } else {
+        for i in 0..rows.len() {
+            let name = rows[i].name
+            let meta: Vec<str> = []
+            for s in [rows[i].source.clone(), plugins.strip(syncs[i])] { if s.trim().len() > 0 { meta.push(s.clone()) } }
+            let budget = if cols >= term.width(name) + 10 { cols - term.width(name) - 2 } else { 8 }
+            out.push("${p.cyan(name)}  ${p.gray(term.truncate(std.text.join(meta, " · "), budget))}\n")
+            if rows[i].description.len() > 0 { out.push("    ${p.gray(term.truncate(rows[i].description, cols - 4))}\n") }
+        }
+    }
+    let n = rows.len()
+    out.push("\n${p.gray("$n ${if n == 1 { "MCP server" } else { "MCP servers" }} · central: ${store.agents_path(".system/mcp")}")}\n")
+    out
+}

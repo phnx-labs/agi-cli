@@ -1,0 +1,355 @@
+namespace plugins
+
+priv struct Plugin { name: str, root: str, manifest: std.json.Value, market: str }
+
+priv struct Target { agent: str, version: str, default: bool, synced: bool }
+
+priv struct Row { plugin: Plugin, targets: Vec<Target>, synced: u64, order: u64 }
+
+priv fn capable() -> Vec<str> {
+    ["claude", "codex", "cursor", "opencode", "openclaw", "copilot", "goose", "antigravity", "grok", "kimi", "droid", "hermes", "muse"]
+}
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+pub fn is_dir(path: str) -> bool needs { std.sys.Fs } { if proc.stat(path) is .Some(s) { s.kind is .Dir } else { false } }
+
+pub fn present(path: str) -> bool needs { std.sys.Fs } { proc.stat(path) is .Some(_) }
+
+pub fn truthy(v: std.json.Value) -> bool {
+    match v {
+        .Null => false,
+        .Bool { value } => value,
+        .Number { .. } => (v.as_f64() ?? 0.0) != 0.0,
+        .Str { value } => value.len() > 0,
+        .List { .. } | .Object { .. } => true,
+    }
+}
+
+priv fn same_path(a: str, b: str) -> bool needs { std.sys.Fs } {
+    if proc.resolve(a) is .Some(x) { if proc.resolve(b) is .Some(y) { return x == y } }
+    a == b
+}
+
+pub fn project_dir() -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let Option.Some(start) = proc.resolve(".") else { fail bad("no working directory") }
+    let dir = start
+    let user = store.agents_path("")
+    let system = store.agents_path(".system")
+    while true {
+        let candidate = if dir == "/" { "/.agents" } else { "$dir/.agents" }
+        if is_dir(candidate) && !same_path(candidate, user) && !same_path(candidate, system) {
+            if present("$candidate/.git") { fail bad("project .agents with its own Git origin") }
+            return .Some(candidate)
+        }
+        let boundary = present("$dir/.git") || present("$dir/agents.yaml")
+        if dir == "/" || boundary { break }
+        let cut: u64 = 0
+        for i in 0..dir.len() { if dir.byte(i) == '/' { cut = i } }
+        dir = if cut == 0 { "/" } else { dir[0..cut].clone() }
+    }
+    .None
+}
+
+priv fn markets(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, str)> = []
+    let system = store.agents_path(".system/plugins")
+    if is_dir(system) { out.push(("agents-system", system)) }
+    let user = store.agents_path("plugins")
+    if is_dir(user) { out.push(("agents-cli", user)) }
+    let extras = js.member(meta, "extraRepos")
+    if truthy(extras) && !extras.is_object() { fail bad("extraRepos is not a map") }
+    for e in js.entries(extras) {
+        if !e.1.is_object() { fail bad("extra repo ${e.0} is not a map") }
+        if !truthy(js.member(e.1, "enabled")) { continue }
+        let path = js.member(e.1, "path")
+        let dir = "${store.home()}/.agents-${e.0}"
+        if truthy(path) {
+            let Option.Some(p) = path.as_str() else { fail bad("extra repo path") }
+            if !p.starts_with("/") || p.contains("//") || p.contains("/./") || p.contains("/../") || p.ends_with("/") || p.ends_with("/.") || p.ends_with("/..") {
+                fail bad("extra repo path $p")
+            }
+            dir = p.clone()
+        }
+        if !present(dir) { continue }
+        if is_dir("$dir/plugins") { out.push(("agents-${e.0}", "$dir/plugins")) }
+    }
+    if project_dir()? is .Some(project) {
+        if is_dir("$project/plugins") { out.push(("agents-project", "$project/plugins")) }
+    }
+    out
+}
+
+priv fn valid_name(v: std.json.Value) -> Option<str> {
+    let Option.Some(name) = v.as_str() else { return .None }
+    if name.len() == 0 || name == "." || name == ".." || name.contains("/") || name.contains("\\") || name.contains("\x00") { return .None }
+    .Some(name)
+}
+
+priv fn manifest(root: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { store.Fatal } {
+    let Option.Some(text) = store.read_optional("$root/.claude-plugin/plugin.json")? else { return .None }
+    if text.len() >= 3 && text.byte(0) == 0xefu8 && text.byte(1) == 0xbbu8 && text.byte(2) == 0xbfu8 { fail bad("plugin.json starts with a byte order mark") }
+    let Option.Some(v) = js.parse(text) else { return .None }
+    if !v.is_object() || !truthy(js.member(v, "version")) { return .None }
+    if valid_name(js.member(v, "name")) is .None { return .None }
+    .Some(v)
+}
+
+priv fn discover(meta: std.json.Value, mut warnings: Vec<str>) -> Vec<Plugin> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<Plugin> = []
+    for m in markets(meta)? {
+        let entries = try { std.sys.Fs.list(m.1)? } catch { std.sys.IoError { .. } => fail bad("cannot list ${m.1}") }
+        for entry in entries {
+            if entry.name.starts_with(".") { continue }
+            let root = "${m.1}/${entry.name}"
+            if !(entry.kind is .Dir) && !(entry.kind is .Symlink && is_dir(root)) { continue }
+            let Option.Some(v) = manifest(root)? else {
+                warnings.push("agents-cli: '${entry.name}' in ${m.1} has no valid ${entry.name}/.claude-plugin/plugin.json (missing, malformed JSON, or missing name/version) — skipped, not discovered as a plugin.")
+                continue
+            }
+            for sub in ["skills", "scripts", "commands", "agents", "bin"] {
+                if present("$root/$sub") && !is_dir("$root/$sub") { fail bad("$root/$sub is not a directory") }
+            }
+            let agents = js.member(v, "agents")
+            if agents.is_object() { fail bad("plugin agents field is a map") }
+            out.push(Plugin { name: valid_name(js.member(v, "name")) ?? "", root: root, manifest: v, market: m.0.clone() })
+        }
+    }
+    out
+}
+
+priv fn supports(p: Plugin, agent: str) -> bool {
+    let agents = js.member(p.manifest, "agents")
+    if !truthy(agents) { return true }
+    if agents.as_str() is .Some(s) { return s.contains(agent) }
+    let list = js.items(agents)
+    if list.len() == 0 { return true }
+    for a in list { if a.as_str() == Option.Some(agent.clone()) { return true } }
+    false
+}
+
+priv fn synced(p: Plugin, agent: str, config: str, vh: str) -> bool needs { std.sys.Fs } fails { store.Fatal } {
+    let name = p.name
+    if agent == "opencode" {
+        let dir = "$vh/.config/opencode/plugins"
+        if !present(dir) { return false }
+        for ext in [".ts", ".js", ".mjs", ".cjs", ""] { if present("$dir/$name$ext") { return true } }
+        return false
+    }
+    if agent == "goose" { return present("$vh/.agents/plugins/$name") }
+    if agent == "antigravity" { return present("$vh/.gemini/config/plugins/$name/.agents-cli-managed") }
+    if agent == "hermes" { return present("$vh/.hermes/plugins/$name/plugin.yaml") }
+    let root = if agent == "muse" { "$vh/.local/share/muse/plugins" } else { "$vh/$config/plugins" }
+    if !present("$root/marketplaces/${p.market}/plugins/$name/.claude-plugin/plugin.json") { return false }
+    if agent != "droid" { return true }
+    let path = "$root/installed_plugins.json"
+    if !present(path) { return false }
+    let text = (try store.read_optional(path)).ok() ?? .None
+    let Option.Some(parsed) = js.parse(text ?? "") else { return false }
+    let registry = js.member(parsed, "plugins")
+    if !parsed.is_object() && !parsed.is_array() { return false }
+    if !truthy(registry) || !(registry.is_object() || registry.is_array()) { return false }
+    let entries = js.member(registry, "$name@${p.market}")
+    if !entries.is_array() { return false }
+    for e in js.items(entries) {
+        if e.is_null() { fail bad("droid registry entry is null") }
+        if js.get_text(e, "scope") == Option.Some("user") { return true }
+    }
+    false
+}
+
+priv fn rows(plugins: Vec<Plugin>, meta: std.json.Value) -> Vec<Row> needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { store.Fatal } {
+    let versions: Vec<(harness.Harness, Vec<str>, Option<str>)> = []
+    for id in capable() {
+        for h in harness.all() {
+            if h.id == id { versions.push((h.clone(), installs.versions(h, meta, false)?, installs.default_of(meta, "agents", id))) }
+        }
+    }
+    let out: Vec<Row> = []
+    for p in plugins {
+        let targets: Vec<Target> = []
+        let count: u64 = 0
+        for v in versions {
+            if !supports(p, v.0.id) { continue }
+            for label in v.1 {
+                let ok = synced(p, v.0.id, v.0.config, installs.home(v.0.id, label))?
+                if ok { count += 1 }
+                targets.push(Target { agent: v.0.id.clone(), version: label.clone(), default: v.2 == Option.Some(label.clone()), synced: ok })
+            }
+        }
+        out.push(Row { plugin: p.clone(), targets: targets, synced: count, order: out.len() })
+    }
+    out.sort_by { (a: Row, b: Row) -> std.Ordering => order(a, b) }
+    out
+}
+
+priv fn order(a: Row, b: Row) -> std.Ordering {
+    if a.synced != b.synced { return b.synced.cmp(a.synced) }
+    let by_name = js.compare_names(a.plugin.name, b.plugin.name)
+    if by_name is .Equal { a.order.cmp(b.order) } else { by_name }
+}
+
+priv fn version_text(p: Plugin) -> Option<str> {
+    let v = js.member(p.manifest, "version")
+    if v.as_str() is .Some(s) { return .Some("v$s") }
+    if v.as_f64() is .Some(n) { return .Some("v${js.number_text(n)}") }
+    if v is .Bool { value: true } { return .Some("vtrue") }
+    .None
+}
+
+priv fn json_row(r: Row) -> std.json.Value fails { store.Fatal } {
+    let o = js.Object.new()
+    o.set("name", js.text(r.plugin.name))
+    if js.get(r.plugin.manifest, "description") is .Some(d) { o.set("description", d) }
+    let Option.Some(extra) = version_text(r.plugin) else { fail bad("plugin version is not text") }
+    o.set("extra", js.text(extra))
+    o.set("extra2", js.text(r.plugin.market))
+    let targets: Vec<std.json.Value> = []
+    for t in r.targets {
+        let row = js.Object.new()
+        row.set("agent", js.text(t.agent))
+        row.set("version", js.text(t.version))
+        row.set("isDefault", js.bool(t.default))
+        row.set("status", js.text(if t.synced { "synced" } else { "missing" }))
+        targets.push(row.finish())
+    }
+    o.set("targets", js.list(targets))
+    o.finish()
+}
+
+pub fn sync_summary(targets: Vec<(str, bool)>, p: term.Paint) -> str {
+    if targets.len() == 0 { return p.gray("no installed versions") }
+    let present: u64 = 0
+    let missing: Vec<str> = []
+    for t in targets { if t.1 { present += 1 } else { missing.push(t.0.clone()) } }
+    let total = targets.len()
+    let unit = if total == 1 { "install" } else { "installs" }
+    let core = if present == 0 { p.red("not installed") } else if present == total { p.green("everywhere") } else { p.yellow("$present of $total $unit") }
+    let parts: Vec<str> = [core]
+    if missing.len() > 0 && missing.len() <= 2 { parts.push(p.gray("missing on ${std.text.join(missing, ", ")}")) }
+    std.text.join(parts, p.gray(" · "))
+}
+
+pub fn plain(s: str) -> bool {
+    for c in s.chars() { if c < 32 || c == 127 { return false } }
+    true
+}
+
+pub fn columns() -> Option<u64> needs { std.sys.Env, std.sys.Stdio, std.sys.Tty } {
+    let raw = std.sys.Env.var("COLUMNS") ?? ""
+    let n: u64 = 0
+    if raw.len() > 0 {
+        n = std.num.parse_u64(raw) ?? return .None
+        if raw.starts_with("+") { return .None }
+    }
+    if n == 0 && std.sys.Stdio.is_tty(1) {
+        let out = std.os.from_raw(1)
+        if (try std.sys.Tty.winsize(out)) is .Ok(size) { n = size.cols.to_u64() }
+        let _ = std.os.into_raw(move out)
+    }
+    if n == 0 { n = 100 }
+    .Some(std.num.clamp(n, 60, 200))
+}
+
+pub fn cell(text: str, w: u64, color: str, p: term.Paint) -> str {
+    let clipped = term.truncate(text, w)
+    let painted = if color == "bold" { p.bold(clipped) } else if color == "cyan" { p.cyan(clipped) } else if color == "gray" { p.gray(clipped) } else { clipped.clone() }
+    let have = term.width(painted)
+    if have >= w { painted } else { "$painted${std.text.repeat(" ", w - have)}" }
+}
+
+pub fn list(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    if !store.prepared() { return false }
+    if !json && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return false }
+    let meta = store.read_machine_meta()?
+    let warnings: Vec<str> = []
+    let found = discover(meta, mut warnings)?
+    for f in found {
+        for c in f.name.chars() { if c < 32 || c > 126 { return false } }
+    }
+    let rows = if found.len() == 0 { [] } else { rows(found, meta)? }
+    let p = term.Paint.detect()
+    let out = ""
+    if json {
+        let items: Vec<std.json.Value> = []
+        for r in rows { items.push(json_row(r)?) }
+        out = "${js.stringify_pretty(js.list(items))}\n"
+    } else if rows.len() == 0 {
+        out = "${p.gray("No plugins found in ~/.agents/plugins/")}\n${p.gray("Plugins are directories with .claude-plugin/plugin.json")}\n"
+    } else {
+        let Option.Some(cols) = columns() else { return false }
+        out = table(rows, cols, p)?
+    }
+    for w in warnings { std.sys.Stdio.eprintln(w) }
+    std.sys.Stdio.write_out(out)?
+    true
+}
+
+priv fn table(rows: Vec<Row>, cols: u64, p: term.Paint) -> str needs { std.sys.Env } fails { store.Fatal } {
+    let syncs: Vec<str> = []
+    let descs: Vec<Option<str>> = []
+    let extras: Vec<str> = []
+    let name_w: u64 = 4
+    let sync_max: u64 = 6
+    for r in rows {
+        let pairs: Vec<(str, bool)> = []
+        for t in r.targets { pairs.push(("${t.agent}@${t.version}", t.synced)) }
+        let s = sync_summary(pairs, p)
+        sync_max = std.num.max(sync_max, term.width(s))
+        syncs.push(s)
+        name_w = std.num.max(name_w, term.width(r.plugin.name))
+        let d = js.member(r.plugin.manifest, "description")
+        if d.is_null() { descs.push(.None) } else {
+            let Option.Some(text) = d.as_str() else { fail bad("description is not text") }
+            if !plain(text) { fail bad("description has control characters") }
+            descs.push(.Some(text))
+        }
+        let Option.Some(extra) = version_text(r.plugin) else { fail bad("plugin version is not text") }
+        if !plain(extra) || !plain(r.plugin.market) { fail bad("control characters") }
+        extras.push(extra)
+    }
+    name_w = std.num.min(22, name_w)
+    let sync_w = std.num.min(sync_max, std.num.max(14, cols * 32 / 100))
+    let fixed = name_w + 1 + 11 + 17 + 1 + sync_w
+    let out = ""
+    if cols >= fixed + 24 {
+        let desc_w = cols - fixed
+        out.push("${std.text.join([cell("Name", name_w, "bold", p), cell("Version", 10, "bold", p), cell("Marketplace", 16, "bold", p), cell("Description", desc_w, "bold", p), p.bold("Synced")], " ").trim_end()}\n")
+        out.push("${p.gray(std.text.repeat("─", cols))}\n")
+        for i in 0..rows.len() {
+            let sync = syncs[i].clone()
+            if term.width(sync) > sync_w { sync = p.gray(term.truncate(strip(sync), sync_w)) }
+            let desc = descs[i].clone() ?? "-"
+            let line = std.text.join([
+                cell(rows[i].plugin.name, name_w, "cyan", p), cell(extras[i], 10, "", p), cell(rows[i].plugin.market, 16, "", p),
+                cell(desc, desc_w, "gray", p), sync,
+            ], " ")
+            out.push("${line.trim_end()}\n")
+        }
+    } else {
+        for i in 0..rows.len() {
+            let name = rows[i].plugin.name
+            let meta: Vec<str> = []
+            for s in [extras[i].clone(), rows[i].plugin.market.clone(), strip(syncs[i])] { if s.trim().len() > 0 { meta.push(s.clone()) } }
+            let budget = if cols >= term.width(name) + 10 { cols - term.width(name) - 2 } else { 8 }
+            out.push("${p.cyan(name)}  ${p.gray(term.truncate(std.text.join(meta, " · "), budget))}\n")
+            if descs[i] is .Some(d) { if d.len() > 0 { out.push("    ${p.gray(term.truncate(d, cols - 4))}\n") } }
+        }
+    }
+    let n = rows.len()
+    out.push("\n${p.gray("$n ${if n == 1 { "plugin" } else { "plugins" }} · central: ${store.agents_path("plugins")}")}\n")
+    out
+}
+
+pub fn strip(s: str) -> str {
+    let out = ""
+    let in_code = false
+    for c in s.chars() {
+        if in_code { in_code = c != 109 }
+        else if c == 27 { in_code = true }
+        else { out.push_scalar(c) }
+    }
+    out
+}

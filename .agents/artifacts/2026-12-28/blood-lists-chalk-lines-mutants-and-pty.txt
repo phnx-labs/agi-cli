@@ -1,0 +1,218 @@
+# fixture home from lists.test.mjs --build (now with the reviewer's codex server: command = "xé\n\"q", args = ['lit\n']), plus a spend ledger whose 8 lines carry four different local dates
+# run at 2026-12-28T22:24Z
+
+# contract.mjs, Blood in cli/dist/bin (hands over to the real TypeScript)
+same (5432 bytes)                agents config list
+same (4955 bytes)                agents config list --json
+same (875 bytes)                 agents plugins list
+same (6252 bytes)                agents plugins list --json
+same (875 bytes)                 agents plugins ls
+same (0 bytes)                   agents plugins list --bogus
+same (1063 bytes)                agents mcp list
+same (8476 bytes)                agents mcp list --json
+same (1561 bytes)                agents mcp list claude --json
+same (993 bytes)                 agents mcp ls -a codex
+same (6500 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list
+same (4955 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list --json
+same (602 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins list
+same (6252 bytes)                FORCE_COLOR=1 COLUMNS=80 agents plugins list --json
+same (602 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins ls
+same (0 bytes)                   FORCE_COLOR=1 COLUMNS=80 agents plugins list --bogus
+same (1111 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list
+same (8476 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list --json
+same (1561 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list claude --json
+same (1071 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp ls -a codex
+same (5432 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list
+same (4955 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list --json
+same (875 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list
+same (6252 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --json
+same (875 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins ls
+same (0 bytes)                   AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --bogus
+same (1063 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list
+same (8476 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list --json
+same (1561 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list claude --json
+same (993 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp ls -a codex
+every case matches
+
+# contract.mjs, stand-in package whose dist/index.js only exits 3, so any handover shows as DIFFERS
+same (5432 bytes)                agents config list
+same (4955 bytes)                agents config list --json
+same (875 bytes)                 agents plugins list
+same (6252 bytes)                agents plugins list --json
+same (875 bytes)                 agents plugins ls
+DIFFERS (stderr, exit)           agents plugins list --bogus   <- expected handover: Blood leaves unknown options to TypeScript, which prints the error
+same (1063 bytes)                agents mcp list
+same (8476 bytes)                agents mcp list --json
+same (1561 bytes)                agents mcp list claude --json
+same (993 bytes)                 agents mcp ls -a codex
+same (6500 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list
+same (4955 bytes)                FORCE_COLOR=1 COLUMNS=80 agents config list --json
+same (602 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins list
+same (6252 bytes)                FORCE_COLOR=1 COLUMNS=80 agents plugins list --json
+same (602 bytes)                 FORCE_COLOR=1 COLUMNS=80 agents plugins ls
+DIFFERS (stderr, exit)           FORCE_COLOR=1 COLUMNS=80 agents plugins list --bogus   <- expected handover: Blood leaves unknown options to TypeScript, which prints the error
+same (1111 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list
+same (8476 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list --json
+same (1561 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp list claude --json
+same (1071 bytes)                FORCE_COLOR=1 COLUMNS=80 agents mcp ls -a codex
+same (5432 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list
+same (4955 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents config list --json
+same (875 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list
+same (6252 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --json
+same (875 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents plugins ls
+DIFFERS (stderr, exit)           AGENTS_DEVICES_DIR=<empty devices dir> agents plugins list --bogus   <- expected handover: Blood leaves unknown options to TypeScript, which prints the error
+same (1063 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list
+same (8476 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list --json
+same (1561 bytes)                AGENTS_DEVICES_DIR=<empty devices dir> agents mcp list claude --json
+same (993 bytes)                 AGENTS_DEVICES_DIR=<empty devices dir> agents mcp ls -a codex
+
+# reviewer's input: FORCE_COLOR=1 COLUMNS=70 agents mcp list, stand-in package
+same (1286 bytes, code 0)
+the multi row, escapes shown with cat -v:
+^[[36mmulti^[[39m   unmanaged  ^[[90mxM-CM-)^[[39m
+^[[90m"q lit\n^[[39m                        ^[[33m1 of 10 installs^[[39m
+
+# spend under TZ: each zone's local date next to the UTC date, and the budget rows both versions print (stand-in package)
+ledger lines (day, agent, costUsd, project), each written with the local date of the zone named after it:
+    2026-12-28  claude 1    <home>/work/app/src   <- local date in Pacific/Pago_Pago
+    2026-12-28  codex  0.25 /srv/elsewhere   <- local date in Pacific/Pago_Pago
+    2026-12-28  claude 2    <home>/work/app/src   <- local date in America/Los_Angeles
+    2026-12-28  codex  0.5  /srv/elsewhere   <- local date in America/Los_Angeles
+    2026-12-28  claude 3    <home>/work/app/src   <- local date in UTC
+    2026-12-28  codex  0.75 /srv/elsewhere   <- local date in UTC
+    2026-12-29  claude 4    <home>/work/app/src   <- local date in Pacific/Kiritimati
+    2026-12-29  codex  1    /srv/elsewhere   <- local date in Pacific/Kiritimati
+same TZ=UTC  local 2026-12-28 22:27  UTC 2026-12-28 22:27
+    budget.currency = "USD"  (Spend cap configuration)
+    budget.on_exceed = "warn"  (Spend cap configuration)
+    budget.per_agent.2 = 1  (Spent today: 0 USD)
+    budget.per_agent.claude = 10  (Spent today: 6 USD)
+    budget.per_agent.codex = 3  (Spent today: 1.5 USD)
+    budget.per_day = 25  (Spent today: 7.5 USD)
+    budget.per_project = 100  (Project spend: 10 USD)
+    budget.require_confirm_over = 5.5  (Spend cap configuration)
+    budget.spend = {"day":7.5,"project":10,"per_agent_day":{"2":0,"claude":6,"codex":1.5}}  (Current spend in USD (read-only))
+same TZ=America/Los_Angeles  local 2026-12-28 14:27  UTC 2026-12-28 22:27
+    budget.currency = "USD"  (Spend cap configuration)
+    budget.on_exceed = "warn"  (Spend cap configuration)
+    budget.per_agent.2 = 1  (Spent today: 0 USD)
+    budget.per_agent.claude = 10  (Spent today: 6 USD)
+    budget.per_agent.codex = 3  (Spent today: 1.5 USD)
+    budget.per_day = 25  (Spent today: 7.5 USD)
+    budget.per_project = 100  (Project spend: 10 USD)
+    budget.require_confirm_over = 5.5  (Spend cap configuration)
+    budget.spend = {"day":7.5,"project":10,"per_agent_day":{"2":0,"claude":6,"codex":1.5}}  (Current spend in USD (read-only))
+same TZ=Pacific/Kiritimati  local 2026-12-29 12:27  UTC 2026-12-28 22:27
+    budget.currency = "USD"  (Spend cap configuration)
+    budget.on_exceed = "warn"  (Spend cap configuration)
+    budget.per_agent.2 = 1  (Spent today: 0 USD)
+    budget.per_agent.claude = 10  (Spent today: 4 USD)
+    budget.per_agent.codex = 3  (Spent today: 1 USD)
+    budget.per_day = 25  (Spent today: 5 USD)
+    budget.per_project = 100  (Project spend: 10 USD)
+    budget.require_confirm_over = 5.5  (Spend cap configuration)
+    budget.spend = {"day":5,"project":10,"per_agent_day":{"2":0,"claude":4,"codex":1}}  (Current spend in USD (read-only))
+same TZ=Pacific/Pago_Pago  local 2026-12-28 11:27  UTC 2026-12-28 22:27
+    budget.currency = "USD"  (Spend cap configuration)
+    budget.on_exceed = "warn"  (Spend cap configuration)
+    budget.per_agent.2 = 1  (Spent today: 0 USD)
+    budget.per_agent.claude = 10  (Spent today: 6 USD)
+    budget.per_agent.codex = 3  (Spent today: 1.5 USD)
+    budget.per_day = 25  (Spent today: 7.5 USD)
+    budget.per_project = 100  (Project spend: 10 USD)
+    budget.require_confirm_over = 5.5  (Spend cap configuration)
+    budget.spend = {"day":7.5,"project":10,"per_agent_day":{"2":0,"claude":6,"codex":1.5}}  (Current spend in USD (read-only))
+
+# under a pseudo-terminal (python pty, TERM=xterm-256color), stand-in package
+same :: plugins list  (stdout a terminal, stdin not attached; 1435 bytes, code 0)
+plugins list with stdin and stdout on the terminal: stand-in code 3 = handed to TypeScript, which opens its picker
+same :: mcp list  (stdout a terminal, stdin not attached; 1782 bytes, code 0)
+mcp list with stdin and stdout on the terminal: stand-in code 3 = handed to TypeScript, which opens its picker
+
+# medians of 21 runs on this home, Blood on the stand-in package
+config list: TypeScript 465.1 ms, Blood 1.8 ms
+config list --json: TypeScript 474.8 ms, Blood 1.9 ms
+mcp list: TypeScript 456.9 ms, Blood 2.0 ms
+mcp list --json: TypeScript 453.1 ms, Blood 2.1 ms
+plugins list --json: TypeScript 453.1 ms, Blood 2.2 ms
+
+# mutants: one key line changed per file in a copy of blood/, then blood/scripts/check.sh (what CI runs)
+
+=== mutant utc: config_list.blood
+--- <worktree>/blood/config_list.blood	2026-12-28 22:05:38.430094399 +0000
++++ <worktree>/.agents/scratch/mut-utc-9u6w8h3p/blood/config_list.blood	2026-12-28 22:18:21.114550516 +0000
+@@ -211,7 +211,7 @@
+         let target = proc.resolve("/etc/localtime") ?? ""
+         if target.contains("/right/") || target.contains("/posix/") || !tzif("/etc/localtime") { return .None }
+     }
+-    let at = try { std.time.local(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => { return .None } }
++    let at = std.time.utc(std.sys.Clock.wall())
+     .Some(std.time.format_civil(at, "%Y-%m-%d"))
+ }
+ 
+check.sh exit 1
+ok listed=0 picked=27 executed=27 passed=27 failed=0 skipped=0 refused=0
+AssertionError [ERR_ASSERTION]: Pacific/Kiritimati config list
+
+=== mutant plugins-sync: plugins.blood
+--- <worktree>/blood/plugins.blood	2026-12-28 21:30:34.732910376 +0000
++++ <worktree>/.agents/scratch/mut-plugins-sync-17eq5i19/blood/plugins.blood	2026-12-28 22:18:38.121299143 +0000
+@@ -221,7 +221,7 @@
+     if targets.len() == 0 { return p.gray("no installed versions") }
+     let present: u64 = 0
+     let missing: Vec<str> = []
+-    for t in targets { if t.1 { present += 1 } else { missing.push(t.0.clone()) } }
++    for t in targets { if !t.1 { present += 1 } else { missing.push(t.0.clone()) } }
+     let total = targets.len()
+     let unit = if total == 1 { "install" } else { "installs" }
+     let core = if present == 0 { p.red("not installed") } else if present == total { p.green("everywhere") } else { p.yellow("$present of $total $unit") }
+check.sh exit 1
+listed=0 picked=27 executed=27 passed=26 failed=1 skipped=0 refused=0
+
+=== mutant mcp-sort: mcp.blood
+--- <worktree>/blood/mcp.blood	2026-12-28 22:09:46.117198247 +0000
++++ <worktree>/.agents/scratch/mut-mcp-sort-k2a4ygoa/blood/mcp.blood	2026-12-28 22:18:45.017210172 +0000
+@@ -348,7 +348,7 @@
+         let row = Row { name: name.clone(), source: source, description: term.js_truncate(display, 60), targets: row_targets, synced: synced }
+         rows.push(row)
+     }
+-    rows.sort_by { (a: Row, b: Row) -> std.Ordering => if a.synced != b.synced { b.synced.cmp(a.synced) } else { js.compare_names(a.name, b.name) } }
++    rows.sort_by { (a: Row, b: Row) -> std.Ordering => if a.synced != b.synced { a.synced.cmp(b.synced) } else { js.compare_names(a.name, b.name) } }
+     let p = term.Paint.detect()
+     let out = ""
+     if json {
+check.sh exit 1
+ok listed=0 picked=27 executed=27 passed=27 failed=0 skipped=0 refused=0
+AssertionError [ERR_ASSERTION]: mcp list --json
+
+=== mutant config-spend-day: config_list.blood
+--- <worktree>/blood/config_list.blood	2026-12-28 22:05:38.430094399 +0000
++++ <worktree>/.agents/scratch/mut-config-spend-day-lb83undh/blood/config_list.blood	2026-12-28 22:18:58.110061358 +0000
+@@ -218,7 +218,7 @@
+ priv fn sum(entries: Vec<Spend>, day: str, agent: Option<str>, project: Option<str>) -> f64 {
+     let total = 0.0
+     for e in entries {
+-        if project is .Some(p) { if e.project != p { continue } } else if e.day != day { continue }
++        if project is .Some(p) { if e.project != p { continue } }
+         if agent is .Some(a) { if e.agent != a { continue } }
+         total = total + e.cost
+     }
+check.sh exit 1
+ok listed=0 picked=27 executed=27 passed=27 failed=0 skipped=0 refused=0
+AssertionError [ERR_ASSERTION]: UTC config list
+
+=== mutant plugins-picker: plugins.blood
+--- <worktree>/blood/plugins.blood	2026-12-28 21:30:34.732910376 +0000
++++ <worktree>/.agents/scratch/mut-plugins-picker-o6wbyhrf/blood/plugins.blood	2026-12-28 22:19:12.730925587 +0000
+@@ -262,7 +262,6 @@
+     fails { store.Fatal, std.sys.IoError }
+ {
+     if !store.prepared() { return false }
+-    if !json && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return false }
+     let meta = store.read_machine_meta()?
+     let warnings: Vec<str> = []
+     let found = discover(meta, mut warnings)?
+check.sh exit 1
+ok listed=0 picked=27 executed=27 passed=27 failed=0 skipped=0 refused=0
+AssertionError [ERR_ASSERTION]: terminal stdin and stdout plugins list
+
