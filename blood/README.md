@@ -216,6 +216,9 @@ TypeScript and the current TypeScript with Blood for every valid and invalid for
   `rules/subrules` when it exists. A repo list goes to TypeScript for a name outside ASCII and for two entries
   with the same name, which TypeScript keeps in directory order. Without `--json`, a list goes to TypeScript
   when both stdin and stdout are terminals and it has items, because TypeScript opens a picker there.
+  `check.sh` compares one case per behaviour, because each case starts TypeScript. Add `--full` to
+  `node inspect.test.mjs <binary> <home> <typescript>` to compare every repo target with every kind, in JSON
+  and text, at 60, 70 and 200 columns and under a terminal.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

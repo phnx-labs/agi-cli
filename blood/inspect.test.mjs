@@ -5,9 +5,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [binary, home, typescript] = process.argv.slice(2);
+const full = process.argv.includes('--full');
+const [binary, home, typescript] = process.argv.slice(2).filter((a) => a !== '--full');
 if (!binary || !home || !typescript) {
-  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command>');
+  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command> [--full]');
   process.exit(2);
 }
 
@@ -168,6 +169,7 @@ function build() {
   truncateSync(join(home, '.agents/skills/big.json'), 3 * 1024 * 1024 + 300);
   put('.agents/skills/kb.md', 'k'.repeat(10 * 1024 - 40));
   put('.agents/skills/README', 'no extension, still a doc\n');
+  put('.agents/skills/a-skill-name-past-the-cap/SKILL.md', 'Long name\n');
   put('.agents/.system/commands/go.md', '---\ndescription: Go somewhere\n---\n');
   put('.agents/.system/commands/AGENTS.md', 'skipped\n');
   put('work/lone/rules/subrules/inner.md', '# Inner rule\n');
@@ -188,7 +190,7 @@ for (const tool of ['node', 'bun', 'git']) {
 }
 const env = (extra = {}) => ({
   PATH: `${bin}:/usr/bin:/bin`, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
-  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', ...extra,
+  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', NODE_COMPILE_CACHE: join(bin, 'compile-cache'), ...extra,
 });
 const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
 const run = (command, args, { extra, dir = '', terminal = false, typing = false } = {}) => new Promise((resolve) => {
@@ -235,16 +237,26 @@ for (const target of ['claude', 'codex@0.115.0']) {
 }
 CASES.push({ args: ['inspect', 'claude', '--json', '--rules'] }, { args: ['inspect', 'kimi', '--brief', '--memory', '--json'] });
 for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude', `--${kind}`, '--json'], dir: 'work/app/src' });
-for (const target of ['user', 'system', 'project', 'extra', '~/.agents', '../.agents', '../../lone', '..']) {
-  for (const kind of ['commands', 'skills', 'rules', 'subagents', 'memory']) {
-    if (kind === 'rules' && (target === 'user' || target === '~/.agents')) continue;
-    CASES.push({ args: ['inspect', target, `--${kind}`, '--json'], dir: 'work/app/src' }, { args: ['inspect', target, `--${kind}`], dir: 'work/app/src' });
+const src = { dir: 'work/app/src' };
+CASES.push({ args: ['inspect', 'user', '--skills'], ...src }, { args: ['inspect', 'user', '--skills'], ...src, extra: { COLUMNS: '100' } },
+  { args: ['inspect', 'user', '--skills'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args: ['inspect', 'user', '--skills'], ...src, terminal: true },
+  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules'], extra: { FORCE_COLOR: '1', COLUMNS: '60' } },
+  { args: ['inspect', '..', '--commands', '--json'], ...src }, { args: ['inspect', '../../lone', '--rules', '--json'], ...src },
+  { args: ['inspect', 'system', '--memory', '--json'], ...src }, { args: ['inspect', 'user', '--commands'], terminal: true, typing: true },
+  { args: ['inspect', 'extra', '--commands', '--json'], ...src }, { args: ['inspect', 'project', '--commands', '--json'], ...src },
+  { args: ['inspect', '~/.agents', '--skills', '--json'], ...src }, { args: ['inspect', 'system', '--brief', '--commands'], ...src });
+if (full) {
+  for (const target of ['user', 'system', 'project', 'extra', '~/.agents', '../.agents', '../../lone', '..']) {
+    for (const kind of ['commands', 'skills', 'rules', 'subagents', 'memory']) {
+      if (kind === 'rules' && (target === 'user' || target === '~/.agents')) continue;
+      CASES.push({ args: ['inspect', target, `--${kind}`, '--json'], ...src }, { args: ['inspect', target, `--${kind}`], ...src });
+    }
   }
+  for (const args of [['inspect', 'user', '--skills'], ['inspect', 'claude', '--rules'], ['inspect', 'kimi', '--memory'], ['inspect', 'system', '--brief', '--commands']]) {
+    CASES.push({ args }, { args, terminal: true }, { args, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args, extra: { COLUMNS: '60' } }, { args, extra: { COLUMNS: '200' } });
+  }
+  CASES.push({ args: ['inspect', 'user', '--memory', '--json'], terminal: true, typing: true });
 }
-for (const args of [['inspect', 'user', '--skills'], ['inspect', 'claude', '--rules'], ['inspect', 'kimi', '--memory'], ['inspect', 'system', '--brief', '--commands']]) {
-  CASES.push({ args }, { args, terminal: true }, { args, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args, extra: { COLUMNS: '60' } }, { args, extra: { COLUMNS: '200' } });
-}
-CASES.push({ args: ['inspect', 'user', '--commands'], terminal: true, typing: true }, { args: ['inspect', 'user', '--memory', '--json'], terminal: true, typing: true });
 const HANDOVER = [
   { args: ['inspect', 'claude', '--rules'], terminal: true, typing: true }, { args: ['inspect', 'user', '--skills'], terminal: true, typing: true },
   { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] }, { args: ['inspect', 'user', '--skills', 'alpha'] },
@@ -286,4 +298,4 @@ rmSync(join(home, '.agents/.history/versions/opencode/1.2.0/node_modules/.bin'),
 const handed = await pool(HANDOVER.map((c) => () => run(binary, c.args, c)), 8);
 HANDOVER.forEach((c, i) => assert.deepEqual(handed[i], [`${c.args.join('|')}\n`, '', 7], `hands over: ${c.args.join(' ')}`));
 rmSync(bin, { recursive: true });
-console.log(`inspect: ${CASES.length} cases match TypeScript, ${HANDOVER.length} hand over (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+console.log(`inspect${full ? ' (full)' : ''}: ${CASES.length} cases match TypeScript, ${HANDOVER.length} hand over (${((Date.now() - started) / 1000).toFixed(1)} s)`);
