@@ -1090,3 +1090,43 @@ describe('feed store', () => {
     expect(isPhoneUrgent(block, DEFAULT_POLICY)).toBe(true);
   });
 });
+
+describe.runIf(hasPython)('real hook UserPromptSubmit with a prompt nobody typed', () => {
+  const testdata = path.join(path.dirname(new URL(import.meta.url).pathname), 'testdata');
+  const payload = (name: string) => fs.readFileSync(path.join(testdata, name), 'utf-8');
+
+  function openAsk(): { home: string; feedDir: string; blockId: string; hook: (input: string) => void } {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-feed-automated-'));
+    const feedDir = path.join(home, '.agents', '.history', 'feed');
+    const block = { ...JSON.parse(payload('block-declared-ask.json')), blockId: 'block-fixture-automated-turn', sessionId: 'fixture-automated-turn', mailboxId: 'fixture-automated-turn' };
+    fs.mkdirSync(feedDir, { recursive: true });
+    fs.writeFileSync(path.join(feedDir, `${block.blockId}.json`), JSON.stringify(block));
+    const hook = (input: string) => {
+      const r = spawnSync('python3', ['-c', FEED_PUBLISH_HOOK_SCRIPT], { input, env: { ...process.env, HOME: home }, encoding: 'utf-8' });
+      expect(r.status, r.stderr).toBe(0);
+    };
+    return { home, feedDir, blockId: block.blockId, hook };
+  }
+
+  it.each([
+    ['a background-task notification', 'claude-user-prompt-submit-task-notification.json'],
+    ['a subagent hand-back', 'claude-user-prompt-submit-agent-message.json'],
+  ])('leaves the ask open after %s and the turn that follows it', (_name, file) => {
+    const { home, feedDir, blockId, hook } = openAsk();
+    hook(payload(file));
+    hook(JSON.stringify({ session_id: 'fixture-automated-turn', hook_event_name: 'Stop' }));
+    expect(listBlocks(feedDir).map((b) => b.blockId)).toEqual([blockId]);
+    expect(isBlockAnswered(blockId, feedDir)).toBe(false);
+    expect(readResolution(blockId, feedDir)).toBeUndefined();
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+
+  it('closes the ask when the person typed something, even with a system reminder attached', () => {
+    const { home, feedDir, blockId, hook } = openAsk();
+    hook(payload('claude-user-prompt-submit-typed-with-reminder.json'));
+    expect(listBlocks(feedDir)).toEqual([]);
+    expect(isBlockAnswered(blockId, feedDir)).toBe(true);
+    expect(readResolution(blockId, feedDir)).toMatchObject({ blockId, reason: 'answered' });
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+});

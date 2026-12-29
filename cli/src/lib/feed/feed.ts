@@ -658,6 +658,8 @@ export function removeBlock(blockId: string, root?: string): boolean {
 }
 
 
+export const AUTOMATED_PROMPT_TAGS = ['task-notification', 'system-reminder', 'agent-message'] as const;
+
 export const FEED_PUBLISH_HOOK_SCRIPT = `#!/usr/bin/env python3
 """Publish and clear open-block records for \`agents feed\`.
 
@@ -690,6 +692,16 @@ CLEAR_EVENTS = {
     "Stop",
     "SessionEnd",
 }
+AUTOMATED_PROMPT_TAGS = ${JSON.stringify(AUTOMATED_PROMPT_TAGS)}
+AUTOMATED_BLOCK = re.compile(
+    r"<(" + "|".join(AUTOMATED_PROMPT_TAGS) + r")(?=[\\s>])[^>]*>.*?</\\1\\s*>", re.S | re.I
+)
+
+
+def typed_by_person(prompt):
+    if not isinstance(prompt, str):
+        return True
+    return AUTOMATED_BLOCK.sub("", prompt).strip() != ""
 
 
 def read_json(path):
@@ -790,6 +802,8 @@ def main():
         return
 
     if hook_event == "UserPromptSubmit":
+        if not typed_by_person(payload.get("prompt")):
+            return
         os.makedirs(answered_dir, exist_ok=True)
         marker = os.path.join(answered_dir, f"{block_id}.json")
         now_iso = datetime.now(timezone.utc).isoformat()
