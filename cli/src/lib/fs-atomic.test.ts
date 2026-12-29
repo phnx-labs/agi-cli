@@ -263,3 +263,21 @@ describe('withFileLockAsync when the holder is signalled', () => {
     }
   }, 60_000);
 });
+
+describe('withFileLock on a lock that waiting cannot cure', () => {
+  it.each([
+    ['withFileLock', (target: string) => Promise.resolve().then(() => withFileLock(target, () => 'ok', { realpath: false, acquireTimeoutMs: 5000 }))],
+    ['withFileLockAsync', (target: string) => withFileLockAsync(target, () => 'ok', { realpath: false, acquireTimeoutMs: 5000 })],
+  ])('%s throws at once when the directory cannot be written', async (_name, lock) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-atomic-readonly-'));
+    fs.chmodSync(dir, 0o500);
+    try {
+      const started = Date.now();
+      await expect(lock(path.join(dir, 'target'))).rejects.toMatchObject({ code: 'EACCES' });
+      expect(Date.now() - started).toBeLessThan(1000);
+    } finally {
+      fs.chmodSync(dir, 0o700);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

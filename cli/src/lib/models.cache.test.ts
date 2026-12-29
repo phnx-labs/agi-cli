@@ -47,7 +47,9 @@ describe('the models cache', () => {
     fs.mkdirSync(cacheDir, { recursive: true });
     fs.chmodSync(cacheDir, 0o500);
     try {
+      const started = Date.now();
       expect(await catalogIn(home, '2.0.0')).toEqual({ code: 0, out: '[{"id":"model-2.0.0","isDefault":false}]' });
+      expect(Date.now() - started).toBeLessThan(1500);
       expect(fs.readdirSync(cacheDir)).toEqual([]);
     } finally {
       fs.chmodSync(cacheDir, 0o700);
