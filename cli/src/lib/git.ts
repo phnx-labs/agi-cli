@@ -1231,23 +1231,22 @@ export async function tryAutoPullSystemRepo(dir: string): Promise<SystemRepoPull
   return { ...res, actualRemote: remote };
 }
 
-export function commitsBehindUpstream(dir: string): { behind: number; branch: string } | null {
+function gitText(dir: string, args: string[]): string | null {
+  try {
+    return execFileSync('git', ['-C', dir, ...args], { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' }).trim();
+  } catch {
+    return null;
+  }
+}
+
+export function upstreamDistance(dir: string): { ahead: number; behind: number; branch: string } | null {
   if (!isGitRepo(dir)) return null;
-  const run = (args: string[]): string | null => {
-    try {
-      return execFileSync('git', ['-C', dir, ...args], {
-        stdio: ['ignore', 'pipe', 'ignore'],
-        encoding: 'utf8',
-      }).trim();
-    } catch {
-      return null;
-    }
-  };
-  const branch = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
-  if (!branch) return null;
-  const raw = run(['rev-list', '--count', 'HEAD..@{upstream}']);
-  if (raw === null) return null;
-  const behind = parseInt(raw, 10);
-  if (!Number.isFinite(behind)) return null;
-  return { behind, branch };
+  const branch = gitText(dir, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+  const counts = branch ? gitText(dir, ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'])?.split(/\s+/).map(Number) : undefined;
+  if (!branch || !counts || counts.length !== 2 || !counts.every(Number.isFinite)) return null;
+  return { ahead: counts[0], behind: counts[1], branch };
+}
+
+export function headBranch(dir: string): string {
+  return gitText(dir, ['symbolic-ref', '--short', '-q', 'HEAD']) || 'HEAD';
 }

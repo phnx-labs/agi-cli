@@ -325,6 +325,26 @@ non-project layers) and confirms the home now matches source.
 - **`orphan` never counts.** Sync does not remove orphans (`agents remove`'s job),
   so an installed-with-no-source resource is not "unfinished sync".
 
+### One answer for a version's sync state
+
+`agents sync --status`, `agents doctor`, `agents doctor --check` and
+`agents devices list --health` read the same per-version state,
+`versionSyncStates` in [`src/lib/sync-status.ts`](../src/lib/sync-status.ts): the
+home diffed against the non-project layers. A version is *never-synced* when it
+has no sync manifest, *stale* when a resource is drifted or missing, and
+*fresh* otherwise. Orphans are reported for `agents doctor --fix` and never make a
+version stale. The sync manifest is only the cache `agents sync` uses to skip
+work; it is not read as the state, because it cannot see a hand edit in the
+home and it changes with the directory the last sync ran from.
+
+"Behind upstream" is read one way, `upstreamDistance` in
+[`src/lib/git.ts`](../src/lib/git.ts): the local remote-tracking ref of the
+checkout's upstream, counted both ways, without a fetch. A repo with no
+upstream, a detached head, or an upstream branch that no longer exists has no
+count. The auto-pull markers in `~/.agents/.cache/.fetch/` hold that same count
+as of the last background fetch; `agents doctor` shows them as a snapshot, so
+they can lag a pull made since.
+
 Pruning is **manifest-bounded**, so it never over-deletes:
 
 - **Only agents-installed resources are candidates.** The prune set is

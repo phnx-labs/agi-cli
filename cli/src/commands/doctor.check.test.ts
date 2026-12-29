@@ -130,6 +130,56 @@ describe('agents doctor --check — CI drift gate exit code', () => {
     expect(r.stderr).toContain('drift');
   });
 
+  it('exits non-zero when the version home was edited by hand after a sync', () => {
+    seedHome();
+    syncSnapshot();
+    const installed = path.join(testHome, '.agents', '.history', 'versions', 'claude', '2.0.0', 'home', '.claude', 'commands', 'demo.md');
+    fs.appendFileSync(installed, '\nhand edit\n');
+
+    const r = runCheck('--json');
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout).versions[0]).toMatchObject({ status: 'stale', divergence: ['commands    1 drifted'] });
+  });
+
+  it('does not count the project directory own resources against the version', () => {
+    seedHome();
+    syncSnapshot();
+    fs.mkdirSync(path.join(projectDir, '.agents', 'commands'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.agents', 'commands', 'local.md'), '---\ndescription: local\n---\n\n# local\n');
+
+    const r = runCheck();
+    expect(r.stdout).toContain('check: ok');
+    expect(r.status).toBe(0);
+  });
+
+  it('reports a command whose source was removed as an orphan, not as stale', () => {
+    const { commandSrc } = seedHome();
+    syncSnapshot();
+    fs.rmSync(commandSrc);
+
+    const r = runCheck('--json');
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ stale: 0, orphanVersions: 1 });
+  });
+
+  it('gives devices list --health the same per-version state as doctor --check', () => {
+    seedHome();
+    syncSnapshot();
+    const installed = path.join(testHome, '.agents', '.history', 'versions', 'claude', '2.0.0', 'home', '.claude', 'commands', 'demo.md');
+    fs.appendFileSync(installed, '\nhand edit\n');
+
+    const r = spawnSync('bun', [INDEX, 'devices', 'list', '--health', '--no-stats', '--json'], {
+      cwd: projectDir,
+      env: { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_DEVICES_DIR: path.join(testHome, '.agents', '.history', 'devices') },
+      encoding: 'utf-8',
+    });
+    expect(r.status).toBe(0);
+    const sync = JSON.parse(r.stdout).devices[0].sync;
+    expect(sync).toEqual(JSON.parse(runCheck('--json').stdout).versions.map((v: any) => ({
+      agent: v.agent, version: v.version, status: v.status, isDefault: v.isDefault, divergence: v.divergence,
+    })));
+  });
+
   it('exits non-zero for a never-synced installed version (no manifest)', () => {
     seedHome();
     const r = runCheck();

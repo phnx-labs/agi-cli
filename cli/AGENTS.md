@@ -1061,10 +1061,10 @@ takes ~57 rows down to ~16, and the rules are unit-pinned in
 - **Duplicate version-home hooks are one line per (agent, severity).**
   `agents sync <agent>@all --yes` reconciles every copy at once, and a
   machine with five installed claudes otherwise emits two dozen identical rows.
-- **No vaguer restatement.** A version that just listed its drifted/missing
-  resources gets no `sources changed since last sync` row on top, and a
-  never-synced version reports one warning (`agents sync <agent>@<version>
-  --yes`) instead of one row per absent resource.
+- **No vaguer restatement.** A version is stale only when its home differs
+  from its sources, so its drifted/missing resources are the rows; there is no
+  separate `stale` row. A never-synced version reports one warning
+  (`agents sync <agent>@<version> --yes`) instead of one row per absent resource.
 
 **Every check the old overview printed is a finding now.** `renderOverviewText`
 was the ONLY text renderer for several independent checks, so deleting it dropped
