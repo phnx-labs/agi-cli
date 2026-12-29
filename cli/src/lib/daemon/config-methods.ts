@@ -34,7 +34,6 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
     child.on('exit', () => {
       if (!expired) return;
       clearTimeout(force);
-      // The group id can be reused once the group is gone, so stop leftover hooks now, not later.
       stop('SIGKILL');
     });
     child.on('close', code => {
