@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentId } from '../types.js';
 import type { ProjectDef } from '../projects.js';
 import type { ConfirmAction } from './confirm.js';
-import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, FORGET_PREFIX, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
+import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, FORGET_PREFIX, normalizeNote, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
 
 export const MAX_TASK_CHARS = 4_000;
 export const MAX_NOTE_CHARS = 500;
@@ -299,7 +299,7 @@ export function editorContextLines(ctx: EditorContext): string[] {
 }
 
 export function appendNote(memory: string, note: string): string {
-  const clean = note.replace(/\s+/g, ' ').trim().replace(/^(?:-\s+)+/, '');
+  const clean = normalizeNote(note);
   if (!clean) throw new LeadToolError('The note is empty.');
   if (clean.length > MAX_NOTE_CHARS) throw new LeadToolError(`A note is at most ${MAX_NOTE_CHARS} characters.`);
   const lines = memory.split('\n').filter((l) => l.trim().length > 0);
@@ -311,9 +311,13 @@ export function appendNote(memory: string, note: string): string {
     return `${kept.join('\n')}\n`;
   }
   if (clean.toLowerCase().startsWith(FORGET_PREFIX.toLowerCase())) {
-    const what = clean.slice(FORGET_PREFIX.length).trim().toLowerCase();
+    const what = clean.slice(FORGET_PREFIX.length).trim();
     if (!what) throw new LeadToolError('Name the rule to forget after "Forget rule:".');
-    const matches = lines.filter((l) => isOwnerRule(l) && l.toLowerCase().includes(what));
+    const rules = lines.filter(isOwnerRule);
+    const body = (l: string) => normalizeNote(l).replace(/^[^:]+:\s*/, '');
+    const exact = rules.filter((l) => samePhrase(body(l), what) || samePhrase(normalizeNote(l), what));
+    const word = new RegExp(`(?<![\\p{L}\\p{N}])${what.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
+    const matches = exact.length ? exact : rules.filter((l) => word.test(normalizeNote(l)));
     if (matches.length !== 1) {
       throw new LeadToolError(matches.length === 0
         ? `No saved rule matches "${what}".`

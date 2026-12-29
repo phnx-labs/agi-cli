@@ -61,14 +61,19 @@ function phraseRegex(phrase: string): RegExp {
 
 export function maskQuotes(text: string, open: string | null = null): { masked: string; open: string | null } {
   let masked = '';
+  let prev = '';
   for (const ch of text) {
-    if (open === null) {
-      if (QUOTE_CLOSE[ch]) open = QUOTE_CLOSE[ch];
+    if (ch === '\n') {
+      open = null;
+      masked += ch;
+    } else if (open === null) {
+      if (QUOTE_CLOSE[ch] && !(ch === '"' && /\d/.test(prev))) open = QUOTE_CLOSE[ch];
       masked += ch;
     } else if (ch === open) {
       open = null;
       masked += ch;
     } else masked += ch.length === 1 ? '_' : '__';
+    prev = ch;
   }
   return { masked, open };
 }

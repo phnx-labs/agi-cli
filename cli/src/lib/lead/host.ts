@@ -26,7 +26,7 @@ import {
   type BriefInputs, type BriefPr, type BriefTicket,
 } from './brief.js';
 import {
-  DRAFT_TURN_PREFIX, appendHistory, bannedPhrases, clearSessionState, isRuleChange, keepOwnerRules, readMemory, readSessionState, writeMemory, writeSessionState,
+  DRAFT_TURN_PREFIX, appendHistory, bannedPhrases, clearSessionState, isRuleChange, keepOwnerRules, normalizeNote, readMemory, readSessionState, writeMemory, writeSessionState,
   type LeadHistoryTool, type LeadSessionState,
 } from './store.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
@@ -423,7 +423,8 @@ export class LeadHost {
     return { type: 'opened', label };
   }
 
-  private remember(note: string): { type: 'remembered'; text: string } {
+  private remember(raw: string): { type: 'remembered'; text: string } {
+    const note = normalizeNote(raw);
     if (isRuleChange(note) && (!this.active || this.running !== 'owner')) {
       throw new Error('Nothing saved: only the owner sets or withdraws a rule, and this turn was not started by the owner.');
     }
