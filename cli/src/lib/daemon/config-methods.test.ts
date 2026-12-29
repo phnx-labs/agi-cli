@@ -185,6 +185,11 @@ describe('config.write runs a project edit or removal it can check', () => {
     ]);
     expect(fs.readFileSync(file, 'utf-8')).toBe('name: rush\nroot: ~/src/rush\nrepo: org/rush\n');
     expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    fs.mkdirSync(path.join(h, 'work', 'x'), { recursive: true });
+    fs.mkdirSync(path.join(h, 'work', 'infra2'));
+    expect(callEach([project(h, ['edit', 'rush', '--add-dir', '../infra2', '--slug', 'org/i'], { cwd: path.join(h, 'work', 'x') })])).toEqual([
+      { result: { status: 'project', output: 'Updated rush\n  + dir  ~/work/infra2  ·  org/i', errors: '', code: 0 }, warnings: '' },
+    ]);
   });
 
   it('hands over a form TypeScript must run and changes no file', () => {
@@ -197,6 +202,7 @@ describe('config.write runs a project edit or removal it can check', () => {
       project(h, ['edit', 'rush', '--add-dir', 'src']),
       project(h, ['edit', 'rush', '--repo', 'a', '--bogus']),
       project(h, ['edit', 'bad', '--repo', 'a']),
+      project(h, ['edit', 'rush', '--add-dir', 'missing', '--slug', 'org/m']),
     ]);
     expect(replies).toEqual(replies.map(() => ({ result: { status: 'handover' }, warnings: '' })));
     fs.mkdirSync(path.join(h, '.agents', '.history', 'devices'), { recursive: true });
