@@ -1,1 +1,0 @@
-- **Upgrading from a pre-release (PHNX-4818).** `agents upgrade` and the background self-update now move a pre-release install to its stable version. Before, 1.24.3-pre.1 counted as newer than 1.24.3, so the install stayed on the pre-release. An affected install can run `agents upgrade <version>` once. Source: `cli/src/lib/agent-spec/primitives.ts`.
