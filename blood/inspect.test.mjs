@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [binary, home, typescript] = process.argv.slice(2);
 if (!binary || !home || !typescript) {
@@ -165,26 +166,10 @@ const env = (extra = {}) => ({
   PATH: `${bin}:/usr/bin:/bin`, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
   AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', ...extra,
 });
-const PTY = `import os, pty, subprocess, sys, tty
-master, slave = pty.openpty()
-tty.setraw(slave)
-child = subprocess.Popen(sys.argv[1:], stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE)
-os.close(slave)
-out = b''
-while True:
-    try:
-        chunk = os.read(master, 65536)
-    except OSError:
-        break
-    if not chunk:
-        break
-    out += chunk
-sys.stdout.buffer.write(out)
-sys.stderr.buffer.write(child.stderr.read())
-sys.exit(child.wait())`;
+const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
 const run = (command, args, { extra, dir = '', terminal = false } = {}) => new Promise((resolve) => {
   const [file, ...head] = command.split(' ');
-  const argv = terminal ? ['python3', ['-c', PTY, file, ...head, ...args]] : [file, [...head, ...args]];
+  const argv = terminal ? ['python3', [TERMINAL, 'null', file, ...head, ...args]] : [file, [...head, ...args]];
   const ptyEnv = terminal ? { PATH: `${join(home, '.agents/.cache/shims')}:${bin}:/usr/bin:/bin`, TERM: 'xterm-256color' } : {};
   const child = spawn(argv[0], argv[1], { cwd: join(home, dir), env: env({ ...ptyEnv, ...extra }), stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';

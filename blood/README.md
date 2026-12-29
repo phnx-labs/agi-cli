@@ -221,6 +221,9 @@ needs `bun install --frozen-lockfile --cwd cli`. Each full command above uses th
 Append `--coverage` to the full `--feed` command for a multi-machine exit-3 matrix.
 It prints each handover with its arguments and expected reason and fails on unexpected exits.
 
+Terminal cases run through `terminal.py`. It closes its own end of the terminal only after the last read, because macOS
+drops unread output about 0.5 seconds after every writer has closed.
+
 Append `--timeout` to either full command to run the slow regression locally. It launches Blood
 with the real TypeScript entry point and blocks only the disposable service’s event loop until
 the command exits. The 32-second limit allows one 20-second RPC deadline and CLI startup.
