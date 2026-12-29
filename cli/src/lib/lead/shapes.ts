@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentId } from '../types.js';
 import type { ProjectDef } from '../projects.js';
 import type { ConfirmAction } from './confirm.js';
+import { isOwnerRule } from './store.js';
 
 export const MAX_TASK_CHARS = 4_000;
 export const MAX_NOTE_CHARS = 500;
@@ -301,8 +302,10 @@ export function appendNote(memory: string, note: string): string {
   const clean = note.replace(/\s+/g, ' ').trim();
   if (!clean) throw new LeadToolError('The note is empty.');
   if (clean.length > MAX_NOTE_CHARS) throw new LeadToolError(`A note is at most ${MAX_NOTE_CHARS} characters.`);
-  const lines = memory.split('\n').filter((l) => l.trim().length > 0);
-  lines.push(`- ${clean}`);
-  return `${lines.slice(-MAX_MEMORY_LINES).join('\n')}\n`;
+  const lines = [...memory.split('\n').filter((l) => l.trim().length > 0), `- ${clean}`];
+  const rules = lines.filter(isOwnerRule);
+  const notes = lines.filter((l) => !isOwnerRule(l));
+  const keep = Math.max(0, MAX_MEMORY_LINES - rules.length);
+  return `${[...rules, ...notes.slice(Math.max(0, notes.length - keep))].join('\n')}\n`;
 }
 

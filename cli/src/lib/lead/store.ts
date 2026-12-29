@@ -70,6 +70,29 @@ export function readMemory(paths: LeadPaths): string {
   }
 }
 
+const OWNER_RULE_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:'] as const;
+export const DEFAULT_BANNED_PHRASES = ['let me check', "I'll add that", "I'll look into it"];
+
+export function isOwnerRule(line: string): boolean {
+  const note = line.replace(/^\s*-\s*/, '');
+  return OWNER_RULE_PREFIXES.some((p) => note.toLowerCase().startsWith(p.toLowerCase()));
+}
+
+export function bannedPhrases(memory: string): string[] {
+  const saved = memory.split('\n').flatMap((line) => {
+    const m = /^\s*-?\s*banned phrase:\s*(.+)$/i.exec(line);
+    const phrase = m?.[1].trim().replace(/^["“'‘]+|["”'’.]+$/g, '').trim();
+    return phrase ? [phrase] : [];
+  });
+  return [...new Set([...DEFAULT_BANNED_PHRASES, ...saved])];
+}
+
+export function keepOwnerRules(previous: string, next: string): string {
+  const have = new Set(next.split('\n').map((l) => l.trim()));
+  const kept = previous.split('\n').filter((l) => isOwnerRule(l) && !have.has(l.trim()));
+  return [...kept, ...next.split('\n')].filter((l) => l.trim().length > 0).join('\n');
+}
+
 export function writeMemory(paths: LeadPaths, text: string): void {
   atomicWriteFileSync(paths.memory, text.endsWith('\n') ? text : `${text}\n`);
 }

@@ -16,15 +16,16 @@ import { extractRefs, enrichTickets } from './refs.js';
 import { isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
 import { writeLeadDraft } from './drafts.js';
 import {
-  FeedRoster, filterProject, formatAttention, formatRosterRow, rosterDelta, type LeadAttention, type RosterRow, type RosterSnapshot,
+  FeedRoster, filterProject, formatAttention, formatRosterRow, rankAsks, rosterDelta, type LeadAttention, type RosterRow, type RosterSnapshot,
 } from './roster.js';
+import { BannedPhraseFilter, stripBanned } from './speak.js';
 import {
   LEAD_RULES_ID, agentsMdDigest, briefSummary, buildBrief, composeTurnMessage, fetchOpenTickets, fetchRecentPrs, fleetLine,
   linearTeamKey, projectRepo,
   type BriefInputs, type BriefPr, type BriefTicket,
 } from './brief.js';
 import {
-  DRAFT_TURN_PREFIX, appendHistory, clearSessionState, readMemory, readSessionState, writeMemory, writeSessionState,
+  DRAFT_TURN_PREFIX, appendHistory, bannedPhrases, clearSessionState, keepOwnerRules, readMemory, readSessionState, writeMemory, writeSessionState,
   type LeadHistoryTool, type LeadSessionState,
 } from './store.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
@@ -319,8 +320,17 @@ export class LeadHost {
     return row.id === this.childSessionId || isLeadRow(row);
   }
 
+  private withPriority(row: RosterRow): RosterRow {
+    const priority = row.ticket ? this.ticketCache.get(row.ticket)?.priority : undefined;
+    return priority === undefined ? row : { ...row, priority };
+  }
+
+  private rows(): RosterSnapshot {
+    return Object.fromEntries(Object.entries(this.roster.snapshot()).map(([id, r]) => [id, this.withPriority(r)]));
+  }
+
   private liveRows(): RosterRow[] {
-    return Object.values(this.roster.snapshot()).filter((r) => !this.isSelf(r));
+    return Object.values(this.rows()).filter((r) => !this.isSelf(r));
   }
 
   private projectRoster(project = this.opts.project): RosterSnapshot {
@@ -468,8 +478,8 @@ export class LeadHost {
       const open = this.draftBatch.filter((a) => this.openAsk(a.key));
       this.draftBatch = [];
       if (open.length === 0) return;
-      const rows = this.roster.snapshot();
-      void this.enqueue(draftTurnText(open.map((a) => formatAttention(a, rows[a.sessionId]))), undefined, (e) => {
+      const rows = this.rows();
+      void this.enqueue(draftTurnText(rankAsks(open, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]))), undefined, (e) => {
         if (e.type !== 'error') return;
         this.log(`draft turn did not finish: ${e.message}`);
         if (this.ownerWaiting > 0 || this.draftCancelled) for (const a of open) this.draftedAsks.delete(a.key);
@@ -486,7 +496,7 @@ export class LeadHost {
   private projectAskLines(): string[] {
     const mine = this.projectRoster();
     const asks = this.roster.openAttention();
-    const own = asks.filter((a) => mine[a.sessionId]);
+    const own = rankAsks(asks.filter((a) => mine[a.sessionId]), (id) => mine[id]);
     const elsewhere = asks.length - own.length;
     const more = elsewhere ? [`${elsewhere} more in other projects; the attention tool lists them.`] : [];
     if (own.length === 0) return [`No open asks in ${this.opts.project}.`, ...more];
@@ -497,8 +507,8 @@ export class LeadHost {
     if (!this.roster.ready) throw new Error('The live feed is not connected yet; try again in a few seconds.');
     const asks = this.roster.openAttention();
     if (asks.length === 0) return { type: 'attention', text: 'No open asks across the fleet.' };
-    const rows = this.roster.snapshot();
-    return { type: 'attention', text: [`Open asks across the fleet (${asks.length}):`, ...asks.map((a) => formatAttention(a, rows[a.sessionId]))].join('\n') };
+    const rows = this.rows();
+    return { type: 'attention', text: [`Open asks across the fleet (${asks.length}):`, ...rankAsks(asks, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]))].join('\n') };
   }
 
   private attentionItem(key: string): { type: 'attention-item'; ask: LeadAttention; title: string } {
@@ -689,7 +699,17 @@ export class LeadHost {
     return { result, parser, initAtMs, tools: [...tools.values()] };
   }
 
-  private async runTurn(text: string, voice: number | undefined, emit: (e: LeadEvent) => void, context?: EditorContext, trigger?: 'asks'): Promise<LeadSessionState | null> {
+  private async runTurn(text: string, voice: number | undefined, ownerEmit: (e: LeadEvent) => void, context?: EditorContext, trigger?: 'asks'): Promise<LeadSessionState | null> {
+    const banned = bannedPhrases(readMemory(this.opts.paths));
+    const filter = new BannedPhraseFilter(banned, ownerEmit);
+    try {
+      return await this.filteredTurn(text, voice, filter.emit, banned, context, trigger);
+    } finally {
+      filter.flush();
+    }
+  }
+
+  private async filteredTurn(text: string, voice: number | undefined, emit: (e: LeadEvent) => void, banned: string[], context?: EditorContext, trigger?: 'asks'): Promise<LeadSessionState | null> {
     const turnId = newTurnId();
     const startedAt = Date.now();
     let state = readSessionState(this.opts.paths);
@@ -817,8 +837,10 @@ export class LeadHost {
       emit({ type: 'error', message: result.text || 'the Lead turn ended with an error' });
       return null;
     }
+    const reply = stripBanned(result.text, banned);
+    if (reply !== result.text) this.log(`removed banned phrases from turn ${turnId}${reply ? '' : '; nothing else was left'}`);
     const refs = enrichTickets(
-      extractRefs(result.text, {
+      extractRefs(reply, {
         ticketPrefixes: this.ticketPrefixes,
         repo: projectRepo(this.opts.def),
         knownPrs: this.knownPrs,
@@ -826,15 +848,15 @@ export class LeadHost {
       }),
       { cached: (id) => this.ticketCache.get(id), urlFor: (id) => linearIssueUrl(id) },
     );
-    const summary = summarize(result.text);
-    emit({ type: 'done', turn: turnId, text: result.text, summary, refs, timing });
+    const summary = summarize(reply);
+    emit({ type: 'done', turn: turnId, text: reply, summary, refs, timing });
     appendHistory(this.opts.paths, {
       turn: turnId,
       at: new Date(startedAt).toISOString(),
       ask: trigger ? '' : text,
       ...(trigger ? { trigger } : {}),
       ...(voice !== undefined ? { voice } : {}),
-      text: result.text,
+      text: reply,
       summary,
       refs,
       tools,
@@ -850,7 +872,7 @@ export class LeadHost {
     if (result.isError || !result.text.trim()) {
       throw new Error(`context rotation could not write memory.md: ${result.text || 'empty reply'}`);
     }
-    writeMemory(this.opts.paths, result.text.trim());
+    writeMemory(this.opts.paths, keepOwnerRules(readMemory(this.opts.paths), result.text.trim()));
     await this.stopChild();
     clearSessionState(this.opts.paths);
     this.rotatedFrom = state.sessionId;

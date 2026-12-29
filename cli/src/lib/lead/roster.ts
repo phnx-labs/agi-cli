@@ -1,4 +1,5 @@
 import { sessionHeadline } from '../session/title.js';
+import { ATTENTION_URGENCIES, TICKET_PRIORITY } from '../feed/attention.js';
 
 export interface RosterRow {
   id: string;
@@ -8,6 +9,7 @@ export interface RosterRow {
   project?: string;
   cwd?: string;
   ticket?: string;
+  priority?: number;
   startedAtMs?: number;
   lastActivityMs?: number;
   latest?: { text: string; kind: string };
@@ -22,6 +24,8 @@ export interface LeadAttention {
   project?: string;
   kind: string;
   openedAt: string;
+  urgency?: string;
+  urgencyReason?: string;
   question?: string;
   choices: Array<{ id: string; label: string }>;
 }
@@ -83,6 +87,8 @@ export function attentionFromFeed(item: Row): LeadAttention | null {
     project: str(item.project),
     kind: str(item.kind) ?? 'question',
     openedAt: str(item.openedAt) ?? '',
+    ...(str(item.urgency) ? { urgency: str(item.urgency) } : {}),
+    ...(str(item.urgencyReason) ? { urgencyReason: str(item.urgencyReason) } : {}),
     question: str(question.text) ?? str(question.header),
     choices: choices.flatMap((c) => (str(c.id) ? [{ id: String(c.id), label: str(c.label) ?? String(c.id) }] : [])),
   };
@@ -195,8 +201,22 @@ export function filterProject(
   return out;
 }
 
+export function priorityName(priority: number | undefined): string | undefined {
+  return priority === undefined ? undefined : TICKET_PRIORITY[priority]?.name;
+}
+
+export function priorityRank(priority: number | undefined): number {
+  return priorityName(priority) ? priority! : 5;
+}
+
+function ticketPart(row: Pick<RosterRow, 'ticket' | 'priority'>): string {
+  if (!row.ticket) return '';
+  const name = priorityName(row.priority);
+  return `${row.ticket}${name ? ` (${name})` : ''}`;
+}
+
 export function formatRosterRow(row: RosterRow, nowMs: number): string {
-  const ticket = row.ticket ? ` ${row.ticket}` : '';
+  const ticket = row.ticket ? ` ${ticketPart(row)}` : '';
   const started = row.startedAtMs ? ` · started ${ago(row.startedAtMs, nowMs)}` : '';
   const active = row.lastActivityMs ? ` · last active ${ago(row.lastActivityMs, nowMs)}` : '';
   return `- ${row.id.slice(0, 8)} “${row.title}” ${row.status} on ${row.host}${ticket}${started}${active}${latestPart(row)}`;
@@ -239,5 +259,21 @@ export function formatAttention(ask: LeadAttention, row: RosterRow | undefined, 
   const title = row?.title ?? ask.sessionId.slice(0, 8);
   const project = ask.project ?? row?.project;
   const choices = ask.choices.length ? ` Choices: ${ask.choices.map((c) => `${c.id}=${c.label}`).join(', ')}` : ' Free-text answer.';
-  return `- ${ask.key} “${title}” on ${ask.host}${project ? ` · ${project}` : ''} · ${ago(ask.openedAt, nowMs)}: ${trimmed}${choices}`;
+  const ticket = row?.ticket && !ask.urgencyReason?.includes(row.ticket) ? ` · ticket ${ticketPart(row)}` : '';
+  const urgency = ask.urgencyReason ? ` · ${ask.urgency ?? 'normal'}: ${ask.urgencyReason}` : ask.urgency && ask.urgency !== 'normal' ? ` · ${ask.urgency}` : '';
+  return `- ${ask.key} “${title}” on ${ask.host}${project ? ` · ${project}` : ''}${ticket}${urgency} · ${ago(ask.openedAt, nowMs)}: ${trimmed}${choices}`;
+}
+
+function urgencyRank(urgency: string | undefined): number {
+  const i = (ATTENTION_URGENCIES as readonly string[]).indexOf(urgency ?? 'normal');
+  return i === -1 ? ATTENTION_URGENCIES.indexOf('normal') : i;
+}
+
+export function rankAsks(asks: LeadAttention[], rowFor: (sessionId: string) => RosterRow | undefined): LeadAttention[] {
+  const key = (a: LeadAttention) => [priorityRank(rowFor(a.sessionId)?.priority), urgencyRank(a.urgency)];
+  return [...asks].sort((a, b) => {
+    const [pa, ua] = key(a);
+    const [pb, ub] = key(b);
+    return pa - pb || ua - ub || a.openedAt.localeCompare(b.openedAt);
+  });
 }
