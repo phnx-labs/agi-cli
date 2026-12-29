@@ -3001,15 +3001,23 @@ reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), budget (`--yes`
 
 | Path | Exit code | Evidence |
 |---|---|---|
-| Plain run / fallback chain (no tmux wrapper) | the child's own exit code, verbatim (a Claude per-model refusal on exit 0 reads 1, `lib/exec.ts:1306-1311,1920`) | `commands/exec.ts:3111` |
+| Plain run / fallback chain (no tmux wrapper) | the child's own exit code, verbatim; a child ended by a signal reads 128 + the signal number (`childExitCode`), never 0 (a Claude per-model refusal on exit 0 reads 1, `lib/exec.ts:1306-1311,1920`) | `commands/exec.ts:3111` |
 | tmux-wrapped run (incl. `--interactive`, `--resume` attach) | the pane's exit status when tmux reported one; `0` for a confirmed-alive pane (clean detach); otherwise **1 if unknown** — there is no child exit code to read once the pane is unreadable (EXEC-23b) | `lib/exec.ts: tmuxRunExitCode`, `runInTmux` |
 | Live budget hard-cap kill | 7 (`BUDGET_KILL_EXIT_CODE`) | `lib/exec.ts:1545,1553` |
+| Stopped by `--timeout` | 124 (`TIMEOUT_EXIT_CODE`), with `[agents] <agent> timed out after <duration>` on stderr | `lib/exec.ts` `spawnAgent` |
 | `--device`, followed to completion | the remote's own exit code (read from the sidecar `.exit` file), or 1 if unknown | `commands/exec.ts:1880` |
 | `--device`, `--no-follow` or follow window closed | 0 locally; the remote run continues untethered | `commands/exec.ts:1870-1879` |
 
 - **EXEC-IF-1 (MUST).** Exit code 7 MUST mean "budget-killed," never overloaded
   for any other failure, so CI/headless callers can tell the live watcher's
   hard-cap kill apart from an ordinary failure (`lib/exec.ts:1545,1553`).
+- **EXEC-IF-1b (MUST).** Exit code 124 MUST mean "stopped by its own
+  `--timeout`". The stop signals the harness and every descendant it started
+  (SIGTERM, then SIGKILL after 5 s), so no grandchild outlives the run.
+  `--timeout` takes `<n>s|m|h|d|w` units, combined (`2h30m`) or a bare number of
+  seconds, up to 1w (`parseTimeout`, `lib/duration.ts`). A zero, unreadable or
+  over-long value is refused with exit 1 before anything starts; a tmux-wrapped
+  interactive run refuses `--timeout` rather than ignore it.
 - **EXEC-IF-2 (MUST).** Fallback/retry/handoff banners MUST print to stderr,
   never stdout, so a piped `agents run … | jq` stays parseable
   (`lib/exec.ts:1838-1844,1883,1890,1931`).

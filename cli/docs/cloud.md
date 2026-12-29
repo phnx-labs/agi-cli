@@ -114,7 +114,7 @@ agents cloud providers
 | `--repo <owner/repo>` | GitHub repository. Repeatable for multi-repo dispatch (Cursor Cloud); Rush Cloud takes one |
 | `--branch <name>` | Target git branch |
 | `-p, --prompt <text>` | Inline prompt (alternative to positional argument) |
-| `--timeout <duration>` | Kill after duration (e.g., `30m`, `2h`) |
+| `--timeout <duration>` | With `--provider host`/`--device`: stop the run after this duration and exit 124 (e.g., `90s`, `30m`, `2h30m`). Other providers refuse it, since none of them applies a time limit |
 | `--model <model>` | Model override |
 | `--env <id>` | Codex Cloud environment ID |
 | `--computer <name>` | Factory/Droid computer target |

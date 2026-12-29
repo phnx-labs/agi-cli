@@ -8,52 +8,10 @@ import {
   getHookShimPath,
   isValidHookShimName,
   parseCacheConfig,
-  parseDuration,
   removeHookShim,
 } from './cache.js';
 import { toPosix } from '../platform/index.js';
 import { getHookShimsDir } from '../state.js';
-
-describe('parseDuration', () => {
-  it('accepts plain numeric seconds', () => {
-    expect(parseDuration(30)).toBe(30);
-  });
-
-  it('parses bare-second strings', () => {
-    expect(parseDuration('45')).toBe(45);
-    expect(parseDuration('45s')).toBe(45);
-  });
-
-  it('parses minutes', () => {
-    expect(parseDuration('5m')).toBe(300);
-    expect(parseDuration('1min')).toBe(60);
-  });
-
-  it('parses hours', () => {
-    expect(parseDuration('1h')).toBe(3600);
-    expect(parseDuration('2hr')).toBe(7200);
-  });
-
-  it('parses days', () => {
-    expect(parseDuration('1d')).toBe(86400);
-    expect(parseDuration('7d')).toBe(604800);
-    expect(parseDuration('2days')).toBe(172800);
-  });
-
-  it('parses weeks', () => {
-    expect(parseDuration('1w')).toBe(604800);
-    expect(parseDuration('1week')).toBe(604800);
-    expect(parseDuration('2weeks')).toBe(1209600);
-  });
-
-  it('rejects garbage', () => {
-    expect(parseDuration('abc')).toBeNull();
-    expect(parseDuration('')).toBeNull();
-    expect(parseDuration('-5m')).toBeNull();
-    expect(parseDuration(undefined)).toBeNull();
-    expect(parseDuration(0)).toBeNull();
-  });
-});
 
 describe('parseCacheConfig', () => {
   it('returns null for missing config', () => {
