@@ -1,0 +1,1 @@
+- **An open question stays open until a person answers it.** A question posted with `agents feed post --blocked` no longer disappears from the feed, marked answered, when Claude receives a background-task or subagent completion notice, which arrives as a prompt nobody typed. A prompt with anything a person typed still answers it, as before.

@@ -1,0 +1,9 @@
+{
+  "session_id": "fixture-automated-turn",
+  "transcript_path": "/home/user/.claude/projects/-work-project/fixture-automated-turn.jsonl",
+  "cwd": "/work/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000aa",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "<task-notification>\n<task-id>task-1</task-id>\n<tool-use-id>toolu_fixture</tool-use-id>\n<output-file>/tmp/claude/tasks/task-1.output</output-file>\n<status>completed</status>\n<summary>Agent \"Reply with pong\" finished</summary>\n<note>A task-notification fires each time this agent stops with no live background children of its own. The user can send it another message and resume it, so the same task-id may notify more than once.</note>\n<result>pong</result>\n<usage><subagent_tokens>21788</subagent_tokens><tool_uses>0</tool_uses><duration_ms>510</duration_ms></usage>\n</task-notification>"
+}
