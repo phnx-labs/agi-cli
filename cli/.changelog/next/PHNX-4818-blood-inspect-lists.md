@@ -1,1 +1,0 @@
-- **`agents inspect <harness> --rules --json`, `--subagents --json` and `--memory --json` can run in the native Blood binary (PHNX-4818).** They print the same JSON as TypeScript; the text lists and the other resource kinds still run in TypeScript. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/resources.blood`.
