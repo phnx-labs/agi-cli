@@ -92,6 +92,8 @@ import {
 import {
   getConfigValue,
   listConfig,
+  deviceConfigEntries,
+  appendConfigValue,
   setConfigValue,
   unsetConfigValue,
   configKeySpec,
@@ -818,12 +820,16 @@ function registerDevicesCommands(program: Command): void {
     }
   };
 
+  const writeInput = (spec: ConfigKeySpec, raw: string, target: { fleet?: boolean; device?: string }) => {
+    if (spec.type === 'string-list') return appendConfigValue(spec.name, raw, target);
+    const value = parseConfigValueInput(spec, raw);
+    setConfigValue(spec.name, value, target);
+    return value;
+  };
+
   const writeJson = (payload: unknown): void => {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
   };
-
-  const deviceConfigEntries = (name: string) =>
-    listConfig({ device: name }).filter((e) => e.spec.scope === 'device');
 
   const entryValueText = (e: ConfigEntry): string => {
     if (e.source === 'default') return chalk.gray('— (default)');
@@ -881,14 +887,7 @@ function registerDevicesCommands(program: Command): void {
         return;
       }
       if (spec && valueParts.length > 0) {
-        let value: unknown;
-        if (spec.type === 'string-list') {
-          const existing = (getConfigValue(spec.name, { fleet: true }).value as string[] | undefined) ?? [];
-          value = [...existing, valueParts.join(' ')];
-        } else {
-          value = parseConfigValueInput(spec, valueParts.join(' '));
-        }
-        setConfigValue(spec.name, value, { fleet: true });
+        const value = writeInput(spec, valueParts.join(' '), { fleet: true });
         if (opts.quiet) return;
         if (opts.json) writeJson({ fleet: true, key: spec.name, value, source: 'fleet' });
         else console.log(chalk.green(`Set ${spec.name} = ${JSON.stringify(value)}`) + chalk.gray(' as the fleet-wide default.'));
@@ -920,14 +919,7 @@ function registerDevicesCommands(program: Command): void {
     }
 
     if (spec && valueParts.length > 0) {
-      let value: unknown;
-      if (spec.type === 'string-list') {
-        const existing = (getConfigValue(spec.name, { device: name }).value as string[] | undefined) ?? [];
-        value = [...existing, valueParts.join(' ')];
-      } else {
-        value = parseConfigValueInput(spec, valueParts.join(' '));
-      }
-      setConfigValue(spec.name, value, { device: name });
+      const value = writeInput(spec, valueParts.join(' '), { device: name });
       if (opts.quiet) return;
       if (opts.json) writeJson({ device: name, key: spec.name, value, source: 'device' });
       else console.log(chalk.green(`Set ${spec.name} = ${JSON.stringify(value)}`) + chalk.gray(` on '${name}'.`));
@@ -992,8 +984,7 @@ function registerDevicesCommands(program: Command): void {
         } else if (spec.type === 'string-list') {
           const text = await input({ message: `${picked} — append an entry (empty to go back):` });
           if (text.trim().length > 0) {
-            const existing = (getConfigValue(picked, { device: name }).value as string[] | undefined) ?? [];
-            setConfigValue(picked, [...existing, text.trim()], { device: name });
+            appendConfigValue(picked, text.trim(), { device: name });
             console.log(chalk.green(`Noted on '${name}':`) + ` ${text.trim()}`);
           }
         } else {

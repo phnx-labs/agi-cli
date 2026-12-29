@@ -16,8 +16,19 @@ priv fn valid_blocks(data: std.json.Value, key: str) -> bool {
     true
 }
 
+priv fn dated(rows: Vec<std.json.Value>, keys: Vec<str>) -> bool {
+    for row in rows {
+        for key in keys {
+            if js.get(row, key) is .Some(v) { if js.instant(v) is .None { return false } }
+        }
+    }
+    true
+}
+
+priv fn block_dates() -> Vec<str> { ["ts", "parkedAt", "defaultedAt", "continuedAt", "notifiedAt"] }
+
 priv fn age(v: std.json.Value, key: str, now: i64) -> str {
-    let at = js.date(js.member(v, key)) ?? return "NaNd ago"
+    let at = js.instant(js.member(v, key)) ?? return "NaNd ago"
     let secs = (now - at) / 1000
     if secs < 10 { return "just now" }
     if secs < 60 { return "${secs}s ago" }
@@ -345,13 +356,15 @@ pub fn list(args: Vec<str>) -> u8
     if view == "json" && !valid_blocks(data, "rows") { return 3 }
     if view == "text" {
         if !(js.member(data, "activity") is .List { .. }) || js.get_text(data, "self") is .None { return 3 }
+        if !dated(items(data, "activity"), ["ts"]) { return 3 }
         if args.contains("--flat") || js.get_present(data, "flat") is .Some(_) {
-            if !valid_blocks(data, "flat") { return 3 }
+            if !valid_blocks(data, "flat") || !dated(items(data, "flat"), block_dates()) { return 3 }
         }
         for group in items(data, "groups") {
-            if !valid_blocks(group, "blocks") { return 3 }
+            if !valid_blocks(group, "blocks") || !dated(items(group, "blocks"), block_dates()) { return 3 }
         }
     }
+    if view == "updates" && !json && !dated(items(data, "updates"), ["ts"]) { return 3 }
     let key = if view == "json" { "rows" } else if view == "text" { "groups" } else { "updates" }
     if !(js.member(data, key) is .List { .. }) { return 3 }
     let p = term.Paint.detect()

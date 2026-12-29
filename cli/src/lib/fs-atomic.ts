@@ -24,10 +24,11 @@ export function ensureLockTarget(filePath: string, initialContent = '', dirMode?
   }
 }
 
-export function atomicWriteFileSync(filePath: string, content: string, options: fs.WriteFileOptions = 'utf-8'): void {
+export function atomicWriteFileSync(filePath: string, content: string, options: fs.WriteFileOptions = 'utf-8', exactMode?: number): void {
   const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(8).toString('hex')}`;
-  fs.writeFileSync(tmpPath, content, options);
   try {
+    fs.writeFileSync(tmpPath, content, options);
+    if (exactMode !== undefined) fs.chmodSync(tmpPath, exactMode);
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try { fs.unlinkSync(tmpPath); } catch {  }

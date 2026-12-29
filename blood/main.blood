@@ -15,6 +15,9 @@ priv fn dispatch(args: Vec<str>) -> u8
         std.sys.Stdio.write_out("$version\n")?
         return 0
     }
+    if args.len() >= 3 && args[0] == "config" && (args[1] == "set" || args[1] == "unset") {
+        return config.write(args)?
+    }
     if args.len() >= 3 && args[0] == "config" && args[1] == "get" {
         let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
         return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }
@@ -58,7 +61,16 @@ priv fn dispatch(args: Vec<str>) -> u8
             devices.list(devices.Options {})?
             return 0
         }
+        if args[1] == "config" && args.len() >= 3 && !args[2].starts_with("-") {
+            let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
+            if !flags.contains("--json") && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return UNPORTED }
+            return devices.details("config", args[2], flags.contains("--json"))?
+        }
         if args[1] == "list" || args[1] == "ls" {
+            if args.contains("--ignored") {
+                let Option.Some(flags) = parse(args, 2, ["--ignored", "--json"]) else { return UNPORTED }
+                return devices.details("ignored", "", flags.contains("--json"))?
+            }
             let Option.Some(flags) = parse(args, 2, ["--json", "--no-stats", "--full", "--refresh", "--live", "--all"]) else { return UNPORTED }
             for flag in ["--refresh", "--live", "--all"] {
                 if flags.contains(flag) { return UNPORTED }
@@ -99,6 +111,7 @@ pub fn main() -> u8 {
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
             daemon.Error.TimedOut => return handover.typescript(args, true),
+            daemon.Error.Declined => UNPORTED,
             daemon.Error.Unavailable => UNPORTED,
             daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,

@@ -3,6 +3,7 @@ import { BaseDaemonService, type DaemonContext } from './service.js';
 import type { DaemonServiceId } from '../daemon-services.js';
 import { FeedHubServer } from '../feed/hub-server.js';
 import { sharedFleetFeedHub, sharedLocalFeedHub } from '../feed/watch.js';
+import { configMethods } from './config-methods.js';
 import { WarmReads, warmReadMethods, WARM_READ_TICK_MS } from './warm-reads.js';
 
 export class FeedStreamService extends BaseDaemonService {
@@ -13,7 +14,7 @@ export class FeedStreamService extends BaseDaemonService {
 
   protected async onStart(ctx: DaemonContext): Promise<void> {
     const reads = new WarmReads();
-    this.server = new FeedHubServer(sharedFleetFeedHub(), undefined, sharedLocalFeedHub(), {}, warmReadMethods(reads));
+    this.server = new FeedHubServer(sharedFleetFeedHub(), undefined, sharedLocalFeedHub(), {}, { ...warmReadMethods(reads), ...configMethods() });
     await this.server.start();
     this.refreshTimer = setInterval(() => reads.tick((key, error) => {
       ctx.log('WARN', `warm read ${key} failed to refresh: ${error.message}`, { event: 'daemon.warm-read.failed', key, error: error.message });
