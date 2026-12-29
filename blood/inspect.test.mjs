@@ -287,6 +287,7 @@ if (binary === 'typescript') {
   console.log(`inspect: TypeScript prints the ${LISTS.length} saved lists`);
   process.exit(0);
 }
+await run(typescript, ['view', '--json']);
 const results = await pool(CASES.map((c) => async () => [c, await run(typescript, c.args, c), await run(binary, c.args, c)]), 8);
 for (const [c, ts, blood] of results) {
   assert.equal(ts[2], 0, `${c.args.join(' ')}: TypeScript exited ${ts[2]}: ${ts[1]}`);
