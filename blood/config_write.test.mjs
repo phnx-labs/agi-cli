@@ -1,144 +1,181 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
+import { createRequire } from 'node:module';
+import { setTimeout as delay } from 'node:timers/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-const home = fs.mkdtempSync('/tmp/cw-');
-const root = path.join(home, '.agents');
-const file = path.join(root, 'agents.yaml');
-const env = { HOME: home, PATH: process.env.PATH, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' };
-for (const key of Object.keys(process.env)) delete process.env[key];
-Object.assign(process.env, env);
-const { ensureAgentsDir, withMetaLock } = await import('../cli/src/lib/state.js');
+const base = fs.mkdtempSync('/tmp/cw-');
+const home = path.join(base, 'native');
+const reference = path.join(base, 'reference');
 const bin = path.join(home, 'dist/bin/agents');
-const entry = path.join(home, 'dist/index.js');
-const ts = process.argv[3] ? ['node', '--no-warnings=ExperimentalWarning', path.resolve(process.argv[3])] : ['bun', fileURLToPath(new URL('../cli/src/index.ts', import.meta.url))];
-const binary = process.argv[2];
-const initial = 'config:\n  leadModel: swift\n';
-const args = 'set lead.model light';
+const binary = process.argv[2] && path.resolve(process.argv[2]);
+const built = process.argv.includes('--built');
+const lib = built ? '../cli/dist/lib' : '../cli/src/lib';
+const ts = built ? ['node', '--no-warnings=ExperimentalWarning', fileURLToPath(new URL('../cli/dist/index.js', import.meta.url))]
+  : ['bun', fileURLToPath(new URL('../cli/src/index.ts', import.meta.url))];
+for (const key of Object.keys(process.env)) if (key !== 'PATH') delete process.env[key];
+process.env.HOME = home;
+fs.mkdirSync(home);
+process.chdir(home);
+const { machineId } = await import(`${lib}/machine-id.js`);
+const git = (dir, ...args) => execFileSync('git', ['-C', dir + '/.agents', ...args], { encoding: 'utf8' });
+const file = dir => dir + '/.agents/agents.yaml';
+const initial = '# Local settings\nconfig:\n  interactiveHost: alder\n  # Preferred model\n  leadModel: swift\nexamples:\n' +
+  Array.from({ length: 115 }, (_, i) => `  example${i}:\n    name: "café"\n    active: true\n`).join('');
 
-async function run(cmd, form, color = '0') {
+function seed(dir) {
+  const root = dir + '/.agents/';
+  const device = root + 'devices/' + machineId();
+  for (const sub of ['.system/.git', '.cache', '.history/devices']) fs.mkdirSync(root + sub, { recursive: true });
+  fs.mkdirSync(device, { recursive: true });
+  fs.writeFileSync(device + '/agents.yaml', 'config:\n  role: worker\n');
+  fs.writeFileSync(root + '.history/devices/pins-' + machineId() + '.json', '{"agents":{"codex":"1.0.0"}}');
+  fs.writeFileSync(root + '.cache/.migrated', 'v22');
+  fs.writeFileSync(file(dir), initial, { mode: 0o600 });
+  git(dir, 'init', '-q');
+  git(dir, 'config', 'user.name', 'Fixture');
+  git(dir, 'config', 'user.email', 'fixture@example.invalid');
+  git(dir, 'add', 'agents.yaml');
+  git(dir, 'commit', '-qm', 'seed');
+}
+
+function snapshot(dir) {
+  const root = dir + '/.agents/';
+  return [fs.readFileSync(file(dir), 'utf8'), fs.statSync(file(dir)).mode,
+    fs.readFileSync(root + 'devices/' + machineId() + '/agents.yaml', 'utf8'),
+    fs.readFileSync(root + '.history/devices/pins-' + machineId() + '.json', 'utf8'),
+    git(dir, 'log', '--format=%s %T %an %ae')];
+}
+
+async function run(cmd, dir, form, extra = {}) {
   const result = await promisify(execFile)(cmd[0], [...cmd.slice(1), 'config', ...form.split(' ')], {
-    env: { ...env, FORCE_COLOR: color }, cwd: home, timeout: 15000,
+    env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd === ts ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },
+    cwd: dir, timeout: 30000,
   }).catch(e => e);
   return [result.code ?? 0, result.stdout, result.stderr];
 }
 
-function snapshot() {
-  const st = fs.lstatSync(file);
-  return [fs.readFileSync(file, 'utf8'), st.mode, st.ino];
-}
+const sets = ['set lead.model light', 'set auto.pool workers', 'set summarizer.model mini', 'set summarizer.enabled off'];
+const forms = [...sets, ...sets.map(form => 'unset ' + form.split(' ')[1])];
+const native = (form, env) => run([bin], home, form, env);
 
-function seed(text) {
-  fs.writeFileSync(file, text);
-  fs.chmodSync(file, 0o600);
-  return snapshot();
-}
-
-async function compare(text, form, output, color = '0') {
-  const before = seed(text);
-  const result = await run(ts, form, color);
-  const [bytes, mode, inode] = snapshot();
-  assert.equal(result[0], text === 'config: [' ? 1 : 0, result[2]);
-  if (!result[0]) assert.equal(result[2], '');
-  if (before[0] !== bytes) {
-    assert.notEqual(inode, before[2]);
-    assert.equal(mode & 0o777, 0o666 & ~process.umask());
-  }
-  if (output) assert.deepEqual([bytes, result[1]], output, form);
-  if (!binary) return;
-  const start = seed(text);
-  assert.deepEqual(await run([bin], form, color), result, form);
-  const [written, actualMode, actualInode] = snapshot();
-  assert.deepEqual([written, actualMode, actualInode === start[2]], [bytes, mode, inode === before[2]], form);
-  assert.ok(!fs.existsSync(file + '.lock'));
-}
-
-async function decline(form = args) {
-  const before = snapshot();
-  assert.deepEqual(await run([bin], form), [3, '', ''], form);
-  assert.deepEqual(snapshot(), before);
-  assert.ok(!fs.existsSync(file + '.lock'));
-}
-
-try {
-  ensureAgentsDir();
-  const sentinel = path.join(root, '.cache/.migrated');
-  fs.mkdirSync(path.join(root, '.system/.git'));
-  assert.equal((await run(ts, 'get lead.model'))[0], 0);
-  assert.equal(fs.readFileSync(sentinel, 'utf8').trim(), 'v22');
-  if (binary) {
-    fs.mkdirSync(path.dirname(bin), { recursive: true });
-    fs.copyFileSync(binary, bin);
-    fs.writeFileSync(entry, 'process.exit(3)');
-  }
-  const pool = initial + '  autoPool: workers\n';
-  await compare('', 'set lead.model swift', [initial, 'Set: lead.model = "swift"\n']);
-  await compare(initial, 'set auto.pool workers', [pool, 'Set: auto.pool = "workers"\n']);
-  await compare(pool, 'unset auto.pool', [initial, 'Unset auto.pool\n']);
-  await compare(pool, 'set auto.pool all', [initial + '  autoPool: all\n', 'Set: auto.pool = "all"\n']);
-  await compare(initial, 'unset summarizer.enabled', [initial, 'No value set for summarizer.enabled\n']);
-  await compare(initial, 'set summarizer.enabled on', [initial + '  summarizerEnabled: true\n', 'Set: summarizer.enabled = true\n']);
-  await compare(initial, 'set summarizer.model mini', [initial + '  summarizerModel: mini\n', 'Set: summarizer.model = "mini"\n']);
-  await compare(pool, 'set summarizer.enabled off', [pool + '  summarizerEnabled: false\n', 'Set: summarizer.enabled = false\n']);
-  if (binary) {
-    await compare(pool, args, undefined, '1');
-    await compare(pool, 'unset lead.model', undefined, '1');
-    await compare(initial, 'set lead.model swift');
-    await compare(initial, 'set lead.model bright-2.1');
-    await compare(pool, 'unset lead.model');
-    await compare(pool, 'set summarizer.enabled off', undefined, '1');
-    for (const text of ['# note\n' + initial, initial.replace('swift', '"swift"'), initial.replace('swift', '&base swift'),
-      initial.replace('swift', '雪'), initial.replaceAll('\n', '\r\n'), initial.trimEnd(), 'config: [', 'config: {}\n']) {
-      seed(text);
-      await decline();
-      if (process.argv[3]) {
-        fs.unlinkSync(entry);
-        fs.symlinkSync(ts.at(-1), entry);
-        await compare(text, args);
-        fs.unlinkSync(entry);
-        fs.writeFileSync(entry, 'process.exit(3)');
-      }
-    }
-    if (process.argv[3]) console.log('ok: eight Node handovers match bytes, mode, stdout, stderr and status');
-    seed(initial);
-    for (const form of ['unset lead.model', 'set lead.model null', 'set auto.pool invalid', 'set daemon.enabled on',
-      'set browser.profile work', 'set devices.alder.notes text', 'set lead.model light --json']) await decline(form);
-    fs.unlinkSync(sentinel);
-    await decline();
-    fs.writeFileSync(sentinel, 'v22');
-    fs.rmdirSync(path.join(root, '.cache/shims'));
-    await decline();
-    ensureAgentsDir();
-    fs.chmodSync(root, 0o755);
-    await decline();
-    fs.chmodSync(root, 0o700);
-    const legacy = path.join(root, '.history/devices/ignored.json');
-    fs.mkdirSync(path.dirname(legacy), { recursive: true });
-    fs.writeFileSync(legacy, '[]');
-    await decline();
-    fs.unlinkSync(legacy);
-    await promisify(execFile)('git', ['init', '-q', root], { env });
-    await decline();
-    fs.rmSync(path.join(root, '.git'), { recursive: true });
-    fs.renameSync(file, file + '.target');
-    fs.symlinkSync(file + '.target', file);
-    await decline();
-    fs.unlinkSync(file);
-    seed('');
-    const [writers, locked] = withMetaLock(() => {
-      const pending = [run([bin], args), run([bin], 'set auto.pool all'), run(ts, 'set summarizer.model mini'), run(ts, 'set summarizer.enabled on')];
-      Bun.sleepSync(600);
-      return [pending, snapshot()[0]];
+async function lostReply(socket, timeout) {
+  const upstream = socket + '.real';
+  fs.renameSync(socket, upstream);
+  let writes = 0;
+  const relay = net.createServer(client => {
+    const peer = net.createConnection(upstream);
+    client.pipe(peer);
+    let line = '';
+    peer.on('data', chunk => { line += chunk; });
+    peer.on('end', () => {
+      if (JSON.parse(line).result?.result?.status !== 'unset') return client.end(line);
+      writes++;
+      if (!timeout) client.end();
     });
-    for (const result of await Promise.all(writers)) assert.equal(result[0], 0, result[2]);
-    assert.equal(locked, '', 'writer bypassed the TypeScript lock');
-    assert.deepEqual(Bun.YAML.parse(snapshot()[0]).config, { leadModel: 'light', autoPool: 'all', summarizerModel: 'mini', summarizerEnabled: true });
-    console.log('ok: four concurrent config writes survived the shared lock');
+  });
+  await new Promise((resolve, reject) => relay.once('error', reject).listen(socket, resolve));
+  try {
+    const start = Date.now();
+    const [code, stdout, stderr] = await native('unset lead.model');
+    assert.equal(code, 1);
+    assert.equal(stdout, '');
+    assert.match(stderr, /outcome unknown/);
+    assert.equal(writes, 1);
+    assert.doesNotMatch(snapshot(home)[0], /leadModel:/);
+    if (timeout) assert.ok(Date.now() - start >= 20000);
+    console.log(timeout ? 'Timeout' : 'Dropped reply', 'after one committed unset, no retry');
+  } finally {
+    await new Promise(resolve => relay.close(resolve));
+    fs.renameSync(upstream, socket);
   }
-  console.log('ok: config write parity');
-} finally {
-  fs.rmSync(home, { recursive: true, force: true });
+}
+
+async function check() {
+  seed(reference);
+  if (!binary) {
+    for (const [form, line] of [[sets[0], 'Set: lead.model = "light"'], [sets[3], 'Set: summarizer.enabled = false'],
+      ['unset lead.model', 'Unset lead.model'], ['unset lead.model', 'No value set for lead.model']]) {
+      assert.deepEqual(await run(ts, reference, form), [0, line + '\n', '']);
+    }
+    return;
+  }
+  seed(home);
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.copyFileSync(binary, bin);
+  fs.writeFileSync(path.join(home, 'dist/index.js'), 'process.exit(3)');
+  const { FeedStreamService } = await import(`${lib}/daemon/feed-stream-service.js`);
+  const { FeedHubServer, callDaemon, feedHubSocketPath } = await import(`${lib}/feed/hub-server.js`);
+  const { sharedFleetFeedHub } = await import(`${lib}/feed/watch.js`);
+  const old = new FeedHubServer(sharedFleetFeedHub());
+  const decline = async (form, env) => assert.deepEqual(await native(form, env), [3, '', ''], form);
+  await decline(sets[0]);
+  await old.start();
+  try { await decline(sets[0]); } finally { await old.stop(); }
+  const service = new FeedStreamService();
+  await service.start({ log: () => {} });
+  try {
+    const socket = feedHubSocketPath();
+    assert.equal(fs.statSync(path.dirname(socket)).mode & 0o777, 0o700);
+    assert.equal(fs.statSync(socket).mode & 0o777, 0o600);
+    for (const form of ['set daemon.enabled on', 'set lead.model --help', 'set lead.model', 'unset lead.model --json']) await decline(form);
+    for (const env of [{ GIT_DIR: '.' }, { AGENTS_DEVICES_DIR: '.' }, { EMAIL: 'fixture' }]) await decline(sets[0], env);
+    assert.equal((await callDaemon('config.prepare', { home: reference })).ready, false);
+    const params = { action: 'unset', key: 'lead.model', home: reference };
+    assert.deepEqual(await callDaemon('config.write', params), { refused: true });
+    assert.deepEqual(await callDaemon('config.write', { ...params, home, key: 'daemon.enabled' }), { refused: true });
+    assert.deepEqual(snapshot(home), snapshot(reference));
+    if (process.argv.includes('--before')) {
+      for (const form of forms) await decline(form);
+      console.log('Git home: 0/8 native');
+      return;
+    }
+    if (built) {
+      const options = { local: true, json: true, home, tz: null };
+      const probe = () => Promise.all(['ps.list', 'feed.list'].map(method => callDaemon(method, options)));
+      await probe();
+      const release = createRequire(new URL('../cli/package.json', import.meta.url))('proper-lockfile').lockSync(file(home));
+      let finished = false;
+      const writing = native('set lead.model swift').then(result => { finished = true; return result; });
+      try {
+        await delay(500);
+        const start = performance.now();
+        await probe();
+        assert.ok(!finished);
+        console.log('ps.list and feed.list while locked:', Math.round(performance.now() - start), 'ms');
+      } finally { release(); }
+      assert.equal((await writing)[0], 0);
+      assert.deepEqual(await run(ts, reference, 'set lead.model swift'), [0, 'Set: lead.model = "swift"\n', '']);
+    }
+    const commits = Number(git(home, 'rev-list', '--count', 'HEAD'));
+    let count = 0;
+    for (const form of [...forms, 'unset lead.model', 'set auto.pool invalid', 'set summarizer.enabled maybe']) {
+      const env = { FORCE_COLOR: count++ % 2 && (built || forms.includes(form)) ? '1' : '0' };
+      const [expected, actual] = await Promise.all([run(ts, reference, form, env), native(form, env)]);
+      assert.equal(expected[0], form.endsWith('invalid') || form.endsWith('maybe') ? 1 : 0, expected[2]);
+      assert.deepEqual(actual, expected, form);
+      assert.deepEqual(snapshot(home), snapshot(reference), form);
+    }
+    assert.equal(Number(git(home, 'rev-list', '--count', 'HEAD')), commits + 8);
+    console.log('Git home: 8/8 native, bytes, modes, commits, output and validation match');
+    const results = await Promise.all(sets.map((form, i) => i < 2 ? native(form) : run(ts, home, form)));
+    for (const result of results) assert.equal(result[0], 0, result[2]);
+    const written = snapshot(home)[0];
+    for (const text of ['leadModel: light', 'autoPool: workers', 'summarizerModel: mini', 'summarizerEnabled: false']) assert.ok(written.includes(text), text);
+    console.log('Concurrent writers: all four settings kept');
+    await lostReply(socket, false);
+    if (process.argv.includes('--timeout')) {
+      assert.equal((await native(sets[0]))[0], 0);
+      await lostReply(socket, true);
+    }
+  } finally { await service.stop(); }
+}
+
+try { await check(); } finally {
+  process.chdir('/');
+  fs.rmSync(base, { recursive: true, force: true });
 }

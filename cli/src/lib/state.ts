@@ -1003,6 +1003,7 @@ export function writeMeta(meta: Meta): void {
 export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta)): Meta {
   let centralChanged = false;
   const newMeta = withMetaLock(() => {
+    metaCache = null;
     const meta = readMeta();
     const nm = typeof updates === 'function'
       ? updates(meta)

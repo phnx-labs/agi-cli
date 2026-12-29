@@ -37,6 +37,20 @@ describe('pins route to the untracked pins file; the tracked doc is operator-onl
     try { fs.rmSync(TMP, { recursive: true, force: true }); } catch {  }
   });
 
+  it('rereads under the lock when another writer replaced the file at the same timestamp', async () => {
+    const { readMeta, updateMeta } = await freshState();
+    writeCentral('config: {leadModel: first}\n');
+    const stamp = new Date(1700000000000);
+    fs.utimesSync(centralPath(), stamp, stamp);
+    expect(readMeta().config?.leadModel).toBe('first');
+    const next = centralPath() + '.next';
+    fs.writeFileSync(next, 'config: {leadModel: second}\n');
+    fs.utimesSync(next, stamp, stamp);
+    fs.renameSync(next, centralPath());
+    updateMeta(m => ({ ...m, config: { ...m.config, summarizerEnabled: true } }));
+    expect(yaml.parse(fs.readFileSync(centralPath(), 'utf8')).config).toEqual({ leadModel: 'second', summarizerEnabled: true });
+  });
+
   function pinsPath() {
     return path.join(TMP, '.agents', '.history', 'devices', 'pins-testbox.json');
   }

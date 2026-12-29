@@ -29,7 +29,7 @@ env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE
 node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick &
 ps_check=$!
-env -i PATH="$PATH" HOME="$OUT/home" bun config_write.test.mjs "$OUT/dist/bin/agents" &
+env -i PATH="$PATH" HOME="$OUT/home" node --import "$PWD/../cli/node_modules/tsx/dist/loader.mjs" config_write.test.mjs "$OUT/dist/bin/agents" &
 write_check=$!
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick || status=$?
 wait "$write_check" || status=$?

@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
-limited `config set` and `config unset` in standalone homes,
+limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
 `inspect <harness>[@version] --brief [--json]`, and `view --json`.
@@ -24,30 +24,28 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - Return `UNPORTED` or fail with `store.Fatal` for anything not covered: a flag, `--help`, a mistake in the
   arguments, a file that does not load, or state that has to be written first. TypeScript then runs the command
   and prints its own error, so do this before printing anything.
-- For a write, check eligibility before taking the lock and again under the lock. After the rename,
-  never hand over, even if printing fails.
+- Decide whether to hand over before sending a mutation. Never replay a write after losing its reply.
 - Web requests go through `curl`, credentials through the `secrets` CLI, and session history through `sessions`.
 
 ## Config writes
 
 `config_write` handles `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool`.
-It accepts an existing empty file or a single plain `config` map with short ASCII tokens,
-booleans and LF line endings. The YAML parser must agree with every original line. Edits copy
-untouched lines verbatim. TypeScript owns other shapes, including comments and quoted values,
-because it replaces the entire config node. It also owns removal of the last entry, which
-currently serializes the undefined value as `? config`.
+Blood asks `config.prepare` for the supported keys and checks the caller environment before
+sending `config.write` on the feed socket. Flags, prompts, daemon settings, other keys,
+`AGENTS_*`, `GIT_*`, `EMAIL`, `XDG_CONFIG_HOME`, missing or old daemons and mismatched homes
+use the CLI. Both RPCs require a same-user connection. The daemon checks the accepted socket
+with system Python 3 using Linux SO_PEERCRED or macOS getpeereid. If the check is unavailable,
+preparation declines. The worker runs the same TypeScript config operation as the CLI, including
+the metadata lock, machine overlays, YAML serialization, Git commit and sync. The daemon queues
+workers so synchronous Git and lock waits stay off the socket's event loop.
 
-The home must already be initialized and migrated. Git checkouts go to TypeScript for commit
-and sync. Machine overlays can cause additional writes to pins, device YAML or version resources.
-Blood declines those too. It acquires the same sibling lock directory as proper-lockfile,
-rereads the file, stages a sibling with mode 0666 subject to umask and renames it. It waits
-up to a second for contention and leaves stale lock recovery to TypeScript. A killed writer
-can leave a staging file or lock directory. Rename protects against partial reads, without a
-power-loss durability guarantee.
+After submission, a timeout, disconnect or unusable reply exits 1 with an unknown outcome.
+The worker may still finish. Check the setting before retrying. Replaying an unset can claim
+that no value was set even though the first request just removed it.
 
-`scripts/check.sh` runs the mixed writer test. To also check composed handovers after building
-the CLI, run `bun config_write.test.mjs <blood-binary> ../cli/dist/index.js` from this directory.
-The test uses a disposable home and its own package entry point.
+`scripts/check.sh` compares disposable Git homes and tests a dropped reply. After building the
+CLI, run `node config_write.test.mjs <blood-binary> --built --timeout` from this directory
+to include a full 20-second timeout and concurrent roster and feed reads.
 
 ## Where things are
 
