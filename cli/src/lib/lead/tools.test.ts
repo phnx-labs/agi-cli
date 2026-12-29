@@ -63,12 +63,25 @@ describe('Lead tool shapes', () => {
     expect(withRule.at(-1)).toBe('- n69');
   });
 
-  it('runs only inside a Lead', () => {
+  it('runs only inside a Lead, and remembers only through its host', async () => {
     expect(() => leadToolContext({})).toThrow(/only inside a Lead/);
     expect(() => leadToolContext({ AGENTS_LEAD_PROJECT: 'nope-not-a-project' })).toThrow(/Unknown project/);
     const paths = ensureLeadDir('tools-demo');
-    toolRemember({ project: 'tools-demo', def, paths }, 'PHNX-1 goes to Claude');
-    expect(fs.readFileSync(paths.memory, 'utf-8')).toBe('- PHNX-1 goes to Claude\n');
+    await expect(toolRemember({ project: 'tools-demo', def, paths }, 'PHNX-1 goes to Claude')).rejects.toThrow(/host for 'tools-demo' is not running/);
+    expect(fs.existsSync(paths.memory)).toBe(false);
+  });
+
+  it('remember dedupes, lifts a saved ban, and refuses what it cannot keep', () => {
+    const memory = '- PHNX-1 went to Claude\n- Banned phrase: "on it" (owner, Dec 27)\n';
+    expect(appendNote(memory, 'phnx-1 went  to claude')).toBe(memory);
+    expect(appendNote(memory, 'Banned phrase: On it')).toBe(memory);
+    expect(appendNote(memory, 'Banned phrase: Let me check')).toBe(memory);
+    expect(appendNote(memory, 'Allowed phrase: on it')).toBe('- PHNX-1 went to Claude\n');
+    expect(() => appendNote(memory, 'Allowed phrase: sounds good')).toThrow(/No saved banned phrase matches "sounds good"/);
+    expect(() => appendNote(memory, 'Allowed phrase: let me check')).toThrow(/built-in banned phrase/);
+    const fullOfRules = Array.from({ length: 60 }, (_, i) => `- Reply rule: r${i}`).join('\n');
+    expect(() => appendNote(fullOfRules, 'a plain note')).toThrow(/the note was not saved/);
+    expect(() => appendNote(fullOfRules, 'Reply rule: one more')).toThrow(/nothing was saved/);
   });
 
   it('answer holds one feed answer argv, by choice id or one line of text', () => {

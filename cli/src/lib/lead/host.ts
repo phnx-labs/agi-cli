@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { detectAuthFailure } from '../exec.js';
+import { cachedTicketPriority } from '../feed/ticket-priority.js';
 import { listProjectDefsCached, projectNameForCwd, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
 import {
   LeadTurnParser, shouldRotate, summarize,
@@ -25,11 +26,11 @@ import {
   type BriefInputs, type BriefPr, type BriefTicket,
 } from './brief.js';
 import {
-  DRAFT_TURN_PREFIX, appendHistory, bannedPhrases, clearSessionState, keepOwnerRules, readMemory, readSessionState, writeMemory, writeSessionState,
+  DRAFT_TURN_PREFIX, appendHistory, bannedPhrases, clearSessionState, isRuleChange, keepOwnerRules, readMemory, readSessionState, writeMemory, writeSessionState,
   type LeadHistoryTool, type LeadSessionState,
 } from './store.js';
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
-import { assertHeldArgv, assertTicketId, editorContextLines, type EditorContext } from './shapes.js';
+import { appendNote, assertHeldArgv, assertTicketId, editorContextLines, type EditorContext } from './shapes.js';
 import {
   LEAD_ALLOWED_TOOLS, leadChildEnv, leadRunArgs, writeAgentsShim, writeLeadSettings,
   type Launch, type LeadSessionStart,
@@ -83,7 +84,8 @@ export type LeadRequest =
   | { op: 'hold'; held: Omit<HeldAction, 'project'> }
   | { op: 'attention' }
   | { op: 'attention-item'; key: string }
-  | { op: 'open'; session?: string; pr?: number; ticket?: string };
+  | { op: 'open'; session?: string; pr?: number; ticket?: string }
+  | { op: 'remember'; note: string };
 
 export interface LeadHostRecord {
   pid: number;
@@ -321,7 +323,7 @@ export class LeadHost {
   }
 
   private withPriority(row: RosterRow): RosterRow {
-    const priority = row.ticket ? this.ticketCache.get(row.ticket)?.priority : undefined;
+    const priority = cachedTicketPriority(row.ticket, Date.now());
     return priority === undefined ? row : { ...row, priority };
   }
 
@@ -385,6 +387,7 @@ export class LeadHost {
         else if (req.op === 'attention') reply(this.attentionReply());
         else if (req.op === 'attention-item') reply(this.attentionItem(req.key));
         else if (req.op === 'open') reply(this.open(req));
+        else if (req.op === 'remember') reply(this.remember(req.note));
         else reply({ type: 'error', message: `unknown op ${(req as { op?: string }).op}` });
       } catch (err) {
         reply({ type: 'error', message: err instanceof Error ? err.message : String(err) });
@@ -418,6 +421,18 @@ export class LeadHost {
     this.active.emit({ type: 'open', ref });
     const label = ref.kind === 'session' ? `“${ref.title}”` : ref.kind === 'pr' ? `${ref.repo}#${ref.number}` : ref.id;
     return { type: 'opened', label };
+  }
+
+  private remember(note: string): { type: 'remembered'; text: string } {
+    if (isRuleChange(note) && (!this.active || this.running !== 'owner')) {
+      throw new Error('Nothing saved: only the owner sets or withdraws a rule, and this turn was not started by the owner.');
+    }
+    const before = readMemory(this.opts.paths);
+    const after = appendNote(before, note);
+    if (after === before) return { type: 'remembered', text: 'Already noted.' };
+    writeMemory(this.opts.paths, after);
+    this.log(`memory.md: ${isRuleChange(note) ? 'owner rule saved' : 'note saved'}`);
+    return { type: 'remembered', text: 'Noted.' };
   }
 
   private resolveReply(session: string): { type: 'session'; id: string; title: string; host: string } {

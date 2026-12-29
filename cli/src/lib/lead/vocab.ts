@@ -1,5 +1,4 @@
-import { listProjectDefsCached, loadProjectDef, projectNameForCwd, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
-import { sessionHeadline } from '../session/title.js';
+import { listProjectDefsCached, loadProjectDef, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
 import { fetchOpenTickets } from './brief.js';
 
 export const VOCAB_MAX_TERMS = 1000;
@@ -62,23 +61,12 @@ export function vocabSources(project?: string): VocabSource[] {
     { name: 'projects', read: async () => defs.flatMap((d) => [d.name, d.linear?.name]) },
     { name: 'devices', read: async () => Object.keys(await (await import('../devices/registry.js')).loadDevices()) },
     {
-      name: 'sessions',
-      read: async () => {
-        const { readPsRoster } = await import('../session/roster.js');
-        const { sessions } = await readPsRoster({ json: true });
-        return sessions
-          .filter((s) => !project || projectNameForCwd(s.cwd, defs) === project)
-          .map((s) => sessionHeadline(s));
-      },
-    },
-    {
       name: 'tickets',
       read: async () => {
         const lists = await Promise.all(ticketDefs.map((d) => fetchOpenTickets(d, resolveDefinedProjectPath(d, undefined, false))));
-        return lists.flat().flatMap((t) => [t.id, t.title]);
+        return lists.flat().map((t) => t.id);
       },
     },
-    { name: 'secrets bundles', read: async () => (await (await import('../secrets-client.js')).listBundles()).map((b) => b.name) },
     { name: 'skills', read: async () => (await import('../resources.js')).listResources('skills', root).map((r) => r.name) },
     { name: 'mcp servers', read: async () => (await import('../../commands/mcp.js')).buildMcpRows({}).map((r) => r.name) },
   ];

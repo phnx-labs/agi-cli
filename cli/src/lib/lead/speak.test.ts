@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { BannedPhraseFilter, LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, containsBanned, playerArgv, speakable, stripBanned } from './speak.js';
+import { BannedPhraseFilter, EMPTY_REPLY, LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, cleanSentence, playerArgv, speakable, stripBanned } from './speak.js';
 import type { LeadEvent } from './events.js';
 
 function split(deltas: string[]): string[] {
@@ -32,12 +32,23 @@ describe('sentence splitting', () => {
     expect(speakable('- ---')).toBeNull();
   });
 
-  it('finds a banned phrase as whole words, whatever the case or apostrophe', () => {
+  it('finds a banned phrase as whole words, whatever the case or apostrophe, but never inside quotes', () => {
     const banned = ['let me check', "I'll add that", 'on it'];
-    expect(containsBanned('Let me  check the PR.', banned)).toBe(true);
-    expect(containsBanned('I’ll add that to the ticket.', banned)).toBe(true);
-    expect(containsBanned('Merged; the button is on items now.', banned)).toBe(false);
-    expect(containsBanned('Mention it, then I\'ll add thatch.', banned)).toBe(false);
+    expect(cleanSentence('Let me  check the PR.', banned)).toBeNull();
+    expect(cleanSentence('I’ll add that to the ticket.', banned)).toBeNull();
+    expect(cleanSentence('Merged; the button is on items now.', banned)).toBe('Merged; the button is on items now.');
+    expect(cleanSentence("Mention it, then I'll add thatch.", banned)).toBe("Mention it, then I'll add thatch.");
+    expect(cleanSentence('The agent asks “let me check the logs?”', banned)).toBe('The agent asks “let me check the logs?”');
+    expect(cleanSentence('It wrote "on it" in the PR.', banned)).toBe('It wrote "on it" in the PR.');
+  });
+
+  it('removes only a lead-in that opens the sentence before a colon or a dash', () => {
+    const banned = ['let me check', 'on it'];
+    expect(cleanSentence('Let me check: PR #12 is merged.', banned)).toBe('PR #12 is merged.');
+    expect(cleanSentence(' On it — tests pass.', banned)).toBe(' Tests pass.');
+    expect(cleanSentence('Let me check:', banned)).toBeNull();
+    expect(cleanSentence('Merged, let me check: the rest.', banned)).toBeNull();
+    expect(stripBanned('Let me check: PR #12 is merged.', banned)).toBe('PR #12 is merged.');
   });
 
   it('removes each sentence holding a banned phrase from the reply and from its deltas alike', () => {
@@ -45,7 +56,13 @@ describe('sentence splitting', () => {
     const text = 'Let me check that. Two sessions:\n- Fix login: running\n- Docs: waiting on you\nOn it! Done.';
     const want = 'Two sessions:\n- Fix login: running\n- Docs: waiting on you\nDone.';
     expect(stripBanned(text, banned)).toBe(want);
-    expect(stripBanned('Let me check.', banned)).toBe('');
+    expect(stripBanned('Let me check.', banned)).toBe(EMPTY_REPLY);
+    const silent: LeadEvent[] = [];
+    const only = new BannedPhraseFilter(banned, (e) => silent.push(e));
+    only.emit({ type: 'text', delta: 'Let me check that. On it.' });
+    only.emit({ type: 'done', turn: 't', text: EMPTY_REPLY, summary: EMPTY_REPLY, refs: [], timing: { boot: 0, model: 0, tools: 0 } });
+    expect(silent.map((e) => e.type)).toEqual(['text', 'done']);
+    expect(silent[0]).toEqual({ type: 'text', delta: EMPTY_REPLY });
     for (const cut of [text.length, 5, 1]) {
       const out: LeadEvent[] = [];
       const filter = new BannedPhraseFilter(banned, (e) => out.push(e));
