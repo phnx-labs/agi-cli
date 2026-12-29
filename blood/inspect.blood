@@ -77,13 +77,13 @@ priv fn is_harness(target: str) -> bool {
     harness.all().any { x => x.id == std.text.lower(key) }
 }
 
-pub fn view(target: str, brief_only: bool, json: bool) -> bool
+pub fn view(target: str, form: summary.Form) -> bool
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, std.sys.IoError }
 {
     if !resources.ascii(target) { return false }
-    if is_harness(target) { return brief_only && brief(target, json)? }
-    summary.repo(target, brief_only, json)?
+    if is_harness(target) { return form.brief && brief(target, form.json)? }
+    summary.repo(target, form)?
 }
 
 pub fn repo_items(root: str, label: str, kind: str) -> Vec<resources.Item> needs { std.sys.Fs } fails { store.Fatal } {

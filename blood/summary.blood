@@ -10,10 +10,14 @@ priv fn kinds() -> Vec<str> { ["commands", "skills", "hooks", "mcp", "rules", "p
 
 priv fn simple() -> Vec<str> { ["commands", "skills", "rules", "subagents", "memory", "permissions", "clis"] }
 
-pub fn repo(target: str, brief: bool, json: bool) -> bool
+@derive(Copy)
+pub struct Form { brief: bool = false, json: bool = false }
+
+pub fn repo(target: str, form: Form) -> bool
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process }
     fails { store.Fatal, std.sys.IoError }
 {
+    let (brief, json) = (form.brief, form.json)
     let Option.Some(r) = inspect.repo(target)? else { return false }
     let (label, root) = r
     if !plugins.plain(label) || !plugins.plain(root) { return false }
