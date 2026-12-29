@@ -1,0 +1,23 @@
+namespace installs
+
+test "a pre-release sorts after the previous version and before its own release" {
+    let ordered = [
+        "0.180.0",
+        "0.181.0-alpha.9",
+        "0.181.0-alpha.10",
+        "0.181.0",
+        "1.24.2",
+        "1.24.3-pre.1",
+        "1.24.3-pre.2",
+        "1.24.3-pre.10",
+        "1.24.3",
+        "1.24.4-pre.1",
+        "2026.12.21-beta.1",
+        "2026.12.21",
+        "2026.12.21-2",
+    ]
+    for i in 1..ordered.len() {
+        assert compare(ordered[i - 1], ordered[i]) is .Less
+        assert compare(ordered[i], ordered[i - 1]) is .Greater
+    }
+}
