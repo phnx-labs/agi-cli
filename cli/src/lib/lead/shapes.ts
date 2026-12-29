@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentId } from '../types.js';
 import type { ProjectDef } from '../projects.js';
 import type { ConfirmAction } from './confirm.js';
-import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
+import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, FORGET_PREFIX, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
 
 export const MAX_TASK_CHARS = 4_000;
 export const MAX_NOTE_CHARS = 500;
@@ -299,7 +299,7 @@ export function editorContextLines(ctx: EditorContext): string[] {
 }
 
 export function appendNote(memory: string, note: string): string {
-  const clean = note.replace(/\s+/g, ' ').trim();
+  const clean = note.replace(/\s+/g, ' ').trim().replace(/^(?:-\s+)+/, '');
   if (!clean) throw new LeadToolError('The note is empty.');
   if (clean.length > MAX_NOTE_CHARS) throw new LeadToolError(`A note is at most ${MAX_NOTE_CHARS} characters.`);
   const lines = memory.split('\n').filter((l) => l.trim().length > 0);
@@ -309,6 +309,17 @@ export function appendNote(memory: string, note: string): string {
     const kept = lines.filter((l) => { const p = phraseAfter('Banned phrase:', l); return p === undefined || !samePhrase(p, allowed); });
     if (kept.length === lines.length) throw new LeadToolError(`No saved banned phrase matches "${allowed}".`);
     return `${kept.join('\n')}\n`;
+  }
+  if (clean.toLowerCase().startsWith(FORGET_PREFIX.toLowerCase())) {
+    const what = clean.slice(FORGET_PREFIX.length).trim().toLowerCase();
+    if (!what) throw new LeadToolError('Name the rule to forget after "Forget rule:".');
+    const matches = lines.filter((l) => isOwnerRule(l) && l.toLowerCase().includes(what));
+    if (matches.length !== 1) {
+      throw new LeadToolError(matches.length === 0
+        ? `No saved rule matches "${what}".`
+        : `"${what}" matches ${matches.length} saved rules (${matches.map((m) => m.replace(/^\s*-\s*/, '')).join('; ')}); name one exactly.`);
+    }
+    return `${lines.filter((l) => l !== matches[0]).join('\n')}\n`;
   }
   const banned = phraseAfter('Banned phrase:', clean);
   const duplicate = banned !== undefined

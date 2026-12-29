@@ -7,7 +7,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import { detectAuthFailure } from '../exec.js';
-import { cachedTicketPriority } from '../feed/ticket-priority.js';
+import { cachedTicketPriority, writeTicketPriority } from '../feed/ticket-priority.js';
 import { listProjectDefsCached, projectNameForCwd, resolveDefinedProjectPath, type ProjectDef } from '../projects.js';
 import {
   LeadTurnParser, shouldRotate, summarize,
@@ -651,8 +651,10 @@ export class LeadHost {
     const asError = (err: unknown) => ({ error: err instanceof Error ? err.message : String(err) });
     const [tickets, prs] = await Promise.all([fetchTickets(def).catch(asError), fetchPrs(def).catch(asError)]);
     if (Array.isArray(tickets)) {
+      const now = Date.now();
       for (const t of tickets) {
         this.ticketCache.set(t.id, t);
+        writeTicketPriority(t.id, t.priority ?? null, now);
         this.ticketPrefixes.add(t.id.split('-')[0]);
       }
     } else this.log(`tickets unavailable: ${tickets.error}`);

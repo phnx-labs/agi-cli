@@ -72,6 +72,7 @@ export function readMemory(paths: LeadPaths): string {
 
 const OWNER_RULE_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:'] as const;
 export const ALLOW_PREFIX = 'Allowed phrase:';
+export const FORGET_PREFIX = 'Forget rule:';
 export const DEFAULT_BANNED_PHRASES = ['let me check', "I'll add that", "I'll look into it"];
 
 function noteText(line: string): string {
@@ -87,7 +88,7 @@ export function isOwnerRule(line: string): boolean {
 }
 
 export function isRuleChange(note: string): boolean {
-  return isOwnerRule(note) || startsWithPrefix(note, ALLOW_PREFIX);
+  return isOwnerRule(note) || startsWithPrefix(note, ALLOW_PREFIX) || startsWithPrefix(note, FORGET_PREFIX);
 }
 
 export function phraseAfter(prefix: string, line: string): string | undefined {
