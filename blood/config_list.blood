@@ -154,7 +154,7 @@ priv fn project_budgets() -> Vec<Vec<(str, std.json.Value)>> needs { std.sys.Fs,
     let dir = start
     while dir != "/" {
         let manifest = "$dir/agents.yaml"
-        if manifest != user && plugins.present(manifest) {
+        if manifest != user && installs.exists(manifest) {
             let text = store.read_optional(manifest)? ?? ""
             let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("project agents.yaml does not parse") }
             if parsed.is_object() { if js.get(parsed, "budget") is .Some(b) { found.push(coerce(b)) } }

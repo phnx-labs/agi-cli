@@ -33,7 +33,7 @@ type RunDefaultsInput = {
   effort?: unknown;
 };
 
-const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'];
+export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'];
 
 function isAgentId(value: string): value is AgentId {
   return value in AGENTS;

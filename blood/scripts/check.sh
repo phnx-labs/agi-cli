@@ -37,3 +37,4 @@ wait "$ps_check" || status=$?
 if ((status)); then exit "$status"; fi
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
 node lists.test.mjs --check "$OUT/dist/bin/agents" "$OUT/lists" "bun $PWD/../cli/src/index.ts"
+node inspect.test.mjs "$OUT/dist/bin/agents" "$OUT/inspect" "bun $PWD/../cli/src/index.ts"

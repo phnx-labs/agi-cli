@@ -7,7 +7,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
 `config get` for user settings,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
-`plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker, and `view --json`.
+`plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
+`inspect <harness>[@version] --brief [--json]`, and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -29,7 +30,7 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
-- `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp` and `view` are the commands.
+- `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
@@ -112,6 +113,26 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `lists.test.mjs` compares the sum under zones on both sides of UTC's date and, when one exists at that moment,
   a zone whose date would change if daylight saving time were ignored. That last zone exists only for a few
   hours a day, so a daylight saving mistake fails the test only in those hours.
+- `harness` copies TypeScript's harness facts: commands, packages, paths, credential files, login and worker
+  hints, modes, capability limits and providers, plus the capability, mode and effort names in `inspect` and
+  `models`. `scripts/harness-parity.ts` reads both and fails `parity.sh` on any difference, so a change to the
+  TypeScript table alone fails CI. Which harnesses keep their binary outside the version directory (Droid,
+  Muse, Warp) is code in TypeScript, not a table, so it is not compared.
+- `installs.exists` follows symlinks, as `fs.existsSync` does, so a broken shim or `.bin` link counts as missing.
+  Where TypeScript reads a link on purpose, the `~/.<harness>` config link in `inspect` and `view`, Blood reads it
+  with `read_link` too.
+- `inspect --brief` reads the capability and mode table in `harness`. `inspect.test.mjs` checks it against the
+  live TypeScript on both sides of every version limit of each harness Blood runs; Droid's limits are not
+  covered because Droid goes to TypeScript. It goes to TypeScript in four cases.
+  - A harness with no managed binary but a program of that name on `PATH`: TypeScript runs its `--version` and
+    caches the answer.
+  - Several versions with a binary and no default: TypeScript takes the first one `readdir` returns.
+  - Droid, Muse, Warp and Grok, whose binaries live outside the version directory.
+  - Any target that is not an exact lowercase harness id with `latest`, `oldest`, `default`, `pinned` or an
+    installed version. Those go through fuzzy names, repo aliases and paths.
+  Every other form of `inspect` (the full view, `--json` without `--brief`, and the resource lists and details)
+  still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
+  reads the cache as `view` does and writes nothing.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

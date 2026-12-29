@@ -27,6 +27,14 @@ priv fn dispatch(args: Vec<str>) -> u8
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
         return if repos.list(flags.contains("--json"))? { 0 } else { UNPORTED }
     }
+    if args.len() >= 2 && args[0] == "inspect" {
+        let target: Vec<str> = []
+        let flags: Vec<str> = []
+        for a in args[1..args.len()] { if a.starts_with("-") { flags.push(a.clone()) } else { target.push(a.clone()) } }
+        let Option.Some(known) = parse(flags, 0, ["--brief", "--json"]) else { return UNPORTED }
+        if target.len() != 1 || !known.contains("--brief") { return UNPORTED }
+        return if inspect.brief(target[0], known.contains("--json"))? { 0 } else { UNPORTED }
+    }
     if args.len() >= 2 && args[0] == "plugins" && (args[1] == "list" || args[1] == "ls") {
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
         return if plugins.list(flags.contains("--json"))? { 0 } else { UNPORTED }
