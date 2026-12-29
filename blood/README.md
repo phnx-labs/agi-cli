@@ -4,7 +4,8 @@
 This package builds one binary, `agents`. It runs the commands below itself and becomes the TypeScript CLI
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
-Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
+Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
+`config get` for user settings,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
 `inspect <harness>[@version] --brief [--json]`, and `view --json`.
@@ -33,6 +34,10 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
   configured models, and the table of harnesses.
+  `devices.list` serves dismissal records and device config entries from the same readers as TypeScript.
+  Blood formats the ages, values and source labels. Config migrations, interactive menus, edits and
+  incompatible daemons go to Node. The existing `fleet.list` serves stats only. Both `--health` forms
+  stay in TypeScript because they write reachability and local status and may run SSH probes.
   `ps` asks for the optional `list-v1` projection of `ps.list`. The daemon shares the TypeScript
   grouping, cell definitions and JSON field selection. Blood fits cells at the caller’s width, lays out
   rows and headers, prints warnings and handles the waiting exit status. An older daemon omits the
@@ -158,7 +163,7 @@ the command exits. The 32-second limit allows one 20-second RPC deadline and CLI
 
 The required `Tests / test` check runs `scripts/parity.sh` on every pull request that changes `cli/src/`. It runs the
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,
-`devices list`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
+`devices list`, `devices config`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
 only Bun and `cli/node_modules` (`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
 `check.sh`, which starts with the same parity run, and runs it again on an arm64 Mac after the change reaches `main`
 (`.github/workflows/blood-macos.yml`). The compiler and the locked package are cached by `scripts/toolchain.sh` and
