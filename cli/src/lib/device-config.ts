@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import { META_HEADER, getUserAgentsDir, readMeta, updateMeta, withMetaLock, writeIfChanged } from './state.js';
+import { META_HEADER, getUserAgentsDir, legacyMetaPending, readMeta, updateMeta, withMetaLock, writeIfChanged } from './state.js';
 import { machineId } from './machine-id.js';
 import { assertValidDeviceName, assertRegistrableDeviceName } from './devices/registry.js';
 import { migrateDeviceConfigStores } from './devices/config-migration.js';
@@ -923,6 +923,12 @@ export function assertValidValue(spec: ConfigKeySpec, value: unknown): void {
 
 
 let migrationDone = false;
+
+export function deviceConfigMigrationPending(): boolean {
+  if (legacyMetaPending()) return true;
+  migrationDone ||= !migrateDeviceConfigStores(true);
+  return !migrationDone;
+}
 
 function ensureDeviceConfigMigrated(): void {
   if (migrationDone || process.env.AGENTS_SKIP_MIGRATION === '1') return;

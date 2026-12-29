@@ -63,7 +63,13 @@ pub fn device_write(args: Vec<str>) -> u8
     let fleet = args.contains("--fleet")
     let set = !args.contains("--unset")
     let index: u64 = if fleet { 0 } else { 1 }
-    if parts.len() <= index || parts[index] == "" || (!fleet && parts[0] == "") { return 3 }
+    let devices: Vec<str> = [
+        "browser.viewer", "browser.profile", "agents.max-concurrent", "daemon.enabled", "tmux.enabled",
+        "browser.remote-control", "browser.task-idle-minutes", "notes", "description", "ssh.user", "ssh.auth",
+        "ssh.bundle", "ssh.bundle-key", "ssh.identity-file", "platform", "role", "auto-launch.enabled",
+        "auto-launch.preferred", "formFactor", "menubar.enabled",
+    ]
+    if parts.len() <= index || !devices.contains(parts[index]) || (!fleet && parts[0] == "") { return 3 }
     if set && parts.len() == index + 1 { return 3 }
     let params = js.Object.new()
     params.set("action", js.text(if set { "device-set" } else { "device-unset" }))

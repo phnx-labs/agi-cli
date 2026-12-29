@@ -917,6 +917,10 @@ function migrateSystemMetaToUser(): void {
   }
 }
 
+export function legacyMetaPending(): boolean {
+  return fs.existsSync(path.join(SYSTEM_AGENTS_DIR, 'meta.yaml')) && !fs.existsSync(META_FILE);
+}
+
 export function readMeta(options: { migrate?: boolean } = {}): Meta {
   const migrate = options.migrate !== false;
   if (migrate) ensureAgentsDir();
@@ -925,7 +929,7 @@ export function readMeta(options: { migrate?: boolean } = {}): Meta {
 
 
   const oldMetaFile = path.join(SYSTEM_AGENTS_DIR, 'meta.yaml');
-  if (fs.existsSync(oldMetaFile) && !fs.existsSync(META_FILE)) {
+  if (legacyMetaPending()) {
     try {
       const content = fs.readFileSync(oldMetaFile, 'utf-8');
       const parsed = yaml.parse(content) as any;
