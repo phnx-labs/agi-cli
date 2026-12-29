@@ -102,13 +102,17 @@ describe('config.write refuses a device write it cannot check', () => {
       { home: h, ...device },
       { home: h, action: 'set', key: 'devices.birch.max-agents', value: '4', typed: true },
       { home: h, ...device, target: 'cedar' },
+      { home: h, action: 'set', key: 'devices.cedar.role', value: 'worker', typed: true },
+      { home: h, action: 'set', key: 'browser.profile', value: 'work', typed: true },
     ])).toEqual([
       { result: { status: 'device', output: `Set role = "worker" on 'birch'.\n\`--device auto\` now picks only from: birch\nSync it to the fleet with \`agents repos push\`.` }, warnings: '' },
       { result: { status: 'set', value: 4 }, warnings: '' },
       { result: { status: 'handover' }, warnings: '' },
+      { result: { status: 'handover' }, warnings: '' },
+      { result: { status: 'handover' }, warnings: '' },
     ]);
     expect(fs.readFileSync(doc, 'utf-8')).toMatch(/maxAgents: 4\n {2}role: worker\n/);
-    expect(fs.existsSync(path.join(h, '.agents', 'devices', 'cedar'))).toBe(false);
+    expect(fs.readdirSync(path.join(h, '.agents', 'devices'))).toEqual(['birch']);
   });
 
   it('refuses every unchecked device request and changes no file', () => {
@@ -128,6 +132,8 @@ describe('config.write refuses a device write it cannot check', () => {
       { ...typed, key: 'devices.a/b.role' },
       { ...typed, key: 'devices.birch.computer.host' },
       { ...typed, key: 'devices.birch.role', value: 4 },
+      { ...typed, key: 'devices.birch.role', action: 'unset' },
+      { ...typed, key: 'devices.birch.role', value: undefined },
     ]);
     expect(replies).toEqual(replies.map(() => ({ refused: true })));
     expect(snapshot(h)).toEqual(before);

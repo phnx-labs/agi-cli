@@ -275,7 +275,7 @@ async function compareDevices() {
     }
   }
   console.log(`Devices: ${forms.length - handed}/${forms.length} forms native (${handed} would create a device file and went to TypeScript),`,
-    `${declined.length} more handed over before connecting; outputs, modes, device files and commits match${deviceMatrix ? ', TypeScript unchanged' : ''}`);
+    `${declined.length} more handed over before writing; outputs, modes, device files and commits match${deviceMatrix ? ', TypeScript unchanged' : ''}`);
 }
 
 async function concurrentDevices() {

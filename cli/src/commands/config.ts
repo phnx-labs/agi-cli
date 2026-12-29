@@ -590,7 +590,8 @@ export function registerConfigCommand(program: Command): void {
         let typed: unknown;
         if (parsed.scope === 'budget' || parsed.scope === 'run') typed = writeDefault(parsed, value).value;
         else if (parsed.scope === 'device') typed = writeDeviceProperty(key, parsed, value).value;
-        else if (parsed.scope === 'browser' || parsed.scope === 'menubar' || canWriteSetting(key, false)) typed = writeSetting(key, value).value;
+        else if (parsed.scope === 'browser' || parsed.scope === 'menubar') typed = writeSetting(formatConfigKey(parsed), value, undefined, key).value;
+        else if (canWriteSetting(key, false)) typed = writeSetting(key, value).value;
         else {
           typed = parseValue(key, parsed, value);
           setConfig(parsed, typed);
@@ -612,8 +613,8 @@ export function registerConfigCommand(program: Command): void {
         const removed = parsed.scope === 'budget' || parsed.scope === 'run'
           ? writeDefault(parsed).status === 'unset'
           : parsed.scope === 'device' ? writeDeviceProperty(key, parsed).status === 'unset'
-          : parsed.scope === 'browser' || parsed.scope === 'menubar' || canWriteSetting(key, true)
-            ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
+          : parsed.scope === 'browser' || parsed.scope === 'menubar' ? writeSetting(formatConfigKey(parsed)).status === 'unset'
+          : canWriteSetting(key, true) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
         if (removed) applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));

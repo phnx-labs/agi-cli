@@ -150,7 +150,7 @@ export function createsDeviceDoc(key: string, target: string | null | undefined,
   return device !== undefined && !deviceDocExists(device);
 }
 
-export function writeSetting(key: string, raw?: string, cwd?: string) {
+export function writeSetting(key: string, raw?: string, cwd?: string, shown = key) {
   const device = deviceKey(key);
   if (device) return writeDeviceProperty(key, device, raw);
   const parsed = defaultKey(key);
@@ -161,7 +161,7 @@ export function writeSetting(key: string, raw?: string, cwd?: string) {
     unsetConfigValue(key);
     return { status: had ? 'unset' as const : 'absent' as const };
   }
-  const value = parseSetting(key, raw);
+  const value = parseSetting(key, raw, shown);
   setConfigValue(key, value);
   return { status: 'set' as const, value };
 }

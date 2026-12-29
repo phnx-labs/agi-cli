@@ -55,8 +55,9 @@ accepts the ten properties `config set` maps to a setting, for a valid device na
 `devices config` sends `device-set` or `device-unset` with the device name, or `null` for `--fleet`,
 plus `json` and `color`, because the worker prints exactly what TypeScript prints, including the
 `--device auto` pool after a role change. The daemon accepts only the 20 device-scope keys there.
-User settings named through `devices config`, other flags, reads and the interactive menu hand over before
-connecting. A set that would create a device file goes back to TypeScript before anything is written,
+Other flags, reads and the interactive menu hand over before connecting. A user setting or an unknown key
+named through `devices config` goes to the daemon, which refuses it, so it reaches TypeScript too. If the
+daemon does not answer, Blood prints "outcome unknown" even for such a key. A set that would create a device file goes back to TypeScript before anything is written,
 so the file and its directory get the caller's umask. An older daemon refuses both request forms and an older
 binary never sends them.
 
