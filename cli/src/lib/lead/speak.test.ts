@@ -42,6 +42,8 @@ describe('sentence splitting', () => {
     expect(cleanSentence('It wrote "on it" in the PR.', banned)).toBe('It wrote "on it" in the PR.');
     const split = 'It asked “Tests pass. Let me check the logs?” Then it stopped.';
     expect(stripBanned(split, banned)).toBe(split);
+    expect(stripBanned('The 5" panel is fixed. Let me check the rest.', banned)).toBe('The 5" panel is fixed.');
+    expect(stripBanned('Run `npm test\nLet me check the logs.\nOn it.\nMerged.', banned)).toBe('Run `npm test\n\nMerged.');
   });
 
   it('removes only a lead-in that opens the sentence before a colon or a dash', () => {

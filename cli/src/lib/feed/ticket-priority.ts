@@ -18,6 +18,8 @@ export async function refreshTicketPriority(ticketId: string, nowMs: number, lin
   } catch {
     priority = null;
   }
+  const newer = readCached<number | null>(cacheKey(ticketId), nowMs);
+  if (newer && newer.ageMs < 0) return typeof newer.value === 'number' ? newer.value : null;
   writeTicketPriority(ticketId, priority, nowMs);
   return priority;
 }

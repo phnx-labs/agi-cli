@@ -75,8 +75,19 @@ export const ALLOW_PREFIX = 'Allowed phrase:';
 export const FORGET_PREFIX = 'Forget rule:';
 export const DEFAULT_BANNED_PHRASES = ['let me check', "I'll add that", "I'll look into it"];
 
+const ALL_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:', 'Allowed phrase:', 'Forget rule:'];
+
+export function normalizeNote(note: string): string {
+  const flat = note.replace(/\s+/g, ' ').trim().replace(/^[\s\-*•·–—"“”'‘’]+/, '');
+  for (const p of ALL_PREFIXES) {
+    const m = new RegExp(`^${p.slice(0, -1).replace(' ', ' ?')} ?:`, 'i').exec(flat);
+    if (m) return `${p} ${flat.slice(m[0].length).trim()}`.trim();
+  }
+  return flat;
+}
+
 function noteText(line: string): string {
-  return line.replace(/^\s*-\s*/, '').trim();
+  return normalizeNote(line);
 }
 
 function startsWithPrefix(line: string, prefix: string): boolean {
