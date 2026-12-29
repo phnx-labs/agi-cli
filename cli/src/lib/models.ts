@@ -4,6 +4,7 @@ import type { AgentId } from './types.js';
 import chalk from 'chalk';
 import { getVersionDir, getVersionHomePath } from './installations/versions.js';
 import { getModelsCachePath } from './state.js';
+import { atomicWriteFileSync, withFileLock } from './fs-atomic.js';
 import { agentConfigDirName } from './agents.js';
 import { stripJsonComments } from './permissions-registry.js';
 import { resolveRunDefaults } from './run-defaults.js';
@@ -47,27 +48,30 @@ function cacheKey(agent: AgentId, version: string): string {
   return `${agent}@${version}`;
 }
 
-function loadCache(): CacheFile {
-  if (memoryCache) return memoryCache;
+function readCacheFile(): CacheFile {
   try {
     const raw = JSON.parse(fs.readFileSync(CACHE_PATH, 'utf-8'));
-    if (raw && raw.schema === CACHE_SCHEMA_VERSION && raw.entries) {
-      memoryCache = raw as CacheFile;
-    } else {
-      memoryCache = { schema: CACHE_SCHEMA_VERSION, entries: {} };
-    }
+    if (raw && raw.schema === CACHE_SCHEMA_VERSION && raw.entries) return raw as CacheFile;
   } catch {
-    memoryCache = { schema: CACHE_SCHEMA_VERSION, entries: {} };
   }
-  return memoryCache!;
+  return { schema: CACHE_SCHEMA_VERSION, entries: {} };
 }
 
-function saveCache(): void {
-  if (!memoryCache) return;
+function loadCache(): CacheFile {
+  memoryCache ??= readCacheFile();
+  return memoryCache;
+}
+
+function saveCacheEntry(key: string, entry: CacheEntry): void {
+  loadCache().entries[key] = entry;
   try {
-    const dir = path.dirname(CACHE_PATH);
-    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(CACHE_PATH, JSON.stringify(memoryCache));
+    fs.mkdirSync(path.dirname(CACHE_PATH), { recursive: true });
+    withFileLock(CACHE_PATH, () => {
+      const onDisk = readCacheFile();
+      onDisk.entries[key] = entry;
+      atomicWriteFileSync(CACHE_PATH, JSON.stringify(onDisk));
+      memoryCache = { ...onDisk, entries: { ...memoryCache?.entries, ...onDisk.entries } };
+    }, { realpath: false, acquireTimeoutMs: 2000 });
   } catch {
   }
 }
@@ -118,8 +122,7 @@ export function getModelCatalog(agent: AgentId, version: string): ModelCatalog |
     aliases,
   };
 
-  cache.entries[key] = { sourcePath: src.path, mtime, catalog, attemptedAt: Date.now() };
-  saveCache();
+  saveCacheEntry(key, { sourcePath: src.path, mtime, catalog, attemptedAt: Date.now() });
   return catalog;
 }
 
