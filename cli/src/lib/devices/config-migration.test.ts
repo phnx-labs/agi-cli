@@ -196,6 +196,15 @@ describe('migrateDeviceConfigStores', () => {
     expect(readDoc('mac-mini')).toContain('maxAgents: 4');
   });
 
+  it('reads a fleet section that has no devices key as no devices', async () => {
+    writeCentral('fleet:\n  ignored: []\n');
+    writeDoc('birch', 'config:\n  maxAgents: 2\n');
+    const { migrateDeviceConfigStores } = await freshModules();
+    expect(() => migrateDeviceConfigStores()).not.toThrow();
+    expect(() => migrateDeviceConfigStores()).not.toThrow();
+    expect(readDoc('birch')).toContain('maxAgents: 2');
+  });
+
   it("folds a legacy ignored.json into THIS box's device doc, removes the file, and re-running is a no-op", async () => {
     const legacy = path.join(TMP, '.agents', '.history', 'devices', 'ignored.json');
     fs.mkdirSync(path.dirname(legacy), { recursive: true });

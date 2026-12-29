@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
+import net from 'node:net';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
@@ -84,6 +85,27 @@ try {
       assert.deepEqual(await run(bin, ['devices', ...list]), HANDED_OVER, at);
     }
     dismissedAt('2099-01-01T00:00:00.000Z');
+    fs.writeFileSync(doc, docText.replace(', ignoredOn: alder', ''));
+    assert.deepEqual(await run(bin, ['devices', ...list]), HANDED_OVER, 'the daemon rejects an ignored row without ignoredOn');
+    fs.writeFileSync(doc, docText);
+    const socket = path.join(home, '.agents/.cache/helpers/feed/feed-stream.sock');
+    fs.renameSync(socket, socket + '.real');
+    const fake = net.createServer(client => {
+      let line = '';
+      client.setEncoding('utf8').on('data', chunk => {
+        line += chunk;
+        if (!line.includes('\n')) return;
+        const row = { name: 'phone', ignoredAt: '2099-01-01T00:00:00.000Z' };
+        client.end(JSON.stringify({ jsonrpc: '2.0', id: JSON.parse(line).id, result: { ignored: [row] } }) + '\n');
+      });
+    });
+    await new Promise((resolve, reject) => fake.once('error', reject).listen(socket, resolve));
+    try {
+      assert.deepEqual(await run(bin, ['devices', ...list]), HANDED_OVER, 'a daemon row without ignoredOn');
+    } finally {
+      await new Promise(resolve => fake.close(resolve));
+      fs.renameSync(socket + '.real', socket);
+    }
     const python = (mode, args) => run('python3', ['-c', TERMINAL, mode, bin, 'devices', ...args]);
     assert.deepEqual(await python('both', config), HANDED_OVER);
     assert.deepEqual(await python('input', config), [0, text, '']);
