@@ -1,0 +1,537 @@
+namespace summary
+
+priv struct Git { branch: str, dirty: Vec<str>, url: Option<str>, last: Option<(str, str, str)>, ahead: Option<u64>, behind: Option<u64> }
+
+priv struct Kind { kind: str, names: Vec<str>, bytes: u64, files: u64, json: Vec<std.json.Value>, rows: Vec<(str, str, str)> }
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+priv fn kinds() -> Vec<str> { ["commands", "skills", "hooks", "mcp", "rules", "plugins", "subagents", "memory", "permissions", "clis"] }
+
+priv fn simple() -> Vec<str> { ["commands", "skills", "rules", "subagents", "memory", "permissions", "clis"] }
+
+pub fn repo(target: str, brief: bool, json: bool) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let Option.Some(r) = inspect.repo(target)? else { return false }
+    let (label, root) = r
+    if !plugins.plain(label) || !plugins.plain(root) { return false }
+    let git = git_info(root)?
+    let manifests: Vec<str> = []
+    for m in ["agents.yaml", "hooks.yaml"] { if installs.exists("$root/$m") { manifests.push(m.clone()) } }
+    let doc = manifest_doc(root)?
+    let warnings: Vec<str> = []
+    let data: Vec<Kind> = []
+    if !brief { for k in kinds() { data.push(collect(root, label, k, doc, mut warnings)?) } }
+    let total: (u64, u64) = (0, 0)
+    for d in data { total = (total.0 + d.bytes, total.1 + d.files) }
+    let out = if json { json_text(label, root, git, manifests, doc, brief, total, data)? } else { text(label, root, git, manifests, doc, brief, total, data)? }
+    for w in warnings { std.sys.Stdio.eprintln(w) }
+    std.sys.Stdio.write_out(out)?
+    true
+}
+
+priv fn run_git(root: str, args: Vec<str>) -> Option<str> needs { std.sys.Process } {
+    let all: Vec<str> = ["-C", root.clone()]
+    for a in args { all.push(a.clone()) }
+    proc.capture("git", all, 60)
+}
+
+priv fn git_info(root: str) -> Option<Git> needs { std.sys.Process } fails { store.Fatal } {
+    let Option.Some(branch) = run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"]) else { return .None }
+    let dirty: Vec<str> = []
+    if run_git(root, ["status", "--porcelain"]) is .Some(status) {
+        for line in status.split("\n") { if line.len() > 0 { dirty.push(if line.len() >= 3 { line[3..line.len()].clone() } else { "" }) } }
+    }
+    let last: Option<(str, str, str)> = .None
+    if run_git(root, ["log", "-1", "--format=%h%x1f%s%x1f%cr"]) is .Some(log) {
+        let parts = resources.js_trim(log).split("\x1f")
+        if parts[0].len() > 0 {
+            last = .Some((parts[0].clone(), if parts.len() > 1 { parts[1].clone() } else { "" }, if parts.len() > 2 { parts[2].clone() } else { "" }))
+        }
+    }
+    let ahead: Option<u64> = .None
+    let behind: Option<u64> = .None
+    if run_git(root, ["rev-list", "--left-right", "--count", "@{upstream}...HEAD"]) is .Some(counts) {
+        let pair = resources.js_trim(counts).split("\t")
+        if pair.len() != 2 { fail bad("rev-list counts") }
+        behind = .Some(std.num.parse_u64(pair[0]) ?? fail bad("rev-list counts"))
+        ahead = .Some(std.num.parse_u64(pair[1]) ?? fail bad("rev-list counts"))
+    }
+    let url: Option<str> = if run_git(root, ["remote", "get-url", "origin"]) is .Some(u) { .Some(resources.js_trim(u)) } else { .None }
+    let b = resources.js_trim(branch)
+    for s in [b.clone(), url.clone() ?? ""] { if !plugins.plain(s) { fail bad("control characters from git") } }
+    for f in dirty { if !plugins.plain(f) { fail bad("control characters from git") } }
+    if last is .Some(l) { if !plugins.plain(l.1) || !plugins.plain(l.2) { fail bad("control characters from git") } }
+    .Some(Git { branch: b, dirty: dirty, url: url, last: last, ahead: ahead, behind: behind })
+}
+
+priv fn manifest_doc(root: str) -> std.json.Value needs { std.sys.Fs } fails { store.Fatal } {
+    let path = "$root/agents.yaml"
+    if !installs.exists(path) { return .Null }
+    if plugins.is_dir(path) { return .Null }
+    let Option.Some(text) = store.read_optional(path)? else { return .Null }
+    let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("YAML that Blood cannot read in $path") }
+    js.canonical(parsed)
+}
+
+priv fn manifest_lists(doc: std.json.Value) -> Option<(Vec<(str, str)>, Vec<(str, str)>)> fails { store.Fatal } {
+    if !doc.is_object() { return .None }
+    for key in ["run", "agents"] { if js.member(doc, key) is .List { .. } { fail bad("$key as a list in agents.yaml") } }
+    let strategies: Vec<(str, str)> = []
+    let run = js.member(doc, "run")
+    if run.is_object() {
+        for e in js.entries(run) { if js.member(e.1, "strategy").as_str() is .Some(s) { strategies.push((e.0.clone(), s.clone())) } }
+    }
+    let versions: Vec<(str, str)> = []
+    let agents = js.member(doc, "agents")
+    if agents.is_object() { for e in js.entries(agents) { if e.1.as_str() is .Some(v) { versions.push((e.0.clone(), v.clone())) } } }
+    for pair in [strategies.clone(), versions.clone()] {
+        for x in pair { if !plugins.plain(x.0) || !plugins.plain(x.1) { fail bad("control characters in agents.yaml") } }
+    }
+    if strategies.len() == 0 && versions.len() == 0 { return .None }
+    .Some((strategies, versions))
+}
+
+priv fn collect(root: str, label: str, kind: str, doc: std.json.Value, mut warnings: Vec<str>) -> Kind
+    needs { std.sys.Fs }
+    fails { store.Fatal }
+{
+    let size = inspect.tree("$root/$kind")
+    let out = Kind { kind: kind.clone(), names: [], bytes: size.0, files: size.1, json: [], rows: [] }
+    if kind == "hooks" {
+        let wired = by_script(js.member(doc, "hooks"))
+        let unwired: Vec<(str, str, str)> = []
+        for h in hooks("$root/hooks")? {
+            out.names.push(h.0.clone())
+            let row = js.Object.new()
+            row.set("name", js.text(h.0))
+            let m = wired.find { w => w.0 == h.0 }
+            row.set("events", if m is .Some(w) { if js.member(w.1, "events").is_null() { js.list([]) } else { js.member(w.1, "events") } } else { js.list([]) })
+            for key in ["matcher", "matches", "cache"] { if m is .Some(w) { if js.get(w.1, key) is .Some(v) { row.set(key, v) } } }
+            out.json.push(row.finish())
+            if m is .Some(w) { out.rows.push((h.0.clone(), h.1.clone(), hook_line(w.1)?)) } else { unwired.push((h.0.clone(), h.1.clone(), "")) }
+        }
+        for u in unwired { out.rows.push(u.clone()) }
+    } else if kind == "plugins" {
+        let found: Vec<plugins.Plugin> = []
+        if installs.exists("$root/plugins") { found = plugins.discover_in("$root/plugins", "", mut warnings)? }
+        found.sort_by { (a: plugins.Plugin, b: plugins.Plugin) -> std.Ordering => js.compare_names(a.name, b.name) }
+        for i in 0..found.len() {
+            let p = found[i]
+            if !resources.ascii(p.name) || (i > 0 && found[i - 1].name == p.name) { fail bad("plugin names TypeScript sorts by locale or keeps in directory order") }
+            out.names.push(p.name.clone())
+            let groups = plugin_groups(p.root)?
+            let version = if plugins.version_text(p) is .Some(v) { v[1..v.len()].clone() } else { "" }
+            let row = js.Object.new()
+            row.set("name", js.text(p.name))
+            if version.len() > 0 { row.set("version", js.text(version)) }
+            let g = js.Object.new()
+            let counts: Vec<str> = []
+            for x in groups { g.set(x.0, js.number(x.1.to_f64())); counts.push("${x.0}:${x.1}") }
+            row.set("groups", g.finish())
+            out.json.push(row.finish())
+            let detail: Vec<str> = []
+            if version.len() > 0 { detail.push("v$version") }
+            if counts.len() > 0 { detail.push(std.text.join(counts, " ")) }
+            if !plugins.plain(p.name) || !plugins.plain(version) { fail bad("control characters in a plugin") }
+            out.rows.push((p.name.clone(), link_target(p.root), std.text.join(detail, "  ")))
+        }
+    } else if kind == "mcp" {
+        if inspect.repo_items(root, label, kind)?.len() > 0 { fail bad("MCP servers in a repo") }
+    } else if kind == "permissions" {
+        let dir = "$root/permissions/groups"
+        for e in std.sys.Fs.list(dir) ?? [] {
+            if !(e.kind is .File) || !(e.name.ends_with(".yml") || e.name.ends_with(".yaml")) { continue }
+            let stem = if e.name.ends_with(".yml") { e.name[0..e.name.len() - 4].clone() } else { e.name[0..e.name.len() - 5].clone() }
+            let Option.Some(text) = store.read_optional("$dir/${e.name}")? else { fail bad("an unreadable permission group") }
+            let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("a permission group Blood's YAML reader rejects") }
+            let name = js.member(parsed, "name")
+            if plugins.truthy(name) && name.as_str() is .None { fail bad("a permission group name that is not text") }
+            let n = if plugins.truthy(name) { name.as_str() ?? "" } else { stem }
+            if !plugins.plain(n) { fail bad("control characters in a permission group") }
+            out.names.push(n.clone())
+        }
+    } else {
+        for i in inspect.repo_items(root, label, kind)? {
+            if !plugins.plain(i.name) { fail bad("control characters in a name") }
+            out.names.push(i.name.clone())
+        }
+    }
+    out
+}
+
+priv fn by_script(hooks: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    let values: Vec<std.json.Value> = []
+    if hooks.is_object() { for e in js.entries(hooks) { values.push(e.1.clone()) } }
+    if hooks is .List { .. } { values = js.items(hooks) }
+    for h in values {
+        let Option.Some(script) = js.member(h, "script").as_str() else { continue }
+        let parts = script.split("/")
+        let i = parts.len()
+        while i > 1 && parts[i - 1].len() == 0 { i -= 1 }
+        let base = parts[i - 1].clone()
+        let cut = base.len()
+        for k in 0..base.len() { if base.byte(k) == '.' { cut = k } }
+        if cut + 1 < base.len() { base = base[0..cut].clone() }
+        let kept: Vec<(str, std.json.Value)> = []
+        for o in out { if o.0 != base { kept.push(o.clone()) } }
+        out = kept
+        out.push((base, h.clone()))
+    }
+    out
+}
+
+priv fn script_ext(ext: str) -> bool {
+    [".sh", ".bash", ".zsh", ".py", ".js", ".ts", ".mjs", ".cjs", ".rb", ".pl", ".ps1", ".cmd", ".bat"].to_vec().contains(std.text.lower(ext))
+}
+
+priv fn not_script_ext(ext: str) -> bool {
+    [".md", ".markdown", ".rst", ".txt", ".yaml", ".yml", ".json", ".toml", ".ini", ".conf"].to_vec().contains(std.text.lower(ext))
+}
+
+priv fn split_ext(name: str) -> (str, str) {
+    let cut: u64 = 0
+    for k in 1..name.len() { if name.byte(k) == '.' { cut = k } }
+    if cut == 0 { (name.clone(), "") } else { (name[0..cut].clone(), name[cut..name.len()].clone()) }
+}
+
+priv fn hooks(dir: str) -> Vec<(str, str)> needs { std.sys.Fs } fails { store.Fatal } {
+    if !installs.exists(dir) { return [] }
+    let files: Vec<(str, str, str, str, bool, bool)> = []
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.name.starts_with(".") { continue }
+        let full = "$dir/${e.name}"
+        let Result.Ok(s) = try std.sys.Fs.lstat(full) else { continue }
+        if s.kind is .File { let x = split_ext(e.name); files.push((e.name.clone(), x.0, x.1, full, (s.mode & 0o111u16) != 0, true)); continue }
+        if !(s.kind is .Dir) || e.name == "node_modules" { continue }
+        let nested: Vec<(str, str, str, str, bool, bool)> = []
+        let found = false
+        for n in std.sys.Fs.list(full) ?? [] {
+            if n.name.starts_with(".") { continue }
+            let path = "$full/${n.name}"
+            let Result.Ok(ns) = try std.sys.Fs.lstat(path) else { continue }
+            if !(ns.kind is .File) { continue }
+            let x = split_ext(n.name)
+            nested.push((n.name.clone(), x.0, x.1.clone(), path, (ns.mode & 0o111u16) != 0, false))
+            if script_ext(x.1) { found = true }
+        }
+        if found { for n in nested { files.push(n.clone()) } }
+    }
+    let bases: Vec<str> = []
+    for f in files { if !bases.contains(f.1) { bases.push(f.1.clone()) } }
+    let out: Vec<(str, str)> = []
+    for base in bases {
+        let top: Vec<(str, str, str, str, bool, bool)> = []
+        let all: Vec<(str, str, str, str, bool, bool)> = []
+        for f in files { if f.1 == base && f.5 { top.push(f.clone()) } else if f.1 == base { all.push(f.clone()) } }
+        top.reverse()
+        for f in all { top.push(f.clone()) }
+        all = top
+        let Option.Some(winner) = pick(all) else { continue }
+        let dir_of = winner.3[0..winner.3.len() - winner.0.len() - 1].clone()
+        let group: Vec<(str, str, str, str, bool, bool)> = []
+        for f in all {
+            if f.3[0..f.3.len() - f.0.len() - 1] == dir_of {
+                if !resources.ascii(f.0) { fail bad("a hook file name outside ASCII") }
+                group.push(f.clone())
+            }
+        }
+        group.sort_by { (a: (str, str, str, str, bool, bool), b: (str, str, str, str, bool, bool)) -> std.Ordering => js.compare_names(a.0, b.0) }
+        let Option.Some(script) = pick(group) else { continue }
+        if !resources.ascii(base) || !plugins.plain(script.3) { fail bad("a hook name outside ASCII") }
+        out.push((base.clone(), script.3.clone()))
+    }
+    out.sort_by { (a: (str, str), b: (str, str)) -> std.Ordering => js.compare_names(a.0, b.0) }
+    out
+}
+
+priv fn pick(files: Vec<(str, str, str, str, bool, bool)>) -> Option<(str, str, str, str, bool, bool)> {
+    for f in files { if script_ext(f.2) { return .Some(f.clone()) } }
+    for f in files { if f.4 && !not_script_ext(f.2) { return .Some(f.clone()) } }
+    .None
+}
+
+priv fn text_of(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Number { .. } => js.number_text(v.as_f64() ?? 0.0),
+        .Bool { value } => if value { "true" } else { "false" },
+        .Null | .List { .. } | .Object { .. } => "",
+    }
+}
+
+priv fn list_of(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = []
+    if v is .List { .. } { for i in js.items(v) { let t = text_of(i); if t.len() > 0 { out.push(t) } } }
+    else if text_of(v).len() > 0 { out.push(text_of(v)) }
+    out
+}
+
+priv fn cut(s: str, max: u64) -> str fails { store.Fatal } {
+    if !resources.ascii(s) || !plugins.plain(s) { fail bad("hook text outside ASCII") }
+    if s.len() <= max { s.clone() } else { "${s[0..max - 1]}…" }
+}
+
+priv fn hook_line(h: std.json.Value) -> str fails { store.Fatal } {
+    let events = std.text.join(list_of(js.member(h, "events")), "/")
+    if events.len() == 0 { events = "(no event)" }
+    let m = js.member(h, "matches")
+    let matcher = text_of(js.member(h, "matcher"))
+    if matcher.len() == 0 && plugins.truthy(js.member(m, "tool_name")) { matcher = std.text.join(list_of(js.member(m, "tool_name")), "|") }
+    let parts: Vec<str> = [if matcher.len() > 0 { "$events($matcher)" } else { events.clone() }]
+    let bits: Vec<str> = []
+    if plugins.truthy(m) {
+        if plugins.truthy(js.member(m, "git_dirty")) { bits.push("git_dirty") }
+        let pc = text_of(js.member(m, "prompt_contains"))
+        if pc.len() > 0 { bits.push("prompt~\"${cut(pc, 24)?}\"") }
+        let pm = text_of(js.member(m, "prompt_matches"))
+        if pm.len() > 0 { bits.push("prompt=/${cut(pm, 24)?}/") }
+        let am = text_of(js.member(m, "tool_args_match"))
+        if am.len() > 0 { bits.push("args=/${cut(am, 20)?}/") }
+        let cwd = std.text.join(list_of(js.member(m, "cwd_includes")), "|")
+        if cwd.len() > 0 { bits.push("cwd~${cut(cwd, 24)?}") }
+        let ph = text_of(js.member(m, "project_has"))
+        if ph.len() > 0 { bits.push("has $ph") }
+    }
+    if bits.len() > 0 { parts.push(std.text.join(bits, " · ")) }
+    let line = std.text.join(parts, " · ")
+    let cache = js.member(h, "cache")
+    let ttl = if cache.as_str() is .Some(c) { if c.ends_with("-bg") { c[0..c.len() - 3].clone() } else { c.clone() } } else { text_of(js.member(cache, "ttl")) }
+    if ttl.len() > 0 { line.push(" ($ttl cache)") }
+    if !plugins.plain(line) { fail bad("control characters in a hook") }
+    line
+}
+
+priv fn keys(path: str, field: str) -> u64 needs { std.sys.Fs } fails { store.Fatal } {
+    if !installs.exists(path) { return 0 }
+    let Option.Some(text) = store.read_optional(path)? else { return 0 }
+    let Option.Some(v) = js.parse(text) else { fail bad("JSON Blood cannot read in $path") }
+    let inner = js.member(v, field)
+    let target = if field.len() == 0 { v } else if field == "hooks" { if inner.is_object() { inner } else { v } } else if plugins.truthy(inner) { inner } else { std.json.Value.Null }
+    match target {
+        .Object { .. } => js.entries(target).len(),
+        .List { .. } => js.items(target).len(),
+        .Str { .. } => fail bad("a string where TypeScript counts keys"),
+        .Null | .Bool { .. } | .Number { .. } => 0,
+    }
+}
+
+priv fn names(dir: str, md: bool, dirs: bool) -> u64 needs { std.sys.Fs } {
+    let n: u64 = 0
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.name.starts_with(".") || (md && !e.name.ends_with(".md")) || (dirs && !(e.kind is .Dir)) { continue }
+        n += 1
+    }
+    n
+}
+
+priv fn plugin_groups(root: str) -> Vec<(str, u64)> needs { std.sys.Fs } fails { store.Fatal } {
+    let memory: u64 = 0
+    for e in std.sys.Fs.list("$root/memory") ?? [] { if e.name.ends_with(".md") && std.text.lower(e.name) != "memory.md" { memory += 1 } }
+    let monitors: u64 = 0
+    if installs.exists("$root/monitors/monitors.json") {
+        let Option.Some(text) = store.read_optional("$root/monitors/monitors.json")? else { fail bad("monitors.json") }
+        let Option.Some(v) = js.parse(text) else { fail bad("JSON Blood cannot read in monitors.json") }
+        if v is .List { .. } {
+            for m in js.items(v) {
+                if m.is_null() { fail bad("a null monitor") }
+                if js.member(m, "name").as_str() is .Some(_) { monitors += 1 }
+            }
+        }
+    }
+    let all: Vec<(str, u64)> = [
+        ("skills", names("$root/skills", false, true)), ("commands", names("$root/commands", true, false)),
+        ("subagents", names("$root/agents", true, false)), ("hooks", keys("$root/hooks/hooks.json", "hooks")?),
+        ("memory", memory), ("mcp", keys("$root/.mcp.json", "mcpServers")?), ("lsp", keys("$root/.lsp.json", "")?),
+        ("monitors", monitors), ("bin", names("$root/bin", false, false)), ("scripts", names("$root/scripts", false, false)),
+    ]
+    let out: Vec<(str, u64)> = []
+    for g in all { if g.1 > 0 { out.push(g.clone()) } }
+    if installs.exists("$root/settings.json") {
+        let Option.Some(text) = store.read_optional("$root/settings.json")? else { fail bad("settings.json") }
+        let Option.Some(v) = js.parse(text) else { fail bad("JSON Blood cannot read in settings.json") }
+        if v is .Str { .. } { fail bad("a string settings.json") }
+        let other = if v.is_object() { js.entries(v).any { e => e.0 != "permissions" } } else { js.items(v).len() > 0 }
+        if other { out.push(("settings", 1)) }
+    }
+    out
+}
+
+priv fn link_target(path: str) -> str needs { std.sys.Fs } {
+    if !plugins.is_dir(path) { return path.clone() }
+    for m in ["SKILL.md", "AGENT.md"] { if installs.exists("$path/$m") { return "$path/$m" } }
+    path.clone()
+}
+
+priv fn link(text: str, path: str) -> str needs { std.sys.Stdio } {
+    if path.len() == 0 || !std.sys.Stdio.is_tty(1) { return text.clone() }
+    "\x1b]8;;file://$path\x1b\\$text\x1b]8;;\x1b\\"
+}
+
+priv fn wrap(prefix: str, items: Vec<str>, sep: str, width: u64) -> str {
+    if items.len() == 0 { return "" }
+    let cont = std.text.repeat(" ", term.width(prefix))
+    let out = ""
+    let lp = prefix.clone()
+    let line = prefix.clone()
+    let has = false
+    for raw in items {
+        let room = std.num.max(1, width - std.num.min(width, term.width(lp)))
+        let item = if term.width(raw) > room { term.truncate(raw, room) } else { raw.clone() }
+        let candidate = if has { "$line$sep$item" } else { "$line$item" }
+        if has && term.width(candidate) > width {
+            out.push("$line\n")
+            lp = cont.clone()
+            let room2 = std.num.max(1, width - std.num.min(width, term.width(lp)))
+            line = "$cont${if term.width(raw) > room2 { term.truncate(raw, room2) } else { raw.clone() }}"
+        } else { line = candidate }
+        has = true
+    }
+    "$out$line\n"
+}
+
+priv fn section(title: str, rows: Vec<(str, str, str)>, source: str, p: term.Paint) -> str needs { std.sys.Stdio } {
+    let out = "\n${p.bold(title)}${p.gray(" (${rows.len()})")}\n"
+    if rows.len() == 0 { return "$out${p.gray("  (none)")}\n" }
+    let shown = std.num.min(6, rows.len())
+    let w: u64 = 0
+    for i in 0..shown { w = std.num.max(w, term.js_len(rows[i].0)) }
+    let tag = p.gray(term.pad_end("[${if source == "system" { "sys" } else { source }}]", 8))
+    for i in 0..shown {
+        let r = rows[i]
+        out.push("  $tag ${link(p.cyan(term.pad_end(r.0, w)), r.1)}${if r.2.len() > 0 { "  ${p.gray(r.2)}" } else { "" }}\n")
+    }
+    if rows.len() > 6 { out.push("${p.gray("  …(+${rows.len() - 6})")}\n") }
+    out
+}
+
+priv fn text(label: str, root: str, git: Option<Git>, manifests: Vec<str>, doc: std.json.Value, brief: bool, total: (u64, u64), data: Vec<Kind>) -> str
+    needs { std.sys.Env, std.sys.Tty, std.sys.Stdio }
+    fails { store.Fatal }
+{
+    let p = term.Paint.detect()
+    let width = term.terminal_width()
+    let out = "\n${p.bold(label)}  ${p.gray("[dotagents repo]")}\n\n"
+    let blank = std.text.repeat(" ", 10)
+    out.push("  ${term.pad_end("root", 10)} ${link(root, root)}\n")
+    if git is .Some(g) {
+        let dirty = if g.dirty.len() > 0 { " ${p.gray("·")} ${p.yellow("${g.dirty.len()} dirty")}" } else { "" }
+        let url = if g.url is .Some(u) { if u.len() > 0 { " ${p.gray("·")} ${p.gray(u)}" } else { "" } } else { "" }
+        out.push("  ${term.pad_end("git", 10)} ${g.branch}$dirty$url\n")
+        if g.last is .Some(l) {
+            let rel = if l.2.len() > 0 { "  ${p.gray("(${l.2})")}" } else { "" }
+            let prefix = "  $blank ${p.gray(term.pad_end("last", 8))} "
+            let sha = p.cyan(l.0)
+            let room = width.to_i64() - term.width(prefix).to_i64() - term.width(sha).to_i64() - 2 - term.width(rel).to_i64()
+            out.push("$prefix$sha  ${term.truncate(l.1, std.num.max(8, room).to_u64())}$rel\n")
+        }
+        if g.ahead is .Some(a) { if g.behind is .Some(b) { if a > 0 || b > 0 {
+            out.push("  $blank ${p.gray(term.pad_end("sync", 8))} ahead $a ${p.gray("·")} behind $b\n")
+        } } }
+        if g.dirty.len() > 0 {
+            let shown = std.text.join(g.dirty[0..std.num.min(4, g.dirty.len())].to_vec(), ", ")
+            let extra = if g.dirty.len() > 4 { " …(+${g.dirty.len() - 4})" } else { "" }
+            out.push("  $blank ${p.gray(term.pad_end("dirty", 8))} ${p.yellow("$shown$extra")}\n")
+        }
+    }
+    if manifests.len() > 0 {
+        out.push("  ${term.pad_end("manifests", 10)} ${std.text.join(manifests, ", ")}\n")
+        if manifest_lists(doc)? is .Some(m) {
+            let versions: Vec<str> = []
+            for v in m.1 { versions.push("${v.0} ${p.cyan(v.1)}") }
+            out.push(wrap("  $blank ${p.gray(term.pad_end("versions", 8))} ", versions, p.gray(" · "), width))
+            let runs: Vec<str> = []
+            for s in m.0 { runs.push("${s.0}:${s.1}") }
+            out.push(wrap("  $blank ${p.gray(term.pad_end("run", 8))} ", runs, p.gray(" · "), width))
+        }
+    }
+    if !brief {
+        out.push("  ${term.pad_end("size", 10)} ${inspect.bytes_text(total.0)} ${p.gray("·")} ${total.1} ${if total.1 == 1 { "file" } else { "files" }}\n")
+        out.push("\n${p.bold("Resources")}\n")
+        for k in simple() {
+            let Option.Some(d) = data.find { x => x.kind == k } else { continue }
+            let n = d.names.len()
+            let size = if n > 0 { term.pad_start(inspect.bytes_text(d.bytes), 8) } else { blank[0..8].clone() }
+            let prefix = "  ${term.pad_end(k, 10)} ${term.pad_start("$n", 4)}  $size  "
+            let preview = ""
+            if n > 0 {
+                let names = std.text.join(d.names[0..std.num.min(4, n)].to_vec(), ", ")
+                if n > 4 { names.push(" …(+${n - 4})") }
+                preview = p.gray(term.truncate(names, std.num.max(12, width - std.num.min(width, term.width(prefix)))))
+            }
+            out.push("${"$prefix$preview".trim_end()}\n")
+        }
+        for t in [("Hooks", "hooks"), ("Plugins", "plugins"), ("MCP", "mcp")] {
+            let Option.Some(d) = data.find { x => x.kind == t.1 } else { continue }
+            out.push(section(t.0, d.rows, label, p))
+        }
+    }
+    out.push("\n${p.gray("Drill in:   agents inspect $label --skills <query>")}\n\n")
+    out
+}
+
+priv fn json_text(label: str, root: str, git: Option<Git>, manifests: Vec<str>, doc: std.json.Value, brief: bool, total: (u64, u64), data: Vec<Kind>) -> str
+    fails { store.Fatal }
+{
+    let o = js.Object.new()
+    o.set("repo", js.text(label))
+    o.set("root", js.text(root))
+    if git is .Some(g) {
+        let j = js.Object.new()
+        j.set("branch", js.text(g.branch))
+        j.set("dirty", js.number(g.dirty.len().to_f64()))
+        let files: Vec<std.json.Value> = []
+        for f in g.dirty { files.push(js.text(f)) }
+        j.set("dirtyFiles", js.list(files))
+        j.set("url", js.text_or_null(g.url))
+        if g.last is .Some(l) {
+            let c = js.Object.new()
+            c.set("sha", js.text(l.0))
+            c.set("subject", js.text(l.1))
+            c.set("relative", js.text(l.2))
+            j.set("lastCommit", c.finish())
+        } else { j.set("lastCommit", .Null) }
+        j.set("ahead", if g.ahead is .Some(a) { js.number(a.to_f64()) } else { .Null })
+        j.set("behind", if g.behind is .Some(b) { js.number(b.to_f64()) } else { .Null })
+        o.set("git", j.finish())
+    } else { o.set("git", .Null) }
+    let ms: Vec<std.json.Value> = []
+    for m in manifests { ms.push(js.text(m)) }
+    o.set("manifests", js.list(ms))
+    if manifest_lists(doc)? is .Some(m) {
+        let j = js.Object.new()
+        let s: Vec<std.json.Value> = []
+        for x in m.0 { let r = js.Object.new(); r.set("agent", js.text(x.0)); r.set("strategy", js.text(x.1)); s.push(r.finish()) }
+        j.set("strategies", js.list(s))
+        let v: Vec<std.json.Value> = []
+        for x in m.1 { let r = js.Object.new(); r.set("agent", js.text(x.0)); r.set("version", js.text(x.1)); v.push(r.finish()) }
+        j.set("versions", js.list(v))
+        o.set("manifest", j.finish())
+    } else { o.set("manifest", .Null) }
+    if brief {
+        o.set("size", .Null)
+        o.set("resources", .Null)
+    } else {
+        let size = js.Object.new()
+        size.set("bytes", js.number(total.0.to_f64()))
+        size.set("files", js.number(total.1.to_f64()))
+        o.set("size", size.finish())
+        let res = js.Object.new()
+        for d in data {
+            let k = js.Object.new()
+            k.set("count", js.number(d.names.len().to_f64()))
+            k.set("bytes", js.number(d.bytes.to_f64()))
+            k.set("files", js.number(d.files.to_f64()))
+            let names: Vec<std.json.Value> = []
+            for n in d.names { names.push(js.text(n)) }
+            k.set("names", js.list(names))
+            if d.kind == "hooks" || d.kind == "plugins" || d.kind == "mcp" { k.set("items", js.list(d.json)) }
+            res.set(d.kind, k.finish())
+        }
+        o.set("resources", res.finish())
+    }
+    "${js.stringify_pretty(o.finish())}\n"
+}

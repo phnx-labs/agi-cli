@@ -179,6 +179,35 @@ function build() {
   put('.agents-extra/commands/scout.md', 'Scouts ahead\n');
   put('work/app/.agents/commands/ship.md', 'Ships it\n');
   mkdirSync(join(home, 'work/bare/.git'), { recursive: true });
+  put('work/rich/.agents/agents.yaml', ['agents:', '  claude: 2.1.100', '  codex: "0.130.0"', '  goose: 1.40.0', '  opencode: 1.2.0', 'run:', '  claude:', '    strategy: balanced', '  codex: {}',
+    'hooks:', '  guard:', '    script: hooks/guard.sh', '    events: [PreToolUse, Stop]', '    matcher: Bash', '    cache: 5m-bg',
+    '    matches:', '      git_dirty: true', '      prompt_contains: "a prompt fragment longer than the cut"', '      cwd_includes: [src, lib]',
+    '  late:', '    script: ./hooks/late.py', '    events: SessionStart', '    matches: { tool_name: [Edit, Write] }', '    cache: { ttl: 1h }', ''].join('\n'));
+  put('work/rich/.agents/hooks/guard.sh', '#!/bin/sh\n', 0o755);
+  put('work/rich/.agents/hooks/late.py', 'print()\n');
+  for (const n of ['h1', 'h2', 'h3']) put(`work/rich/.agents/hooks/${n}.sh`, '#!/bin/sh\n');
+  put('work/rich/.agents/hooks/loose', '#!/bin/sh\n', 0o755);
+  put('work/rich/.agents/hooks/notes.md', 'not a hook\n', 0o755);
+  put('work/rich/.agents/hooks/tool/run.sh', '#!/bin/sh\n');
+  put('work/rich/.agents/hooks/tool/README.md', 'docs\n');
+  put('work/rich/.agents/plugins/kit/.claude-plugin/plugin.json', { name: 'kit', version: '1.2.0' });
+  put('work/rich/.agents/plugins/kit/skills/one/SKILL.md', 'one\n');
+  put('work/rich/.agents/plugins/kit/commands/c.md', 'c\n');
+  put('work/rich/.agents/plugins/kit/hooks/hooks.json', { hooks: { Stop: [], PreToolUse: [] } });
+  put('work/rich/.agents/plugins/kit/settings.json', { env: {} });
+  put('work/rich/.agents/plugins/bare/.claude-plugin/plugin.json', { name: 'bare', version: 2 });
+  put('work/rich/.agents/permissions/groups/web.yaml', 'name: web-tools\nallow: []\n');
+  put('work/rich/.agents/permissions/groups/shell.yml', 'allow: []\n');
+  put('work/rich/.agents/skills/s1/SKILL.md', 'Skill one\n');
+  put('work/rich/.agents/clis/gh.yaml', 'name: gh\n');
+  const rich = join(home, 'work/rich/.agents');
+  const g = (...a) => execFileSync('git', ['-C', rich, '-c', 'user.name=t', '-c', 'user.email=t@example.test', ...a],
+    { env: { ...process.env, GIT_COMMITTER_DATE: '2020-01-01T00:00:00Z', GIT_AUTHOR_DATE: '2020-01-01T00:00:00Z' } });
+  g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-qm', 'first');
+  g('branch', 'base'); put('work/rich/.agents/skills/s2.md', 'Skill two\n'); g('add', '-A'); g('commit', '-qm', 'a second commit whose subject runs long enough to be cut at a narrow width');
+  g('remote', 'add', 'origin', 'https://example.test/rich.git'); g('config', 'branch.main.remote', '.'); g('config', 'branch.main.merge', 'refs/heads/base');
+  for (const n of ['d1', 'd2', 'd3', 'd4', 'd5']) put(`work/rich/.agents/${n}.txt`, 'dirty\n');
+  put('work/mcpy/.agents/mcp/server.yaml', 'command: x\n');
   put('work/lone/hooks.yaml', 'hooks: {}\n');
   put('work/lone/skills/x.md', 'x\n');
 }
@@ -240,11 +269,14 @@ for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude',
 const src = { dir: 'work/app/src' };
 CASES.push({ args: ['inspect', 'user', '--skills'], ...src }, { args: ['inspect', 'user', '--skills'], ...src, extra: { COLUMNS: '100' } },
   { args: ['inspect', 'user', '--skills'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args: ['inspect', 'user', '--skills'], ...src, terminal: true },
-  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules'], extra: { FORCE_COLOR: '1', COLUMNS: '60' } },
+  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules'], extra: { FORCE_COLOR: '1', COLUMNS: '60' } }, { args: ['inspect', '../../rich'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '60' } }, { args: ['inspect', '../../rich'], ...src, terminal: true },
   { args: ['inspect', '..', '--commands', '--json'], ...src }, { args: ['inspect', '../../lone', '--rules', '--json'], ...src },
   { args: ['inspect', 'system', '--memory', '--json'], ...src }, { args: ['inspect', 'user', '--commands'], terminal: true, typing: true },
   { args: ['inspect', 'extra', '--commands', '--json'], ...src }, { args: ['inspect', 'project', '--commands', '--json'], ...src },
   { args: ['inspect', '~/.agents', '--skills', '--json'], ...src }, { args: ['inspect', 'system', '--brief', '--commands'], ...src });
+for (const target of ['system', '../../lone', 'extra', '../../rich']) {
+  CASES.push({ args: ['inspect', target], ...src }, { args: ['inspect', target, '--json'], ...src }, { args: ['inspect', target, '--brief'], ...src }, { args: ['inspect', target, '--brief', '--json'], ...src });
+}
 if (full) {
   for (const target of ['user', 'system', 'project', 'extra', '~/.agents', '../.agents', '../../lone', '..']) {
     for (const kind of ['commands', 'skills', 'rules', 'subagents', 'memory']) {
@@ -260,7 +292,7 @@ if (full) {
 const HANDOVER = [
   { args: ['inspect', 'claude', '--rules'], terminal: true, typing: true }, { args: ['inspect', 'user', '--skills'], terminal: true, typing: true },
   { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] }, { args: ['inspect', 'user', '--skills', 'alpha'] },
-  { args: ['inspect', 'claude', '--skills', '--json'] }, { args: ['inspect', 'user', '--hooks', '--json'] }, { args: ['inspect', 'user', '--json'] },
+  { args: ['inspect', 'claude', '--skills', '--json'] }, { args: ['inspect', 'user', '--hooks', '--json'] }, { args: ['inspect', 'user', '--json'] }, { args: ['inspect', 'user'] }, { args: ['inspect', '../../mcpy'], dir: 'work/app/src' },
   { args: ['inspect', 'user', '--commands', '--json'], extra: { HOME: `${home}/` } }, { args: ['inspect', 'claude', '--brief', '--json'], extra: { HOME: `${home}/.` } },
   { args: ['inspect', 'warp', '--rules', '--json'] }, { args: ['inspect', 'missing', '--rules', '--json'] }, { args: ['inspect', 'project', '--rules', '--json'], dir: 'work/bare' }, { args: ['inspect', 'user', '--rules', '--json'] }, { args: ['inspect', '~/.agents', '--rules'] },
   { args: ['inspect', '--rules', 'claude', '--json'] }, { args: ['inspect', 'claude', '--rules', '--memory', '--json'] },

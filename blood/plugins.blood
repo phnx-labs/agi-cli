@@ -1,6 +1,6 @@
 namespace plugins
 
-priv struct Plugin { name: str, root: str, manifest: std.json.Value, market: str }
+pub struct Plugin { name: str, root: str, manifest: std.json.Value, market: str }
 
 priv struct Target { agent: str, version: str, default: bool, synced: bool }
 
@@ -100,23 +100,27 @@ priv fn manifest(root: str) -> Option<std.json.Value> needs { std.sys.Fs } fails
 
 priv fn discover(meta: std.json.Value, mut warnings: Vec<str>) -> Vec<Plugin> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let out: Vec<Plugin> = []
-    for m in markets(meta)? {
-        let entries = try { std.sys.Fs.list(m.1)? } catch { std.sys.IoError { .. } => fail bad("cannot list ${m.1}") }
-        for entry in entries {
-            if entry.name.starts_with(".") { continue }
-            let root = "${m.1}/${entry.name}"
-            if !(entry.kind is .Dir) && !(entry.kind is .Symlink && is_dir(root)) { continue }
-            let Option.Some(v) = manifest(root)? else {
-                warnings.push("agents-cli: '${entry.name}' in ${m.1} has no valid ${entry.name}/.claude-plugin/plugin.json (missing, malformed JSON, or missing name/version) — skipped, not discovered as a plugin.")
-                continue
-            }
-            for sub in ["skills", "scripts", "commands", "agents", "bin"] {
-                if installs.exists("$root/$sub") && !is_dir("$root/$sub") { fail bad("$root/$sub is not a directory") }
-            }
-            let agents = js.member(v, "agents")
-            if agents.is_object() { fail bad("plugin agents field is a map") }
-            out.push(Plugin { name: valid_name(js.member(v, "name")) ?? "", root: root, manifest: v, market: m.0.clone() })
+    for m in markets(meta)? { for p in discover_in(m.1, m.0, mut warnings)? { out.push(p.clone()) } }
+    out
+}
+
+pub fn discover_in(dir: str, market: str, mut warnings: Vec<str>) -> Vec<Plugin> needs { std.sys.Fs } fails { store.Fatal } {
+    let out: Vec<Plugin> = []
+    let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => fail bad("cannot list $dir") }
+    for entry in entries {
+        if entry.name.starts_with(".") { continue }
+        let root = "$dir/${entry.name}"
+        if !(entry.kind is .Dir) && !(entry.kind is .Symlink && is_dir(root)) { continue }
+        let Option.Some(v) = manifest(root)? else {
+            warnings.push("agents-cli: '${entry.name}' in $dir has no valid ${entry.name}/.claude-plugin/plugin.json (missing, malformed JSON, or missing name/version) — skipped, not discovered as a plugin.")
+            continue
         }
+        for sub in ["skills", "scripts", "commands", "agents", "bin"] {
+            if installs.exists("$root/$sub") && !is_dir("$root/$sub") { fail bad("$root/$sub is not a directory") }
+        }
+        let agents = js.member(v, "agents")
+        if agents.is_object() { fail bad("plugin agents field is a map") }
+        out.push(Plugin { name: valid_name(js.member(v, "name")) ?? "", root: root, manifest: v, market: market.clone() })
     }
     out
 }
@@ -192,7 +196,7 @@ priv fn order(a: Row, b: Row) -> std.Ordering {
     if by_name is .Equal { a.order.cmp(b.order) } else { by_name }
 }
 
-priv fn version_text(p: Plugin) -> Option<str> {
+pub fn version_text(p: Plugin) -> Option<str> {
     let v = js.member(p.manifest, "version")
     if v.as_str() is .Some(s) { return .Some("v$s") }
     if v.as_f64() is .Some(n) { return .Some("v${js.number_text(n)}") }

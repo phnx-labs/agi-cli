@@ -10,7 +10,8 @@ limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
 `inspect <harness>[@version] --brief [--json]`, its `--rules`, `--subagents` and `--memory` lists,
-`inspect <repo> --commands|--skills|--rules|--subagents|--memory` lists unless they would open the picker,
+`inspect <repo> [--brief] [--json]` and its `--commands`, `--skills`, `--rules`, `--subagents` and `--memory` lists
+unless they would open the picker,
 and `view --json`.
 
 The npm package does not include this binary yet.
@@ -200,8 +201,8 @@ TypeScript and the current TypeScript with Blood for every valid and invalid for
   - Droid, Muse, Warp and Grok, whose binaries live outside the version directory.
   - Any target that is not an exact lowercase harness id with `latest`, `oldest`, `default`, `pinned` or an
     installed version. Those go through fuzzy names, repo aliases and paths.
-  Every other form of `inspect` (the full view, `--json` without `--brief`, the other resource lists, and
-  details) still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
+  Every other harness form of `inspect` (the full view, `--json` without `--brief`, the other resource lists,
+  and details) still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
   reads the cache as `view` does and writes nothing.
 - Node, which runs the published CLI, lists a directory sorted by bytes: libuv sorts what `scandir` returns.
   Bun does not, so under `bun cli/src/index.ts` the same TypeScript lists in file-system order.
@@ -222,6 +223,11 @@ TypeScript and the current TypeScript with Blood for every valid and invalid for
   `check.sh` compares one case per behaviour, because each case starts TypeScript. Add `--full` to
   `node inspect.test.mjs <binary> <home> <typescript>` to compare every repo target with every kind, in JSON
   and text, at 60, 70 and 200 columns and under a terminal.
+- `inspect <repo>` without a kind prints the repo summary. It runs `git` as TypeScript does: branch, `status
+  --porcelain`, the last commit, the counts against the upstream, and the `origin` URL. It reads `agents.yaml`
+  for versions, run strategies and hook wiring. It counts every kind with the list readers, plus the hook
+  scripts, plugins and permission groups. It goes to TypeScript for MCP servers in the repo, for YAML or JSON
+  that Blood's readers reject, for names outside ASCII, and for control characters in anything it would print.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 
