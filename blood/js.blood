@@ -207,6 +207,11 @@ pub fn date(v: std.json.Value) -> Option<i64> {
     let Option.Some(s) = v.as_str() else { return .None }
     if s.len() == 0 { return .None }
     if (try std.num.parse_f64(s)) is .Ok(n) { return date(number(n)) }
+    instant(v)
+}
+
+pub fn instant(v: std.json.Value) -> Option<i64> {
+    let s = v.as_str() ?? return .None
     if (try std.time.parse_rfc3339(s)) is .Ok(t) { .Some(t.ns / 1000000) } else { .None }
 }
 

@@ -451,20 +451,19 @@ pub fn details(view: str, name: str, json: bool) -> u8
     let p = term.Paint.detect()
     let out = ""
     if view == "ignored" {
+        let now = std.sys.Clock.wall().ns / 1000000
+        out = p.bold("Ignored nodes (${rows.len()})")
+        for row in js.items(rows) {
+            let label = js.get_text(row, "name") ?? return 3
+            let host = js.get_text(row, "ignoredOn") ?? return 3
+            let at = js.instant(js.member(row, "ignoredAt")) ?? return 3
+            let age = checked_age((now - at).to_f64())
+            out.push("\n  ${p.bold(term.pad_end(label, 24))} ${p.gray("$age · dismissed on $host")}")
+        }
+        out.push("\n${p.gray("Undo one with 'agents devices register <name>'.")}")
         if json { out = js.stringify_pretty(rows) }
         else if rows.len() == 0 {
             out = p.gray("No ignored nodes. 'agents devices ignore <name>' dismisses one — it won't be re-suggested.")
-        } else {
-            let now = std.sys.Clock.wall().ns / 1000000
-            out = p.bold("Ignored nodes (${rows.len()})")
-            for row in js.items(rows) {
-                let label = js.get_text(row, "name") ?? return 3
-                let host = js.get_text(row, "ignoredOn") ?? return 3
-                let at = js.date(js.member(row, "ignoredAt")) ?? return 3
-                let age = checked_age((now - at).to_f64())
-                out.push("\n  ${p.bold(term.pad_end(label, 24))} ${p.gray("$age · dismissed on $host")}")
-            }
-            out.push("\n${p.gray("Undo one with 'agents devices register <name>'.")}")
         }
     } else {
         let entries = js.Object.new()

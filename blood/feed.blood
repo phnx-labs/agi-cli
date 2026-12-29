@@ -17,7 +17,7 @@ priv fn valid_blocks(data: std.json.Value, key: str) -> bool {
 }
 
 priv fn age(v: std.json.Value, key: str, now: i64) -> str {
-    let at = js.date(js.member(v, key)) ?? return "NaNd ago"
+    let at = js.instant(js.member(v, key)) ?? return "NaNd ago"
     let secs = (now - at) / 1000
     if secs < 10 { return "just now" }
     if secs < 60 { return "${secs}s ago" }

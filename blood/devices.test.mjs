@@ -23,10 +23,16 @@ const [defaults, ignored] = fs.readFileSync(meta, 'utf8').split('  ignored:');
 fs.writeFileSync(meta, defaults);
 const doc = path.join(home, '.agents/devices/alder/agents.yaml');
 
-async function run(command, args, color = '0') {
-  const result = await promisify(execFile)(command, args, { cwd: home, env: { ...env, FORCE_COLOR: color } }).catch(e => e);
+async function run(command, args, color = '0', extra = {}) {
+  const result = await promisify(execFile)(command, args, { cwd: home, env: { ...env, FORCE_COLOR: color, ...extra } }).catch(e => e);
   return [result.code ?? 0, result.stdout, result.stderr];
 }
+
+const TERMINAL = `import pty, subprocess, sys
+master, slave = pty.openpty()
+out = slave if sys.argv[1] == 'both' else None
+sys.exit(subprocess.run(sys.argv[2:], stdin=slave, stdout=out, timeout=10).returncode)`;
+const HANDED_OVER = [3, '', ''];
 
 async function same(args, color) {
   const expected = await run('bun', [cli, 'devices', ...args], color);
@@ -35,22 +41,28 @@ async function same(args, color) {
   return expected[1];
 }
 
+const list = ['list', '--ignored'];
+const config = ['config', 'birch'];
+
 try {
   if (binary) {
     fs.mkdirSync(path.dirname(bin), { recursive: true });
     fs.copyFileSync(binary, bin);
     fs.writeFileSync(path.join(home, 'dist/index.js'), 'process.exit(3)');
     await service.start({ log: console.error });
+    fs.writeFileSync(meta, defaults.replace('fleet:\n', 'fleet:\n  devices: {}\n') + '  ignored:' + ignored);
+    const before = [meta, doc].map(file => fs.readFileSync(file, 'utf8'));
+    for (const args of [config, list]) assert.equal((await run(bin, ['devices', ...args], '0', { AGENTS_SKIP_MIGRATION: '1' }))[0], 0);
+    assert.deepEqual([meta, doc].map(file => fs.readFileSync(file, 'utf8')), before, 'a read changed the settings files');
+    fs.writeFileSync(meta, defaults);
     for (const args of [['list', '--health'], ['list', '--health', '--json'], ['config', 'missing'], ['config', 'birch', 'notes', 'test'], ['config', 'birch', 'notes', '--unset']]) {
-      assert.deepEqual(await run(bin, ['devices', ...args]), [3, '', '']);
+      assert.deepEqual(await run(bin, ['devices', ...args]), HANDED_OVER);
     }
   }
-  const list = ['list', '--ignored'];
   assert.equal(await same(list), "No ignored nodes. 'agents devices ignore <name>' dismisses one — it won't be re-suggested.\n");
   fs.appendFileSync(doc, 'fleet:\n  ignored:' + ignored.replace('2026-', '2099-'));
   assert.equal(await same(list), "Ignored nodes (1)\n  phone                    0s ago · dismissed on alder\nUndo one with 'agents devices register <name>'.\n");
   assert.deepEqual(JSON.parse(await same([...list, '--json'])), [{ name: 'phone', ignoredAt: '2099-01-01T00:00:00.000Z', ignoredOn: 'alder' }]);
-  const config = ['config', 'birch'];
   const text = await same(config);
   assert.ok(text.startsWith("Config for 'birch'\n  agents.max-concurrent    4  (fleet default)  "));
   assert.ok(text.includes('\n  notes                    — (default)  '));
@@ -62,11 +74,29 @@ try {
   const colored = await same(config, '1');
   assert.ok(colored.includes('\x1b[36m4\x1b[39m\x1b[33m  (fleet default)\x1b[39m'));
   assert.ok((await same(list, '1')).startsWith('\x1b[1mIgnored nodes (1)\x1b[22m'));
+  const docText = fs.readFileSync(doc, 'utf8');
+  const dismissedAt = at => fs.writeFileSync(doc, docText.replace('2099-01-01T00:00:00.000Z', at));
+  dismissedAt(new Date(Date.now() - 11_400_000).toISOString());
+  assert.ok((await same(['ls', '--ignored'])).includes('3h ago'));
   if (binary) {
+    for (const at of ['1700000000', '1700000000000', '2026', '-1', '2026-01-01']) {
+      dismissedAt(at);
+      assert.deepEqual(await run(bin, ['devices', ...list]), HANDED_OVER, at);
+    }
+    dismissedAt('2099-01-01T00:00:00.000Z');
+    const python = (mode, args) => run('python3', ['-c', TERMINAL, mode, bin, 'devices', ...args]);
+    assert.deepEqual(await python('both', config), HANDED_OVER);
+    assert.deepEqual(await python('input', config), [0, text, '']);
+    assert.deepEqual(await run(bin, ['devices', ...config], '0', { AGENTS_SYNC_MACHINE_ID: 'birch' }), HANDED_OVER);
+    assert.deepEqual(await run(bin, ['devices', ...list], '0', { AGENTS_DEVICES_DIR: path.join(home, 'other') }), HANDED_OVER);
+    const system = path.join(home, '.agents/.system');
+    fs.chmodSync(system, 0o755);
+    assert.deepEqual(await run(bin, ['devices', ...list]), HANDED_OVER);
+    fs.chmodSync(system, 0o700);
     await same(['config', 'alder']);
     await same(['config', 'cedar', '--json']);
     fs.writeFileSync(meta, defaults + '  ignored:' + ignored);
-    assert.deepEqual(await run(bin, ['devices', ...config]), [3, '', '']);
+    assert.deepEqual(await run(bin, ['devices', ...config]), HANDED_OVER);
   }
   console.log('ok: ignored devices and piped config', binary ? 'through the daemon' : 'TypeScript parity');
 } finally {
