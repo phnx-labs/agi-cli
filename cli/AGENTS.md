@@ -2243,7 +2243,7 @@ release head that falls outside `cli/**`, `apps/cli/**` (the CLI's path
 before it moved to `cli/`, kept so older attested ancestors still compare),
 `blood/**`, `packages/session-tracker/**`, or `scripts/ci-scope.ts`; this includes `.github/**`
 and the publishing workflow itself. `release.sh` runs the same check before it pushes a
-release branch, dry run included, because a pushed branch is fixed to its commit and a
+new release branch, dry run included, because a pushed branch is fixed to its commit and a
 refused one blocks later releases. The derive command then fails closed if any CLI
 source, dependency, packaged session-tracker, policy, or other non-release metadata
 differs. When there is no byte-identical proof—for
@@ -2293,7 +2293,7 @@ base and release touches only `package.json`, `.changelog/**`, `CHANGELOG.md`,
 `README.md`, which carry no executable code (`prepack` ships the README as the package
 README); the same rule applies to the release commit itself.
 `release-ci.sh` separately rejects every path
-outside the CLI release-input allowlist (`cli/**`, the packaged session-tracker,
+outside the CLI release-input allowlist (`cli/**`, `blood/**`, the packaged session-tracker,
 `scripts/ci-scope.ts`, and those two root documents) between the selected attested
 commit and the release head, so an untested workflow or unrelated repository change
 cannot ride a stale pass. The selector also requires the impact policy to remain

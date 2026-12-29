@@ -130,24 +130,29 @@ describe('release-worktree.sh', () => {
     expect(result.stderr).toContain('will impact-test');
   });
 
-  it('refuses, before any branch is pushed, a main the release workflow would refuse', () => {
-    const { caller } = fixture('echo must-not-run');
+  it('refuses a main the release workflow would refuse, but still resumes a release branch already pushed', () => {
+    const { caller } = fixture('echo release-ran');
     const attested = git(caller, 'rev-parse', 'origin/main');
     fs.mkdirSync(path.join(caller, 'infra'));
     fs.writeFileSync(path.join(caller, 'infra/deploy.txt'), 'outside the allowlist\n');
     git(caller, 'add', 'infra/deploy.txt');
     git(caller, 'commit', '-m', 'unattested change outside the release inputs');
     git(caller, 'push', 'origin', 'main');
-
-    const result = spawnSync('bash', [path.join(caller, 'cli/scripts/release-worktree.sh'), caller, '9.8.7'], {
+    const release = () => spawnSync('bash', [path.join(caller, 'cli/scripts/release-worktree.sh'), caller, '9.8.7'], {
       cwd: caller,
       encoding: 'utf-8',
       env: withAttestation(caller, attested),
     });
 
-    expect(result.status).not.toBe(0);
-    expect(result.stdout).not.toContain('must-not-run');
-    expect(result.stderr).toContain("'infra/deploy.txt' is outside the CLI release-input allowlist");
+    const refused = release();
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout).not.toContain('release-ran');
+    expect(refused.stderr).toContain("'infra/deploy.txt' is outside the CLI release-input allowlist");
+
+    git(caller, 'push', 'origin', `${attested}:refs/heads/release/9.8.7`);
+    const resumed = release();
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(resumed.stdout).toContain('release-ran');
   });
 
   it('fails before release preparation when main history has no attested tree', () => {

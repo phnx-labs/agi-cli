@@ -554,7 +554,7 @@ describeUnix('release-attestation.sh', () => {
       const tgz = packTgz(store, 'phnx-labs-agents-cli-1.0.1.tgz', 'x');
       const d = sh(['derive', '--base', base, '--tarball', tgz.path, '--repo-root', root, '--commit', rel.commit], root);
       expect(d.status).not.toBe(0);
-      expect(d.out).toContain("Blood binary input changes 'blood/main.blood'");
+      expect(d.out).toContain("Blood input changes 'blood/main.blood'");
     });
 
     it('refuses a base that is not a passing tarball proof', () => {
