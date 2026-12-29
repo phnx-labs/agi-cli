@@ -124,7 +124,7 @@ async function failures(service) {
   const lock = target + '.lock';
   const hook = root + '/.git/hooks/prepare-commit-msg';
   const marker = root + '/hook';
-  fs.writeFileSync(hook, '#!/bin/sh\necho "$$ $PPID" > hook\nexec sleep 45\n', { mode: 0o700 });
+  fs.writeFileSync(hook, '#!/bin/sh\ntrap "" TERM\necho "$$ $PPID" > hook\nexec sleep 45\n', { mode: 0o700 });
   const running = native(sets[0]);
   await until(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim());
   const pids = fs.readFileSync(marker, 'utf8').trim().split(' ').map(Number);

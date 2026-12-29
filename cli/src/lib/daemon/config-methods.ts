@@ -19,10 +19,11 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
       catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') child.kill(signal); }
     };
     let expired = false;
+    let force: NodeJS.Timeout | undefined;
     const deadline = setTimeout(() => {
       expired = true;
       stop('SIGTERM');
-      setTimeout(() => stop('SIGKILL'), 500).unref();
+      force = setTimeout(() => stop('SIGKILL'), 500);
     }, 8000);
     let result: unknown;
     let warnings = '';
@@ -30,8 +31,15 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
     child.stderr!.setEncoding('utf8').on('data', chunk => { warnings += chunk; });
     child.on('message', message => { result = message; });
     child.on('error', reject);
+    child.on('exit', () => {
+      if (!expired) return;
+      clearTimeout(force);
+      // The group id can be reused once the group is gone, so stop leftover hooks now, not later.
+      stop('SIGKILL');
+    });
     child.on('close', code => {
       clearTimeout(deadline);
+      clearTimeout(force);
       if (!expired && code === 0 && result) resolve({ result, warnings });
       else reject(new Error('Config write outcome unknown'));
     });
