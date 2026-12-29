@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFile, execFileSync } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import { createRequire } from 'node:module';
@@ -27,6 +27,12 @@ const file = dir => dir + '/.agents/agents.yaml';
 const initial = '# Local settings\nconfig:\n  interactiveHost: alder\n  # Preferred model\n  leadModel: swift\nexamples:\n' +
   Array.from({ length: 115 }, (_, i) => `  example${i}:\n    name: "café"\n    active: true\n`).join('');
 
+function metadata(dir) {
+  const root = dir + '/.agents/';
+  return [file(dir), root + 'devices/' + machineId() + '/agents.yaml',
+    root + '.history/devices/pins-' + machineId() + '.json', root + '.history/version-resources.json'];
+}
+
 function seed(dir) {
   const root = dir + '/.agents/';
   const device = root + 'devices/' + machineId();
@@ -36,6 +42,8 @@ function seed(dir) {
   fs.writeFileSync(root + '.history/devices/pins-' + machineId() + '.json', '{"agents":{"codex":"1.0.0"}}');
   fs.writeFileSync(root + '.cache/.migrated', 'v22');
   fs.writeFileSync(file(dir), initial, { mode: 0o600 });
+  fs.writeFileSync(metadata(dir)[3], '{"codex":{"1.0":{"rules":"base"}}}');
+  metadata(dir).forEach((name, i) => fs.chmodSync(name, i % 2 ? 0o640 : 0o600));
   git(dir, 'init', '-q');
   git(dir, 'config', 'user.name', 'Fixture');
   git(dir, 'config', 'user.email', 'fixture@example.invalid');
@@ -45,14 +53,17 @@ function seed(dir) {
 
 function snapshot(dir) {
   const root = dir + '/.agents/';
-  return [fs.readFileSync(file(dir), 'utf8'), fs.statSync(file(dir)).mode,
+  const modes = metadata(dir).map(name => fs.statSync(name).mode & 0o777);
+  assert.deepEqual(modes, [0o600, 0o640, 0o600, 0o640]);
+  return [fs.readFileSync(file(dir), 'utf8'), fs.readFileSync(metadata(dir)[3], 'utf8'),
     fs.readFileSync(root + 'devices/' + machineId() + '/agents.yaml', 'utf8'),
     fs.readFileSync(root + '.history/devices/pins-' + machineId() + '.json', 'utf8'),
     git(dir, 'log', '--format=%s %T %an %ae')];
 }
 
 async function run(cmd, dir, form, extra = {}) {
-  const result = await promisify(execFile)(cmd[0], [...cmd.slice(1), 'config', ...form.split(' ')], {
+  const mask = process.umask() === 0o022 ? '077' : '022';
+  const result = await promisify(execFile)('sh', ['-c', 'umask "$1"; shift; exec "$@"', 'caller', mask, ...cmd, 'config', ...form.split(' ')], {
     env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd === ts ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },
     cwd: dir, timeout: 30000,
   }).catch(e => e);
@@ -98,7 +109,118 @@ async function lostReply(socket, timeout) {
   }
 }
 
+async function until(check) {
+  for (let i = 0; i < 150; i++) {
+    const result = check();
+    if (result) return result;
+    await delay(20);
+  }
+  assert.fail('condition did not become true');
+}
+
+async function failures(service) {
+  const target = file(home);
+  const root = path.dirname(target);
+  const lock = target + '.lock';
+  const hook = root + '/.git/hooks/prepare-commit-msg';
+  const marker = root + '/hook';
+  fs.writeFileSync(hook, '#!/bin/sh\necho "$$ $PPID" > hook\nexec sleep 45\n', { mode: 0o700 });
+  const running = native(sets[0]);
+  await until(() => fs.existsSync(marker) && fs.readFileSync(marker, 'utf8').trim());
+  const pids = fs.readFileSync(marker, 'utf8').trim().split(' ').map(Number);
+  const clients = Array.from({ length: 4 }, () => spawn(bin, ['config', 'set', 'lead.model', 'abandoned'], {
+    cwd: home, env: { HOME: home, PATH: process.env.PATH }, stdio: 'ignore',
+  }));
+  await delay(400);
+  const busy = await native(sets[1]);
+  for (const client of clients) client.kill('SIGKILL');
+  assert.equal(busy[0], 1);
+  assert.match(busy[2], /queue busy/);
+  assert.match((await running)[2], /outcome unknown/);
+  fs.unlinkSync(hook);
+  await delay(650);
+  for (const pid of pids) {
+    const status = execFileSync('ps', ['-eo', 'pid=,stat='], { encoding: 'utf8' }).split('\n').find(line => Number(line.trim().split(/\s+/)[0]) === pid);
+    if (status) assert.match(status, / Z/);
+  }
+  assert.ok(!fs.existsSync(root + '/.git/index.lock'));
+  const complete = snapshot(home)[0];
+  assert.match(complete, /leadModel: light/);
+  assert.doesNotMatch(complete, /autoPool|abandoned/);
+  assert.equal((await native(sets[1]))[0], 0);
+  assert.equal(git(home, 'show', 'HEAD:agents.yaml'), snapshot(home)[0]);
+  console.log('Hung hook and Git stopped, full queue refused, disconnected writes dropped, next commit succeeded');
+
+  const old = snapshot(home)[0];
+  const worker = native(sets[2]);
+  const pid = await until(() => {
+    const line = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' }).split('\n')
+      .find(s => Number(s.trim().split(/\s+/)[1]) === process.pid && s.includes('/config-worker.js'));
+    return line && Number(line.trim().split(/\s+/)[0]);
+  });
+  const deadline = Date.now() + 2000;
+  while (!fs.existsSync(lock) && Date.now() < deadline) {}
+  assert.ok(fs.existsSync(lock));
+  process.kill(pid, 'SIGKILL');
+  assert.match((await worker)[2], /outcome unknown/);
+  assert.equal(snapshot(home)[0], old);
+  assert.ok(fs.existsSync(lock));
+  const start = Date.now();
+  assert.equal((await native(sets[2]))[0], 0);
+  assert.ok(Date.now() - start < 6500);
+  assert.ok(!fs.existsSync(lock));
+  console.log('Killed locked child left original bytes, stale lock recovered in', Date.now() - start, 'ms');
+
+  await service.stop();
+  const script = home + '/service.mjs';
+  const url = new URL('../cli/dist/lib/daemon/feed-stream-service.js', import.meta.url);
+  fs.writeFileSync(script, `import { FeedStreamService } from ${JSON.stringify(url.href)}; await new FeedStreamService().start({log() {}}); process.send('ready');`);
+  const daemon = spawn(process.execPath, [script], { cwd: home, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const release = createRequire(new URL('../cli/package.json', import.meta.url))('proper-lockfile').lockSync(target);
+  let first, queued;
+  try {
+    await new Promise(resolve => daemon.once('message', resolve));
+    first = native('set lead.model detached');
+    await delay(500);
+    queued = native('set lead.model queued');
+    await delay(250);
+  } finally {
+    daemon.kill('SIGKILL');
+    release();
+  }
+  for (const result of await Promise.all([first, queued])) assert.match(result[2], /outcome unknown/);
+  await until(() => fs.readFileSync(target, 'utf8').includes('leadModel: detached'));
+  await delay(300);
+  assert.doesNotMatch(snapshot(home)[0], /queued/);
+  await service.start({ log: () => {} });
+  console.log('Killed service process lost queued work, running write finished');
+
+  fs.writeFileSync(target, 'config: [');
+  assert.equal((await native(sets[0]))[0], 1);
+  assert.equal(fs.readFileSync(target, 'utf8'), 'config: [');
+  fs.renameSync(target, target + '.link');
+  fs.writeFileSync(target + '.link', initial);
+  fs.symlinkSync(target + '.link', target);
+  assert.equal((await native(sets[0]))[0], 0);
+  assert.equal(fs.lstatSync(target).isSymbolicLink(), false);
+  assert.equal(fs.readFileSync(target + '.link', 'utf8'), initial);
+  const doc = metadata(home)[1];
+  const original = 'config: {role: worker}\n';
+  fs.writeFileSync(doc, original);
+  const before = fs.readFileSync(target, 'utf8');
+  fs.chmodSync(path.dirname(doc), 0o500);
+  try {
+    const result = await native(sets[1]);
+    assert.equal(result[0], 1);
+    assert.match(result[2], /EACCES|EPERM/);
+    assert.equal(fs.readFileSync(doc, 'utf8'), original);
+    assert.equal(fs.readFileSync(target, 'utf8'), before);
+  } finally { fs.chmodSync(path.dirname(doc), 0o700); }
+  console.log('Malformed file, symlink replacement and read-only device directory passed');
+}
+
 async function check() {
+  process.umask(process.argv.includes('--private') ? 0o077 : 0o022);
   seed(reference);
   if (!binary) {
     for (const [form, line] of [[sets[0], 'Set: lead.model = "light"'], [sets[3], 'Set: summarizer.enabled = false'],
@@ -137,6 +259,7 @@ async function check() {
       console.log('Git home: 0/8 native');
       return;
     }
+    if (process.argv.includes('--failures')) return await failures(service);
     if (built) {
       const options = { local: true, json: true, home, tz: null };
       const probe = () => Promise.all(['ps.list', 'feed.list'].map(method => callDaemon(method, options)));
@@ -170,10 +293,21 @@ async function check() {
     const written = snapshot(home)[0];
     for (const text of ['leadModel: light', 'autoPool: workers', 'summarizerModel: mini', 'summarizerEnabled: false']) assert.ok(written.includes(text), text);
     console.log('Concurrent writers: all four settings kept');
+    const same = await Promise.all([native('set lead.model amber'), run(ts, home, 'set lead.model cobalt')]);
+    for (const result of same) assert.equal(result[0], 0, result[2]);
+    const final = snapshot(home)[0];
+    assert.match(final, /leadModel: (amber|cobalt)\n/);
+    for (const key of ['autoPool: workers', 'summarizerModel: mini', 'summarizerEnabled: false']) assert.ok(final.includes(key));
     await lostReply(socket, false);
     if (process.argv.includes('--timeout')) {
       assert.equal((await native(sets[0]))[0], 0);
       await lostReply(socket, true);
+    }
+    for (const [dir, cmd] of [[reference, ts], [home, [bin]]]) {
+      fs.unlinkSync(file(dir));
+      assert.equal((await run(cmd, dir, sets[0]))[0], 0);
+      const mask = dir === home ? process.umask() : process.umask() === 0o022 ? 0o077 : 0o022;
+      assert.equal(fs.statSync(file(dir)).mode & 0o777, 0o666 & ~mask);
     }
   } finally { await service.stop(); }
 }

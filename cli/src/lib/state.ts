@@ -532,7 +532,9 @@ function writeIfChanged(filePath: string, content: string): boolean {
   let current: string | null = null;
   try { current = fs.readFileSync(filePath, 'utf-8'); } catch {  }
   if (current === content) return false;
-  atomicWriteFileSync(filePath, content);
+  const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+  const mode = stat && (stat.mode & 0o777);
+  atomicWriteFileSync(filePath, content, { mode }, mode);
   return true;
 }
 

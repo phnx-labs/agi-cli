@@ -37,17 +37,21 @@ over before connecting for flags, prompts, daemon settings and callers with `AGE
 `METHOD_NOT_FOUND`, or an explicit refusal before queueing (including other keys or
 mismatched homes) is safe to hand over. The worker runs the same TypeScript config operation
 as the CLI, including the metadata lock, machine overlays, YAML serialization, Git commit and
-sync. The daemon queues workers so synchronous Git and lock waits stay off the event loop.
+sync. Existing metadata files retain their permission bits. New files follow the writer's umask.
+The daemon runs one worker with up to four waiting. It refuses overflow, skips disconnected
+callers and declines work that waited nine seconds. At eight seconds of execution it sends
+SIGTERM to the worker process group, then SIGKILL after half a second.
 
 If a write loses its reply, Blood exits 1 with an unknown outcome. The queue lives in the
-daemon process. Restarting just the feed service closes connections while existing work
-can continue. Exiting the daemon loses pending work and a child already running may still
+daemon process. Restarting the feed service disconnects queued callers. Exiting the daemon loses pending work and a child already running may still
 finish. Check the setting before retrying. Replaying an unset can claim that no value was
 set even though the first request just removed it.
 
 `scripts/check.sh` compares disposable Git homes and tests a dropped reply. After building the
 CLI, run `node config_write.test.mjs <blood-binary> --built --timeout` from this directory
-to include a full 20-second timeout and concurrent roster and feed reads.
+to include a full 20-second timeout and concurrent roster and feed reads. Replace `--timeout`
+with `--private` to reverse caller and service umasks or `--failures` for the slow interruption,
+queue and filesystem tests on Linux.
 
 ## Where things are
 

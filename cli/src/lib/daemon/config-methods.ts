@@ -12,7 +12,18 @@ function compatible(params: Record<string, unknown>): boolean {
 function runWriter(params: Record<string, unknown>): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const worker = new URL(import.meta.url.endsWith('.ts') ? 'config-worker.ts' : 'config-worker.js', import.meta.url);
-    const child = fork(worker, [], { silent: true, cwd: process.env.HOME });
+    const child = fork(worker, [], { silent: true, detached: true, cwd: process.env.HOME });
+    const stop = (signal: NodeJS.Signals) => {
+      if (!child.pid) return;
+      try { process.kill(-child.pid, signal); }
+      catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ESRCH') child.kill(signal); }
+    };
+    let expired = false;
+    const deadline = setTimeout(() => {
+      expired = true;
+      stop('SIGTERM');
+      setTimeout(() => stop('SIGKILL'), 500).unref();
+    }, 8000);
     let result: unknown;
     let warnings = '';
     child.stdout!.resume();
@@ -20,7 +31,8 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
     child.on('message', message => { result = message; });
     child.on('error', reject);
     child.on('close', code => {
-      if (code === 0 && result) resolve({ result, warnings });
+      clearTimeout(deadline);
+      if (!expired && code === 0 && result) resolve({ result, warnings });
       else reject(new Error('Config write outcome unknown'));
     });
     child.send({ key: params.key, value: params.value });
@@ -29,11 +41,19 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
 
 export function configMethods(): DaemonMethods {
   let pending = Promise.resolve();
+  let outstanding = 0;
+  const busy = { result: { status: 'error', message: 'Config write queue busy. No change made. Try again later.' }, warnings: '' };
   return {
-    'config.write': async (params) => {
-      if (!compatible(params) || typeof params.key !== 'string' || !writableKeys.includes(params.key) ||
+    'config.write': async (params, connected) => {
+      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' || !writableKeys.includes(params.key) ||
           !(params.action === 'unset' && params.value === undefined || params.action === 'set' && typeof params.value === 'string')) return { refused: true };
-      const write = pending.then(() => runWriter(params));
+      if (outstanding >= 5) return busy;
+      outstanding++;
+      const queued = performance.now();
+      const write = pending.then(async () => {
+        if (!connected?.() || performance.now() - queued >= 9000) return busy;
+        return runWriter(params);
+      }).finally(() => { outstanding--; });
       pending = write.then(() => {}, () => {});
       return write;
     },
