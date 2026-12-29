@@ -387,7 +387,7 @@ export function registerRunCommand(program: Command): void {
     )
     .option('--verbose', 'Show detailed execution logs')
     .option('--raw', 'Keep this interactive run direct when the device has opted into tmux wrapping. A no-op under the default tmux-off configuration; equivalent to AGENTS_NO_TMUX=1.')
-    .option('--timeout <duration>', 'Stop the agent and its child processes after this duration and exit 124 (e.g., 90s, 30m, 2h30m)')
+    .option('--timeout <duration>', 'Stop the agent and the processes under it after this duration and exit 124 (e.g., 90s, 30m, 2h30m)')
     .option(
       '--fallback <agents>',
       'Comma-separated agents to try on rate-limit failure. Each entry accepts an optional @version pin (e.g., codex@0.116.0,antigravity). The primary runs first; if it exits with a rate-limit error, the next agent picks up via /continue handoff.',

@@ -3012,19 +3012,16 @@ reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), budget (`--yes`
   for any other failure, so CI/headless callers can tell the live watcher's
   hard-cap kill apart from an ordinary failure (`lib/exec.ts:1545,1553`).
 - **EXEC-IF-1b (MUST).** Exit code 124 MUST mean "the harness was still
-  running when its own `--timeout` expired". The stop finds the harness's process
-  tree and, on Linux, every process in this CLI's session that carries the run's
-  `AGENT_LAUNCH_ID`, which a process keeps after a shell backgrounds it
-  (`stopLaunchProcesses`, `lib/tmux/orphan-reap.ts`). A process in another session
-  is never signalled: a daemon the harness happened to start, such as a tmux server
-  and its panes or a broker, calls `setsid` and may be serving other callers. It
-  sends each target SIGTERM, waits up to 5 s, SIGKILLs the survivors, and closes
-  the output pipes, so the run ends at the limit plus that grace. If the process
-  list cannot be read, or on Windows, where only `taskkill /T` of a running harness
-  applies, it says the harness's processes may still be running. If the harness had
-  already exited and only processes it started held the run open, they are stopped
-  the same way and the run keeps the harness's own exit code. A link ended by its
-  timeout, a budget kill or any signal ends a `--fallback` chain; it is never rerun.
+  running when its own `--timeout` expired". The stop signals only the harness and
+  the processes under it (`descendantsOf`): SIGTERM, up to 5 s, then SIGKILL for
+  whatever is still alive. It then closes the output pipes, so the run ends at the
+  limit plus that grace no matter who holds them. A process that has already left
+  the tree, such as one a shell backgrounded or a daemon like a tmux server, is
+  not stopped, and neither is anything matched by its environment. When such a
+  process still holds the output, or the process list cannot be read, or a process
+  in the tree did not exit, the run prints one line saying so. If the harness had
+  already exited, the run keeps its exit code. A link ended by its timeout, a
+  budget kill or any signal ends a `--fallback` chain; it is never rerun.
   `--timeout` takes `<n>s|m|h|d|w` units, combined (`2h30m`), or a bare number of
   seconds, up to 1w (`parseTimeout`, `lib/duration.ts`). A zero, unreadable or
   over-long value is refused with exit 1 before anything starts, and a tmux-wrapped

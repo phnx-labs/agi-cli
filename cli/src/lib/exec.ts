@@ -28,7 +28,7 @@ import { sessionIdMarkerLine } from './hosts/session-marker.js';
 import { recordRunName } from './session/run-names.js';
 import { tmuxSocketFromEnv } from './session/provenance.js';
 import { mailboxDir, isValidMailboxId } from './mailbox.js';
-import { childExitCode, composeWin32CommandLine, killTree } from './platform/index.js';
+import { childExitCode, composeWin32CommandLine, isAlive, killTree } from './platform/index.js';
 import { isTmuxInstalled } from './tmux/binary.js';
 import { isHeadedDeviceRole, isTmuxEnabled, selfConfiguredDeviceRole } from './device-config.js';
 import { recordRunAuthOutcome } from './auth-health.js';
@@ -1530,25 +1530,37 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
 
     let budgetKilled = false;
     let timedOut = false;
-    let leftoversStopped = false;
-    let stopping: Promise<string | undefined> | undefined;
+    let closed = false;
+    let markClosed = () => {};
+    const closedOrTimeout = (ms: number) => new Promise<void>((resolve) => {
+      markClosed = resolve;
+      setTimeout(resolve, ms);
+    });
+    let stopping: Promise<string[]> | undefined;
     const harnessRunning = () => child.exitCode === null && child.signalCode === null;
     const stopChildTree = () => {
       if (stopping) return;
-      const rootPid = harnessRunning() ? child.pid : undefined;
-      const unlisted = `could not list the processes ${options.agent} started, so they may still be running`;
-      stopping = (process.platform === 'win32'
-        ? Promise.resolve(rootPid ? (killTree(rootPid), undefined) : unlisted)
-        : import('./tmux/orphan-reap.js')
-          .then(({ stopLaunchProcesses }) => stopLaunchProcesses({ launchId, rootPid, graceMs: 5000 }))
-          .then((stop) => (stop.listed ? undefined : unlisted))
-      ).catch((err: Error) => {
-        child.kill('SIGKILL');
-        return `${unlisted} (${err.message})`;
-      }).finally(() => {
-        child.stdout?.destroy();
-        child.stderr?.destroy();
-      });
+      const running = harnessRunning();
+      stopping = (async () => {
+        const notes: string[] = [];
+        if (running && child.pid) {
+          if (process.platform === 'win32') killTree(child.pid);
+          else {
+            const stop = await stopProcessTree(child.pid, harnessRunning, 5000);
+            if (!stop.listed) notes.push(`could not list the processes ${options.agent} started, so they may still be running`);
+            if (stop.alive.length > 0) notes.push(`${stop.alive.length} process(es) ${options.agent} started did not stop (pid ${stop.alive.join(', ')})`);
+          }
+        }
+        if (!closed) await closedOrTimeout(500);
+        if (!closed) {
+          notes.push(running
+            ? `something ${options.agent} started is still running and holds its output; closed the output and left it running`
+            : `${options.agent} had exited, but something it started still held its output at --timeout ${options.timeout}; closed the output and left it running`);
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }
+        return notes;
+      })();
     };
     let stdoutTail = '';
     const STDOUT_TAIL_CAP = 16 * 1024;
@@ -1590,8 +1602,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     if (timeoutMs) {
       timeoutTimer = setTimeout(() => {
         if (stopping) return;
-        if (harnessRunning()) timedOut = true;
-        else leftoversStopped = true;
+        timedOut = harnessRunning();
         stopChildTree();
       }, timeoutMs);
     }
@@ -1602,8 +1613,10 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       reject(err);
     });
     child.on('close', async (code, signal) => {
+      closed = true;
+      markClosed();
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      const stopWarning = await stopping;
+      const stopNotes = (await stopping) ?? [];
       recordCompletedLaunch(launchBinding);
       if (watcherState) {
         try { watcherState.finalize(); } catch {  }
@@ -1612,15 +1625,37 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       const exitCode = budgetKilled ? BUDGET_KILL_EXIT_CODE : timedOut ? TIMEOUT_EXIT_CODE : childExitCode(code, signal);
       if (timedOut) {
         process.stderr.write(`[agents] ${options.agent} timed out after ${options.timeout} and was stopped (exit ${TIMEOUT_EXIT_CODE})\n`);
-      } else if (leftoversStopped && !stopWarning) {
-        process.stderr.write(`[agents] ${options.agent} had exited, but processes it started were still running at --timeout ${options.timeout}; stopped them\n`);
       }
-      if (stopWarning) process.stderr.write(`[agents] ${stopWarning}\n`);
+      for (const note of stopNotes) process.stderr.write(`[agents] ${note}\n`);
       if (options.emitSessionId) emitResolvedSessionId(options, launchId, child.pid);
       timer.end({ exitCode, status: budgetKilled ? 'budget_killed' : timedOut ? 'timed_out' : exitCode === 0 ? 'success' : 'failed' });
       resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail, stopped: timedOut || budgetKilled || signal !== null });
     });
   });
+}
+
+async function stopProcessTree(
+  rootPid: number,
+  rootRunning: () => boolean,
+  graceMs: number,
+): Promise<{ listed: boolean; alive: number[] }> {
+  const { readAgentProcesses, descendantsOf } = await import('./tmux/orphan-reap.js');
+  const procs = await readAgentProcesses();
+  const targets = descendantsOf(procs, [rootPid]);
+  const running = (pid: number) => (pid === rootPid ? rootRunning() : isAlive(pid));
+  const settle = async (ms: number) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && targets.some(running)) await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  for (const pid of targets) {
+    try { process.kill(pid, 'SIGTERM'); } catch {  }
+  }
+  await settle(graceMs);
+  for (const pid of targets.filter(running)) {
+    try { process.kill(pid, 'SIGKILL'); } catch {  }
+  }
+  await settle(1000);
+  return { listed: procs.length > 0, alive: targets.filter(running) };
 }
 
 export const BUDGET_KILL_EXIT_CODE = 7;

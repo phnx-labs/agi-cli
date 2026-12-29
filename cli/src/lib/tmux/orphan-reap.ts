@@ -1,6 +1,5 @@
 
 import { execFile } from 'child_process';
-import { readFileSync } from 'fs';
 import * as fsp from 'fs/promises';
 import { promisify } from 'util';
 
@@ -13,14 +12,12 @@ const TMUX_QUERY_TIMEOUT_MS = 10_000;
 const REAP_GRACE_MS = 2_000;
 
 export const TMUX_SESSION_ENV = 'AGENT_TMUX_SESSION_NAME';
-const LAUNCH_ID_ENV = 'AGENT_LAUNCH_ID';
 
 export interface AgentProcess {
   pid: number;
   ppid: number;
   args: string;
   tmuxSession?: string;
-  launchId?: string;
 }
 
 export interface PaneOwner {
@@ -194,11 +191,6 @@ export function parseTmuxSessionMarker(blob: string): string | undefined {
   return m ? m[1] : undefined;
 }
 
-function parseLaunchIdMarker(blob: string): string | undefined {
-  const m = new RegExp(`(?:^|[\\s\\0])${LAUNCH_ID_ENV}=([A-Za-z0-9_.:-]{1,128})`).exec(blob);
-  return m ? m[1] : undefined;
-}
-
 export function parsePaneOwners(stdout: string, isAlive: (pid: number) => boolean = livePid): Map<string, PaneOwner> {
   const owners = new Map<string, PaneOwner>();
   for (const line of stdout.split('\n')) {
@@ -242,10 +234,7 @@ export async function readAgentProcesses(opts: { pids?: number[] } = {}): Promis
   }
   const rows = parseProcessRows(stdout);
   if (!hasProc) {
-    for (const row of rows) {
-      row.tmuxSession = parseTmuxSessionMarker(row.args);
-      row.launchId = parseLaunchIdMarker(row.args);
-    }
+    for (const row of rows) row.tmuxSession = parseTmuxSessionMarker(row.args);
     return rows;
   }
   for (const row of rows) {
@@ -256,7 +245,6 @@ export async function readAgentProcesses(opts: { pids?: number[] } = {}): Promis
       continue;
     }
     row.tmuxSession = parseTmuxSessionMarker(blob);
-    row.launchId = parseLaunchIdMarker(blob);
   }
   return rows;
 }
@@ -333,43 +321,6 @@ async function terminate(candidates: OrphanCandidate[], graceMs: number): Promis
     try { process.kill(c.pid, 'SIGKILL'); } catch {  }
   }
   return signalled;
-}
-
-function linuxSessionId(pid: number): number | undefined {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[3]);
-  } catch {
-    return undefined;
-  }
-}
-
-async function launchProcessTree(launchId: string, rootPid: number | undefined): Promise<{ pids: number[]; listed: boolean }> {
-  const procs = await readAgentProcesses();
-  if (procs.length === 0) return { pids: rootPid ? [rootPid] : [], listed: false };
-  const protectedPids = selfProtectedPids(procs);
-  const session = process.platform === 'linux' ? linuxSessionId(process.pid) : undefined;
-  const inSession = (pid: number) => pid === rootPid || (session !== undefined && linuxSessionId(pid) === session);
-  const seeds = procs.filter((p) => p.launchId === launchId && !protectedPids.has(p.pid) && inSession(p.pid)).map((p) => p.pid);
-  if (rootPid) seeds.push(rootPid);
-  const pids = descendantsOf(procs, seeds).filter((pid) => !protectedPids.has(pid) && (session === undefined || inSession(pid)));
-  return { pids, listed: true };
-}
-
-export async function stopLaunchProcesses(opts: { launchId: string; rootPid?: number; graceMs: number }): Promise<{ stopped: number[]; listed: boolean }> {
-  const first = await launchProcessTree(opts.launchId, opts.rootPid);
-  for (const pid of first.pids) {
-    try { process.kill(pid, 'SIGTERM'); } catch {  }
-  }
-  const deadline = Date.now() + opts.graceMs;
-  while (Date.now() < deadline && first.pids.some(livePid)) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  const late = await launchProcessTree(opts.launchId, undefined);
-  for (const pid of new Set([...first.pids.filter(livePid), ...late.pids])) {
-    try { process.kill(pid, 'SIGKILL'); } catch {  }
-  }
-  return { stopped: first.pids, listed: first.listed };
 }
 
 function describe(c: OrphanCandidate): string {

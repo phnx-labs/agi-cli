@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { execAgent, runWithFallback, TIMEOUT_EXIT_CODE } from './exec.js';
 import { isAlive } from './platform/index.js';
 import { REMOTE_INTERACTIVE_ENV } from './types.js';
@@ -28,7 +28,7 @@ function fakeHarness(body: string): { binDir: string; root: string } {
   return { binDir, root };
 }
 
-async function run(binDir: string, timeout?: string): Promise<{ code: number; stderr: string; ms: number }> {
+async function run(binDir: string, timeout?: string, env: Record<string, string> = {}): Promise<{ code: number; stderr: string; ms: number }> {
   const stderr: string[] = [];
   const write = process.stderr.write.bind(process.stderr);
   process.stderr.write = ((chunk: string | Uint8Array) => {
@@ -45,7 +45,7 @@ async function run(binDir: string, timeout?: string): Promise<{ code: number; st
       headless: true,
       cwd: binDir,
       timeout,
-      env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, AGENTS_NO_TMUX: '1' },
+      env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, AGENTS_NO_TMUX: '1', ...env },
     });
     return { code, stderr: stderr.join(''), ms: Date.now() - started };
   } finally {
@@ -78,7 +78,7 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
     expect(isAlive(grandchild)).toBe(false);
   }, 20_000);
 
-  it('stops a process the harness backgrounded through a shell that exited, even while it holds the output pipe', async () => {
+  it('ends on time when a process that left the tree holds the output, and says it is still running', async () => {
     const { binDir, root } = fakeHarness(`
       spawn('sh', ['-c', 'sleep 30 & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });
       ${KEEP_ALIVE}`);
@@ -86,8 +86,21 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
 
     expect(r.code).toBe(TIMEOUT_EXIT_CODE);
     expect(r.ms).toBeLessThan(9_000);
-    expect(isAlive(pidFrom(root, 'leftover'))).toBe(false);
+    expect(r.stderr).toContain('amp timed out after 2s and was stopped (exit 124)');
+    expect(r.stderr).toContain('something amp started is still running and holds its output; closed the output and left it running');
+    expect(isAlive(pidFrom(root, 'leftover'))).toBe(true);
   }, 40_000);
+
+  it('leaves alone a process outside the tree that carries the same AGENT_LAUNCH_ID', async () => {
+    const { binDir } = fakeHarness(KEEP_ALIVE);
+    const launchId = `timeout-test-${process.pid}-${Date.now()}`;
+    const outsider = spawn('sleep', ['300'], { stdio: 'ignore', env: { ...process.env, AGENT_LAUNCH_ID: launchId } });
+    startedPids.push(outsider.pid!);
+    const r = await run(binDir, '2s', { AGENT_LAUNCH_ID: launchId });
+
+    expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+    expect(isAlive(outsider.pid!)).toBe(true);
+  }, 20_000);
 
   it('gives a child the grace period to clean up before it is killed', async () => {
     const { binDir, root } = fakeHarness(`
@@ -99,16 +112,17 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
     expect(fs.readFileSync(path.join(root, 'cleaned'), 'utf-8').trim()).toBe('cleaned');
   }, 20_000);
 
-  it('keeps the exit code of a harness that already finished and stops what it left holding the run open', async () => {
+  it('keeps the exit code of a harness that already finished, ends on time, and says what it left is still running', async () => {
     const { binDir, root } = fakeHarness(`
       spawn('sh', ['-c', 'sleep 30 & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });
       setTimeout(() => process.exit(0), 200);`);
     const r = await run(binDir, '2s');
 
     expect(r.code).toBe(0);
-    expect(r.stderr).toContain('amp had exited, but processes it started were still running at --timeout 2s');
     expect(r.ms).toBeLessThan(9_000);
-    expect(isAlive(pidFrom(root, 'leftover'))).toBe(false);
+    expect(r.stderr).toContain('amp had exited, but something it started still held its output at --timeout 2s; closed the output and left it running');
+    expect(r.stderr).not.toContain('timed out');
+    expect(isAlive(pidFrom(root, 'leftover'))).toBe(true);
   }, 40_000);
 
   it('ends a fallback chain with 124 instead of rerunning the work, even when the output names a rate limit', async () => {
@@ -141,7 +155,7 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
     expect(fs.readFileSync(path.join(root, 'runs'), 'utf-8')).toBe('1');
   }, 20_000);
 
-  it.skipIf(!hasTmux || process.platform !== 'linux')('leaves alone a tmux server the harness started and the sessions others added to it', async () => {
+  it.skipIf(!hasTmux)('leaves alone a tmux server the harness started and the sessions others added to it', async () => {
     const { binDir, root } = fakeHarness(`
       require('child_process').execFileSync('tmux', ['-S', out('tmux.sock'), 'new-session', '-d', '-s', 'harness', 'sleep 300']);
       fs.writeFileSync(out('ready'), '1');
