@@ -28,13 +28,12 @@ function versionSummary(v: AgentVersionStatus): string {
 export async function runSyncStatus(opts: StatusOptions): Promise<void> {
   const cwd = opts.cwd ?? process.cwd();
 
+  const status = computeSyncStatus({ cwd });
   if (opts.json) {
-    const status = await computeSyncStatus({ cwd });
     console.log(JSON.stringify(status, null, 2));
     return;
   }
 
-  const status = await computeSyncStatus({ cwd });
 
   console.log(chalk.bold('Fleet sync status'));
   if (status.system.unknown) {
@@ -83,5 +82,5 @@ export async function runSyncStatus(opts: StatusOptions): Promise<void> {
     }
   }
 
-  await promptDriftSync({ cwd, yes: opts.yes, status, quiet: true });
+  await promptDriftSync({ cwd, yes: opts.yes, status });
 }

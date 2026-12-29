@@ -11,7 +11,7 @@ import {
   assertValidBranchName,
   canonicalGitRemote,
   commitAndPush,
-  commitsBehindUpstream,
+  upstreamDistance,
   displayHomePath,
   isExpectedSystemRepoRemote,
   isSystemRepoOrigin,
@@ -985,7 +985,7 @@ describe('pullRepo reconciles a diverged branch by rebasing', () => {
   });
 });
 
-describe('commitsBehindUpstream', () => {
+describe('upstreamDistance', () => {
   let root: string, remote: string, author: string, local: string;
 
   async function configIdentity(dir: string): Promise<void> {
@@ -1015,25 +1015,28 @@ describe('commitsBehindUpstream', () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('counts how many commits the checkout trails its upstream', async () => {
-    await simpleGit(author).raw(['commit', '--allow-empty', '-m', 'up1']);
-    await simpleGit(author).raw(['commit', '--allow-empty', '-m', 'up2']);
-    await simpleGit(author).push('origin', 'main');
-    await simpleGit(local).fetch('origin');
-
-    const res = commitsBehindUpstream(local);
-    expect(res).not.toBeNull();
-    expect(res!.behind).toBe(2);
-    expect(res!.branch).toBe('origin/main');
+  it('reports zero behind when the checkout matches its upstream', () => {
+    const res = upstreamDistance(local);
+    expect(res).toEqual({ ahead: 0, behind: 0, branch: 'origin/main' });
   });
 
-  it('reports zero behind when the checkout matches its upstream', () => {
-    const res = commitsBehindUpstream(local);
-    expect(res).toMatchObject({ behind: 0, branch: 'origin/main' });
+  it('counts both sides when the checkout and its upstream have diverged', async () => {
+    await simpleGit(author).raw(['commit', '--allow-empty', '-m', 'up1']);
+    await simpleGit(author).push('origin', 'main');
+    await simpleGit(local).fetch('origin');
+    await simpleGit(local).raw(['commit', '--allow-empty', '-m', 'mine1']);
+    await simpleGit(local).raw(['commit', '--allow-empty', '-m', 'mine2']);
+
+    expect(upstreamDistance(local)).toEqual({ ahead: 2, behind: 1, branch: 'origin/main' });
+  });
+
+  it('returns null when the upstream branch no longer exists', async () => {
+    await simpleGit(local).raw(['update-ref', '-d', 'refs/remotes/origin/main']);
+    expect(upstreamDistance(local)).toBeNull();
   });
 
   it('returns null for a non-git directory', () => {
-    expect(commitsBehindUpstream(root)).toBeNull();
+    expect(upstreamDistance(root)).toBeNull();
   });
 });
 

@@ -4,6 +4,7 @@ import * as path from 'path';
 import * as yaml from 'yaml';
 import type { AgentId } from './types.js';
 import { supports } from './capabilities.js';
+import { AGENTS } from './agents.js';
 import { safeJoin } from './paths.js';
 
 const COMMAND_SKILL_MARKER = 'agents_command';
@@ -52,7 +53,7 @@ function readSkillCommandMarker(skillMdPath: string): string | null {
 }
 
 export function shouldInstallCommandAsSkill(agent: AgentId, version: string): boolean {
-  return !supports(agent, 'commands', version).ok && supports(agent, 'skills', version).ok;
+  return !AGENTS[agent].nativeCommandRuntime && !supports(agent, 'commands', version).ok && supports(agent, 'skills', version).ok;
 }
 
 export const COMMAND_SKILL_DUAL_WRITE_TARGETS = {

@@ -80,6 +80,7 @@ import {
 import { isFreshDeviceStats, loadFleetStats, readStatsCache } from '../lib/devices/stats-cache.js';
 import { collectLocalFleetInventory } from '../lib/devices/fleet-inventory.js';
 import { checkSyncStatus, countOrphans } from '../lib/drift.js';
+import { versionSyncStates } from '../lib/sync-status.js';
 import { checkAllClis } from '../lib/teams/agents.js';
 import { buildRemoteAgentsInvocation } from '../lib/hosts/remote-cmd.js';
 import { stringWidth, stripAnsi, terminalWidth, truncateToWidth } from '../lib/text/width.js';
@@ -394,7 +395,7 @@ async function localHealthRow(self: string, stats?: DeviceStats): Promise<FleetH
     version: getCliVersion(),
     stats,
     clis: checkAllClis(),
-    sync: checkSyncStatus(process.cwd()),
+    sync: checkSyncStatus(versionSyncStates()),
     orphans: countOrphans(),
     inventory: await collectLocalFleetInventory(process.cwd()),
   };

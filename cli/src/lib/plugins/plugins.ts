@@ -34,6 +34,7 @@ import {
   MARKETPLACE_NAME,
   PROJECT_MARKETPLACE_NAME,
   SYSTEM_MARKETPLACE_NAME,
+  pluginInstallDir,
 } from './plugin-marketplace.js';
 
 const PLUGIN_MANIFEST_DIR = '.claude-plugin';
@@ -786,6 +787,24 @@ export function resolveOpenCodePluginSources(pluginRoot: string): string[] {
   return listOpenCodeModules(pluginRoot).map((f) => path.join(pluginRoot, f));
 }
 
+export function openCodePluginFiles(plugin: DiscoveredPlugin, versionHome: string): Array<{ source: string; dest: string }> {
+  const sources = resolveOpenCodePluginSources(plugin.root);
+  return sources.map((source) => {
+    const ext = path.extname(source);
+    const stem = path.basename(source, ext);
+    const name = sources.length === 1 || stem === 'index' || stem === plugin.name ? plugin.name : `${plugin.name}-${stem}`;
+    return { source, dest: path.join(openCodePluginsDir(versionHome), `${name}${ext}`) };
+  });
+}
+
+export function pluginInstallPath(plugin: DiscoveredPlugin, agent: AgentId, versionHome: string): string {
+  if (agent === 'opencode') return path.join(openCodePluginsDir(versionHome), plugin.name);
+  if (agent === 'goose') return path.join(goosePluginsDir(versionHome), plugin.name);
+  if (agent === 'antigravity') return path.join(antigravityPluginsDir(versionHome), plugin.name);
+  if (agent === 'hermes') return path.join(hermesPluginsDir(versionHome), plugin.name);
+  return pluginInstallDir(plugin, marketplaceSpecForName(plugin.marketplace), agent, versionHome);
+}
+
 export function installOpenCodePlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
   const destDir = openCodePluginsDir(versionHome);
   fs.mkdirSync(destDir, { recursive: true });
@@ -811,17 +830,7 @@ export function installOpenCodePlugin(plugin: DiscoveredPlugin, versionHome: str
     return true;
   }
 
-  for (let i = 0; i < sources.length; i++) {
-    const src = sources[i];
-    const ext = path.extname(src);
-    const stem = path.basename(src, ext);
-    const destName = sources.length === 1
-      ? `${plugin.name}${ext}`
-      : (stem === 'index' || stem === plugin.name
-          ? `${plugin.name}${ext}`
-          : `${plugin.name}-${stem}${ext}`);
-    fs.copyFileSync(src, path.join(destDir, destName));
-  }
+  for (const { source, dest } of openCodePluginFiles(plugin, versionHome)) fs.copyFileSync(source, dest);
   fs.mkdirSync(destPluginDir, { recursive: true });
   fs.writeFileSync(
     path.join(destPluginDir, '.agents-cli-managed'),
@@ -916,7 +925,7 @@ export function goosePluginsDir(versionHome: string): string {
 }
 
 export function installGoosePlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
-  const destRoot = path.join(goosePluginsDir(versionHome), plugin.name);
+  const destRoot = pluginInstallPath(plugin, 'goose', versionHome);
   try {
     if (fs.existsSync(destRoot)) {
       fs.rmSync(destRoot, { recursive: true, force: true });
@@ -951,7 +960,7 @@ export function antigravityPluginsDir(versionHome: string): string {
 }
 
 export function installAntigravityPlugin(plugin: DiscoveredPlugin, versionHome: string): boolean {
-  const destRoot = path.join(antigravityPluginsDir(versionHome), plugin.name);
+  const destRoot = pluginInstallPath(plugin, 'antigravity', versionHome);
   if (fs.existsSync(destRoot) && !isAntigravityPluginInstalled(plugin.name, versionHome)) {
     process.stderr.write(`agents-cli: skipped plugin '${plugin.name}' for antigravity: ${destRoot} was installed outside agents-cli (agy plugin install); remove it to let agents-cli manage it\n`);
     return false;
@@ -1042,7 +1051,7 @@ export function setHermesPluginEnabled(pluginName: string, versionHome: string, 
 }
 
 export function installHermesPlugin(plugin: DiscoveredPlugin, versionHome: string, enable: boolean): boolean {
-  const destRoot = path.join(hermesPluginsDir(versionHome), plugin.name);
+  const destRoot = pluginInstallPath(plugin, 'hermes', versionHome);
   try {
     if (fs.existsSync(destRoot)) {
       fs.rmSync(destRoot, { recursive: true, force: true });
