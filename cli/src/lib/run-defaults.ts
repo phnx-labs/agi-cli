@@ -109,10 +109,8 @@ export function parseRunDefaultSelector(input: string): ParsedRunDefaultSelector
   };
 }
 
-function sortedDefaults(defaults: Record<string, RunDefaults>): Record<string, RunDefaults> {
-  return Object.fromEntries(
-    Object.entries(defaults).sort(([a], [b]) => a.localeCompare(b)),
-  );
+export function sortedSelectors<T>(map: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b, 'en')));
 }
 
 export function resolveRunDefaultsFromConfig(
@@ -227,7 +225,7 @@ export function setRunDefault(selectorInput: string, defaultsInput: RunDefaultsI
       ...(currentDefaults[parsed.selector] ?? {}),
       ...defaults,
     };
-    run.defaults = sortedDefaults(currentDefaults);
+    run.defaults = sortedSelectors(currentDefaults);
     return { ...meta, run };
   });
 
@@ -249,7 +247,7 @@ export function unsetRunDefault(selectorInput: string): boolean {
     removed = Object.prototype.hasOwnProperty.call(currentDefaults, parsed.selector);
     delete currentDefaults[parsed.selector];
     if (Object.keys(currentDefaults).length > 0) {
-      run.defaults = sortedDefaults(currentDefaults);
+      run.defaults = sortedSelectors(currentDefaults);
     } else {
       delete run.defaults;
     }

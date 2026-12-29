@@ -1,5 +1,8 @@
 import { ALL_AGENT_IDS } from './agents.js';
-import { MENUBAR_CONFIG_KEYS } from './config-keys.js';
+import { getBudgetValue, parseBudgetAmount, setBudgetValue } from './budget/config.js';
+import { setRunDefault, unsetRunDefault } from './run-defaults.js';
+import { clearTierOverride, setTierOverride } from './model-tier-overrides.js';
+import { MENUBAR_CONFIG_KEYS, parseConfigKey, type ParsedConfigKey } from './config-keys.js';
 import { configKeySpec, getConfigValue, setConfigValue, unsetConfigValue } from './device-config.js';
 
 const originalKeys = ['lead.model', 'summarizer.model', 'summarizer.enabled', 'auto.pool'];
@@ -50,7 +53,44 @@ export function parseSetting(name: string, raw: string, key = name) {
   return raw.trim();
 }
 
-export function writeSetting(key: string, raw?: string) {
+type DefaultKey = Extract<ParsedConfigKey, { scope: 'budget' | 'run' }>;
+
+export function defaultKey(key: string): DefaultKey | undefined {
+  if (!key.startsWith('budget.') && !key.startsWith('run.')) return;
+  try {
+    const parsed = parseConfigKey(key);
+    if (parsed.scope === 'budget' || parsed.scope === 'run') return parsed;
+  } catch {
+    return;
+  }
+}
+
+export function writeDefault(parsed: DefaultKey, raw?: string, cwd?: string) {
+  let had: boolean;
+  if (parsed.scope === 'budget') {
+    if (raw !== undefined) {
+      const value = parseBudgetAmount(parsed.property, raw);
+      setBudgetValue(parsed.property, value);
+      return { status: 'set' as const, value };
+    }
+    had = getBudgetValue(parsed.property, cwd) !== undefined;
+    setBudgetValue(parsed.property, undefined);
+  } else {
+    const selector = `${parsed.agent}:${parsed.version}`;
+    if (raw !== undefined) {
+      const value = raw.trim();
+      if (parsed.property === 'tier') setTierOverride(selector, parsed.tier!, value);
+      else setRunDefault(selector, { [parsed.property]: value });
+      return { status: 'set' as const, value };
+    }
+    had = parsed.property === 'tier' ? clearTierOverride(selector, parsed.tier) : unsetRunDefault(selector);
+  }
+  return { status: had ? 'unset' as const : 'absent' as const };
+}
+
+export function writeSetting(key: string, raw?: string, cwd?: string) {
+  const parsed = defaultKey(key);
+  if (parsed) return writeDefault(parsed, raw, cwd);
   if (!canWriteSetting(key, raw === undefined)) throw new Error('Unsupported config key');
   if (raw === undefined) {
     const had = getConfigValue(key).value !== undefined;

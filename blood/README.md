@@ -37,6 +37,14 @@ the three summarizer settings, global and per-harness update switches and the me
 preferences except the machine-local `menubar.enabled`. It also unsets `lead.account`.
 Setting that key needs the caller's account registry. Unknown keys hand over before connecting.
 
+Blood also routes budget caps, run defaults and model tiers through the same worker.
+It sends the resolved working directory for these keys. The daemon requires this field
+and a typed client before accepting them. For a budget unset the worker passes that
+directory to the CLI's project budget resolver. A project cap affects the reported
+result even when the central setting is absent. Only the central setting is removed.
+Both writers sort stored selectors using English collation. This can change the order
+on systems whose default collation differs, for example Turkish I and i.
+
 The request advertises `typed: true` so the daemon knows the caller can display numbers
 and lists. Older clients can send arbitrary keys but understand only string and boolean
 results. The daemon keeps those clients on the original four keys. A previous daemon
@@ -64,6 +72,8 @@ to include a full 20-second timeout and concurrent roster and feed reads. Replac
 with `--private` to reverse caller and service umasks or `--failures` for the slow interruption,
 queue and filesystem tests on Linux. Use `--keys` to compare every central key, and add
 `--previous <path-to-previous-cli-dist>` to exercise the older daemon's explicit refusal.
+For budgets and run defaults use `--built --defaults --previous <previous-dist>`
+with the previous Blood binary at `<previous-dist>/bin/agents` to check both upgrade orders.
 
 ## Where things are
 
