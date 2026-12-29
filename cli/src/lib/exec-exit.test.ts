@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -9,30 +9,28 @@ import { isAlive } from './platform/index.js';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const EXEC = path.join(HERE, 'exec.ts');
 const TSX = path.join(HERE, '..', '..', 'node_modules', 'tsx', 'dist', 'loader.mjs');
-const tmpDirs: string[] = [];
-const startedPids: number[] = [];
 
-afterEach(() => {
-  for (const pid of startedPids.splice(0)) {
-    try { process.kill(pid, 'SIGKILL'); } catch {  }
-  }
-  for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
-});
+interface Run { code: number | null; stdout: Buffer; stderr: string; ms: number; leftover: number }
 
-function fakeHarness(body: string): { binDir: string; root: string } {
+async function withHarness(body: string, readAfterMs: number, check: (r: Run) => void): Promise<void> {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exec-exit-'));
-  tmpDirs.push(root);
   const binDir = path.join(root, 'bin');
   fs.mkdirSync(binDir);
   const bin = path.join(binDir, 'amp');
   fs.writeFileSync(bin, `#!/usr/bin/env node\nconst { spawn } = require('child_process');\nconst out = (name) => require('path').join(${JSON.stringify(root)}, name);\n${body}\n`);
   fs.chmodSync(bin, 0o755);
-  return { binDir, root };
+  let leftover = 0;
+  try {
+    const r = await runAgent(binDir, readAfterMs);
+    leftover = Number(fs.readFileSync(path.join(root, 'leftover'), 'utf-8'));
+    check({ ...r, leftover });
+  } finally {
+    if (leftover) try { process.kill(leftover, 'SIGKILL'); } catch {  }
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
-const LEFTOVER = `spawn('sh', ['-c', 'sleep 60 & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });`;
-
-function runAgent(binDir: string, readAfterMs = 0): Promise<{ code: number | null; stdout: Buffer; stderr: string; ms: number }> {
+function runAgent(binDir: string, readAfterMs: number): Promise<Omit<Run, 'leftover'>> {
   const script = `
     const { execAgent } = await import(${JSON.stringify(EXEC)});
     process.exitCode = await execAgent({
@@ -55,28 +53,37 @@ function runAgent(binDir: string, readAfterMs = 0): Promise<{ code: number | nul
   });
 }
 
-describe.skipIf(process.platform === 'win32')('a run whose harness exits while something it started holds the output', () => {
-  it('ends with the harness exit code and says the leftover was left running', async () => {
-    const { binDir, root } = fakeHarness(`${LEFTOVER}\nprocess.stdout.write('done\\n', () => process.exit(3));`);
-    const r = await runAgent(binDir);
+const leftover = (loop: string) => `spawn('sh', ['-c', '(${loop}) & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });`;
+const LEFT_RUNNING = 'amp had exited, but something it started still held its output; closed the output and left it running';
 
-    expect(r.code).toBe(3);
-    expect(r.ms).toBeLessThan(15_000);
-    expect(r.stdout.toString()).toBe('done\n');
-    expect(r.stderr).toContain('amp had exited, but something it started still held its output; closed the output and left it running');
-    expect(r.stderr).not.toContain('timed out');
-    const leftover = Number(fs.readFileSync(path.join(root, 'leftover'), 'utf-8'));
-    startedPids.push(leftover);
-    expect(isAlive(leftover)).toBe(true);
+describe.skipIf(process.platform === 'win32')('a run whose harness exits while something it started holds the output', () => {
+  it.concurrent('ends with the harness exit code and says the leftover was left running', async () => {
+    await withHarness(`${leftover('sleep 60')}\nprocess.stdout.write('done\\n', () => process.exit(3));`, 0, (r) => {
+      expect(r.code).toBe(3);
+      expect(r.ms).toBeLessThan(15_000);
+      expect(r.stdout.toString()).toBe('done\n');
+      expect(r.stderr).toContain(LEFT_RUNNING);
+      expect(r.stderr).not.toContain('timed out');
+      expect(isAlive(r.leftover)).toBe(true);
+    });
   }, 30_000);
 
-  it('prints all the output the harness wrote before it exited to a slow reader', async () => {
-    const { binDir, root } = fakeHarness(`${LEFTOVER}\nprocess.stdout.write('x'.repeat(4 * 1024 * 1024) + '\\n', () => process.exit(0));`);
-    const r = await runAgent(binDir, 7_000);
-
-    expect(r.code).toBe(0);
-    expect(r.stdout.length).toBe(4 * 1024 * 1024 + 1);
-    expect(r.stderr).toContain('still held its output; closed the output and left it running');
-    startedPids.push(Number(fs.readFileSync(path.join(root, 'leftover'), 'utf-8')));
+  it.concurrent('prints all the output the harness wrote before it exited to a slow reader', async () => {
+    await withHarness(`${leftover('sleep 60')}\nprocess.stdout.write('x'.repeat(4 * 1024 * 1024) + '\\n', () => process.exit(0));`, 7_000, (r) => {
+      expect(r.code).toBe(0);
+      expect(r.stdout.length).toBe(4 * 1024 * 1024 + 1);
+      expect(r.stderr).toContain(LEFT_RUNNING);
+    });
   }, 40_000);
+
+  it.concurrent('ends 30 seconds after the harness exits when what it left keeps writing', async () => {
+    await withHarness(`${leftover('while :; do echo tick; sleep 0.2; done')}\nprocess.stdout.write('done\\n', () => process.exit(0));`, 0, (r) => {
+      expect(r.code).toBe(0);
+      expect(r.ms).toBeGreaterThanOrEqual(30_000);
+      expect(r.ms).toBeLessThan(40_000);
+      expect(r.stdout.toString().split('\n')).toContain('done');
+      expect(r.stderr).toContain(LEFT_RUNNING);
+      expect(isAlive(r.leftover)).toBe(true);
+    });
+  }, 60_000);
 });

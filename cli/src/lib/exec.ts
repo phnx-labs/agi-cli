@@ -1614,11 +1614,13 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     let exitTimer: ReturnType<typeof setTimeout> | undefined;
     if (!interactive) {
       child.on('exit', () => {
+        const exitedAt = Date.now();
         const settle = () => {
           if (closed || stopping) return;
           const idle = Date.now() - lastOutput;
-          if (idle < EXIT_OUTPUT_GRACE_MS || process.stdout.writableNeedDrain) {
-            exitTimer = setTimeout(settle, Math.max(EXIT_OUTPUT_GRACE_MS - idle, 100));
+          const waiting = idle < EXIT_OUTPUT_GRACE_MS && Date.now() - exitedAt < EXIT_OUTPUT_CAP_MS;
+          if (waiting || process.stdout.writableNeedDrain) {
+            exitTimer = setTimeout(settle, Math.max(Math.min(EXIT_OUTPUT_GRACE_MS - idle, EXIT_OUTPUT_CAP_MS - (Date.now() - exitedAt)), 100));
             return;
           }
           stopChildTree('exit');
@@ -1656,6 +1658,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
 }
 
 const EXIT_OUTPUT_GRACE_MS = 5000;
+const EXIT_OUTPUT_CAP_MS = 30_000;
 
 async function stopProcessTree(
   rootPid: number,
