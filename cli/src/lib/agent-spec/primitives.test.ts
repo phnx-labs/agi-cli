@@ -48,13 +48,19 @@ describe('compareVersions — pre-releases', () => {
       '1.24.3-pre.10',
       '1.24.3',
       '1.24.4-pre.1',
+      '1.25.0-rc.2',
+      '1.25.0-rc.10',
+      '1.25.0-rc.1a',
+      '1.25.0-rc.b',
       '2026.12.21-beta.1',
       '2026.12.21',
       '2026.12.21-2',
     ];
-    for (let i = 1; i < ordered.length; i++) {
-      expect(compareVersions(ordered[i - 1], ordered[i]), `${ordered[i - 1]} < ${ordered[i]}`).toBeLessThan(0);
-      expect(compareVersions(ordered[i], ordered[i - 1]), `${ordered[i]} > ${ordered[i - 1]}`).toBeGreaterThan(0);
+    for (const [i, low] of ordered.entries()) {
+      for (const high of ordered.slice(i + 1)) {
+        expect(compareVersions(low, high), `${low} < ${high}`).toBeLessThan(0);
+        expect(compareVersions(high, low), `${high} > ${low}`).toBeGreaterThan(0);
+      }
     }
   });
 });

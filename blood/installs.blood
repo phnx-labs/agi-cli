@@ -190,7 +190,9 @@ priv fn compare_prerelease(a: str, b: str) -> std.Ordering {
     let y = b.split(".")
     for i in 0..std.num.min(x.len(), y.len()) {
         if x[i] == y[i] { continue }
-        if all_digits(x[i]) && all_digits(y[i]) { return leading_number(x[i]).cmp(leading_number(y[i])) }
+        let numeric = all_digits(x[i])
+        if numeric != all_digits(y[i]) { return if numeric { .Less } else { .Greater } }
+        if numeric { return leading_number(x[i]).cmp(leading_number(y[i])) }
         return x[i].cmp(y[i])
     }
     x.len().cmp(y.len())

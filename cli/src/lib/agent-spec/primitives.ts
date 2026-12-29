@@ -21,8 +21,11 @@ function comparePrerelease(a: string[], b: string[]): number {
   if (a.length === 0 || b.length === 0) return b.length - a.length;
   for (let i = 0; i < Math.min(a.length, b.length); i++) {
     if (a[i] === b[i]) continue;
-    const numeric = /^\d+$/.test(a[i]) && /^\d+$/.test(b[i]);
-    return numeric ? Number(a[i]) - Number(b[i]) : a[i] < b[i] ? -1 : 1;
+    const numericA = /^\d+$/.test(a[i]);
+    const numericB = /^\d+$/.test(b[i]);
+    if (numericA && numericB) return Number(a[i]) - Number(b[i]);
+    if (numericA !== numericB) return numericA ? -1 : 1;
+    return a[i] < b[i] ? -1 : 1;
   }
   return a.length - b.length;
 }
