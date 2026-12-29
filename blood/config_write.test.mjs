@@ -13,6 +13,8 @@ const home = path.join(base, 'native');
 const reference = path.join(base, 'reference');
 const bin = path.join(home, 'dist/bin/agents');
 const binary = process.argv[2] && path.resolve(process.argv[2]);
+const previous = process.argv.includes('--previous') && path.resolve(process.argv[process.argv.indexOf('--previous') + 1]);
+const full = process.argv.includes('--keys');
 const built = process.argv.includes('--built');
 const lib = built ? '../cli/dist/lib' : '../cli/src/lib';
 const ts = built ? ['node', '--no-warnings=ExperimentalWarning', fileURLToPath(new URL('../cli/dist/index.js', import.meta.url))]
@@ -24,7 +26,7 @@ process.chdir(home);
 const { machineId } = await import(`${lib}/machine-id.js`);
 const git = (dir, ...args) => execFileSync('git', ['-C', dir + '/.agents', ...args], { encoding: 'utf8' });
 const file = dir => dir + '/.agents/agents.yaml';
-const initial = '# Local settings\nconfig:\n  interactiveHost: alder\n  # Preferred model\n  leadModel: swift\nexamples:\n' +
+const initial = '# Local settings\nconfig:\n  interactiveHost: alder\n  # Preferred model\n  leadModel: swift\n  leadAccount: demo\nexamples:\n' +
   Array.from({ length: 115 }, (_, i) => `  example${i}:\n    name: "café"\n    active: true\n`).join('');
 
 function metadata(dir) {
@@ -74,6 +76,50 @@ const sets = ['set lead.model light', 'set auto.pool workers', 'set summarizer.m
 const forms = [...sets, ...sets.map(form => 'unset ' + form.split(' ')[1])];
 const native = (form, env) => run([bin], home, form, env);
 
+const { writableKeys, canWriteSetting } = await import(`${lib}/config-write.js`);
+const { configKeySpec } = await import(`${lib}/device-config.js`);
+const extended = writableKeys.filter(key => !sets.some(form => form.split(' ')[1] === key));
+const examples = {
+  'interactive.host': 'birch',
+  'browser.device': 'birch',
+  'summarizer.baseUrl': 'https://example.invalid',
+  'menubar.menu.pinnedProjects': 'café,alpha',
+  'menubar.menu.tabOrder': '["inbox","home","sessions"]',
+};
+function keyCases(keys) {
+  const valid = keys.flatMap(key => {
+    const spec = configKeySpec(key);
+    const sample = spec.defaultValue ?? (spec.type === 'bool' ? true : key.endsWith('Agent') ? 'claude' : 'demo');
+    const raw = examples[key] ?? (typeof sample === 'string' ? sample : JSON.stringify(sample));
+    return [`set ${key} ${raw}`, `unset ${key}`];
+  });
+  valid.push('unset lead.account');
+  const invalid = keys.flatMap(key => {
+    const spec = configKeySpec(key);
+    if (spec.type === 'string' && !spec.validate?.('!')) return [];
+    return [`set ${key} ${spec.type === 'string-list' ? '[1]' : '!'}`];
+  });
+  invalid.push('set menubar.menu.workingRowsShown 5', 'set menubar.menu.hiddenTabs [');
+  return { valid, invalid };
+}
+
+async function compareKeys() {
+  const { valid, invalid } = keyCases(full ? extended : ['menubar.menu.workingRowsShown', 'menubar.menu.pinnedProjects']);
+  const bad = full ? invalid : invalid.slice(0, 2);
+  let count = 0;
+  for (const form of [...valid, ...bad]) {
+    const code = bad.includes(form) ? 1 : 0;
+    const env = { FORCE_COLOR: code && !built ? '0' : String(count++ % 2) };
+    const before = code ? snapshot(home) : undefined;
+    const [expected, actual] = await Promise.all([run(ts, reference, form, env), native(form, env)]);
+    if (before) assert.deepEqual(snapshot(home), before, form);
+    assert.equal(expected[0], code, form + ' ' + expected[2]);
+    assert.deepEqual(actual, expected, form);
+    assert.deepEqual(snapshot(home), snapshot(reference), form);
+  }
+  console.log(`Central settings: ${valid.length}/${valid.length} native, ${bad.length} errors match including output, modes, files and commits`);
+}
+
 async function lostReply(socket, timeout) {
   const upstream = socket + '.real';
   fs.renameSync(socket, upstream);
@@ -93,6 +139,10 @@ async function lostReply(socket, timeout) {
   });
   await new Promise((resolve, reject) => relay.once('error', reject).listen(socket, resolve));
   try {
+    for (const form of ['set unsupported.setting value', 'set lead.account demo', 'set menubar.enabled on']) {
+      assert.deepEqual(await native(form), [3, '', ''], form);
+      assert.equal(calls, 0, form);
+    }
     const start = Date.now();
     const [code, stdout, stderr] = await native('unset lead.model');
     assert.equal(code, 1);
@@ -223,7 +273,15 @@ async function check() {
   process.umask(process.argv.includes('--private') ? 0o077 : 0o022);
   seed(reference);
   if (!binary) {
+    const source = fs.readFileSync(new URL('./config_write.blood', import.meta.url), 'utf8');
+    const keys = source.split('let keys = [')[1].split(']')[0];
+    assert.deepEqual(Array.from(keys.matchAll(/"([^"]+)"/g), m => m[1]).sort(), [...writableKeys].sort());
+    assert.equal(extended.length, 61);
+    for (const key of [...writableKeys, 'lead.account']) assert.equal(configKeySpec(key).scope, 'user', key);
+    assert.ok(canWriteSetting('lead.account', true) && !canWriteSetting('lead.account', false));
     for (const [form, line] of [[sets[0], 'Set: lead.model = "light"'], [sets[3], 'Set: summarizer.enabled = false'],
+      ['set menubar.menu.workingRowsShown 3', 'Set: menubar.menu.workingRowsShown = 3'],
+      ['set menubar.menu.pinnedProjects café,alpha', 'Set: menubar.menu.pinnedProjects = ["café","alpha"]'],
       ['unset lead.model', 'Unset lead.model'], ['unset lead.model', 'No value set for lead.model']]) {
       assert.deepEqual(await run(ts, reference, form), [0, line + '\n', '']);
     }
@@ -241,6 +299,19 @@ async function check() {
   await decline(sets[0]);
   await old.start();
   try { await decline(sets[0]); } finally { await old.stop(); }
+  if (previous) {
+    const { FeedStreamService: Previous } = await import(path.join(previous, 'lib/daemon/feed-stream-service.js'));
+    const prior = new Previous();
+    await prior.start({ log: () => {} });
+    try {
+      assert.deepEqual(await callDaemon('config.write', { home, action: 'unset', key: 'lead.account', typed: true }), { refused: true });
+      const { valid } = keyCases(extended);
+      for (const form of valid) await decline(form);
+      assert.deepEqual(snapshot(home), snapshot(reference));
+      console.log(`Previous daemon: 0/${valid.length} native, no writes`);
+    } finally { await prior.stop(); }
+    if (process.argv.includes('--previous-only')) return;
+  }
   const service = new FeedStreamService();
   await service.start({ log: () => {} });
   try {
@@ -249,7 +320,7 @@ async function check() {
     assert.equal(fs.statSync(socket).mode & 0o777, 0o600);
     for (const form of ['set daemon.enabled on', 'set lead.model --help', 'set lead.model', 'unset lead.model --json']) await decline(form);
     for (const env of [{ GIT_DIR: '.' }, { AGENTS_DEVICES_DIR: '.' }, { EMAIL: 'fixture' }]) await decline(sets[0], env);
-    await decline('set unsupported.setting value');
+    assert.deepEqual(await callDaemon('config.write', { home, action: 'set', key: 'menubar.menu.workingRowsShown', value: '3' }), { refused: true });
     const params = { action: 'unset', key: 'lead.model', home: reference };
     assert.deepEqual(await callDaemon('config.write', params), { refused: true });
     assert.deepEqual(await callDaemon('config.write', { ...params, home, key: 'daemon.enabled' }), { refused: true });
@@ -288,6 +359,7 @@ async function check() {
     }
     assert.equal(Number(git(home, 'rev-list', '--count', 'HEAD')), commits + 8);
     console.log('Git home: 8/8 native, bytes, modes, commits, output and validation match');
+    await compareKeys();
     const results = await Promise.all(sets.map((form, i) => i < 2 ? native(form) : run(ts, home, form)));
     for (const result of results) assert.equal(result[0], 0, result[2]);
     const written = snapshot(home)[0];

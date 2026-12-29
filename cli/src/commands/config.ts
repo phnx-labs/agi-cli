@@ -1,7 +1,7 @@
 
 import type { Command } from 'commander';
 import chalk from 'chalk';
-import { parseBool, writableKeys, writeSetting } from '../lib/config-write.js';
+import { canWriteSetting, parseBool, parseSetting, writeSetting } from '../lib/config-write.js';
 import type { AgentId } from '../lib/types.js';
 import { AGENTS } from '../lib/agents.js';
 import { setHelpSections } from '../lib/help.js';
@@ -32,7 +32,6 @@ import {
   setConfigValue,
   unsetConfigValue,
   listConfig,
-  configKeySpec,
   type ConfigEntry,
 } from '../lib/device-config.js';
 import { readMeta, updateMeta, getActiveRulesPreset, setActiveRulesPreset, clearActiveRulesPreset } from '../lib/state.js';
@@ -72,21 +71,6 @@ interface ConfigListOptions {
 }
 
 
-function parseStringList(raw: string, key: string): string[] {
-  const text = raw.trim();
-  if (!text.startsWith('[')) return text.split(',').map((item) => item.trim());
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    throw new Error(`Config key '${key}' expects a JSON array of strings or comma-separated items, got '${raw}'.`);
-  }
-  if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== 'string')) {
-    throw new Error(`Config key '${key}' expects a JSON array of strings, got '${raw}'.`);
-  }
-  return parsed as string[];
-}
-
 export function parseLeadAccount(raw: string): string {
   const name = raw.trim();
   const names = [
@@ -114,9 +98,8 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
     case 'project':
       return raw.trim();
     case 'summarizer':
-      return parsed.property === 'enabled' ? parseBool(raw, key) : raw.trim();
     case 'updates':
-      return parseBool(raw, key);
+      return parseSetting(formatConfigKey(parsed), raw, key);
     case 'lead':
       return parsed.property === 'account' ? parseLeadAccount(raw) : raw.trim();
     case 'daemon': {
@@ -125,18 +108,8 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
       if (!level) throw new Error(`Config key '${key}' expects one of ${LOG_LEVELS.join(', ').toLowerCase()}, got '${raw}'.`);
       return level;
     }
-    case 'menubar': {
-      const spec = configKeySpec(formatConfigKey(parsed));
-      if (spec.type === 'bool') return parseBool(raw, key);
-      if (spec.type === 'int') {
-        if (!/^\d+$/.test(raw.trim())) {
-          throw new Error(`Config key '${key}' expects an integer, got '${raw}'.`);
-        }
-        return Number.parseInt(raw.trim(), 10);
-      }
-      if (spec.type === 'string-list') return parseStringList(raw, key);
-      return raw.trim();
-    }
+    case 'menubar':
+      return parseSetting(formatConfigKey(parsed), raw, key);
     case 'rules':
       return raw.trim();
     case 'device': {
@@ -736,7 +709,7 @@ export function registerConfigCommand(program: Command): void {
       try {
         const parsed = parseConfigKey(key);
         let typed: unknown;
-        if (writableKeys.includes(key)) typed = writeSetting(key, value).value;
+        if (canWriteSetting(key, false)) typed = writeSetting(key, value).value;
         else {
           typed = parseValue(key, parsed, value);
           setConfig(parsed, typed);
@@ -755,7 +728,7 @@ export function registerConfigCommand(program: Command): void {
     .action((key: string) => {
       try {
         const parsed = parseConfigKey(key);
-        const removed = writableKeys.includes(key) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
+        const removed = canWriteSetting(key, true) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
         if (removed) applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));
