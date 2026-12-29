@@ -65,5 +65,4 @@ scripts/scrub-history.sh
 /website/
 .e2e-pack-*
 
-# Node bundle that blood/scripts/check.sh builds for inspect.test.mjs
 /cli/.blood-ts-*/
