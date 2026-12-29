@@ -627,6 +627,34 @@ function addDeviceStatusOptions(cmd: Command): Command {
     .option('--devices <who>', 'Fleet devices to report on: "all", or a comma-separated device list.');
 }
 
+function registerExtra(alias: string, entry: ExtraRepoConfig): boolean {
+  let added = false;
+  updateMeta(meta => {
+    if (meta.extraRepos?.[alias]) return meta;
+    added = true;
+    return { ...meta, extraRepos: { ...meta.extraRepos, [alias]: entry } };
+  });
+  if (!added) {
+    console.log(chalk.red(`Alias "${alias}" is already registered.`));
+    process.exitCode = 1;
+  }
+  return added;
+}
+
+function changeRegisteredExtra(alias: string, enabled: boolean | 'remove'): ExtraRepoConfig | undefined {
+  let previous = readMeta().extraRepos?.[alias];
+  if (!previous || previous.enabled === enabled) return previous;
+  updateMeta(meta => {
+    const extraRepos = { ...meta.extraRepos };
+    previous = extraRepos[alias];
+    if (!previous) return meta;
+    if (enabled === 'remove') delete extraRepos[alias];
+    else extraRepos[alias] = { ...previous, enabled };
+    return { ...meta, extraRepos };
+  });
+  return previous;
+}
+
 export function registerRepoCommands(program: Command): void {
   const repoCmd = program
     .command('repos')
@@ -707,8 +735,7 @@ export function registerRepoCommands(program: Command): void {
       return;
     }
 
-    const meta = readMeta();
-    const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
+    const extras = readMeta().extraRepos ?? {};
     if (extras[alias]) {
       console.log(chalk.red(`Alias "${alias}" is already registered.`));
       process.exitCode = 1;
@@ -728,8 +755,10 @@ export function registerRepoCommands(program: Command): void {
       await simpleGit(targetDir).removeRemote('origin');
       const log = await simpleGit(targetDir).log({ maxCount: 1 });
       const commit = log.latest?.hash.slice(0, 8) || 'unknown';
-      extras[alias] = { url: targetDir, path: targetDir, enabled: true };
-      updateMeta({ extraRepos: extras });
+      if (!registerExtra(alias, { url: targetDir, path: targetDir, enabled: true })) {
+        spinner.stop();
+        return;
+      }
       syncExtraAliasAcrossVersions(alias, true);
       spinner.succeed(`Created ${targetDir} (${commit})`);
       console.log(chalk.gray(`\nRegistered as "${alias}". Edit files there, then add your own git remote when ready.`));
@@ -756,8 +785,7 @@ export function registerRepoCommands(program: Command): void {
         return initRepo(source, { as: options.as, from: options.from ?? DEFAULT_SYSTEM_REPO });
       }
       if (!source || options.from) program.error('Pass a source or use --init [target] --from <source>');
-      const meta = readMeta();
-      const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
+      const extras = readMeta().extraRepos ?? {};
 
       const alias = options.as ? options.as.trim() : deriveAlias(source);
       if (!ALIAS_PATTERN.test(alias)) {
@@ -784,8 +812,7 @@ export function registerRepoCommands(program: Command): void {
       }
 
       if (parsed.type === 'local') {
-        extras[alias] = { url: parsed.url, path: parsed.url, enabled: true };
-        updateMeta({ extraRepos: extras });
+        if (!registerExtra(alias, { url: parsed.url, path: parsed.url, enabled: true })) return;
         syncExtraAliasAcrossVersions(alias, true);
         syncMarketplacesForDefaults();
         console.log(chalk.green(`Registered local repo "${alias}" -> ${parsed.url}`));
@@ -801,8 +828,7 @@ export function registerRepoCommands(program: Command): void {
           if (matches || options.adopt) {
             const log = await simpleGit(targetDir).log({ maxCount: 1 }).catch(() => null);
             const commit = log?.latest?.hash.slice(0, 8) || 'unknown';
-            extras[alias] = { url: parsed.url, path: targetDir, enabled: true };
-            updateMeta({ extraRepos: extras });
+            if (!registerExtra(alias, { url: parsed.url, path: targetDir, enabled: true })) return;
             syncExtraAliasAcrossVersions(alias, true);
             syncMarketplacesForDefaults();
             console.log(chalk.green(`Adopted existing repo "${alias}" -> ${targetDir} (${commit})`));
@@ -844,8 +870,7 @@ export function registerRepoCommands(program: Command): void {
         return;
       }
 
-      extras[alias] = { url: parsed.url, path: targetDir, enabled: true };
-      updateMeta({ extraRepos: extras });
+      if (!registerExtra(alias, { url: parsed.url, path: targetDir, enabled: true })) return;
       syncExtraAliasAcrossVersions(alias, true);
       syncMarketplacesForDefaults();
 
@@ -870,15 +895,14 @@ export function registerRepoCommands(program: Command): void {
     .alias('rm')
     .description('Unregister an extra repo. Managed clones are deleted; external paths are kept.')
     .action(async (alias: string) => {
-      const meta = readMeta();
-      const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
-      if (!extras[alias]) {
+      const removed = changeRegisteredExtra(alias, 'remove');
+      if (!removed) {
         console.log(chalk.red(`No extra repo registered as "${alias}".`));
         process.exitCode = 1;
         return;
       }
 
-      const dir = resolveExtraRepoDir(alias, extras[alias]);
+      const dir = resolveExtraRepoDir(alias, removed);
       const isManagedClone = path.resolve(dir) === path.resolve(getExtraRepoDir(alias));
       try {
         if (isManagedClone && fs.existsSync(dir)) {
@@ -888,8 +912,6 @@ export function registerRepoCommands(program: Command): void {
         console.log(chalk.yellow(`Warning: could not delete ${dir}: ${(err as Error).message}`));
       }
 
-      delete extras[alias];
-      updateMeta({ extraRepos: extras });
       syncExtraAliasAcrossVersions(alias, false);
       syncMarketplacesForDefaults();
       console.log(chalk.green(`Removed "${alias}"`));
@@ -1086,19 +1108,16 @@ function syncExtraAliasAcrossVersions(alias: string, add: boolean): void {
 }
 
 async function toggle(alias: string, enabled: boolean): Promise<void> {
-  const meta = readMeta();
-  const extras: Record<string, ExtraRepoConfig> = { ...(meta.extraRepos || {}) };
-  if (!extras[alias]) {
+  const previous = changeRegisteredExtra(alias, enabled);
+  if (!previous) {
     console.log(chalk.red(`No extra repo registered as "${alias}".`));
     process.exitCode = 1;
     return;
   }
-  if (extras[alias].enabled === enabled) {
+  if (previous.enabled === enabled) {
     console.log(chalk.gray(`"${alias}" is already ${enabled ? 'enabled' : 'disabled'}.`));
     return;
   }
-  extras[alias] = { ...extras[alias], enabled };
-  updateMeta({ extraRepos: extras });
   if (enabled) syncExtraAliasAcrossVersions(alias, true);
   syncMarketplacesForDefaults();
   console.log(chalk.green(`${enabled ? 'Enabled' : 'Disabled'} "${alias}"`));

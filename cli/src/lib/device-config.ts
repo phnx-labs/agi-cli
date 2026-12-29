@@ -1090,9 +1090,10 @@ function fleetForDefaultsWrite(fleet: FleetManifest | undefined): FleetManifest 
   return { ...fleet, devices: fleet && fleet.devices !== undefined ? fleet.devices : {} };
 }
 
-function setInFleetDefaults(spec: ConfigKeySpec, value: unknown): void {
+function setInFleetDefaults(spec: ConfigKeySpec, change: (current: unknown) => unknown): void {
   updateMeta((m) => {
     const fleet = fleetForDefaultsWrite(m.fleet);
+    const value = change(fleet.defaults?.config?.[spec.yamlKey]);
     const defaults = { ...fleet.defaults, config: { ...fleet.defaults?.config, [spec.yamlKey]: value } };
     return { ...m, fleet: { ...fleet, defaults } };
   });
@@ -1122,10 +1123,11 @@ function unsetInFleetDefaults(spec: ConfigKeySpec): void {
   });
 }
 
-function setInDeviceDoc(device: string, spec: ConfigKeySpec, value: unknown): void {
+function setInDeviceDoc(device: string, spec: ConfigKeySpec, change: (current: unknown) => unknown): void {
   withMetaLock(() => {
     const doc = readDeviceDoc(device) ?? {};
-    doc.config = { ...(doc.config as Record<string, unknown> | undefined), [spec.yamlKey]: value };
+    const config = (doc.config as Record<string, unknown> | undefined) ?? {};
+    doc.config = { ...config, [spec.yamlKey]: change(config[spec.yamlKey]) };
     writeDeviceDoc(device, doc);
   });
 }
@@ -1148,20 +1150,41 @@ export function setConfigValue(name: string, value: unknown, opts?: ConfigTarget
   const spec = configKeySpec(name);
   assertValidValue(spec, value);
   if (spec.normalize) value = spec.normalize(value);
+  updateConfigValue(spec, () => value, opts);
+}
+
+export function appendConfigValue(name: string, text: string, opts?: ConfigTarget): string[] {
+  ensureDeviceConfigMigrated();
+  const spec = configKeySpec(name);
+  if (spec.type !== 'string-list') throw new Error(`Config key '${name}' is not a list.`);
+  let result: string[] = [];
+  updateConfigValue(spec, current => {
+    if (spec.scope === 'device' && !opts?.fleet && current === undefined) {
+      current = readFleetConfigDefaults()[spec.yamlKey];
+    }
+    if (spec.scope === 'user' && current !== undefined && spec.normalize) current = spec.normalize(current);
+    result = [...((current as string[] | undefined) ?? []), text];
+    assertValidValue(spec, result);
+    return spec.normalize ? spec.normalize(result) : result;
+  }, opts);
+  return result;
+}
+
+function updateConfigValue(spec: ConfigKeySpec, change: (current: unknown) => unknown, opts?: ConfigTarget): void {
   if (spec.scope === 'user') {
     if (opts?.fleet) {
       throw new Error(`Config key '${spec.name}' is user-scope (already fleet-wide) — --fleet does not apply.`);
     }
-    updateMeta((m) => ({ ...m, config: { ...m.config, [spec.yamlKey]: value } }));
+    updateMeta((m) => ({ ...m, config: { ...m.config, [spec.yamlKey]: change(m.config?.[spec.yamlKey]) } }));
     return;
   }
   if (opts?.fleet) {
-    setInFleetDefaults(spec, value);
+    setInFleetDefaults(spec, change);
     return;
   }
   const device = targetDevice(opts);
   assertLocalTarget(spec, device);
-  setInDeviceDoc(device, spec, value);
+  setInDeviceDoc(device, spec, change);
 }
 
 export function unsetConfigValue(name: string, opts?: ConfigTarget): void {
