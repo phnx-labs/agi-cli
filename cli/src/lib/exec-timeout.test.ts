@@ -60,6 +60,7 @@ function pidFrom(root: string, name: string): number {
 }
 
 const KEEP_ALIVE = 'setInterval(() => {}, 1000);';
+const hasTmux = spawnSync('tmux', ['-V']).status === 0;
 
 describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => {
   it('exits 124, says it timed out, and stops the harness and its children', async () => {
@@ -140,6 +141,73 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
     expect(fs.readFileSync(path.join(root, 'runs'), 'utf-8')).toBe('1');
   }, 20_000);
 
+  it.skipIf(!hasTmux || process.platform !== 'linux')('leaves alone a tmux server the harness started and the sessions others added to it', async () => {
+    const { binDir, root } = fakeHarness(`
+      require('child_process').execFileSync('tmux', ['-S', out('tmux.sock'), 'new-session', '-d', '-s', 'harness', 'sleep 300']);
+      fs.writeFileSync(out('ready'), '1');
+      ${KEEP_ALIVE}`);
+    const sock = path.join(root, 'tmux.sock');
+    const pending = run(binDir, '3s');
+    while (!fs.existsSync(path.join(root, 'ready'))) await new Promise((r) => setTimeout(r, 50));
+    const env = { ...process.env };
+    delete env.AGENT_LAUNCH_ID;
+    spawnSync('tmux', ['-S', sock, 'new-session', '-d', '-s', 'sibling', 'sleep 300'], { env });
+    try {
+      const r = await pending;
+      expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+      expect(spawnSync('tmux', ['-S', sock, 'has-session', '-t', 'sibling']).status).toBe(0);
+    } finally {
+      spawnSync('tmux', ['-S', sock, 'kill-server']);
+    }
+  }, 20_000);
+
+  it('says so when it cannot list the processes the harness started', async () => {
+    const { binDir } = fakeHarness(KEEP_ALIVE);
+    const noPs = path.join(path.dirname(binDir), 'no-ps');
+    fs.mkdirSync(noPs);
+    fs.writeFileSync(path.join(noPs, 'ps'), '#!/bin/sh\nexit 1\n');
+    fs.chmodSync(path.join(noPs, 'ps'), 0o755);
+    const savedPath = process.env.PATH;
+    process.env.PATH = `${noPs}${path.delimiter}${savedPath ?? ''}`;
+    try {
+      const r = await run(binDir, '2s');
+      expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+      expect(r.stderr).toContain('could not list the processes amp started, so they may still be running');
+    } finally {
+      process.env.PATH = savedPath;
+    }
+  }, 20_000);
+
+  it('ends a fallback chain when the harness is stopped by a signal, even when its output names a rate limit', async () => {
+    const { binDir, root } = fakeHarness(`
+      const count = out('runs');
+      const n = fs.existsSync(count) ? Number(fs.readFileSync(count, 'utf-8')) + 1 : 1;
+      fs.writeFileSync(count, String(n));
+      if (n > 1) process.exit(0);
+      process.stderr.write('editing the rate limit middleware\\n');
+      setTimeout(() => process.kill(process.pid, 'SIGTERM'), 100);
+      ${KEEP_ALIVE}`);
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    let code: number;
+    try {
+      code = await runWithFallback({
+        agent: 'amp',
+        prompt: 'do the task',
+        mode: 'edit',
+        effort: 'auto',
+        headless: true,
+        cwd: binDir,
+        env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, AGENTS_NO_TMUX: '1' },
+        fallback: [{ agent: 'amp' }],
+      });
+    } finally {
+      process.stderr.write = write;
+    }
+    expect(code).toBe(128 + os.constants.signals.SIGTERM);
+    expect(fs.readFileSync(path.join(root, 'runs'), 'utf-8')).toBe('1');
+  }, 20_000);
+
   it('a harness killed by a signal is not reported as success', async () => {
     const { binDir } = fakeHarness("process.kill(process.pid, 'SIGKILL');");
     expect((await run(binDir)).code).toBe(128 + os.constants.signals.SIGKILL);
@@ -152,7 +220,6 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
   });
 });
 
-const hasTmux = spawnSync('tmux', ['-V']).status === 0;
 
 describe.skipIf(process.platform === 'win32' || !hasTmux)('--timeout on a tmux-wrapped run', () => {
   it('is refused rather than ignored', async () => {

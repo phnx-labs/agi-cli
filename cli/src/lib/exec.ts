@@ -938,7 +938,7 @@ interface SpawnResult {
   exitCode: number;
   stderr: string;
   stdout: string;
-  timedOut?: boolean;
+  stopped?: boolean;
 }
 
 export function shouldRecapDeadPane(status: number | undefined, interactive: boolean): boolean {
@@ -1531,17 +1531,20 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     let budgetKilled = false;
     let timedOut = false;
     let leftoversStopped = false;
-    let stopping: Promise<void> | undefined;
+    let stopping: Promise<string | undefined> | undefined;
     const harnessRunning = () => child.exitCode === null && child.signalCode === null;
     const stopChildTree = () => {
       if (stopping) return;
       const rootPid = harnessRunning() ? child.pid : undefined;
+      const unlisted = `could not list the processes ${options.agent} started, so they may still be running`;
       stopping = (process.platform === 'win32'
-        ? Promise.resolve(rootPid ? killTree(rootPid) : undefined)
-        : import('./tmux/orphan-reap.js').then(({ stopLaunchProcesses }) => stopLaunchProcesses({ launchId, rootPid, graceMs: 5000 })).then(() => undefined)
+        ? Promise.resolve(rootPid ? (killTree(rootPid), undefined) : unlisted)
+        : import('./tmux/orphan-reap.js')
+          .then(({ stopLaunchProcesses }) => stopLaunchProcesses({ launchId, rootPid, graceMs: 5000 }))
+          .then((stop) => (stop.listed ? undefined : unlisted))
       ).catch((err: Error) => {
-        process.stderr.write(`[agents] could not stop the processes ${options.agent} started (${err.message}); killing ${options.agent} itself\n`);
         child.kill('SIGKILL');
+        return `${unlisted} (${err.message})`;
       }).finally(() => {
         child.stdout?.destroy();
         child.stderr?.destroy();
@@ -1586,6 +1589,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     if (timeoutMs) {
       timeoutTimer = setTimeout(() => {
+        if (stopping) return;
         if (harnessRunning()) timedOut = true;
         else leftoversStopped = true;
         stopChildTree();
@@ -1599,7 +1603,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     });
     child.on('close', async (code, signal) => {
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      await stopping;
+      const stopWarning = await stopping;
       recordCompletedLaunch(launchBinding);
       if (watcherState) {
         try { watcherState.finalize(); } catch {  }
@@ -1608,12 +1612,13 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       const exitCode = budgetKilled ? BUDGET_KILL_EXIT_CODE : timedOut ? TIMEOUT_EXIT_CODE : childExitCode(code, signal);
       if (timedOut) {
         process.stderr.write(`[agents] ${options.agent} timed out after ${options.timeout} and was stopped (exit ${TIMEOUT_EXIT_CODE})\n`);
-      } else if (leftoversStopped) {
+      } else if (leftoversStopped && !stopWarning) {
         process.stderr.write(`[agents] ${options.agent} had exited, but processes it started were still running at --timeout ${options.timeout}; stopped them\n`);
       }
+      if (stopWarning) process.stderr.write(`[agents] ${stopWarning}\n`);
       if (options.emitSessionId) emitResolvedSessionId(options, launchId, child.pid);
       timer.end({ exitCode, status: budgetKilled ? 'budget_killed' : timedOut ? 'timed_out' : exitCode === 0 ? 'success' : 'failed' });
-      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail, timedOut });
+      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail, stopped: timedOut || budgetKilled || signal !== null });
     });
   });
 }
@@ -1987,7 +1992,7 @@ export async function runWithFallback(options: FallbackOptions): Promise<number>
       }
     }
 
-    if (result.timedOut) return result.exitCode;
+    if (result.stopped) return result.exitCode;
     const modelLimited = refusal?.action === 'note_model_limit';
     if (result.exitCode === 0 && !sessionLimitReset && !modelLimited) return 0;
 

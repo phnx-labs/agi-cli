@@ -1,5 +1,6 @@
 
 import { execFile } from 'child_process';
+import { readFileSync } from 'fs';
 import * as fsp from 'fs/promises';
 import { promisify } from 'util';
 
@@ -334,28 +335,41 @@ async function terminate(candidates: OrphanCandidate[], graceMs: number): Promis
   return signalled;
 }
 
-async function launchProcessTree(launchId: string, rootPid: number | undefined): Promise<number[]> {
-  const procs = await readAgentProcesses();
-  const protectedPids = selfProtectedPids(procs);
-  const seeds = procs.filter((p) => p.launchId === launchId && !protectedPids.has(p.pid)).map((p) => p.pid);
-  if (rootPid) seeds.push(rootPid);
-  return descendantsOf(procs, seeds).filter((pid) => !protectedPids.has(pid));
+function linuxSessionId(pid: number): number | undefined {
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[3]);
+  } catch {
+    return undefined;
+  }
 }
 
-export async function stopLaunchProcesses(opts: { launchId: string; rootPid?: number; graceMs: number }): Promise<number[]> {
-  const targets = await launchProcessTree(opts.launchId, opts.rootPid);
-  for (const pid of targets) {
+async function launchProcessTree(launchId: string, rootPid: number | undefined): Promise<{ pids: number[]; listed: boolean }> {
+  const procs = await readAgentProcesses();
+  if (procs.length === 0) return { pids: rootPid ? [rootPid] : [], listed: false };
+  const protectedPids = selfProtectedPids(procs);
+  const session = process.platform === 'linux' ? linuxSessionId(process.pid) : undefined;
+  const inSession = (pid: number) => pid === rootPid || (session !== undefined && linuxSessionId(pid) === session);
+  const seeds = procs.filter((p) => p.launchId === launchId && !protectedPids.has(p.pid) && inSession(p.pid)).map((p) => p.pid);
+  if (rootPid) seeds.push(rootPid);
+  const pids = descendantsOf(procs, seeds).filter((pid) => !protectedPids.has(pid) && (session === undefined || inSession(pid)));
+  return { pids, listed: true };
+}
+
+export async function stopLaunchProcesses(opts: { launchId: string; rootPid?: number; graceMs: number }): Promise<{ stopped: number[]; listed: boolean }> {
+  const first = await launchProcessTree(opts.launchId, opts.rootPid);
+  for (const pid of first.pids) {
     try { process.kill(pid, 'SIGTERM'); } catch {  }
   }
   const deadline = Date.now() + opts.graceMs;
-  while (Date.now() < deadline && targets.some(livePid)) {
+  while (Date.now() < deadline && first.pids.some(livePid)) {
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  const survivors = new Set([...targets.filter(livePid), ...(await launchProcessTree(opts.launchId, undefined))]);
-  for (const pid of survivors) {
+  const late = await launchProcessTree(opts.launchId, undefined);
+  for (const pid of new Set([...first.pids.filter(livePid), ...late.pids])) {
     try { process.kill(pid, 'SIGKILL'); } catch {  }
   }
-  return targets;
+  return { stopped: first.pids, listed: first.listed };
 }
 
 function describe(c: OrphanCandidate): string {

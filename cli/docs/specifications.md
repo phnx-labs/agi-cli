@@ -3013,18 +3013,22 @@ reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), budget (`--yes`
   hard-cap kill apart from an ordinary failure (`lib/exec.ts:1545,1553`).
 - **EXEC-IF-1b (MUST).** Exit code 124 MUST mean "the harness was still
   running when its own `--timeout` expired". The stop finds the harness's process
-  tree plus every process carrying the run's `AGENT_LAUNCH_ID`, which a process
-  keeps after reparenting or `setsid` (`stopLaunchProcesses`,
-  `lib/tmux/orphan-reap.ts`). It sends each one SIGTERM, waits up to 5 s for them
-  to exit, SIGKILLs the survivors, and closes the output pipes, so the run ends at
-  the limit plus that grace. If the harness had already exited and only processes
-  it started were holding the run open, they are stopped the same way and the run
-  keeps the harness's own exit code. A process that clears its environment and
-  leaves the tree is not found. A timed-out link ends a `--fallback` chain with 124;
-  it is never rerun. `--timeout` takes `<n>s|m|h|d|w` units, combined (`2h30m`), or
-  a bare number of seconds, up to 1w (`parseTimeout`, `lib/duration.ts`). A zero,
-  unreadable or over-long value is refused with exit 1 before anything starts, and
-  a tmux-wrapped interactive run refuses `--timeout` rather than ignore it.
+  tree and, on Linux, every process in this CLI's session that carries the run's
+  `AGENT_LAUNCH_ID`, which a process keeps after a shell backgrounds it
+  (`stopLaunchProcesses`, `lib/tmux/orphan-reap.ts`). A process in another session
+  is never signalled: a daemon the harness happened to start, such as a tmux server
+  and its panes or a broker, calls `setsid` and may be serving other callers. It
+  sends each target SIGTERM, waits up to 5 s, SIGKILLs the survivors, and closes
+  the output pipes, so the run ends at the limit plus that grace. If the process
+  list cannot be read, or on Windows, where only `taskkill /T` of a running harness
+  applies, it says the harness's processes may still be running. If the harness had
+  already exited and only processes it started held the run open, they are stopped
+  the same way and the run keeps the harness's own exit code. A link ended by its
+  timeout, a budget kill or any signal ends a `--fallback` chain; it is never rerun.
+  `--timeout` takes `<n>s|m|h|d|w` units, combined (`2h30m`), or a bare number of
+  seconds, up to 1w (`parseTimeout`, `lib/duration.ts`). A zero, unreadable or
+  over-long value is refused with exit 1 before anything starts, and a tmux-wrapped
+  interactive run refuses `--timeout` rather than ignore it.
 - **EXEC-IF-2 (MUST).** Fallback/retry/handoff banners MUST print to stderr,
   never stdout, so a piped `agents run … | jq` stays parseable
   (`lib/exec.ts:1838-1844,1883,1890,1931`).
