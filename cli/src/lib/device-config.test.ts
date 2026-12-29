@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -71,6 +73,24 @@ describe('user-scope keys (interactive.host)', () => {
 });
 
 describe('device-scope keys (per-device doc config:)', () => {
+  it('preserves the device mode across concurrent replacements', async () => {
+    writeDoc('fixture', 'config: { notes: [initial] }\n');
+    fs.chmodSync(deviceDocPath('fixture'), 0o600);
+    await Promise.all(['agents.max-concurrent', 'auto-launch.enabled'].map((key, i) =>
+      promisify(execFile)('bun', ['-e', `
+        import { setConfigValue } from './device-config.ts';
+        process.umask(0o022);
+        setConfigValue('${key}', ${i ? true : 4}, { device: 'fixture' });
+      `], {
+        cwd: import.meta.dirname,
+        env: { HOME: TMP, PATH: process.env.PATH, AGENTS_SYNC_MACHINE_ID: 'fixture', AGENTS_SKIP_MIGRATION: '1' },
+      })));
+    const { getConfigValue } = await freshModules();
+    expect(getConfigValue('agents.max-concurrent', { device: 'fixture' }).value).toBe(4);
+    expect(getConfigValue('auto-launch.enabled', { device: 'fixture' }).value).toBe(true);
+    expect(fs.statSync(deviceDocPath('fixture')).mode & 0o777).toBe(0o600);
+  });
+
   it('round-trips through devices/<host>/agents.yaml under config:, never central', async () => {
     const { setConfigValue, getConfigValue, unsetConfigValue } = await freshModules();
 

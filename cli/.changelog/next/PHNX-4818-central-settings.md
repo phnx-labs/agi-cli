@@ -1,0 +1,1 @@
+- **Config writes (PHNX-4818).** The experimental Blood binary can set and unset 61 more central settings through a compatible daemon and unset `lead.account`. It is not yet shipped. Direct TypeScript device settings edits now preserve an existing device file’s permissions.

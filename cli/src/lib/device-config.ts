@@ -3,8 +3,7 @@ import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import { META_HEADER, getUserAgentsDir, readMeta, updateMeta, withMetaLock } from './state.js';
-import { atomicWriteFileSync } from './fs-atomic.js';
+import { META_HEADER, getUserAgentsDir, readMeta, updateMeta, withMetaLock, writeIfChanged } from './state.js';
 import { machineId } from './machine-id.js';
 import { assertValidDeviceName, assertRegistrableDeviceName } from './devices/registry.js';
 import { migrateDeviceConfigStores } from './devices/config-migration.js';
@@ -994,7 +993,7 @@ function writeDeviceDoc(device: string, doc: Record<string, unknown>): void {
     return;
   }
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  atomicWriteFileSync(p, META_HEADER + yaml.stringify(doc));
+  writeIfChanged(p, META_HEADER + yaml.stringify(doc));
 }
 
 function readFleetConfigDefaults(migrate = true): Record<string, unknown> {

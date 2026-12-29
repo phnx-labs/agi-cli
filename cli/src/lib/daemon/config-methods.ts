@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process';
 import type { DaemonMethods } from '../feed/hub-server.js';
-import { writableKeys } from '../config-write.js';
+import { canWriteSetting } from '../config-write.js';
 
 function compatible(params: Record<string, unknown>): boolean {
   return !!process.env.HOME && params.home === process.env.HOME &&
@@ -52,7 +52,7 @@ export function configMethods(): DaemonMethods {
   const busy = { result: { status: 'error', message: 'Config write queue busy. No change made. Try again later.' }, warnings: '' };
   return {
     'config.write': async (params, connected) => {
-      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' || !writableKeys.includes(params.key) ||
+      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' || !canWriteSetting(params.key, params.action === 'unset', params.typed === true) ||
           !(params.action === 'unset' && params.value === undefined || params.action === 'set' && typeof params.value === 'string')) return { refused: true };
       if (outstanding >= 5) return busy;
       outstanding++;

@@ -31,7 +31,17 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 
 ## Config writes
 
-`config_write` handles `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool`.
+`config_write` handles 65 central keys for both set and unset. These cover
+`interactive.host`, `auto.pool`, `browser.device`, `lead.model`, `lead.voice.bundle`,
+the three summarizer settings, global and per-harness update switches and the menu
+preferences except the machine-local `menubar.enabled`. It also unsets `lead.account`.
+Setting that key needs the caller's account registry. Unknown keys hand over before connecting.
+
+The request advertises `typed: true` so the daemon knows the caller can display numbers
+and lists. Older clients can send arbitrary keys but understand only string and boolean
+results. The daemon keeps those clients on the original four keys. A previous daemon
+refuses the new keys before writing. The caller prints the parsed input even when the
+stored preference is normalized, as with menu tab order.
 Blood sends one `config.write` on the feed socket (0600 inside a 0700 directory). It hands
 over before connecting for flags, prompts, daemon settings and callers with `AGENTS_*`,
 `GIT_*`, `EMAIL` or `XDG_CONFIG_HOME`. A failed connection, an older daemon's
@@ -52,7 +62,8 @@ set even though the first request just removed it.
 CLI, run `node config_write.test.mjs <blood-binary> --built --timeout` from this directory
 to include a full 20-second timeout and concurrent roster and feed reads. Replace `--timeout`
 with `--private` to reverse caller and service umasks or `--failures` for the slow interruption,
-queue and filesystem tests on Linux.
+queue and filesystem tests on Linux. Use `--keys` to compare every central key, and add
+`--previous <path-to-previous-cli-dist>` to exercise the older daemon's explicit refusal.
 
 ## Where things are
 

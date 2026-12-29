@@ -528,7 +528,7 @@ export function withMetaLock<T>(fn: () => T): T {
   });
 }
 
-function writeIfChanged(filePath: string, content: string): boolean {
+export function writeIfChanged(filePath: string, content: string): boolean {
   let current: string | null = null;
   try { current = fs.readFileSync(filePath, 'utf-8'); } catch {  }
   if (current === content) return false;
