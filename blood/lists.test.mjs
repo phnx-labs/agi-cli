@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const [mode, binary] = process.argv.slice(2);
 const home = process.argv[mode === '--build' ? 3 : 4];
@@ -149,26 +150,10 @@ for (const args of CASES) for (const extra of [undefined, NARROW]) RUNS.push({ a
 for (const args of [['plugins', 'list'], ['mcp', 'list', '--json'], ['config', 'list', '--json']]) RUNS.push({ args, dir: 'work/app/src' });
 const key = ({ args, extra, dir }) => `${dir ? `${dir}: ` : ''}${extra ? 'narrow ' : ''}${args.join(' ')}`;
 
-const PTY = `import os, pty, subprocess, sys, tty
-master, slave = pty.openpty()
-tty.setraw(slave)
-child = subprocess.Popen(sys.argv[2:], stdin=slave if sys.argv[1] == 'tty' else subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE)
-os.close(slave)
-out = b''
-while True:
-    try:
-        chunk = os.read(master, 65536)
-    except OSError:
-        break
-    if not chunk:
-        break
-    out += chunk
-sys.stdout.buffer.write(out)
-sys.stderr.buffer.write(child.stderr.read())
-sys.exit(child.wait())`;
+const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
 function terminal(stdin, command, extra) {
   const pathEnv = { PATH: `${join(home, '.agents/.cache/shims')}:${process.env.PATH}`, TERM: 'xterm-256color', ...extra };
-  const child = spawnSync('python3', ['-c', PTY, stdin, ...command], { cwd: home, env: env(pathEnv), encoding: 'utf8' });
+  const child = spawnSync('python3', [TERMINAL, stdin, ...command], { cwd: home, env: env(pathEnv), encoding: 'utf8' });
   return [child.stdout, child.stderr, child.status];
 }
 

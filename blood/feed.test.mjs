@@ -3,21 +3,10 @@ import { execFile, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const terminal = `
-import os, pty, subprocess, sys, tty
-master, slave = pty.openpty()
-tty.setraw(slave)
-child = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave)
-os.close(slave)
-try:
-    while data := os.read(master, 8192):
-        sys.stdout.buffer.write(data)
-except OSError as e:
-    if e.errno != 5: raise
-sys.exit(child.wait())
-`;
+const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
 
 export async function compareFeed(ts, blood, mode) {
   const home = fs.mkdtempSync('/tmp/feed-');
@@ -46,7 +35,7 @@ export async function compareFeed(ts, blood, mode) {
   };
   async function run(cmd, args, extra = {}, tty = false) {
     const command = [...cmd.split(' '), 'feed', ...args];
-    if (tty) command.unshift('python3', '-c', terminal);
+    if (tty) command.unshift('python3', TERMINAL, 'tty');
     const result = await promisify(execFile)(command[0], command.slice(1), { cwd: home, env: { ...env, ...extra }, timeout: 30000 }).catch(e => e);
     return [result.stdout, result.stderr, result.code ?? 0];
   }
