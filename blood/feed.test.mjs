@@ -196,7 +196,7 @@ export async function compareFeed(ts, blood, mode) {
         const blocks = data.rows ?? data.flat ?? data.groups.flatMap(group => group.blocks);
         assert.ok(blocks.length >= 2);
         if (change) {
-          change(blocks.at(-1));
+          change(blocks.at(-1), data);
           altered++;
         }
         client.end(JSON.stringify(reply) + '\n');
@@ -214,6 +214,18 @@ export async function compareFeed(ts, blood, mode) {
       }
       assert.equal(altered, 15);
       console.log('15 malformed daemon replies handed over before output');
+      const dates = [
+        ...['ts', 'parkedAt', 'defaultedAt', 'continuedAt', 'notifiedAt'].map(key => b => { b[key] = '2026-01-01'; }),
+        b => { b.notifiedAt = 1700000000000; }, b => { b.parkedAt = null; },
+        (b, data) => { data.activity = [{ ...data.activity[0], ts: '2026-01-01' }]; },
+      ];
+      for (const args of [['--local'], ['--local', '--flat']]) {
+        for (change of dates) await fallback(args);
+      }
+      for (change of dates.slice(0, 7)) assert.equal((await run(bin, ['--local', '--json']))[2], 0);
+      change = undefined;
+      assert.equal(altered, 15 + 2 * dates.length + 7);
+      console.log(`${2 * dates.length} dates that are not RFC 3339 handed over before text output; --json prints them raw`);
     } finally {
       relay.close();
       fs.renameSync(upstream, socket);
@@ -232,6 +244,18 @@ export async function compareFeed(ts, blood, mode) {
     assert.deepEqual(actual, expected);
     removeBlock('hours');
     removeBlock('rounded');
+    const stalled = { ...sample, sessionId: 'dated', mailboxId: 'dated', blockId: 'dated', questions: [{ text: 'Should I continue?' }] };
+    publishBlock(stalled);
+    publishBlock({ ...sample, project: 'dates', sessionId: 'day', mailboxId: 'day', blockId: 'day', ts: '2026-01-01' });
+    await fallback(['--local']);
+    assert.equal(readBox(mailboxDir('dated')).length, 1, 'the daemon answers the stall before Blood hands over');
+    const after = await run(ts, ['--local']);
+    assert.equal(after[2], 0, after[1]);
+    assert.match(after[0], /d ago/);
+    assert.doesNotMatch(after[0], /NaN/);
+    assert.equal(readBox(mailboxDir('dated')).length, 1, 'TypeScript after the handover sends no second answer');
+    removeBlock('day');
+    console.log('a date that is not RFC 3339 hands over after the stall answer, and the stall is answered once');
     if (!quick) {
       const stall = { ...sample, sessionId: 'stall', mailboxId: 'stall', blockId: 'stall', questions: [{ text: 'Should I continue?' }] };
       publishBlock(stall);

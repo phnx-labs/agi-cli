@@ -127,7 +127,7 @@ export function migrateDeviceConfigStores(): void {
 
   const fleet = readMeta().fleet;
   const centralDevices: Record<string, FleetDeviceOverride> =
-    fleet && fleet.devices !== 'all' ? fleet.devices : {};
+    fleet && fleet.devices !== 'all' ? fleet.devices ?? {} : {};
   const centralHasConfig = Object.values(centralDevices).some(
     (ov) => ov?.config && Object.keys(ov.config).length > 0,
   );
@@ -282,8 +282,8 @@ export function migrateDeviceConfigStores(): void {
       }
       const fleetEmpty =
         !fleet ||
-        ((fleet.devices === undefined ||
-          (fleet.devices !== 'all' && Object.keys(fleet.devices).length === 0)) &&
+        (fleet.devices !== 'all' &&
+          Object.keys(fleet.devices ?? {}).length === 0 &&
           !fleet.defaults &&
           !fleet.secrets);
       if (fleetEmpty) {

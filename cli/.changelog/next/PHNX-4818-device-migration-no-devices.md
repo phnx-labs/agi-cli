@@ -1,0 +1,1 @@
+- **A `fleet:` section with a missing or empty `devices:` key no longer breaks the device config migration (PHNX-4818).** The migration threw `Object.values requires that input parameter not be null or undefined` on every read that runs it, so it never finished; a missing or empty `devices:` key now means no devices. Source: `cli/src/lib/devices/config-migration.ts`.
