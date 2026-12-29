@@ -50,12 +50,8 @@ pub fn project_dir() -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { st
     .None
 }
 
-priv fn markets(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub fn extra_dirs(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let out: Vec<(str, str)> = []
-    let system = store.agents_path(".system/plugins")
-    if is_dir(system) { out.push(("agents-system", system)) }
-    let user = store.agents_path("plugins")
-    if is_dir(user) { out.push(("agents-cli", user)) }
     let extras = js.member(meta, "extraRepos")
     if truthy(extras) && !extras.is_object() { fail bad("extraRepos is not a map") }
     for e in js.entries(extras) {
@@ -71,8 +67,18 @@ priv fn markets(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std
             dir = p.clone()
         }
         if !installs.exists(dir) { continue }
-        if is_dir("$dir/plugins") { out.push(("agents-${e.0}", "$dir/plugins")) }
+        out.push((e.0.clone(), dir))
     }
+    out
+}
+
+priv fn markets(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, str)> = []
+    let system = store.agents_path(".system/plugins")
+    if is_dir(system) { out.push(("agents-system", system)) }
+    let user = store.agents_path("plugins")
+    if is_dir(user) { out.push(("agents-cli", user)) }
+    for e in extra_dirs(meta)? { if is_dir("${e.1}/plugins") { out.push(("agents-${e.0}", "${e.1}/plugins")) } }
     if project_dir()? is .Some(project) {
         if is_dir("$project/plugins") { out.push(("agents-project", "$project/plugins")) }
     }

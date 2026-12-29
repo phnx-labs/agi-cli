@@ -7,7 +7,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
-`inspect <harness>[@version] --brief [--json]`, and `view --json`.
+`inspect <harness>[@version] --brief [--json]` and `--rules`, `--subagents` or `--memory` with `--json`,
+and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -128,6 +129,17 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
   Every other form of `inspect` (the full view, `--json` without `--brief`, and the resource lists and details)
   still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
   reads the cache as `view` does and writes nothing.
+- Node, which runs the published CLI, lists a directory sorted by bytes: libuv sorts what `scandir` returns.
+  Bun does not, so under `bun cli/src/index.ts` the same TypeScript lists in file-system order.
+  `std.sys.Fs.list` sorts by bytes too, so `inspect.test.mjs` runs TypeScript as a Node bundle that
+  `check.sh` builds with `bun build`. The older notes here that hand over on "`readdir` order" were written
+  against Bun and could follow Node instead.
+- `inspect --rules`, `--subagents` and `--memory` with `--json` read the same layers as TypeScript's
+  `listResources` and `listMemoryFacts`: the project `.agents`, `~/.agents`, `~/.agents/.system`, then enabled
+  extra repos (not for memory). They go to TypeScript when a resource profile is active, when a frontmatter
+  block does not parse in Blood's YAML reader, for a memory name outside ASCII (TypeScript sorts those by
+  locale) and for a memory line outside ASCII longer than 80 bytes (TypeScript cuts it by UTF-16 unit).
+  Descriptions trim the way JavaScript's `trim` does, including no-break spaces and a byte order mark.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

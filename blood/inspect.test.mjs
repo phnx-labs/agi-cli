@@ -56,6 +56,7 @@ function build() {
   put('.agents/agents.yaml', [
     'agents:', '  claude: 2.1.100', '  codex: 0.130.0', '  goose: 1.40.0', '  copilot: 0.0.300', '  hermes: 0.12.0', '  opencode: 1.2.0',
     '  cursor: 2026.1.1', '  antigravity: 1.0.10', '  droid: 0.30.0',
+    'extraRepos:', '  extra:', '    enabled: true', '    url: https://example.test/extra.git', '  off:', '    enabled: false', '    url: https://example.test/off.git',
     'isolatedAgents:', '  kimi: 0.30.0', '  hermes: 0.10.0',
     'run:', '  claude:', '    strategy: balanced', '  amp:', '    strategy: "two\\nlines"',
     '  defaults:', '    "claude:*":', '      model: example-model', '      mode: auto', '    "codex:*":', '      mode: FULL',
@@ -98,6 +99,41 @@ function build() {
   symlinkSync(join(home, '.agents/.history/versions/claude/2.1.100/home'), join(home, '.claude'));
   symlinkSync('/srv/elsewhere\nsecond line', join(home, '.codex'));
   put('work/app/agents.yaml', 'agents:\n  opencode: 0.3.0\n');
+  const nbsp = '\u00a0';
+  put('.agents/rules/zeta.md', '---\ndescription: "  Zeta rule from frontmatter  "\n---\n# ignored\n');
+  put('.agents/rules/alpha.md', '\n\n##   Alpha heading\nbody\n');
+  put('.agents/rules/README.md', 'Readme counts as a rule\n');
+  put('.agents/rules/Mid.yaml', 'name: mid\n');
+  put('.agents/rules/.hidden.md', 'hidden\n');
+  put('.agents/rules/dup.md', 'user dup\n');
+  put('.agents/rules/folder/rule.md', `Folder rule${nbsp}\n`);
+  put('.agents/rules/\u00e9clair.md', 'accented name\n');
+  put('.agents/rules/both.md.yaml', '---\ndescription: not md\n---\nafter frontmatter\n');
+  symlinkSync(join(home, 'missing.md'), join(home, '.agents/rules/broken.md'));
+  put('.agents/.system/rules/dup.md', 'system dup\n');
+  put('.agents/.system/rules/sys.md', '---\nname: sys\n---\n\nAfter the frontmatter\n');
+  put('.agents/.system/rules/list.md', '---\n- a\n- b\n---\nlist frontmatter\n');
+  put('.agents/.system/rules/num.md', '---\ndescription: 42\n---\nnumber description\n');
+  put('.agents/subagents/README.md', 'skipped\n');
+  put('.agents/subagents/reviewer/AGENT.md', `---\ndescription: Reviews code${nbsp}\n---\n`);
+  put('.agents/subagents/helper.md', '\ufeffHelper with a byte order mark\n');
+  put('.agents/subagents/agents/README.md', '# A directory named agents is kept\n');
+  put('.agents-extra/rules/ext.md', 'From the extra repo\n');
+  put('.agents-extra/rules/dup.md', 'extra dup\n');
+  put('.agents-off/rules/off.md', 'disabled repo\n');
+  put('work/app/.agents/rules/proj.md', 'Project rule\n');
+  put('work/app/.agents/rules/dup.md', 'project dup\n');
+  put('work/app/.agents/memory/proj-fact.md', 'A project fact\n');
+  put('.agents/memory/b-fact.md', '# Title\n\n  First line here  \n');
+  put('.agents/memory/A-fact.md', `${'x'.repeat(90)}\n`);
+  put('.agents/memory/MEMORY.md', 'index\n');
+  put('.agents/memory/empty.md', '');
+  put('.agents/memory/notes.txt', 'not a fact\n');
+  put('.agents/memory/front.md', '---\nname: f\n---\n');
+  put('.agents/memory/upper.MD', 'upper case extension\n');
+  mkdirSync(join(home, '.agents/memory/dir.md'), { recursive: true });
+  put('.agents/.system/memory/b-fact.md', 'system copy\n');
+  put('.agents/.system/memory/c-fact.md', 'System fact\n');
   mkdirSync(join(home, 'work/app/src'), { recursive: true });
 }
 
@@ -166,7 +202,14 @@ CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
 for (const target of ['claude', 'codex', 'kimi']) CASES.push({ args: ['inspect', target, '--brief'], terminal: true });
 CASES.push({ args: ['view', '--json'] }, { args: ['view', 'copilot', '--json'] }, { args: ['view', 'codex', '--json'] }, { args: ['view', 'hermes', '--json'] });
+for (const target of ['claude', 'codex@0.115.0']) {
+  for (const kind of ['rules', 'subagents', 'memory']) CASES.push({ args: ['inspect', target, `--${kind}`, '--json'] });
+}
+CASES.push({ args: ['inspect', 'claude', '--json', '--rules'] }, { args: ['inspect', 'kimi', '--brief', '--memory', '--json'] });
+for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude', `--${kind}`, '--json'], dir: 'work/app/src' });
 const HANDOVER = [
+  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] },
+  { args: ['inspect', '--rules', 'claude', '--json'] }, { args: ['inspect', 'claude', '--rules', '--memory', '--json'] },
   { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },
   { args: ['inspect', 'claude,codex', '--brief'] }, { args: ['inspect', 'claude@9.9.9', '--brief'] }, { args: ['inspect', 'amp', '--brief'] },
   { args: ['inspect', 'user', '--brief'] }, { args: ['inspect', 'droid', '--brief', '--json'] },

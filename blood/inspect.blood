@@ -4,19 +4,54 @@ priv const CAPABILITIES: [str; 8] = ["hooks", "mcp", "skills", "commands", "suba
 
 priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
 
+priv fn resolve(target: str) -> Option<(harness.Harness, str, str, std.json.Value)>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    if !store.prepared() { return .None }
+    let at = (try target.find("@")).ok()
+    let id = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
+    let Option.Some(h) = harness.all().find { x => x.id == id } else { return .None }
+    if h.shares_binary() { return .None }
+    let meta = store.read_machine_meta()?
+    let label = version(h, meta, if at is .Some(i) { .Some(target[i + 1..target.len()].clone()) } else { .None })?
+    let home = installs.home(h.id, label)
+    if !installs.exists(home) { return .None }
+    .Some((h, label, home, meta))
+}
+
+pub fn list(target: str, kind: str) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let Option.Some(t) = resolve(target)? else { return false }
+    let (h, label, _home, meta) = t
+    let items = if kind == "memory" { resources.memory()? } else { resources.layered(kind, meta)? }
+    let o = js.Object.new()
+    o.set("agent", js.text(h.id))
+    o.set("version", js.text(label))
+    o.set("kind", js.text(kind))
+    o.set("count", js.number(items.len().to_f64()))
+    let rows: Vec<std.json.Value> = []
+    for i in items {
+        let row = js.Object.new()
+        row.set("name", js.text(i.name))
+        row.set("source", js.text(i.source))
+        row.set("path", js.text(i.path))
+        row.set("description", js.text(i.description))
+        rows.push(row.finish())
+    }
+    o.set("items", js.list(rows))
+    std.sys.Stdio.write_out("${js.stringify_pretty(o.finish())}\n")?
+    true
+}
+
 pub fn brief(target: str, json: bool) -> bool
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, std.sys.IoError }
 {
-    if !store.prepared() { return false }
-    let at = (try target.find("@")).ok()
-    let id = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
-    let Option.Some(h) = harness.all().find { x => x.id == id } else { return false }
-    if h.shares_binary() { return false }
-    let meta = store.read_machine_meta()?
-    let label = version(h, meta, if at is .Some(i) { .Some(target[i + 1..target.len()].clone()) } else { .None })?
-    let home = installs.home(h.id, label)
-    if !installs.exists(home) { return false }
+    let Option.Some(t) = resolve(target)? else { return false }
+    let (h, label, home, meta) = t
     let shim = cli_path(h, meta)?
     let strategy_value = js.member(js.member(js.member(meta, "run"), h.id), "strategy")
     let strategy = if strategy_value is .Null { "pinned" } else { strategy_value.as_str() ?? fail bad("a strategy that is not text") }

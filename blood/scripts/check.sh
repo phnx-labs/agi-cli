@@ -7,7 +7,8 @@ BLOOD="$(scripts/toolchain.sh)"
 "$BLOOD" check
 "$BLOOD" lint
 OUT="$(mktemp -d /tmp/blood.XXXXXX)"
-trap 'rm -rf "$OUT"' EXIT
+NODE_TS="$(mktemp -d "$(cd ../cli && pwd)/.blood-ts-XXXXXX")"
+trap 'rm -rf "$OUT" "$NODE_TS"' EXIT
 mkdir -p "$OUT/dist/bin"
 (scripts/parity.sh && "$BLOOD" test) &
 checks=$!
@@ -34,4 +35,5 @@ wait "$ps_check" || status=$?
 if ((status)); then exit "$status"; fi
 python3 term.test.py "$OUT/dist/bin/agents" "$OUT/home"
 node lists.test.mjs --check "$OUT/dist/bin/agents" "$OUT/lists" "bun $PWD/../cli/src/index.ts"
-node inspect.test.mjs "$OUT/dist/bin/agents" "$OUT/inspect" "bun $PWD/../cli/src/index.ts"
+bun build ../cli/src/index.ts --target=node --packages=external --outdir "$NODE_TS" >/dev/null
+node inspect.test.mjs "$OUT/dist/bin/agents" "$OUT/inspect" "node $NODE_TS/index.js"
