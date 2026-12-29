@@ -1,0 +1,144 @@
+namespace config
+
+priv fn token(s: str) -> bool {
+    if s.len() == 0 || s.len() > 48 || !std.text.is_ascii_alpha(s.byte(0)) { return false }
+    let bytes: [u8] = s
+    for b in bytes {
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' && b != '.' { return false }
+    }
+    !js.one_of(std.text.lower(s), ["true", "false", "null"])
+}
+
+priv fn edit(text: str, name: str, value: str) -> Option<str> {
+    let line = "  $name: $value\n"
+    if text == "" { return .Some(if value == "" { "" } else { "config:\n$line" }) }
+    if !text.starts_with("config:\n") || !text.ends_with("\n") { return .None }
+    let bytes: [u8] = text
+    for b in bytes {
+        if !std.text.is_ascii_alnum(b) && b != '-' && b != '_' && b != '.' && b != ':' && b != ' ' && b != '\n' { return .None }
+    }
+    let meta = store.parse_yaml(text) ?? return .None
+    let entries = js.entries(js.member(meta, "config"))
+    let lines = text.split("\n")
+    if entries.len() == 0 || lines.len() != entries.len() + 2 { return .None }
+    let out = "config:\n"
+    let found = false
+    for i in 0..entries.len() {
+        let key = entries[i].0
+        let raw = if entries[i].1 is .Str { value: s } {
+            if !token(s) { return .None }
+            s.clone()
+        } else if entries[i].1 is .Bool { .. } { entries[i].1.encode() }
+        else { return .None }
+        if !token(key) || lines[i + 1] != "  $key: $raw" { return .None }
+        if key == name {
+            found = true
+            if value != "" { out.push(line) }
+        } else { out.push("${lines[i + 1]}\n") }
+    }
+    if !found && value != "" { out.push(line) }
+    if out == "config:\n" { return .None }
+    .Some(out)
+}
+
+priv fn absent(path: str) -> bool needs { std.sys.Fs } {
+    if (try std.sys.Fs.stat(path)) is .Err(e) { e.kind is .NotFound } else { false }
+}
+
+priv fn standalone() -> bool needs { std.sys.Fs, std.sys.Env } {
+    for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "AGENTS_DEVICES_DIR", "AGENTS_REAL_HOME"] {
+        if std.sys.Env.var(key) is .Some(_) { return false }
+    }
+    if !store.home().starts_with("/") { return false }
+    let root = "${store.home()}/.agents"
+    let base = proc.resolve(store.home()) ?? return false
+    if (proc.resolve(root) ?? "") != "$base/.agents" { return false }
+    let dir = ""
+    for part in "$base/.agents".split("/") {
+        if part != "" { dir.push("/$part") }
+        if !absent("$dir/.git") {
+            let st = std.sys.Fs.stat("$dir/.git") ?? return false
+            if !(st.kind is .Dir) || !absent("$dir/.git/HEAD") { return false }
+        }
+        if !absent("$dir/HEAD") { return false }
+    }
+    if !store.check_dirs(true) || !absent("${store.home()}/.agents-system") { return false }
+    if (current("$root/.cache/.migrated") ?? "").trim() != "v22" { return false }
+    if !absent("$root/.history/accounts") {
+        let files = std.sys.Fs.list("$root/.history/accounts") ?? return false
+        for entry in files {
+            if entry.name.starts_with("migration-") && entry.name.ends_with(".json") { return false }
+        }
+    }
+    for rest in ["humans.yaml", ".system/meta.yaml", ".system/agents.yaml", ".history/version-resources.json",
+        ".history/devices/pins-${store.machine_id()}.json", "devices/${store.machine_id()}/agents.yaml"] {
+        if !absent("$root/$rest") { return false }
+    }
+    true
+}
+
+priv fn current(path: str) -> Option<str> needs { std.sys.Fs } {
+    let st = std.sys.Fs.stat(path) ?? return .None
+    if !(st.kind is .File) || st.len > 8192 { return .None }
+    .Some(std.sys.Fs.read_text(path) ?? return .None)
+}
+
+priv fn change(path: str, name: str, value: str) -> Option<bool>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { store.Fatal }
+{
+    if !standalone() || migration_pending(.Null)? { return .None }
+    if edit(current(path) ?? return .None, name, value) is .None { return .None }
+    let lock = "$path.lock"
+    let start = std.sys.Clock.now()
+    while (try std.sys.Fs.create_dir_mode(lock, 0o700)) is .Err(err) {
+        if !(err.kind is .Exists) || std.sys.Clock.now() - start > 1000000000 { return .None }
+        std.sys.Clock.sleep(std.time.Duration { ns: 10000000 })
+    }
+    let acquired = std.sys.Clock.now()
+    let held = std.sys.Fs.stat(lock) ?? return .None
+    defer {
+        if (try std.sys.Fs.stat(lock)) is .Ok(st) {
+            if st == held { let _ = try std.sys.Fs.remove(lock) }
+        }
+    }
+    if !standalone() || migration_pending(.Null)? { return .None }
+    let text = current(path) ?? return .None
+    let next = edit(text, name, value) ?? return .None
+    if next == text { return .Some(false) }
+    let file = std.sys.AtomicFile.create(path, 0o666) ?? return .None
+    if (try file.write_all(next)) is .Err(_) || std.sys.Clock.now() - acquired > 1000000000 || (try std.sys.Fs.stat(lock)).ok() != .Some(held) {
+        std.sys.AtomicFile.abort(move file)
+        return .None
+    }
+    if (try std.sys.AtomicFile.commit(move file)) is .Err(_) { return .None }
+    .Some(true)
+}
+
+pub fn write(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio } fails { store.Fatal, std.sys.IoError }
+{
+    let set = args[1] == "set"
+    if args.len() != (if set { 4 } else { 3 }) { return 3 }
+    let key = args[2]
+    if !js.one_of(key, ["lead.model", "summarizer.model", "summarizer.enabled", "auto.pool"]) { return 3 }
+    let p = term.Paint.detect()
+    let value = ""
+    let shown = ""
+    if set {
+        value = args[3].clone()
+        if key == "summarizer.enabled" {
+            if js.one_of(value, ["on", "true"]) { value = "true"; shown = p.green(value) }
+            else if js.one_of(value, ["off", "false"]) { value = "false"; shown = p.red(value) }
+            else { return 3 }
+        } else {
+            if !token(value) || (key == "auto.pool" && !js.one_of(value, ["all", "workers"])) { return 3 }
+            shown = p.cyan(js.text(value).encode())
+        }
+    }
+    let name = field(key) ?? return 3
+    let changed = change(store.agents_path("agents.yaml"), name, value)? ?? return 3
+    let line = if set { "${p.green("Set:")} ${p.cyan(key)} = $shown" }
+        else if changed { p.green("Unset $key") } else { p.gray("No value set for $key") }
+    std.sys.Stdio.write_out("$line\n")?
+    0
+}

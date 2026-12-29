@@ -5,6 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list`, `config get` for user settings,
+limited `config set` and `config unset` in standalone homes,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker, and `view --json`.
 
@@ -22,8 +23,30 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - Return `UNPORTED` or fail with `store.Fatal` for anything not covered: a flag, `--help`, a mistake in the
   arguments, a file that does not load, or state that has to be written first. TypeScript then runs the command
   and prints its own error, so do this before printing anything.
-- Read-only commands move first.
+- For a write, check eligibility before taking the lock and again under the lock. After the rename,
+  never hand over, even if printing fails.
 - Web requests go through `curl`, credentials through the `secrets` CLI, and session history through `sessions`.
+
+## Config writes
+
+`config_write` handles `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool`.
+It accepts an existing empty file or a single plain `config` map with short ASCII tokens,
+booleans and LF line endings. The YAML parser must agree with every original line. Edits copy
+untouched lines verbatim. TypeScript owns other shapes, including comments and quoted values,
+because it replaces the entire config node. It also owns removal of the last entry, which
+currently serializes the undefined value as `? config`.
+
+The home must already be initialized and migrated. Git checkouts go to TypeScript for commit
+and sync. Machine overlays can cause additional writes to pins, device YAML or version resources.
+Blood declines those too. It acquires the same sibling lock directory as proper-lockfile,
+rereads the file, stages a sibling with mode 0666 subject to umask and renames it. It waits
+up to a second for contention and leaves stale lock recovery to TypeScript. A killed writer
+can leave a staging file or lock directory. Rename protects against partial reads, without a
+power-loss durability guarantee.
+
+`scripts/check.sh` runs the mixed writer test. To also check composed handovers after building
+the CLI, run `bun config_write.test.mjs <blood-binary> ../cli/dist/index.js` from this directory.
+The test uses a disposable home and its own package entry point.
 
 ## Where things are
 

@@ -15,6 +15,9 @@ priv fn dispatch(args: Vec<str>) -> u8
         std.sys.Stdio.write_out("$version\n")?
         return 0
     }
+    if args.len() >= 3 && args[0] == "config" && (args[1] == "set" || args[1] == "unset") {
+        return config.write(args)?
+    }
     if args.len() >= 3 && args[0] == "config" && args[1] == "get" {
         let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
         return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }

@@ -1,0 +1,1 @@
+- **Config edits in the experimental Blood CLI (PHNX-4818).** The development binary can set and unset simple model, summarizer and placement settings in a standalone config file. Git-managed homes, migrations and complex YAML still use TypeScript. The Blood binary is not yet shipped.

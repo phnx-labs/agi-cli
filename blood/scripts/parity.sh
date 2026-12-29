@@ -35,6 +35,7 @@ run devices list --no-stats
 has '▸ alder            macos    192.0.2.10  offline  ← this machine  personal' || fail 'devices list --no-stats'
 has '  birch            linux    builder@birch.example.test  online (relayed)  worker' || fail 'devices list --no-stats'
 
+env -i PATH="$PATH" HOME="$WORK/home" bun config_write.test.mjs
 run config get interactive.host
 out 'interactive.host = "alder"' || fail 'config get interactive.host'
 run config get lead.model --json
