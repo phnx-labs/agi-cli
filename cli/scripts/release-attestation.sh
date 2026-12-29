@@ -275,7 +275,7 @@ release_diff_is_cli_scoped() {
     [[ -n "$line" ]] || continue
     case "$line" in
       CHANGELOG.md) continue ;;
-      README.md|cli/*|apps/cli/*|packages/session-tracker/*|scripts/ci-scope.ts) ;;
+      README.md|cli/*|apps/cli/*|blood/*|packages/session-tracker/*|scripts/ci-scope.ts) ;;
       *) die "release diff refused: '$line' is outside the CLI release-input allowlist" ;;
     esac
   done <<< "$changed"
@@ -294,6 +294,9 @@ release_diff_is_metadata_only() {
       cli/*|apps/cli/*) ;;
       packages/session-tracker/*)
         die "derive refused: packaged session-tracker input changes '$line' -- run the full suite for this tree"
+        ;;
+      blood/*)
+        die "derive refused: Blood input changes '$line' -- run the full suite for this tree"
         ;;
       scripts/ci-scope.ts)
         die "derive refused: release policy changes '$line' -- run the full suite for this tree"
