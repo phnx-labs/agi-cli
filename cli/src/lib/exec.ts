@@ -1538,7 +1538,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     });
     let stopping: Promise<string[]> | undefined;
     const harnessRunning = () => child.exitCode === null && child.signalCode === null;
-    const stopChildTree = () => {
+    const stopChildTree = (reason: 'timeout' | 'budget' | 'exit') => {
       if (stopping) return;
       const running = harnessRunning();
       stopping = (async () => {
@@ -1553,20 +1553,23 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
         }
         if (!closed) await closedOrTimeout(500);
         if (!closed) {
+          const when = { timeout: ` at --timeout ${options.timeout}`, budget: ' when the budget stopped the run', exit: '' }[reason];
           notes.push(running
-            ? `something ${options.agent} started is still running and holds its output; closed the output and left it running`
-            : `${options.agent} had exited, but something it started still held its output at --timeout ${options.timeout}; closed the output and left it running`);
+            ? `something ${options.agent} started is still running and holds its output; closed the output without stopping it`
+            : `${options.agent} had exited, but something it started still held its output${when}; closed the output without stopping it`);
           child.stdout?.destroy();
           child.stderr?.destroy();
         }
         return notes;
       })();
     };
+    let lastOutput = Date.now();
     let stdoutTail = '';
     const STDOUT_TAIL_CAP = 16 * 1024;
     if (!interactive && tapStdout && child.stdout) {
       child.stdout.pipe(process.stdout);
       child.stdout.on('data', (chunk: Buffer) => {
+        lastOutput = Date.now();
         stdoutTail = (stdoutTail + chunk.toString('utf-8')).slice(-STDOUT_TAIL_CAP);
       });
       if (watcherState) {
@@ -1578,7 +1581,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
           if (watcherState.watcher.breached() && !budgetKilled) {
             budgetKilled = true;
             process.stderr.write(`[budget] hard cap exceeded — terminating ${options.agent} run\n`);
-            stopChildTree();
+            stopChildTree('budget');
           }
         });
       }
@@ -1588,6 +1591,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     const STDERR_BUFFER_CAP = 64 * 1024;
     if (!interactive && child.stderr) {
       child.stderr.on('data', (chunk: Buffer) => {
+        lastOutput = Date.now();
         process.stderr.write(chunk);
         if (stderrBuffer.length < STDERR_BUFFER_CAP) {
           stderrBuffer += chunk.toString('utf-8');
@@ -1603,8 +1607,26 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       timeoutTimer = setTimeout(() => {
         if (stopping) return;
         timedOut = harnessRunning();
-        stopChildTree();
+        stopChildTree('timeout');
       }, timeoutMs);
+    }
+
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
+    if (!interactive) {
+      child.on('exit', () => {
+        const exitedAt = Date.now();
+        const settle = () => {
+          if (closed || stopping) return;
+          const idle = Date.now() - lastOutput;
+          const waiting = idle < EXIT_OUTPUT_GRACE_MS && Date.now() - exitedAt < EXIT_OUTPUT_CAP_MS;
+          if (waiting || process.stdout.writableNeedDrain) {
+            exitTimer = setTimeout(settle, Math.max(Math.min(EXIT_OUTPUT_GRACE_MS - idle, EXIT_OUTPUT_CAP_MS - (Date.now() - exitedAt)), 100));
+            return;
+          }
+          stopChildTree('exit');
+        };
+        exitTimer = setTimeout(settle, EXIT_OUTPUT_GRACE_MS);
+      });
     }
 
     child.on('error', (err) => {
@@ -1616,6 +1638,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       closed = true;
       markClosed();
       if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (exitTimer) clearTimeout(exitTimer);
       const stopNotes = (await stopping) ?? [];
       recordCompletedLaunch(launchBinding);
       if (watcherState) {
@@ -1633,6 +1656,9 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     });
   });
 }
+
+const EXIT_OUTPUT_GRACE_MS = 5000;
+const EXIT_OUTPUT_CAP_MS = 30_000;
 
 async function stopProcessTree(
   rootPid: number,
