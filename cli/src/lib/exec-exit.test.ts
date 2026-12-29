@@ -54,15 +54,15 @@ function runAgent(binDir: string, readAfterMs: number): Promise<Omit<Run, 'lefto
 }
 
 const leftover = (loop: string) => `spawn('sh', ['-c', '(${loop}) & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });`;
-const LEFT_RUNNING = 'amp had exited, but something it started still held its output; closed the output and left it running';
+const NOT_STOPPED = 'amp had exited, but something it started still held its output; closed the output without stopping it';
 
 describe.skipIf(process.platform === 'win32')('a run whose harness exits while something it started holds the output', () => {
-  it.concurrent('ends with the harness exit code and says the leftover was left running', async () => {
+  it.concurrent('ends with the harness exit code and leaves the leftover running', async () => {
     await withHarness(`${leftover('sleep 60')}\nprocess.stdout.write('done\\n', () => process.exit(3));`, 0, (r) => {
       expect(r.code).toBe(3);
       expect(r.ms).toBeLessThan(15_000);
       expect(r.stdout.toString()).toBe('done\n');
-      expect(r.stderr).toContain(LEFT_RUNNING);
+      expect(r.stderr).toContain(NOT_STOPPED);
       expect(r.stderr).not.toContain('timed out');
       expect(isAlive(r.leftover)).toBe(true);
     });
@@ -72,7 +72,7 @@ describe.skipIf(process.platform === 'win32')('a run whose harness exits while s
     await withHarness(`${leftover('sleep 60')}\nprocess.stdout.write('x'.repeat(4 * 1024 * 1024) + '\\n', () => process.exit(0));`, 7_000, (r) => {
       expect(r.code).toBe(0);
       expect(r.stdout.length).toBe(4 * 1024 * 1024 + 1);
-      expect(r.stderr).toContain(LEFT_RUNNING);
+      expect(r.stderr).toContain(NOT_STOPPED);
     });
   }, 40_000);
 
@@ -82,8 +82,7 @@ describe.skipIf(process.platform === 'win32')('a run whose harness exits while s
       expect(r.ms).toBeGreaterThanOrEqual(30_000);
       expect(r.ms).toBeLessThan(40_000);
       expect(r.stdout.toString().split('\n')).toContain('done');
-      expect(r.stderr).toContain(LEFT_RUNNING);
-      expect(isAlive(r.leftover)).toBe(true);
+      expect(r.stderr).toContain(NOT_STOPPED);
     });
   }, 60_000);
 });

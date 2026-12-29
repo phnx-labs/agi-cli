@@ -87,7 +87,7 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
     expect(r.code).toBe(TIMEOUT_EXIT_CODE);
     expect(r.ms).toBeLessThan(9_000);
     expect(r.stderr).toContain('amp timed out after 2s and was stopped (exit 124)');
-    expect(r.stderr).toContain('something amp started is still running and holds its output; closed the output and left it running');
+    expect(r.stderr).toContain('something amp started is still running and holds its output; closed the output without stopping it');
     expect(isAlive(pidFrom(root, 'leftover'))).toBe(true);
   }, 40_000);
 
@@ -120,7 +120,7 @@ describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => 
 
     expect(r.code).toBe(0);
     expect(r.ms).toBeLessThan(9_000);
-    expect(r.stderr).toContain('amp had exited, but something it started still held its output at --timeout 2s; closed the output and left it running');
+    expect(r.stderr).toContain('amp had exited, but something it started still held its output at --timeout 2s; closed the output without stopping it');
     expect(r.stderr).not.toContain('timed out');
     expect(isAlive(pidFrom(root, 'leftover'))).toBe(true);
   }, 40_000);

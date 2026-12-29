@@ -1555,8 +1555,8 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
         if (!closed) {
           const when = { timeout: ` at --timeout ${options.timeout}`, budget: ' when the budget stopped the run', exit: '' }[reason];
           notes.push(running
-            ? `something ${options.agent} started is still running and holds its output; closed the output and left it running`
-            : `${options.agent} had exited, but something it started still held its output${when}; closed the output and left it running`);
+            ? `something ${options.agent} started is still running and holds its output; closed the output without stopping it`
+            : `${options.agent} had exited, but something it started still held its output${when}; closed the output without stopping it`);
           child.stdout?.destroy();
           child.stderr?.destroy();
         }
