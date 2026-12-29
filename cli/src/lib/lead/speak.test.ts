@@ -40,6 +40,8 @@ describe('sentence splitting', () => {
     expect(cleanSentence("Mention it, then I'll add thatch.", banned)).toBe("Mention it, then I'll add thatch.");
     expect(cleanSentence('The agent asks “let me check the logs?”', banned)).toBe('The agent asks “let me check the logs?”');
     expect(cleanSentence('It wrote "on it" in the PR.', banned)).toBe('It wrote "on it" in the PR.');
+    const split = 'It asked “Tests pass. Let me check the logs?” Then it stopped.';
+    expect(stripBanned(split, banned)).toBe(split);
   });
 
   it('removes only a lead-in that opens the sentence before a colon or a dash', () => {
@@ -56,7 +58,8 @@ describe('sentence splitting', () => {
     const text = 'Let me check that. Two sessions:\n- Fix login: running\n- Docs: waiting on you\nOn it! Done.';
     const want = 'Two sessions:\n- Fix login: running\n- Docs: waiting on you\nDone.';
     expect(stripBanned(text, banned)).toBe(want);
-    expect(stripBanned('Let me check.', banned)).toBe(EMPTY_REPLY);
+    expect(stripBanned('Let me check.', banned)).toBe('Okay.');
+    expect(stripBanned("I'll add that once you confirm.", ["I'll add that"])).toBe('Okay.');
     const silent: LeadEvent[] = [];
     const only = new BannedPhraseFilter(banned, (e) => silent.push(e));
     only.emit({ type: 'text', delta: 'Let me check that. On it.' });

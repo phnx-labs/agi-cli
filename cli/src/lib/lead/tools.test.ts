@@ -79,6 +79,11 @@ describe('Lead tool shapes', () => {
     expect(appendNote(memory, 'Allowed phrase: on it')).toBe('- PHNX-1 went to Claude\n');
     expect(() => appendNote(memory, 'Allowed phrase: sounds good')).toThrow(/No saved banned phrase matches "sounds good"/);
     expect(() => appendNote(memory, 'Allowed phrase: let me check')).toThrow(/built-in banned phrase/);
+    expect(appendNote('', '- - Banned phrase: merged')).toBe('- Banned phrase: merged\n');
+    const rules = '- Reply rule: one-word replies\n- Tool choice: use Higgsfield, not ElevenLabs\n- Reply rule: no emoji\n';
+    expect(appendNote(rules, 'Forget rule: one-word')).toBe('- Tool choice: use Higgsfield, not ElevenLabs\n- Reply rule: no emoji\n');
+    expect(() => appendNote(rules, 'Forget rule: reply rule')).toThrow(/matches 2 saved rules/);
+    expect(() => appendNote(rules, 'Forget rule: haiku')).toThrow(/No saved rule matches "haiku"/);
     const fullOfRules = Array.from({ length: 60 }, (_, i) => `- Reply rule: r${i}`).join('\n');
     expect(() => appendNote(fullOfRules, 'a plain note')).toThrow(/the note was not saved/);
     expect(() => appendNote(fullOfRules, 'Reply rule: one more')).toThrow(/nothing was saved/);
