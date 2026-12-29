@@ -6,6 +6,7 @@ import * as path from 'path';
 import { fileURLToPath } from 'url';
 
 const WORKER = path.join(path.dirname(fileURLToPath(import.meta.url)), 'auto-pull-worker.ts');
+const STAMP = '.last-sync';
 
 let home: string | undefined;
 
@@ -55,5 +56,42 @@ describe('auto-pull worker status markers', () => {
     git(user, 'branch', '--unset-upstream');
     runWorker();
     expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('still finishes the run when the marker cannot be deleted', () => {
+    const { user, marker } = userRepo();
+    fs.mkdirSync(path.join(marker, 'blocker'), { recursive: true });
+    git(user, 'branch', '--unset-upstream');
+    runWorker();
+    expect(fs.existsSync(path.join(path.dirname(marker), STAMP))).toBe(true);
+  });
+
+  it('drops the marker once the upstream branch is gone from the remote', () => {
+    const { user, marker } = userRepo();
+    runWorker();
+    expect(fs.existsSync(marker)).toBe(true);
+    git(path.join(home!, 'user.git'), 'update-ref', '-d', 'refs/heads/main');
+    git(user, 'fetch', '-q', '--prune', 'origin');
+    runWorker();
+    expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('keeps the marker while a rebase is stopped on a conflict and HEAD is detached', () => {
+    const { user, marker } = userRepo();
+    const other = path.join(home!, 'other');
+    fs.writeFileSync(path.join(other, 'f.txt'), 'theirs\n');
+    git(other, 'add', 'f.txt');
+    git(other, 'commit', '-q', '-m', 'theirs f');
+    git(other, 'push', '-q', 'origin', 'main');
+    fs.writeFileSync(path.join(user, 'f.txt'), 'mine\n');
+    git(user, 'add', 'f.txt');
+    git(user, 'commit', '-q', '-m', 'mine f');
+    runWorker();
+    const before = fs.readFileSync(marker, 'utf-8');
+    git(user, 'fetch', '-q', 'origin');
+    expect(() => git(user, 'rebase', 'origin/main')).toThrow();
+    expect(fs.existsSync(path.join(user, '.git', 'rebase-merge')) || fs.existsSync(path.join(user, '.git', 'rebase-apply'))).toBe(true);
+    runWorker();
+    expect(fs.readFileSync(marker, 'utf-8')).toBe(before);
   });
 });

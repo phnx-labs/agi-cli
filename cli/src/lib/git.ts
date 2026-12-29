@@ -1247,6 +1247,15 @@ export function upstreamDistance(dir: string): { ahead: number; behind: number; 
   return { ahead: counts[0], behind: counts[1], branch };
 }
 
+export function upstreamMissing(dir: string): boolean {
+  const branch = gitText(dir, ['symbolic-ref', '--short', '-q', 'HEAD']);
+  if (!branch) return false;
+  const out = gitText(dir, ['for-each-ref', '--format=%(upstream)|%(upstream:track)', `refs/heads/${branch}`]);
+  if (out === null || !out.includes('|')) return false;
+  const [upstream, track] = out.split('|');
+  return upstream === '' || track === '[gone]';
+}
+
 export function headBranch(dir: string): string {
   return gitText(dir, ['symbolic-ref', '--short', '-q', 'HEAD']) || 'HEAD';
 }

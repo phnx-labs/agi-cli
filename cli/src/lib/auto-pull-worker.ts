@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { simpleGit } from 'simple-git';
-import { tryAutoPullSystemRepo, isGitRepo, syncRepoGit, upstreamDistance } from './git.js';
+import { tryAutoPullSystemRepo, isGitRepo, syncRepoGit, upstreamDistance, upstreamMissing } from './git.js';
 import {
   getSystemAgentsDir,
   getUserAgentsDir,
@@ -69,7 +69,7 @@ async function notifyRepo(target: RepoTarget): Promise<void> {
 
   const upstream = upstreamDistance(target.dir);
   if (!upstream) {
-    fs.rmSync(statusFilePath(target.alias), { force: true });
+    if (upstreamMissing(target.dir)) fs.rmSync(statusFilePath(target.alias), { force: true });
     return;
   }
   writeStatusMarker({ alias: target.alias, dir: target.dir, ...upstream, fetchedAt: Date.now() });
