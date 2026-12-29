@@ -97,6 +97,7 @@ pub fn main() -> u8 {
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
             daemon.Error.TimedOut => return handover.typescript(args, true),
+            daemon.Error.Declined => UNPORTED,
             daemon.Error.Unavailable => UNPORTED,
             daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,

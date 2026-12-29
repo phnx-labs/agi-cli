@@ -67,7 +67,9 @@ async function lostReply(socket, timeout) {
   const upstream = socket + '.real';
   fs.renameSync(socket, upstream);
   let writes = 0;
+  let calls = 0;
   const relay = net.createServer(client => {
+    calls++;
     const peer = net.createConnection(upstream);
     client.pipe(peer);
     let line = '';
@@ -86,6 +88,7 @@ async function lostReply(socket, timeout) {
     assert.equal(stdout, '');
     assert.match(stderr, /outcome unknown/);
     assert.equal(writes, 1);
+    assert.equal(calls, 1);
     assert.doesNotMatch(snapshot(home)[0], /leadModel:/);
     if (timeout) assert.ok(Date.now() - start >= 20000);
     console.log(timeout ? 'Timeout' : 'Dropped reply', 'after one committed unset, no retry');
@@ -124,7 +127,7 @@ async function check() {
     assert.equal(fs.statSync(socket).mode & 0o777, 0o600);
     for (const form of ['set daemon.enabled on', 'set lead.model --help', 'set lead.model', 'unset lead.model --json']) await decline(form);
     for (const env of [{ GIT_DIR: '.' }, { AGENTS_DEVICES_DIR: '.' }, { EMAIL: 'fixture' }]) await decline(sets[0], env);
-    assert.equal((await callDaemon('config.prepare', { home: reference })).ready, false);
+    await decline('set unsupported.setting value');
     const params = { action: 'unset', key: 'lead.model', home: reference };
     assert.deepEqual(await callDaemon('config.write', params), { refused: true });
     assert.deepEqual(await callDaemon('config.write', { ...params, home, key: 'daemon.enabled' }), { refused: true });

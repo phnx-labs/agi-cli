@@ -30,18 +30,19 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 ## Config writes
 
 `config_write` handles `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool`.
-Blood asks `config.prepare` for the supported keys and checks the caller environment before
-sending `config.write` on the feed socket. Flags, prompts, daemon settings, other keys,
-`AGENTS_*`, `GIT_*`, `EMAIL`, `XDG_CONFIG_HOME`, missing or old daemons and mismatched homes
-use the CLI. Both RPCs require a same-user connection. The daemon checks the accepted socket
-with system Python 3 using Linux SO_PEERCRED or macOS getpeereid. If the check is unavailable,
-preparation declines. The worker runs the same TypeScript config operation as the CLI, including
-the metadata lock, machine overlays, YAML serialization, Git commit and sync. The daemon queues
-workers so synchronous Git and lock waits stay off the socket's event loop.
+Blood sends one `config.write` on the feed socket (0600 inside a 0700 directory). It hands
+over before connecting for flags, prompts, daemon settings and callers with `AGENTS_*`,
+`GIT_*`, `EMAIL` or `XDG_CONFIG_HOME`. A failed connection, an older daemon's
+`METHOD_NOT_FOUND`, or an explicit refusal before queueing (including other keys or
+mismatched homes) is safe to hand over. The worker runs the same TypeScript config operation
+as the CLI, including the metadata lock, machine overlays, YAML serialization, Git commit and
+sync. The daemon queues workers so synchronous Git and lock waits stay off the event loop.
 
-After submission, a timeout, disconnect or unusable reply exits 1 with an unknown outcome.
-The worker may still finish. Check the setting before retrying. Replaying an unset can claim
-that no value was set even though the first request just removed it.
+If a write loses its reply, Blood exits 1 with an unknown outcome. The queue lives in the
+daemon process. Restarting just the feed service closes connections while existing work
+can continue. Exiting the daemon loses pending work and a child already running may still
+finish. Check the setting before retrying. Replaying an unset can claim that no value was
+set even though the first request just removed it.
 
 `scripts/check.sh` compares disposable Git homes and tests a dropped reply. After building the
 CLI, run `node config_write.test.mjs <blood-binary> --built --timeout` from this directory
