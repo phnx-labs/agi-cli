@@ -56,7 +56,16 @@ priv fn dispatch(args: Vec<str>) -> u8
             devices.list(devices.Options {})?
             return 0
         }
+        if args[1] == "config" && args.len() >= 3 && !args[2].starts_with("-") {
+            let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
+            if !flags.contains("--json") && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return UNPORTED }
+            return devices.details("config", args[2], flags.contains("--json"))?
+        }
         if args[1] == "list" || args[1] == "ls" {
+            if args.contains("--ignored") {
+                let Option.Some(flags) = parse(args, 2, ["--ignored", "--json"]) else { return UNPORTED }
+                return devices.details("ignored", "", flags.contains("--json"))?
+            }
             let Option.Some(flags) = parse(args, 2, ["--json", "--no-stats", "--full", "--refresh", "--live", "--all"]) else { return UNPORTED }
             for flag in ["--refresh", "--live", "--all"] {
                 if flags.contains(flag) { return UNPORTED }

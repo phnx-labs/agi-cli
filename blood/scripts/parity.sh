@@ -38,6 +38,7 @@ has '▸ alder            macos    192.0.2.10  offline  ← this machine  person
 has '  birch            linux    builder@birch.example.test  online (relayed)  worker' || fail 'devices list --no-stats'
 
 env -i PATH="$PATH" HOME="$WORK/home" bun config_write.test.mjs
+env -i PATH="$PATH" HOME="$WORK/home" bun devices.test.mjs
 run config get interactive.host
 out 'interactive.host = "alder"' || fail 'config get interactive.host'
 run config get lead.model --json

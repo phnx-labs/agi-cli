@@ -89,7 +89,7 @@ priv fn non_empty(v: Option<std.json.Value>) -> bool {
     }
 }
 
-priv fn migration_pending(meta: std.json.Value) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub fn migration_pending(meta: std.json.Value) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let dir = std.sys.Env.var("AGENTS_DEVICES_DIR") ?? store.agents_path(".history/devices")
     if installs.exists("$dir/auto-launch.json") || installs.exists("$dir/ignored.json") { return true }
     let fleet = js.member(meta, "fleet")

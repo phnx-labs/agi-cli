@@ -997,8 +997,8 @@ function writeDeviceDoc(device: string, doc: Record<string, unknown>): void {
   atomicWriteFileSync(p, META_HEADER + yaml.stringify(doc));
 }
 
-function readFleetConfigDefaults(): Record<string, unknown> {
-  const config = readMeta().fleet?.defaults?.config;
+function readFleetConfigDefaults(migrate = true): Record<string, unknown> {
+  const config = readMeta({ migrate }).fleet?.defaults?.config;
   return config && typeof config === 'object' && !Array.isArray(config) ? config : {};
 }
 
@@ -1025,13 +1025,16 @@ function assertLocalTarget(spec: ConfigKeySpec, device: string): void {
 }
 
 export function getConfigValue(name: string, opts?: ConfigTarget): ConfigEntry {
-  const spec = configKeySpec(name);
+  return readEntry(configKeySpec(name), opts, true);
+}
+
+function readEntry(spec: ConfigKeySpec, opts: ConfigTarget | undefined, migrate: boolean): ConfigEntry {
   if (spec.scope === 'user') {
     const value = readMeta({ migrate: false }).config?.[spec.yamlKey];
     if (value === undefined) return { spec, value, source: 'default' };
     return { spec, value: spec.normalize ? spec.normalize(value) : value, source: 'user' };
   }
-  ensureDeviceConfigMigrated();
+  if (migrate) ensureDeviceConfigMigrated();
   if (opts?.fleet) {
     const value = readFleetConfigDefaults()[spec.yamlKey];
     return { spec, value, source: value !== undefined ? 'fleet' : 'default' };
@@ -1040,7 +1043,7 @@ export function getConfigValue(name: string, opts?: ConfigTarget): ConfigEntry {
   assertLocalTarget(spec, device);
   const docConfig = readDeviceDocConfig(device);
   if (spec.yamlKey in docConfig) return { spec, value: docConfig[spec.yamlKey], source: 'device' };
-  const fleetConfig = readFleetConfigDefaults();
+  const fleetConfig = readFleetConfigDefaults(migrate);
   if (spec.yamlKey in fleetConfig) return { spec, value: fleetConfig[spec.yamlKey], source: 'fleet' };
   return { spec, value: undefined, source: 'default' };
 }
@@ -1066,12 +1069,19 @@ export async function getConfigValueAsync(name: string, opts?: ConfigTarget): Pr
   return { spec, value: undefined, source: 'default' };
 }
 
-export function listConfig(opts?: ConfigTarget): ConfigEntry[] {
+function visibleKeys(opts?: ConfigTarget) {
   const isPeer = !opts?.fleet && targetDevice(opts) !== machineId();
-  const visible = isPeer
+  return isPeer
     ? CONFIG_KEYS.filter((spec) => spec.scope !== 'device' || spec.visibility !== 'machine')
     : CONFIG_KEYS;
-  return visible.map((spec) => getConfigValue(spec.name, opts));
+}
+
+export function listConfig(opts?: ConfigTarget): ConfigEntry[] {
+  return visibleKeys(opts).map((spec) => getConfigValue(spec.name, opts));
+}
+
+export function deviceConfigEntries(device: string, migrate = true): ConfigEntry[] {
+  return visibleKeys({ device }).filter(spec => spec.scope === 'device').map(spec => readEntry(spec, { device }, migrate));
 }
 
 
