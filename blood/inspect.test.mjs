@@ -239,7 +239,7 @@ CASES.push({ args: ['inspect', 'claude', '--json', '--rules'] }, { args: ['inspe
 for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude', `--${kind}`, '--json'], dir: 'work/app/src' });
 const src = { dir: 'work/app/src' };
 CASES.push({ args: ['inspect', 'user', '--skills'], ...src }, { args: ['inspect', 'user', '--skills'], ...src, extra: { COLUMNS: '100' } },
-  { args: ['inspect', 'user', '--skills'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args: ['inspect', 'user', '--skills'], ...src, terminal: true },
+  { args: ['inspect', 'user', '--skills'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args: ['inspect', 'user', '--skills'], ...src, extra: { COLUMNS: ' 70abc' } }, { args: ['inspect', 'user', '--skills'], ...src, terminal: true },
   { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules'], extra: { FORCE_COLOR: '1', COLUMNS: '60' } },
   { args: ['inspect', '..', '--commands', '--json'], ...src }, { args: ['inspect', '../../lone', '--rules', '--json'], ...src },
   { args: ['inspect', 'system', '--memory', '--json'], ...src }, { args: ['inspect', 'user', '--commands'], terminal: true, typing: true },

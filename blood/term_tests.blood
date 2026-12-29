@@ -30,3 +30,15 @@ test "paint closes and reopens its style around every line break and inner close
     assert p.gray("") == ""
     assert Paint { on: false }.gray("a\nb") == "a\nb"
 }
+
+test "COLUMNS reads as Number.parseInt does before the 60 to 200 clamp" {
+    let wide = "1${std.text.repeat("0", 307)}"
+    for pair in [("70abc", 70u64), (" 80", 80u64), ("80.5", 80u64), ("1e2", 1u64), ("+90", 90u64), ("\u{a0}\t\n007", 7u64),
+            ("99999999999999999999", 1000000000000u64), (wide.clone(), 1000000000000u64)] {
+        assert parse_int(pair.0) == Option.Some(pair.1)
+    }
+    for raw in ["", "abc", "-80", "-0", "0", "00", "+", " ", "${wide}00", "${INFINITE_FROM}", "9${std.text.repeat("0", 308)}"] {
+        assert parse_int(raw) is .None
+    }
+    assert parse_int("1${std.text.repeat("7", 308)}") == Option.Some(1000000000000u64)
+}

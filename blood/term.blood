@@ -181,10 +181,29 @@ pub fn js_truncate(s: str, max: u64) -> str {
     out
 }
 
+priv const INFINITE_FROM: str = "179769313486231580793728971405303415079934132710037826936173778980444968292764750946649017977587207096330286416692887910946555547851940402630657488671505820681908902000708383676273854845817711531764475730270069855571366959622842914819860834936475292719074168444365510704342711559699508093042880177904174497792"
+
+pub fn parse_int(raw: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < raw.len() && resources.space_at(raw, i) > 0 { i += resources.space_at(raw, i) }
+    let negative = i < raw.len() && raw.byte(i) == '-'
+    if i < raw.len() && (raw.byte(i) == '-' || raw.byte(i) == '+') { i += 1 }
+    while i + 1 < raw.len() && raw.byte(i) == '0' && std.text.is_ascii_digit(raw.byte(i + 1)) { i += 1 }
+    let start = i
+    let n: u64 = 0
+    while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+        n = std.num.min(n * 10 + (raw.byte(i) - '0').to_u64(), 1000000000000u64)
+        i += 1
+    }
+    let digits = raw[start..i].clone()
+    if digits.len() == 0 || negative || n == 0 { return .None }
+    if digits.len() > INFINITE_FROM.len() || (digits.len() == INFINITE_FROM.len() && digits >= INFINITE_FROM) { return .None }
+    .Some(n)
+}
+
 pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
     let raw: u64 = 100
-    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if set > 0 { raw = set }
+    if parse_int(std.sys.Env.var("COLUMNS") ?? "") is .Some(set) { raw = set }
     else {
         let out = std.os.from_raw(1)
         if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
