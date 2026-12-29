@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const [binary, home, typescript] = process.argv.slice(2);
 if (!binary || !home || !typescript) {
-  console.error('usage: inspect.test.mjs <binary> <home> <typescript command>');
+  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command>');
   process.exit(2);
 }
 
@@ -131,6 +131,25 @@ function build() {
   put('.agents/memory/notes.txt', 'not a fact\n');
   put('.agents/memory/front.md', '---\nname: f\n---\n');
   put('.agents/memory/upper.MD', 'upper case extension\n');
+  put('.agents/memory/gemini.md', 'index\n');
+  put('.agents/memory/eighty.md', `${'y'.repeat(80)}\n`);
+  put('.agents/memory/eighty-one.md', `${'z'.repeat(81)}\n`);
+  put('.agents/subagents/GEMINI.md', 'skipped\n');
+  put('.agents/subagents/markers/README.md', 'the readme\n');
+  put('.agents/subagents/markers/AGENT.md', 'the agent file\n');
+  put('.agents/subagents/markers/SKILL.md', 'the skill file\n');
+  put('.agents/rules/short.yml', 'name: short\n');
+  put('.agents/rules/markers/README.md', 'the readme\n');
+  put('.agents/rules/markers/rule.md', 'the rule file\n');
+  for (const [name, space] of Object.entries({ formfeed: '\f', tab: '\v', ogham: '\u1680', quad: '\u2000', hair: '\u200a',
+    line: '\u2028', paragraph: '\u2029', narrow: '\u202f', math: '\u205f', ideographic: '\u3000', zero: '\u200b', nel: '\u0085' })) {
+    put(`.agents/rules/space-${name}.md`, `${space}spaced${space}\n`);
+  }
+  put('.agents/rules/size-limit.md', 'read'.padEnd(65536, '\n'));
+  put('.agents/rules/size-over.md', 'not read'.padEnd(65537, '\n'));
+  const front = '---\ndescription: found\nfill: ';
+  put('.agents/rules/front-limit.md', `${front.padEnd(4092, 'x')}\n---\nafter\n`);
+  put('.agents/rules/front-over.md', `${front.padEnd(4093, 'x')}\n---\nafter\n`);
   mkdirSync(join(home, '.agents/memory/dir.md'), { recursive: true });
   put('.agents/.system/memory/b-fact.md', 'system copy\n');
   put('.agents/.system/memory/c-fact.md', 'System fact\n');
@@ -219,9 +238,24 @@ const HANDOVER = [
 ];
 
 const started = Date.now();
+const LISTS = CASES.filter((c) => c.args[1] === 'claude' && c.args[3] === '--json' && c.args[2] !== '--brief');
+const saved = JSON.parse(readFileSync(new URL('testdata/inspect-lists.json', import.meta.url), 'utf8'));
+const checkSaved = (c, [stdout]) => {
+  const name = `${c.dir ? `${c.dir}: ` : ''}${c.args.join(' ')}`;
+  const text = stdout.replaceAll(realpathSync(home), '~').replaceAll(home, '~');
+  assert.deepEqual(JSON.parse(text), saved[name], `TypeScript no longer prints what blood/testdata/inspect-lists.json expects: ${name}`);
+};
+if (binary === 'typescript') {
+  const lists = await pool(LISTS.map((c) => () => run(typescript, c.args, c)), 8);
+  LISTS.forEach((c, i) => checkSaved(c, lists[i]));
+  rmSync(bin, { recursive: true });
+  console.log(`inspect: TypeScript prints the ${LISTS.length} saved lists`);
+  process.exit(0);
+}
 const results = await pool(CASES.map((c) => async () => [c, await run(typescript, c.args, c), await run(binary, c.args, c)]), 8);
 for (const [c, ts, blood] of results) {
   assert.equal(ts[2], 0, `${c.args.join(' ')}: TypeScript exited ${ts[2]}: ${ts[1]}`);
+  if (LISTS.includes(c)) checkSaved(c, ts);
   assert.deepEqual(blood, ts, `${c.terminal ? 'terminal ' : ''}${c.extra ? 'narrow color ' : ''}${c.dir ? `${c.dir}: ` : ''}${c.args.join(' ')}`);
 }
 put('bin/opencode', '#!/bin/sh\necho 1.0.0\n', 0o755);

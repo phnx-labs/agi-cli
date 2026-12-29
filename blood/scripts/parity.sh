@@ -3,7 +3,8 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+NODE_TS="$(mktemp -d "$(cd ../cli && pwd)/.blood-ts-XXXXXX")"
+trap 'rm -rf "$WORK" "$NODE_TS"' EXIT
 cp -R testdata/home "$WORK/home"
 mkdir -p "$WORK/home/.agents/.system/.git"
 fail() { echo "TypeScript no longer prints what blood/testdata expects for agents $1" >&2; exit 1; }
@@ -45,4 +46,6 @@ out $'{\n  "key": "lead.model",\n  "value": null\n}' || fail 'config get lead.mo
 printf '#!/bin/sh\nAGENTS_SKIP_MIGRATION=1 exec bun %q "$@"\n' "$PWD/../cli/src/index.ts" >"$WORK/agents"
 chmod +x "$WORK/agents"
 node repos.test.mjs "$WORK/agents" "$WORK/repos" typescript || fail 'repos list'
+bun build ../cli/src/index.ts --target=node --packages=external --outdir "$NODE_TS" >/dev/null
+node inspect.test.mjs typescript "$WORK/inspect" "node $NODE_TS/index.js" || fail 'inspect --rules, --subagents, --memory'
 echo "ok: TypeScript prints what blood/testdata expects"

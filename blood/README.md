@@ -170,8 +170,9 @@ the command exits. The 32-second limit allows one 20-second RPC deadline and CLI
 
 The required `Tests / test` check runs `scripts/parity.sh` on every pull request that changes `cli/src/`. It runs the
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,
-`devices list`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
-only Bun and `cli/node_modules` (`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
+`devices list`, `config get`, `repos list` or `inspect claude --rules|--subagents|--memory --json` no longer print what
+`testdata/` and the Blood tests expect. It needs Node, Bun and `cli/node_modules` (`bun install --cwd cli`), not the
+Blood compiler. A change to `blood/` runs the full
 `check.sh`, which starts with the same parity run, and runs it again on an arm64 Mac after the change reaches `main`
 (`.github/workflows/blood-macos.yml`). The compiler and the locked package are cached by `scripts/toolchain.sh` and
 `package.lock`. `view --json` has no parity case: its output depends on the harnesses installed on the machine.
