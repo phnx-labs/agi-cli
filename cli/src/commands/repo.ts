@@ -895,14 +895,14 @@ export function registerRepoCommands(program: Command): void {
     .alias('rm')
     .description('Unregister an extra repo. Managed clones are deleted; external paths are kept.')
     .action(async (alias: string) => {
-      const removed = changeRegisteredExtra(alias, 'remove');
-      if (!removed) {
+      const entry = readMeta().extraRepos?.[alias];
+      if (!entry) {
         console.log(chalk.red(`No extra repo registered as "${alias}".`));
         process.exitCode = 1;
         return;
       }
 
-      const dir = resolveExtraRepoDir(alias, removed);
+      const dir = resolveExtraRepoDir(alias, entry);
       const isManagedClone = path.resolve(dir) === path.resolve(getExtraRepoDir(alias));
       try {
         if (isManagedClone && fs.existsSync(dir)) {
@@ -912,6 +912,7 @@ export function registerRepoCommands(program: Command): void {
         console.log(chalk.yellow(`Warning: could not delete ${dir}: ${(err as Error).message}`));
       }
 
+      changeRegisteredExtra(alias, 'remove');
       syncExtraAliasAcrossVersions(alias, false);
       syncMarketplacesForDefaults();
       console.log(chalk.green(`Removed "${alias}"`));

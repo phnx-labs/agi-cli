@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import * as fs from 'node:fs';
@@ -24,8 +24,10 @@ it.each(cases)('%s and %s preserve both changes', async (first, second) => {
   fs.writeFileSync(path.join(registry, 'registry.json'), JSON.stringify({ fixture: { name: 'fixture', platform: 'linux' } }));
   const entry = { url: home, path: home, enabled: true };
   const removing = first === 'repos remove';
+  const clone = path.join(home, '.agents-left');
+  if (removing) fs.mkdirSync(clone);
   fs.writeFileSync(file, stringify({
-    extraRepos: removing ? { left: entry } : { left: entry, right: { ...entry } },
+    extraRepos: removing ? { left: { url: 'https://example.test/left.git', enabled: true } } : { left: entry, right: { ...entry } },
     fleet: { devices: {}, defaults: { config: { notes: ['initial'] } } },
   }));
   const release = lockfile.lockSync(file);
@@ -55,6 +57,7 @@ it.each(cases)('%s and %s preserve both changes', async (first, second) => {
   try {
     try {
       await Promise.all(writers.map(w => w.ready));
+      if (removing) await vi.waitFor(() => expect(fs.existsSync(clone), 'clone deleted before the alias is dropped').toBe(false), 3000);
       await delay(200);
     } finally { release(); }
     for (const { code, errors } of await Promise.all(writers.map(w => w.done))) expect(code, errors).toBe(0);
