@@ -12,7 +12,7 @@ export function parseDuration(d: number | string | undefined): number | null {
   const text = d.trim().toLowerCase();
   if (/^\d+$/.test(text)) {
     const value = parseInt(text, 10);
-    return value > 0 ? value : null;
+    return Number.isFinite(value) && value > 0 ? value : null;
   }
   const parts = [...text.matchAll(/(\d+)\s*([a-z]+)\s*/g)];
   if (parts.length === 0 || parts.map((p) => p[0]).join('') !== text) return null;
@@ -22,7 +22,7 @@ export function parseDuration(d: number | string | undefined): number | null {
     if (!factor) return null;
     total += parseInt(value, 10) * factor;
   }
-  return total > 0 ? total : null;
+  return Number.isFinite(total) && total > 0 ? total : null;
 }
 
 const MAX_TIMEOUT_SECONDS = 7 * 24 * 60 * 60;

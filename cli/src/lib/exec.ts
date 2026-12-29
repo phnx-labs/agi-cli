@@ -28,7 +28,7 @@ import { sessionIdMarkerLine } from './hosts/session-marker.js';
 import { recordRunName } from './session/run-names.js';
 import { tmuxSocketFromEnv } from './session/provenance.js';
 import { mailboxDir, isValidMailboxId } from './mailbox.js';
-import { childExitCode, composeWin32CommandLine, killTree, processTree, signalProcesses } from './platform/index.js';
+import { childExitCode, composeWin32CommandLine, killTree } from './platform/index.js';
 import { isTmuxInstalled } from './tmux/binary.js';
 import { isHeadedDeviceRole, isTmuxEnabled, selfConfiguredDeviceRole } from './device-config.js';
 import { recordRunAuthOutcome } from './auth-health.js';
@@ -938,6 +938,7 @@ interface SpawnResult {
   exitCode: number;
   stderr: string;
   stdout: string;
+  timedOut?: boolean;
 }
 
 export function shouldRecapDeadPane(status: number | undefined, interactive: boolean): boolean {
@@ -1529,17 +1530,22 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
 
     let budgetKilled = false;
     let timedOut = false;
-    let stoppedTree: number[] = [];
-    let forceKillTimer: ReturnType<typeof setTimeout> | undefined;
+    let leftoversStopped = false;
+    let stopping: Promise<void> | undefined;
+    const harnessRunning = () => child.exitCode === null && child.signalCode === null;
     const stopChildTree = () => {
-      if (!child.pid || stoppedTree.length > 0) return;
-      if (process.platform === 'win32') {
-        killTree(child.pid);
-        return;
-      }
-      stoppedTree = processTree(child.pid);
-      signalProcesses(stoppedTree, 'SIGTERM');
-      forceKillTimer = setTimeout(() => signalProcesses(stoppedTree, 'SIGKILL'), 5000);
+      if (stopping) return;
+      const rootPid = harnessRunning() ? child.pid : undefined;
+      stopping = (process.platform === 'win32'
+        ? Promise.resolve(rootPid ? killTree(rootPid) : undefined)
+        : import('./tmux/orphan-reap.js').then(({ stopLaunchProcesses }) => stopLaunchProcesses({ launchId, rootPid, graceMs: 5000 })).then(() => undefined)
+      ).catch((err: Error) => {
+        process.stderr.write(`[agents] could not stop the processes ${options.agent} started (${err.message}); killing ${options.agent} itself\n`);
+        child.kill('SIGKILL');
+      }).finally(() => {
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      });
     };
     let stdoutTail = '';
     const STDOUT_TAIL_CAP = 16 * 1024;
@@ -1580,7 +1586,8 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     if (timeoutMs) {
       timeoutTimer = setTimeout(() => {
-        timedOut = true;
+        if (harnessRunning()) timedOut = true;
+        else leftoversStopped = true;
         stopChildTree();
       }, timeoutMs);
     }
@@ -1590,11 +1597,10 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       timer.end({ error: err.message, exitCode: -1, status: 'error' });
       reject(err);
     });
-    child.on('close', (code, signal) => {
-      recordCompletedLaunch(launchBinding);
+    child.on('close', async (code, signal) => {
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (forceKillTimer) clearTimeout(forceKillTimer);
-      signalProcesses(stoppedTree.slice(1), 'SIGKILL');
+      await stopping;
+      recordCompletedLaunch(launchBinding);
       if (watcherState) {
         try { watcherState.finalize(); } catch {  }
         try { watcherState.watcher.dispose(); } catch {  }
@@ -1602,10 +1608,12 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       const exitCode = budgetKilled ? BUDGET_KILL_EXIT_CODE : timedOut ? TIMEOUT_EXIT_CODE : childExitCode(code, signal);
       if (timedOut) {
         process.stderr.write(`[agents] ${options.agent} timed out after ${options.timeout} and was stopped (exit ${TIMEOUT_EXIT_CODE})\n`);
+      } else if (leftoversStopped) {
+        process.stderr.write(`[agents] ${options.agent} had exited, but processes it started were still running at --timeout ${options.timeout}; stopped them\n`);
       }
       if (options.emitSessionId) emitResolvedSessionId(options, launchId, child.pid);
       timer.end({ exitCode, status: budgetKilled ? 'budget_killed' : timedOut ? 'timed_out' : exitCode === 0 ? 'success' : 'failed' });
-      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail });
+      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail, timedOut });
     });
   });
 }
@@ -1979,6 +1987,7 @@ export async function runWithFallback(options: FallbackOptions): Promise<number>
       }
     }
 
+    if (result.timedOut) return result.exitCode;
     const modelLimited = refusal?.action === 'note_model_limit';
     if (result.exitCode === 0 && !sessionLimitReset && !modelLimited) return 0;
 

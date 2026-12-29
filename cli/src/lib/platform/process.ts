@@ -1,5 +1,5 @@
 import { execFileSync } from 'child_process';
-import { readdirSync, readFileSync } from 'fs';
+import { readFileSync } from 'fs';
 import * as os from 'os';
 import { sleepSync } from '../fs-atomic.js';
 
@@ -13,48 +13,6 @@ export function killTree(pid: number): void {
   } else {
     try {
       process.kill(pid, 'SIGKILL');
-    } catch {  }
-  }
-}
-
-export function processTree(pid: number): number[] {
-  const tree = [pid];
-  if (process.platform === 'win32') return tree;
-  const children = new Map<number, number[]>();
-  for (const [child, parent] of parentPairs()) {
-    const siblings = children.get(parent);
-    if (siblings) siblings.push(child);
-    else children.set(parent, [child]);
-  }
-  for (let i = 0; i < tree.length; i++) tree.push(...(children.get(tree[i]) ?? []));
-  return tree;
-}
-
-function parentPairs(): Array<[number, number]> {
-  if (process.platform !== 'linux') {
-    return execFileSync('ps', ['-A', '-o', 'pid=,ppid='], { encoding: 'utf-8' })
-      .split('\n')
-      .map((line) => line.trim().split(/\s+/).map(Number) as [number, number])
-      .filter(([child, parent]) => child > 0 && parent >= 0);
-  }
-  const pairs: Array<[number, number]> = [];
-  for (const entry of readdirSync('/proc')) {
-    if (!/^\d+$/.test(entry)) continue;
-    let stat: string;
-    try {
-      stat = readFileSync(`/proc/${entry}/stat`, 'utf-8');
-    } catch {
-      continue;
-    }
-    pairs.push([Number(entry), Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[1])]);
-  }
-  return pairs;
-}
-
-export function signalProcesses(pids: number[], signal: NodeJS.Signals): void {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, signal);
     } catch {  }
   }
 }

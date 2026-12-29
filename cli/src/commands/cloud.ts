@@ -49,7 +49,7 @@ Examples:
   agents cloud run "bump tailwind to v4 and fix the breaks" --provider rush --repo acme/example --no-follow
 
   # Codex Cloud against a saved environment
-  agents cloud run "add pytest fixtures for the new billing module" --provider codex --env env_a1b2c3 --agent codex --timeout 30m
+  agents cloud run "add pytest fixtures for the new billing module" --provider codex --env env_a1b2c3 --agent codex
 
   # Cursor Cloud Agents against a GitHub repository
   agents cloud run "fix the flaky parser test" --agent cursor --repo acme/example
@@ -136,7 +136,7 @@ Examples:
   agents cloud run "add auth tests" --provider codex --env env_abc123
 
   # One of your own machines (agents devices), over SSH
-  agents cloud run "run the nightly benchmark" --device gpu-box --agent claude
+  agents cloud run "run the nightly benchmark" --device gpu-box --agent claude --timeout 2h
   agents cloud run "rebuild the index" --device gpu --any --remote-cwd ~/proj
 
   # Default provider (set in ~/.agents/agents.yaml)

@@ -44,6 +44,8 @@ describe('parseDuration', () => {
     expect(parseDuration('5x')).toBeNull();
     expect(parseDuration('0s')).toBeNull();
     expect(parseDuration('5m later')).toBeNull();
+    expect(parseDuration('9'.repeat(400))).toBeNull();
+    expect(parseDuration(`${'9'.repeat(400)}s`)).toBeNull();
     expect(parseDuration('abc')).toBeNull();
     expect(parseDuration('')).toBeNull();
     expect(parseDuration('-5m')).toBeNull();

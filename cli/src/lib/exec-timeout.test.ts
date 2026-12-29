@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { execAgent, TIMEOUT_EXIT_CODE } from './exec.js';
+import { spawnSync } from 'child_process';
+import { execAgent, runWithFallback, TIMEOUT_EXIT_CODE } from './exec.js';
 import { isAlive } from './platform/index.js';
+import { REMOTE_INTERACTIVE_ENV } from './types.js';
 
 const tmpDirs: string[] = [];
 const startedPids: number[] = [];
@@ -15,79 +17,176 @@ afterEach(() => {
   for (const d of tmpDirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function fakeHarness(body: string): { binDir: string; pidsFile: string } {
+function fakeHarness(body: string): { binDir: string; root: string } {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'exec-timeout-'));
   tmpDirs.push(root);
   const binDir = path.join(root, 'bin');
   fs.mkdirSync(binDir);
-  const pidsFile = path.join(root, 'pids');
   const bin = path.join(binDir, 'amp');
-  fs.writeFileSync(bin, `#!/usr/bin/env node\n${body}\n`);
+  fs.writeFileSync(bin, `#!/usr/bin/env node\nconst { spawn } = require('child_process');\nconst fs = require('fs');\nconst out = (name) => require('path').join(${JSON.stringify(root)}, name);\n${body}\n`);
   fs.chmodSync(bin, 0o755);
-  return { binDir, pidsFile };
+  return { binDir, root };
 }
 
-async function run(binDir: string, pidsFile: string, timeout?: string): Promise<number> {
-  return execAgent({
-    agent: 'amp',
-    prompt: 'do the task',
-    mode: 'edit',
-    effort: 'auto',
-    headless: true,
-    cwd: binDir,
-    timeout,
-    env: {
-      PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`,
-      AGENTS_NO_TMUX: '1',
-      REPRO_PIDS: pidsFile,
-    },
-  });
+async function run(binDir: string, timeout?: string): Promise<{ code: number; stderr: string; ms: number }> {
+  const stderr: string[] = [];
+  const write = process.stderr.write.bind(process.stderr);
+  process.stderr.write = ((chunk: string | Uint8Array) => {
+    stderr.push(String(chunk));
+    return true;
+  }) as typeof process.stderr.write;
+  const started = Date.now();
+  try {
+    const code = await execAgent({
+      agent: 'amp',
+      prompt: 'do the task',
+      mode: 'edit',
+      effort: 'auto',
+      headless: true,
+      cwd: binDir,
+      timeout,
+      env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, AGENTS_NO_TMUX: '1' },
+    });
+    return { code, stderr: stderr.join(''), ms: Date.now() - started };
+  } finally {
+    process.stderr.write = write;
+  }
 }
 
-function readPids(pidsFile: string): number[] {
-  const pids = fs.readFileSync(pidsFile, 'utf-8').trim().split(/\s+/).map(Number);
-  startedPids.push(...pids);
-  return pids;
+function pidFrom(root: string, name: string): number {
+  const pid = Number(fs.readFileSync(path.join(root, name), 'utf-8').trim());
+  startedPids.push(pid);
+  return pid;
 }
 
-const SPAWNS_GRANDCHILD = [
-  "const { spawn } = require('child_process');",
-  "const g = spawn('sleep', ['300'], { stdio: 'ignore' });",
-  "require('fs').writeFileSync(process.env.REPRO_PIDS, `${process.pid} ${g.pid}`);",
-  'setInterval(() => {}, 1000);',
-].join('\n');
+const KEEP_ALIVE = 'setInterval(() => {}, 1000);';
 
 describe.skipIf(process.platform === 'win32')('a run ended by --timeout', () => {
   it('exits 124, says it timed out, and stops the harness and its children', async () => {
-    const { binDir, pidsFile } = fakeHarness(SPAWNS_GRANDCHILD);
+    const { binDir, root } = fakeHarness(`
+      const g = spawn('sleep', ['300'], { stdio: 'ignore' });
+      fs.writeFileSync(out('pids'), process.pid + ' ' + g.pid);
+      ${KEEP_ALIVE}`);
+    const r = await run(binDir, '2s');
+
+    expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+    expect(r.stderr).toContain('amp timed out after 2s');
+    const [harness, grandchild] = fs.readFileSync(path.join(root, 'pids'), 'utf-8').split(' ').map(Number);
+    startedPids.push(harness, grandchild);
+    expect(isAlive(harness)).toBe(false);
+    expect(isAlive(grandchild)).toBe(false);
+  }, 20_000);
+
+  it('stops a process the harness backgrounded through a shell that exited, even while it holds the output pipe', async () => {
+    const { binDir, root } = fakeHarness(`
+      spawn('sh', ['-c', 'sleep 30 & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });
+      ${KEEP_ALIVE}`);
+    const r = await run(binDir, '2s');
+
+    expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+    expect(r.ms).toBeLessThan(9_000);
+    expect(isAlive(pidFrom(root, 'leftover'))).toBe(false);
+  }, 40_000);
+
+  it('gives a child the grace period to clean up before it is killed', async () => {
+    const { binDir, root } = fakeHarness(`
+      spawn('sh', ['-c', 'trap "sleep 1; echo cleaned > ' + out('cleaned') + '; exit 0" TERM; while :; do sleep 0.1; done'], { stdio: 'ignore' });
+      ${KEEP_ALIVE}`);
+    const r = await run(binDir, '2s');
+
+    expect(r.code).toBe(TIMEOUT_EXIT_CODE);
+    expect(fs.readFileSync(path.join(root, 'cleaned'), 'utf-8').trim()).toBe('cleaned');
+  }, 20_000);
+
+  it('keeps the exit code of a harness that already finished and stops what it left holding the run open', async () => {
+    const { binDir, root } = fakeHarness(`
+      spawn('sh', ['-c', 'sleep 30 & echo $! > ' + out('leftover')], { stdio: ['ignore', 'inherit', 'inherit'] });
+      setTimeout(() => process.exit(0), 200);`);
+    const r = await run(binDir, '2s');
+
+    expect(r.code).toBe(0);
+    expect(r.stderr).toContain('amp had exited, but processes it started were still running at --timeout 2s');
+    expect(r.ms).toBeLessThan(9_000);
+    expect(isAlive(pidFrom(root, 'leftover'))).toBe(false);
+  }, 40_000);
+
+  it('ends a fallback chain with 124 instead of rerunning the work, even when the output names a rate limit', async () => {
+    const { binDir, root } = fakeHarness(`
+      const count = out('runs');
+      const n = fs.existsSync(count) ? Number(fs.readFileSync(count, 'utf-8')) + 1 : 1;
+      fs.writeFileSync(count, String(n));
+      if (n > 1) process.exit(0);
+      process.stderr.write('API request failed: 429 Too Many Requests (rate limit exceeded)\\n');
+      ${KEEP_ALIVE}`);
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    let code: number;
+    try {
+      code = await runWithFallback({
+        agent: 'amp',
+        prompt: 'do the task',
+        mode: 'edit',
+        effort: 'auto',
+        headless: true,
+        cwd: binDir,
+        timeout: '2s',
+        env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}`, AGENTS_NO_TMUX: '1' },
+        fallback: [{ agent: 'amp' }],
+      });
+    } finally {
+      process.stderr.write = write;
+    }
+    expect(code).toBe(TIMEOUT_EXIT_CODE);
+    expect(fs.readFileSync(path.join(root, 'runs'), 'utf-8')).toBe('1');
+  }, 20_000);
+
+  it('a harness killed by a signal is not reported as success', async () => {
+    const { binDir } = fakeHarness("process.kill(process.pid, 'SIGKILL');");
+    expect((await run(binDir)).code).toBe(128 + os.constants.signals.SIGKILL);
+  }, 20_000);
+
+  it('a timeout the parser cannot read is refused before the harness starts', async () => {
+    const { binDir, root } = fakeHarness(`fs.writeFileSync(out('started'), '1');`);
+    await expect(run(binDir, '80x')).rejects.toThrow(/Invalid --timeout "80x".*90s, 30m, 2h30m/);
+    expect(fs.existsSync(path.join(root, 'started'))).toBe(false);
+  });
+});
+
+const hasTmux = spawnSync('tmux', ['-V']).status === 0;
+
+describe.skipIf(process.platform === 'win32' || !hasTmux)('--timeout on a tmux-wrapped run', () => {
+  it('is refused rather than ignored', async () => {
+    const { binDir, root } = fakeHarness(`fs.writeFileSync(out('started'), '1');`);
+    const saved = { remote: process.env[REMOTE_INTERACTIVE_ENV], tmux: process.env.TMUX, noTmux: process.env.AGENTS_NO_TMUX };
+    process.env[REMOTE_INTERACTIVE_ENV] = '1';
+    delete process.env.TMUX;
+    delete process.env.AGENTS_NO_TMUX;
     const stderr: string[] = [];
     const write = process.stderr.write.bind(process.stderr);
     process.stderr.write = ((chunk: string | Uint8Array) => {
       stderr.push(String(chunk));
       return true;
     }) as typeof process.stderr.write;
-    let code: number;
     try {
-      code = await run(binDir, pidsFile, '2s');
+      const code = await execAgent({
+        agent: 'amp',
+        prompt: 'do the task',
+        mode: 'edit',
+        effort: 'auto',
+        interactive: true,
+        cwd: binDir,
+        timeout: '1m',
+        env: { PATH: `${binDir}${path.delimiter}${process.env.PATH ?? ''}` },
+      });
+      expect(code).toBe(1);
     } finally {
       process.stderr.write = write;
+      for (const [key, value] of [[REMOTE_INTERACTIVE_ENV, saved.remote], ['TMUX', saved.tmux], ['AGENTS_NO_TMUX', saved.noTmux]] as const) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
+      }
     }
-
-    expect(code).toBe(TIMEOUT_EXIT_CODE);
-    expect(stderr.join('')).toContain('amp timed out after 2s');
-    const [harness, grandchild] = readPids(pidsFile);
-    expect(isAlive(harness)).toBe(false);
-    expect(isAlive(grandchild)).toBe(false);
-  }, 20_000);
-
-  it('a harness killed by a signal is not reported as success', async () => {
-    const { binDir, pidsFile } = fakeHarness("process.kill(process.pid, 'SIGKILL');");
-    expect(await run(binDir, pidsFile)).toBe(128 + os.constants.signals.SIGKILL);
-  }, 20_000);
-
-  it('a timeout the parser cannot read is refused before the harness starts', async () => {
-    const { binDir, pidsFile } = fakeHarness(SPAWNS_GRANDCHILD);
-    await expect(run(binDir, pidsFile, '80x')).rejects.toThrow(/Invalid --timeout "80x".*90s, 30m, 2h30m/);
-    expect(fs.existsSync(pidsFile)).toBe(false);
+    expect(stderr.join('')).toContain('--timeout cannot stop a run inside tmux');
+    expect(fs.existsSync(path.join(root, 'started'))).toBe(false);
   });
 });
