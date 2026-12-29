@@ -9,7 +9,8 @@ Runs here: `--version`, `projects list`, `devices list` (including `--ignored`),
 limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
-`inspect <harness>[@version] --brief [--json]`, and `view --json`.
+`inspect <harness>[@version] --brief [--json]` and `--rules`, `--subagents` or `--memory` with `--json`,
+and `view --json`.
 
 The npm package does not include this binary yet.
 
@@ -159,6 +160,17 @@ queue and filesystem tests on Linux.
   Every other form of `inspect` (the full view, `--json` without `--brief`, and the resource lists and details)
   still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
   reads the cache as `view` does and writes nothing.
+- Node, which runs the published CLI, lists a directory sorted by bytes: libuv sorts what `scandir` returns.
+  Bun does not, so under `bun cli/src/index.ts` the same TypeScript lists in file-system order.
+  `std.sys.Fs.list` sorts by bytes too, so `inspect.test.mjs` runs TypeScript as a Node bundle that
+  `check.sh` builds with `bun build`. The older notes here that hand over on "`readdir` order" were written
+  against Bun and could follow Node instead.
+- `inspect --rules`, `--subagents` and `--memory` with `--json` read the same layers as TypeScript's
+  `listResources` and `listMemoryFacts`: the project `.agents`, `~/.agents`, `~/.agents/.system`, then enabled
+  extra repos (not for memory). They go to TypeScript when a resource profile is active, when a frontmatter
+  block does not parse in Blood's YAML reader, for a memory name outside ASCII (TypeScript sorts those by
+  locale) and for a memory line outside ASCII longer than 80 bytes (TypeScript cuts it by UTF-16 unit).
+  Descriptions trim the way JavaScript's `trim` does, including no-break spaces and a byte order mark.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 
@@ -189,8 +201,9 @@ the command exits. The 32-second limit allows one 20-second RPC deadline and CLI
 
 The required `Tests / test` check runs `scripts/parity.sh` on every pull request that changes `cli/src/`. It runs the
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,
-`devices list`, `devices config`, `config get` or `repos list` no longer print what `testdata/` and the Blood tests expect. It needs
-only Bun and `cli/node_modules` (`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
+`devices list`, `devices config`, `config get`, `repos list` or `inspect claude --rules|--subagents|--memory --json` no
+longer print what `testdata/` and the Blood tests expect. It needs Node, Bun and `cli/node_modules`
+(`bun install --cwd cli`), not the Blood compiler. A change to `blood/` runs the full
 `check.sh`, which starts with the same parity run, and runs it again on an arm64 Mac after the change reaches `main`
 (`.github/workflows/blood-macos.yml`). The compiler and the locked package are cached by `scripts/toolchain.sh` and
 `package.lock`. `view --json` has no parity case: its output depends on the harnesses installed on the machine.
