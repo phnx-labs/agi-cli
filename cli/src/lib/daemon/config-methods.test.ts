@@ -68,3 +68,74 @@ describe('config.write refuses a budget or run write it cannot check', () => {
     expect(snapshot(h)).toEqual(before);
   });
 });
+
+function seedDevices(): string {
+  const h = seed();
+  const at = '2026-01-02T03:04:05.000Z';
+  const registry = Object.fromEntries(['birch', 'cedar'].map(name => [name, { name, platform: 'linux', createdAt: at, updatedAt: at }]));
+  fs.mkdirSync(path.join(h, '.agents', '.history', 'devices'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.agents', '.history', 'devices', 'registry.json'), JSON.stringify(registry));
+  fs.mkdirSync(path.join(h, '.agents', 'devices', 'birch'), { recursive: true });
+  fs.writeFileSync(path.join(h, '.agents', 'devices', 'birch', 'agents.yaml'), 'config:\n  maxAgents: 3\n');
+  return h;
+}
+
+function callEach(list: Array<Record<string, unknown>>): unknown[] {
+  const script = `
+    const { configMethods } = await import(${JSON.stringify(METHODS)});
+    const out = [];
+    for (const params of JSON.parse(process.argv[1])) out.push(await configMethods()['config.write'](params, () => true));
+    console.log(JSON.stringify(out));
+  `;
+  const r = spawnSync('bun', ['-e', script, JSON.stringify(list)], { cwd: home, env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf-8' });
+  expect(r.status, r.stderr).toBe(0);
+  return JSON.parse(r.stdout.trim().split('\n').pop()!);
+}
+
+describe('config.write refuses a device write it cannot check', () => {
+  const device = { action: 'device-set', key: 'role', value: 'worker', target: 'birch', json: false, color: false };
+
+  it('writes a peer through the device form and a device key, and hands over a write that would create a device file', () => {
+    const h = seedDevices();
+    const doc = path.join(h, '.agents', 'devices', 'birch', 'agents.yaml');
+    expect(callEach([
+      { home: h, ...device },
+      { home: h, action: 'set', key: 'devices.birch.max-agents', value: '4', typed: true },
+      { home: h, ...device, target: 'cedar' },
+      { home: h, action: 'set', key: 'devices.cedar.role', value: 'worker', typed: true },
+      { home: h, action: 'set', key: 'browser.profile', value: 'work', typed: true },
+    ])).toEqual([
+      { result: { status: 'device', output: `Set role = "worker" on 'birch'.\n\`--device auto\` now picks only from: birch\nSync it to the fleet with \`agents repos push\`.` }, warnings: '' },
+      { result: { status: 'set', value: 4 }, warnings: '' },
+      { result: { status: 'handover' }, warnings: '' },
+      { result: { status: 'handover' }, warnings: '' },
+      { result: { status: 'handover' }, warnings: '' },
+    ]);
+    expect(fs.readFileSync(doc, 'utf-8')).toMatch(/maxAgents: 4\n {2}role: worker\n/);
+    expect(fs.readdirSync(path.join(h, '.agents', 'devices'))).toEqual(['birch']);
+  });
+
+  it('refuses every unchecked device request and changes no file', () => {
+    const h = seedDevices();
+    const before = snapshot(h);
+    const typed = { home: h, action: 'set', value: 'worker', typed: true };
+    const replies = callEach([
+      { home: h, ...device, action: 'set' },
+      { home: h, ...device, action: 'device-unset' },
+      { home: h, ...device, json: 'no' },
+      { home: h, ...device, color: 1 },
+      { home: h, ...device, target: 5 },
+      { home: h, ...device, target: 'a/b' },
+      { home: h, ...device, key: 'lead.model' },
+      { home: h, ...device, key: 'nosuch' },
+      { ...typed, key: 'devices.birch.role', typed: false },
+      { ...typed, key: 'devices.a/b.role' },
+      { ...typed, key: 'devices.birch.computer.host' },
+      { ...typed, key: 'devices.birch.role', value: 4 },
+      { ...typed, key: 'devices.birch.role', action: 'unset' },
+      { ...typed, key: 'devices.birch.role', value: undefined },
+    ]);
+    expect(replies).toEqual(replies.map(() => ({ refused: true })));
+    expect(snapshot(h)).toEqual(before);
+  });
+});

@@ -4,7 +4,7 @@ priv fn writable(key: str, set: bool) -> bool {
     if key == "lead.account" { return !set }
     let keys = [
         "lead.model", "summarizer.model", "summarizer.enabled", "auto.pool", "interactive.host",
-        "browser.device", "lead.voice.bundle", "summarizer.baseUrl", "updates.auto", "updates.claude.auto",
+        "browser.device", "browser.profile", "browser.viewer", "menubar.enabled", "lead.voice.bundle", "summarizer.baseUrl", "updates.auto", "updates.claude.auto",
         "updates.codex.auto", "updates.cursor.auto", "updates.opencode.auto", "updates.openclaw.auto",
         "updates.copilot.auto", "updates.amp.auto", "updates.goose.auto", "updates.antigravity.auto",
         "updates.grok.auto", "updates.kimi.auto", "updates.droid.auto", "updates.hermes.auto",
@@ -41,19 +41,50 @@ pub fn write(args: Vec<str>) -> u8
     if args.len() != (if set { 4 } else { 3 }) { return 3 }
     let key = args[2]
     let defaults = key.starts_with("budget.") || key.starts_with("run.")
-    if (!defaults && !writable(key, set)) || (set && args[3].starts_with("-")) { return 3 }
+    if (!defaults && !key.starts_with("devices.") && !writable(key, set)) || (set && args[3].starts_with("-")) { return 3 }
+    let params = js.Object.new()
+    if defaults { params.set("cwd", js.text(proc.resolve(".") ?? return 3)) }
+    params.set("typed", js.bool(true))
+    params.set("key", js.text(key))
+    params.set("action", js.text(args[1]))
+    if set { params.set("value", js.text(args[3])) }
+    submit(mut params, key, set)?
+}
+
+pub fn device_write(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let parts: Vec<str> = []
+    for arg in args[2..args.len()] {
+        if !arg.starts_with("-") { parts.push(arg.clone()) }
+        else if !js.one_of(arg, ["--fleet", "--json", "--unset"]) { return 3 }
+    }
+    let fleet = args.contains("--fleet")
+    let set = !args.contains("--unset")
+    let index: u64 = if fleet { 0 } else { 1 }
+    if parts.len() <= index || parts[index] == "" || (!fleet && parts[0] == "") { return 3 }
+    if set && parts.len() == index + 1 { return 3 }
+    let params = js.Object.new()
+    params.set("action", js.text(if set { "device-set" } else { "device-unset" }))
+    params.set("key", js.text(parts[index]))
+    if fleet { params.set("target", .Null) } else { params.set("target", js.text(parts[0])) }
+    params.set("json", js.bool(args.contains("--json")))
+    params.set("color", js.bool(term.Paint.detect().on))
+    if set { params.set("value", js.text(std.text.join(parts[index + 1..parts.len()].to_vec(), " "))) }
+    submit(mut params, parts[index], set)?
+}
+
+priv fn submit(mut params: js.Object, key: str, set: bool) -> u8
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
     for entry in std.sys.Env.vars_bytes() {
         let name = std.text.from_utf8_slice(entry.key.view_of()) ?? return 3
         if name.starts_with("GIT_") || name.starts_with("AGENTS_") || name == "EMAIL" || name == "XDG_CONFIG_HOME" { return 3 }
     }
     let home = std.sys.Env.var("HOME") ?? return 3
-    let params = js.Object.new()
-    if defaults { params.set("cwd", js.text(proc.resolve(".") ?? return 3)) }
-    params.set("typed", js.bool(true))
     params.set("home", js.text(home))
-    params.set("key", js.text(key))
-    params.set("action", js.text(args[1]))
-    if set { params.set("value", js.text(args[3])) }
     let request = params.finish()
     if request.encode().len() > 900 { return 3 }
     let reply = try { daemon.call("config.write", request)? } catch {
@@ -65,9 +96,13 @@ pub fn write(args: Vec<str>) -> u8
     if js.is_bool(reply, "refused", true) && js.get(reply, "result") is .None { return 3 }
     let result = js.member(reply, "result")
     let status = js.get_text(result, "status") ?? return unknown()?
+    if status == "handover" { return 3 }
     let warnings = js.get_text(reply, "warnings") ?? return unknown()?
     let p = term.Paint.detect()
     if warnings != "" { std.sys.Stdio.write_err_bytes(warnings)? }
+    let output = js.get_text(result, "output") ?? ""
+    if output != "" { std.sys.Stdio.write_out("$output\n")? }
+    if status == "device" { return if output == "" { unknown()? } else { 0 } }
     if status == "error" {
         let message = js.get_text(result, "message") ?? return unknown()?
         std.sys.Stdio.write_err_bytes("${p.red(message)}\n")?

@@ -121,6 +121,13 @@ describe('config command', () => {
     expect(getOut).toContain('(unset)');
   });
 
+  it('takes a padded browser or menu key as config get does', () => {
+    expect(runAgents(home, ['config', 'set', 'browser.profile ', 'work'])).toContain('browser.profile  = "work"');
+    expect(runAgents(home, ['config', 'set', ' menubar.enabled', 'off'])).toContain(' menubar.enabled = false');
+    expect(runAgents(home, ['config', 'get', 'browser.profile'])).toContain('work');
+    expect(runAgents(home, ['config', 'unset', 'browser.profile '])).toContain('Unset browser.profile ');
+  });
+
   it('sets, gets and unsets browser.viewer WITHOUT touching browser.profile', () => {
     runAgents(home, ['config', 'set', 'browser.profile', 'comet-local']);
     runAgents(home, ['config', 'set', 'browser.viewer', 'reading']);

@@ -96,14 +96,13 @@ import {
   deviceConfigEntries,
   appendConfigValue,
   setConfigValue,
-  unsetConfigValue,
   configKeySpec,
   listConfiguredDeviceRoles,
-  type ConfigKeySpec,
   type ConfigEntry,
   type ConfiguredDeviceRole,
 } from '../lib/device-config.js';
-import { autoPoolSkips, autoSkipReason, listWorkerDevices } from '../lib/devices/pool.js';
+import { parseConfigValueInput, writeDeviceInput } from '../lib/device-input.js';
+import { autoPoolSkips, autoSkipReason } from '../lib/devices/pool.js';
 import { registerCommandGroups, setHelpSections } from '../lib/help.js';
 
 function deviceSummary(
@@ -599,17 +598,6 @@ function printIgnored(json: boolean): void {
   console.log(chalk.gray("Undo one with 'agents devices register <name>'."));
 }
 
-async function reportRolePool(): Promise<void> {
-  const roles = listConfiguredDeviceRoles(Object.keys(await loadDevices()));
-  const workers = listWorkerDevices({ roles });
-  if (workers.length > 0) {
-    console.log(chalk.gray(`\`--device auto\` now picks only from: ${workers.join(', ')}`));
-  } else {
-    console.log(chalk.gray('No device is marked worker, so `--device auto` still considers every online device.'));
-  }
-  console.log(chalk.gray('Sync it to the fleet with `agents repos push`.'));
-}
-
 function warnDismissedElsewhere(name: string): boolean {
   const otherDismissals = loadIgnoredEntries().filter((e) => e.name === name);
   if (otherDismissals.length === 0 && getDeviceDiscoveryStatus(name) !== 'ignored') return false;
@@ -804,30 +792,6 @@ function registerDevicesCommands(program: Command): void {
       }
     });
 
-  const parseConfigValueInput = (spec: ConfigKeySpec, raw: string): unknown => {
-    switch (spec.type) {
-      case 'int': {
-        const n = Number(raw);
-        if (!Number.isInteger(n)) throw new Error(`Config key '${spec.name}' expects an integer, got '${raw}'.`);
-        return n;
-      }
-      case 'bool': {
-        if (raw === 'on' || raw === 'true') return true;
-        if (raw === 'off' || raw === 'false') return false;
-        throw new Error(`Config key '${spec.name}' expects on/off (or true/false), got '${raw}'.`);
-      }
-      default:
-        return raw;
-    }
-  };
-
-  const writeInput = (spec: ConfigKeySpec, raw: string, target: { fleet?: boolean; device?: string }) => {
-    if (spec.type === 'string-list') return appendConfigValue(spec.name, raw, target);
-    const value = parseConfigValueInput(spec, raw);
-    setConfigValue(spec.name, value, target);
-    return value;
-  };
-
   const writeJson = (payload: unknown): void => {
     process.stdout.write(JSON.stringify(payload, null, 2) + '\n');
   };
@@ -875,25 +839,16 @@ function registerDevicesCommands(program: Command): void {
   ): Promise<void> => {
     const spec = key ? configKeySpec(key) : undefined;
 
+    if (spec && (opts.unset || valueParts.length)) {
+      await writeDeviceInput(spec, opts.fleet ? null : name!, opts.unset ? undefined : valueParts.join(' '),
+        !!opts.json, chalk, opts.quiet ? undefined : console.log);
+      return;
+    }
     if (opts.fleet) {
-      if (spec && spec.scope === 'user') {
+      if (spec?.scope === 'user') {
         throw new Error(`Config key '${spec.name}' is user-scope (already fleet-wide) — --fleet does not apply.`);
       }
-      if (opts.unset) {
-        if (!spec) throw new Error('--unset needs a key: agents devices config --fleet <key> --unset');
-        unsetConfigValue(spec!.name, { fleet: true });
-        if (opts.quiet) return;
-        if (opts.json) writeJson({ fleet: true, key: spec!.name, value: null, source: 'default' });
-        else console.log(chalk.green(`Unset ${spec!.name}`) + chalk.gray(' in the fleet defaults.'));
-        return;
-      }
-      if (spec && valueParts.length > 0) {
-        const value = writeInput(spec, valueParts.join(' '), { fleet: true });
-        if (opts.quiet) return;
-        if (opts.json) writeJson({ fleet: true, key: spec.name, value, source: 'fleet' });
-        else console.log(chalk.green(`Set ${spec.name} = ${JSON.stringify(value)}`) + chalk.gray(' as the fleet-wide default.'));
-        return;
-      }
+      if (opts.unset) throw new Error('--unset needs a key: agents devices config --fleet <key> --unset');
       if (spec) {
         const entry = getConfigValue(spec.name, { fleet: true });
         if (opts.quiet) return;
@@ -907,28 +862,7 @@ function registerDevicesCommands(program: Command): void {
 
     if (!spec || spec.scope === 'device') await mustGetDevice(name!);
 
-    if (opts.unset) {
-      if (!spec) throw new Error('--unset needs a key: agents devices config <name> <key> --unset');
-      unsetConfigValue(spec.name, { device: name });
-      if (opts.quiet) return;
-      if (opts.json) writeJson({ device: name, key: spec.name, value: null, source: 'default' });
-      else console.log(chalk.green(`Unset ${spec.name}`) + chalk.gray(` on '${name}' — falls back to the fleet default / built-in behavior.`));
-      if (spec.name === 'role' && !opts.json) {
-        await reportRolePool();
-      }
-      return;
-    }
-
-    if (spec && valueParts.length > 0) {
-      const value = writeInput(spec, valueParts.join(' '), { device: name });
-      if (opts.quiet) return;
-      if (opts.json) writeJson({ device: name, key: spec.name, value, source: 'device' });
-      else console.log(chalk.green(`Set ${spec.name} = ${JSON.stringify(value)}`) + chalk.gray(` on '${name}'.`));
-      if (spec.name === 'role' && !opts.json) {
-        await reportRolePool();
-      }
-      return;
-    }
+    if (opts.unset) throw new Error('--unset needs a key: agents devices config <name> <key> --unset');
 
     if (spec) {
       const entry = getConfigValue(spec.name, { device: name });

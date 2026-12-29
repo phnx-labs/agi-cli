@@ -15,6 +15,7 @@ const bin = path.join(home, 'dist/bin/agents');
 const binary = process.argv[2] && path.resolve(process.argv[2]);
 const previous = process.argv.includes('--previous') && path.resolve(process.argv[process.argv.indexOf('--previous') + 1]);
 const defaults = process.argv.includes('--defaults');
+const deviceMatrix = process.argv.includes('--devices');
 const full = process.argv.includes('--keys');
 const built = process.argv.includes('--built');
 const lib = built ? '../cli/dist/lib' : '../cli/src/lib';
@@ -66,8 +67,9 @@ function snapshot(dir) {
 
 async function run(cmd, dir, form, extra = {}, cwd = dir) {
   const mask = process.umask() === 0o022 ? '077' : '022';
-  const result = await promisify(execFile)('sh', ['-c', 'umask "$1"; shift; exec "$@"', 'caller', mask, ...cmd, 'config', ...form.split(' ')], {
-    env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd === ts ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },
+  const args = Array.isArray(form) ? form : ['config', ...form.split(' ')];
+  const result = await promisify(execFile)('sh', ['-c', 'umask "$1"; shift; exec "$@"', 'caller', mask, ...cmd, ...args], {
+    env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd[0] !== bin ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },
     cwd, timeout: 30000,
   }).catch(e => e);
   return [result.code ?? 0, result.stdout, result.stderr];
@@ -76,9 +78,12 @@ async function run(cmd, dir, form, extra = {}, cwd = dir) {
 const sets = ['set lead.model light', 'set auto.pool workers', 'set summarizer.model mini', 'set summarizer.enabled off'];
 const forms = [...sets, ...sets.map(form => 'unset ' + form.split(' ')[1])];
 const native = (form, env) => run([bin], home, form, env);
+const decline = async (form, env) => assert.deepEqual(await native(form, env), [3, '', ''], form);
 
-const { writableKeys, canWriteSetting } = await import(`${lib}/config-write.js`);
-const { configKeySpec } = await import(`${lib}/device-config.js`);
+const { writableKeys, canWriteSetting, createsDeviceDoc } = await import(`${lib}/config-write.js`);
+const deviceSpecs = await import(`${lib}/device-config.js`);
+const { configKeySpec } = deviceSpecs;
+const yaml = createRequire(new URL('../cli/package.json', import.meta.url))('yaml');
 const extended = writableKeys.filter(key => !sets.some(form => form.split(' ')[1] === key));
 const examples = {
   'interactive.host': 'birch',
@@ -144,6 +149,153 @@ async function compareDefaults() {
   console.log(`Defaults: ${n}/${n} native, outputs, modes, files and commits match`);
 }
 
+const before = previous ? ['node', '--no-warnings=ExperimentalWarning', path.join(previous, 'index.js')] : ts;
+const self = machineId();
+const devices = ['birch', 'cedar', self];
+const deviceValues = {
+  'agents.max-concurrent': ['4', '0'], 'daemon.enabled': ['off', 'maybe'], 'tmux.enabled': ['on', 'yes'],
+  'browser.remote-control': ['true', 'On'], 'browser.task-idle-minutes': ['0', '1.5'], notes: ['rack two'],
+  description: ['gpu box — cuda 12.4', 'x'.repeat(81)], 'ssh.auth': ['key', 'token'], platform: ['linux', 'beos'],
+  role: ['worker', 'boss'], 'auto-launch.enabled': ['off', '1'], 'auto-launch.preferred': ['on', ''],
+  formFactor: ['laptop', 'tablet'], 'browser.viewer': ['os'], 'menubar.enabled': ['false', 'no'],
+};
+const propertyValues = {
+  role: ['desktop', 'boss'], 'max-agents': ['6', 'six'], daemon: ['on', 'maybe'], tmux: ['off'], 'browser.remote-control': ['on'],
+  'browser.task-idle-minutes': ['15', '1.5'], notes: ['from config'], 'browser.profile': ['work'], 'browser.viewer': ['os'],
+  formFactor: ['server', 'tablet'],
+};
+
+function deviceCases() {
+  const { CONFIG_KEYS } = deviceSpecs;
+  const keys = CONFIG_KEYS.filter(spec => spec.scope === 'device').map(spec => spec.name);
+  assert.equal(keys.length, 20);
+  const valid = [];
+  const invalid = [];
+  for (const key of keys) {
+    const [value, bad] = deviceValues[key] ?? ['demo'];
+    for (const target of [[self], ['birch'], ['--fleet']]) {
+      const args = target[0] === '--fleet' ? ['devices', 'config', '--fleet', key] : ['devices', 'config', target[0], key];
+      const local = target[0] !== 'birch' || deviceSpecs.configKeySpec(key).visibility !== 'machine';
+      (local ? valid : invalid).push([...args, ...value.split(' ')], [...args, '--unset']);
+      if (bad !== undefined) invalid.push([...args, bad]);
+    }
+  }
+  for (const [property, [value, bad]] of Object.entries(propertyValues)) {
+    for (const name of devices) {
+      const key = `devices.${name}.${property}`;
+      const local = name === self || ['role', 'max-agents', 'notes', 'formFactor'].includes(property);
+      (local ? valid : invalid).push(['config', 'set', key, value], ['config', 'unset', key]);
+      if (bad !== undefined) invalid.push(['config', 'set', key, bad]);
+    }
+  }
+  valid.push(['config', 'set', 'devices.ghost.role', 'worker'], ['config', 'unset', 'devices.ghost.role'],
+    ['config', 'unset', 'devices.ghost.role'], ['devices', 'config', self, 'role', 'personal', '--json'],
+    ['devices', 'config', '--json', 'birch', 'notes', 'second', 'note'], ['devices', 'config', 'birch', 'role', 'x', '--unset'],
+    ['devices', 'config', '--fleet', 'notes', 'fleet', '--json'], ['devices', 'config', 'cedar', 'role', '--unset', '--json']);
+  for (const key of ['browser.profile', 'browser.viewer', 'menubar.enabled']) {
+    valid.push(['config', 'set', key, key === 'menubar.enabled' ? 'off' : 'work'], ['config', 'unset', key], ['config', 'unset', key]);
+  }
+  invalid.push(['devices', 'config', 'ghost', 'role', 'worker'], ['devices', 'config', 'ghost', 'notes', '--unset'],
+    ['config', 'set', 'menubar.enabled', 'sometimes'], ['config', 'set', 'browser.profile', ' ']);
+  const declined = [['devices', 'config', 'birch', 'lead.model', 'x'], ['devices', 'config', '--fleet', 'lead.model', 'x'],
+    ['devices', 'config', 'birch', 'nosuch', 'x'], ['devices', 'config', 'a/b', 'role', 'worker'],
+    ['devices', 'config', 'birch', 'role', '--quiet', 'worker'], ['devices', 'config', 'birch', 'role'],
+    ['devices', 'config', 'birch', '--unset'], ['devices', 'config', '', 'role', 'worker'], ['devices', 'config', 'birch', '', 'x'],
+    ['devices', 'config', 'birch', 'role', '--', 'worker'], ['config', 'set', 'devices.birch.computer.host', 'vnc://x'],
+    ['config', 'set', 'devices.a/b.role', 'worker'], ['config', 'set', 'daemon.enabled', 'off']];
+  return { valid, invalid, declined };
+}
+
+function seedDevices(dir) {
+  const root = dir + '/.agents/';
+  const at = '2026-01-02T03:04:05.000Z';
+  const registry = Object.fromEntries(devices.map(name => [name, {
+    name, platform: 'linux', shell: 'bash', user: 'fixture', address: { kind: 'tailscale', host: name },
+    auth: { kind: 'key' }, createdAt: at, updatedAt: at,
+  }]));
+  fs.writeFileSync(root + '.history/devices/registry.json', JSON.stringify(registry, null, 2) + '\n');
+  fs.writeFileSync(root + `devices/${self}/agents.yaml`, 'config:\n  role: worker\n  description: this box\n');
+  fs.mkdirSync(root + 'devices/birch');
+  fs.writeFileSync(root + 'devices/birch/agents.yaml', '# Device: birch\nconfig:\n  description: "rack — café"\n  maxAgents: 3\n', { mode: 0o640 });
+  fs.appendFileSync(file(dir), 'fleet:\n  defaults:\n    config:\n      notes:\n        - shared note\n      autoLaunchPreferred: false\n');
+  git(dir, 'commit', '-qam', 'fleet');
+}
+
+function deviceTree(dir) {
+  const root = dir + '/.agents/devices';
+  return fs.readdirSync(root, { recursive: true, withFileTypes: true }).map(entry => {
+    const name = path.join(entry.parentPath, entry.name);
+    const mode = fs.statSync(name).mode & 0o777;
+    return [path.relative(root, name), mode, entry.isFile() ? fs.readFileSync(name, 'utf8') : ''];
+  }).sort((a, b) => a[0].localeCompare(b[0]));
+}
+
+const deviceState = dir => [fs.statSync(file(dir)).mode & 0o777, fs.readFileSync(file(dir), 'utf8'),
+  fs.readFileSync(dir + '/.agents/.history/devices/registry.json', 'utf8'), git(dir, 'log', '--format=%s %T %an %ae'), deviceTree(dir)];
+
+const current = path.join(base, 'current');
+let seeded = false;
+function prepareDevices() {
+  if (seeded) return;
+  seeded = true;
+  for (const dir of deviceMatrix ? [home, reference, current] : [home, reference]) {
+    if (dir === current) { fs.mkdirSync(current); seed(current); }
+    seedDevices(dir);
+  }
+}
+
+async function compareDevices() {
+  prepareDevices();
+  const { valid, invalid, declined } = deviceCases();
+  const quick = [`devices config ${self} role --unset`, 'devices config birch tmux.enabled on', 'devices config --json birch notes second note'];
+  const forms = deviceMatrix ? [...valid, ...invalid] : quick.map(text => [...valid, ...invalid].find(f => f.join(' ') === text));
+  assert.ok(forms.every(Boolean));
+  for (const form of declined) await decline(form);
+  let n = 0;
+  let handed = 0;
+  for (const form of forms) {
+    const error = invalid.includes(form);
+    const env = { FORCE_COLOR: error && before === ts && !built ? '0' : String(n++ % 2) };
+    const fleet = form.includes('--fleet');
+    const words = form.filter(arg => !arg.startsWith('-'));
+    const [key, value] = words.slice(form[0] === 'config' || fleet ? 2 : 3);
+    const target = form[0] === 'config' ? undefined : fleet ? null : words[2];
+    const creates = createsDeviceDoc(key, target, form.includes('--unset') ? undefined : value);
+    const rest = deviceMatrix ? [run(ts, current, form, env)] : [];
+    const [expected, first, refactored] = await Promise.all([run(before, reference, form, env), native(form, env), ...rest]);
+    assert.equal(first[0] === 3 && !first[1] && !first[2], creates, 'handover ' + form.join(' '));
+    const actual = creates ? await run(ts, home, form, env) : first;
+    handed += creates;
+    assert.equal(expected[0], error ? 1 : 0, form.join(' ') + ' ' + expected[2]);
+    assert.deepEqual(actual, expected, form.join(' '));
+    assert.deepEqual(deviceState(home), deviceState(reference), form.join(' '));
+    if (refactored) {
+      assert.deepEqual(refactored, expected, 'TypeScript ' + form.join(' '));
+      assert.deepEqual(deviceState(current), deviceState(reference), 'TypeScript ' + form.join(' '));
+    }
+  }
+  console.log(`Devices: ${forms.length - handed}/${forms.length} forms native (${handed} would create a device file and went to TypeScript),`,
+    `${declined.length} more handed over before writing; outputs, modes, device files and commits match${deviceMatrix ? ', TypeScript unchanged' : ''}`);
+}
+
+async function concurrentDevices() {
+  const notes = () => yaml.parse(fs.readFileSync(home + '/.agents/devices/birch/agents.yaml', 'utf8')).config.notes;
+  fs.mkdirSync(home + '/.agents/devices/cedar', { recursive: true });
+  fs.writeFileSync(home + '/.agents/devices/cedar/agents.yaml', 'config:\n  role: worker\n');
+  const results = await Promise.all([native(['devices', 'config', 'birch', 'notes', 'alpha']),
+    run(ts, home, ['devices', 'config', 'birch', 'notes', 'beta']), native(['devices', 'config', 'birch', 'notes', 'gamma']),
+    native(['config', 'set', 'devices.cedar.formFactor', 'server']), run(ts, home, ['devices', 'config', '--fleet', 'platform', 'linux']),
+    native(['devices', 'config', '--fleet', 'ssh.user', 'ops'])]);
+  for (const result of results) assert.equal(result[0], 0, result[2]);
+  for (const note of ['alpha', 'beta', 'gamma']) assert.ok(notes().includes(note), note);
+  assert.match(fs.readFileSync(home + '/.agents/devices/cedar/agents.yaml', 'utf8'), /formFactor: server/);
+  const fleet = yaml.parse(fs.readFileSync(file(home), 'utf8')).fleet.defaults.config;
+  assert.equal(fleet.platform, 'linux');
+  assert.equal(fleet.sshUser, 'ops');
+  assert.equal(git(home, 'show', 'HEAD:agents.yaml'), fs.readFileSync(file(home), 'utf8'));
+  console.log('Concurrent device writers: one device and two devices, every write kept');
+}
+
 async function compareKeys() {
   const { valid, invalid } = keyCases(full ? extended : ['menubar.menu.workingRowsShown', 'menubar.menu.pinnedProjects']);
   const bad = full ? invalid : invalid.slice(0, 2);
@@ -166,6 +318,7 @@ async function lostReply(socket, timeout) {
   fs.renameSync(socket, upstream);
   let writes = 0;
   let calls = 0;
+  let dropped = 'unset';
   const relay = net.createServer(client => {
     calls++;
     const peer = net.createConnection(upstream);
@@ -173,14 +326,14 @@ async function lostReply(socket, timeout) {
     let line = '';
     peer.on('data', chunk => { line += chunk; });
     peer.on('end', () => {
-      if (JSON.parse(line).result?.result?.status !== 'unset') return client.end(line);
+      if (JSON.parse(line).result?.result?.status !== dropped) return client.end(line);
       writes++;
       if (!timeout) client.end();
     });
   });
   await new Promise((resolve, reject) => relay.once('error', reject).listen(socket, resolve));
   try {
-    for (const form of ['set unsupported.setting value', 'set lead.account demo', 'set menubar.enabled on']) {
+    for (const form of ['set unsupported.setting value', 'set lead.account demo', 'set daemon.enabled on']) {
       assert.deepEqual(await native(form), [3, '', ''], form);
       assert.equal(calls, 0, form);
     }
@@ -191,9 +344,18 @@ async function lostReply(socket, timeout) {
     assert.match(stderr, /outcome unknown/);
     assert.equal(writes, 1);
     assert.equal(calls, 1);
-    assert.doesNotMatch(snapshot(home)[0], /leadModel:/);
+    assert.doesNotMatch(fs.readFileSync(file(home), 'utf8'), /leadModel:/);
     if (timeout) assert.ok(Date.now() - start >= 20000);
     console.log(timeout ? 'Timeout' : 'Dropped reply', 'after one committed unset, no retry');
+    if (timeout) return;
+    dropped = 'device';
+    const commits = git(home, 'rev-list', '--count', 'HEAD');
+    const lost = await native(['devices', 'config', '--fleet', 'role', 'worker']);
+    assert.deepEqual([lost[0], lost[1], writes, calls], [1, '', 2, 2]);
+    assert.match(lost[2], /outcome unknown/);
+    assert.equal(yaml.parse(fs.readFileSync(file(home), 'utf8')).fleet.defaults.config.role, 'worker');
+    assert.equal(Number(git(home, 'rev-list', '--count', 'HEAD')), Number(commits) + 1);
+    console.log('Dropped device reply after one committed fleet write, no retry');
   } finally {
     await new Promise(resolve => relay.close(resolve));
     fs.renameSync(upstream, socket);
@@ -317,8 +479,11 @@ async function check() {
     const source = fs.readFileSync(new URL('./config_write.blood', import.meta.url), 'utf8');
     const keys = source.split('let keys = [')[1].split(']')[0];
     assert.deepEqual(Array.from(keys.matchAll(/"([^"]+)"/g), m => m[1]).sort(), [...writableKeys].sort());
-    assert.equal(extended.length, 61);
-    for (const key of [...writableKeys, 'lead.account']) assert.equal(configKeySpec(key).scope, 'user', key);
+    assert.equal(extended.length, 64);
+    for (const key of [...writableKeys, 'lead.account']) {
+      const spec = configKeySpec(key);
+      assert.equal(spec.scope === 'user' || spec.visibility === 'machine', true, key);
+    }
     assert.ok(canWriteSetting('lead.account', true) && !canWriteSetting('lead.account', false));
     for (const [form, line] of [[sets[0], 'Set: lead.model = "light"'], [sets[3], 'Set: summarizer.enabled = false'],
       ['set menubar.menu.workingRowsShown 3', 'Set: menubar.menu.workingRowsShown = 3'],
@@ -336,7 +501,6 @@ async function check() {
   const { FeedHubServer, callDaemon, feedHubSocketPath } = await import(`${lib}/feed/hub-server.js`);
   const { sharedFleetFeedHub } = await import(`${lib}/feed/watch.js`);
   const old = new FeedHubServer(sharedFleetFeedHub());
-  const decline = async (form, env) => assert.deepEqual(await native(form, env), [3, '', ''], form);
   await decline(sets[0]);
   await old.start();
   try { await decline(sets[0]); } finally { await old.stop(); }
@@ -346,10 +510,13 @@ async function check() {
     await prior.start({ log: () => {} });
     try {
       const key = defaults ? 'budget.per_day' : 'lead.account';
-      assert.deepEqual(await callDaemon('config.write', { home, action: 'unset', key, typed: true, cwd: home }), { refused: true });
-      const valid = defaults ? validDefaults : keyCases(extended).valid;
+      const request = deviceMatrix ? { home, action: 'device-set', key: 'role', value: 'worker', target: 'birch', json: false, color: false }
+        : { home, action: 'unset', key, typed: true, cwd: home };
+      assert.deepEqual(await callDaemon('config.write', request), { refused: true });
+      if (deviceMatrix) prepareDevices();
+      const valid = defaults ? validDefaults : deviceMatrix ? deviceCases().valid : keyCases(extended).valid;
       for (const form of valid) await decline(form);
-      assert.deepEqual(snapshot(home), snapshot(reference));
+      assert.deepEqual(deviceMatrix ? deviceState(home) : snapshot(home), deviceMatrix ? deviceState(reference) : snapshot(reference));
       console.log(`Previous daemon: 0/${valid.length} native, no writes`);
     } finally { await prior.stop(); }
     if (process.argv.includes('--previous-only')) return;
@@ -377,6 +544,20 @@ async function check() {
       console.log(`Previous binary: 0/${validDefaults.length} native, no writes`);
     }
     if (defaults) return await compareDefaults();
+    if (deviceMatrix && previous) {
+      prepareDevices();
+      fs.copyFileSync(path.join(previous, 'bin/agents'), bin);
+      const { valid } = deviceCases();
+      for (const form of valid) await decline(form);
+      assert.deepEqual(deviceState(home), deviceState(reference));
+      fs.copyFileSync(binary, bin);
+      console.log(`Previous binary: 0/${valid.length} device forms native, no writes`);
+    }
+    if (deviceMatrix) {
+      await compareDevices();
+      await concurrentDevices();
+      return await lostReply(socket, false);
+    }
     if (process.argv.includes('--before')) {
       for (const form of forms) await decline(form);
       console.log('Git home: 0/8 native');
@@ -413,6 +594,7 @@ async function check() {
     console.log('Git home: 8/8 native, bytes, modes, commits, output and validation match');
     await compareKeys();
     await compareDefaults();
+    await compareDevices();
     const results = await Promise.all(sets.map((form, i) => i < 2 ? native(form) : run(ts, home, form)));
     for (const result of results) assert.equal(result[0], 0, result[2]);
     const written = snapshot(home)[0];

@@ -5,7 +5,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
-`config get` for user settings,
+`devices config <name> <key> <value>`, `--unset` and `--fleet` with a compatible daemon, `config get` for user settings,
 limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
@@ -31,12 +31,12 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 
 ## Config writes
 
-`config_write` handles 65 central keys for both set and unset. These cover
+`config_write` handles 68 keys for both set and unset. These cover
 `interactive.host`, `auto.pool`, `browser.device`, `lead.model`, `lead.voice.bundle`,
-the three summarizer settings, global and per-harness update switches and the menu
-preferences except the machine-local `menubar.enabled`. It also unsets `lead.account`.
+the three summarizer settings, global and per-harness update switches, the menu
+preferences and this machine's `browser.profile`, `browser.viewer` and `menubar.enabled`. It also unsets `lead.account`.
 Setting that key needs the caller's account registry. Other unknown keys hand over before connecting,
-except keys starting with `budget.` or `run.`. Blood sends those to the daemon, whose key parser refuses an
+except keys starting with `budget.`, `run.` or `devices.`. Blood sends those to the daemon, whose key parser refuses an
 impossible one such as `run.nonesuch.model`, and then hands over. With no daemon running it hands over too.
 Only a running daemon that times out or fails makes Blood print "outcome unknown", even for such a key.
 Checking them in Blood would need a second copy of the CLI's key grammar: agent ids, version forms,
@@ -49,6 +49,17 @@ directory to the CLI's project budget resolver. A project cap affects the report
 result even when the central setting is absent. Only the central setting is removed.
 Both writers sort stored selectors using English collation. This can change the order
 on systems whose default collation differs, for example Turkish I and i.
+
+Device settings use the same worker. `config set devices.<name>.<property>` goes to the daemon, which
+accepts the ten properties `config set` maps to a setting, for a valid device name.
+`devices config` sends `device-set` or `device-unset` with the device name, or `null` for `--fleet`,
+plus `json` and `color`, because the worker prints exactly what TypeScript prints, including the
+`--device auto` pool after a role change. The daemon accepts only the 20 device-scope keys there.
+Other flags, reads and the interactive menu hand over before connecting. A user setting or an unknown key
+named through `devices config` goes to the daemon, which refuses it, so it reaches TypeScript too. If the
+daemon does not answer, Blood prints "outcome unknown" even for such a key. A set that would create a device file goes back to TypeScript before anything is written,
+so the file and its directory get the caller's umask. An older daemon refuses both request forms and an older
+binary never sends them.
 
 The request advertises `typed: true` so the daemon knows the caller can display numbers
 and lists. Older clients can send arbitrary keys but understand only string and boolean
@@ -79,6 +90,8 @@ queue and filesystem tests on Linux. Use `--keys` to compare every central key, 
 `--previous <path-to-previous-cli-dist>` to exercise the older daemon's explicit refusal.
 For budgets and run defaults use `--built --defaults --previous <previous-dist>`
 with the previous Blood binary at `<previous-dist>/bin/agents` to check both upgrade orders.
+For device settings use `--built --devices --previous <previous-dist>`. It also compares the previous
+TypeScript and the current TypeScript with Blood for every valid and invalid form.
 
 ## Where things are
 
