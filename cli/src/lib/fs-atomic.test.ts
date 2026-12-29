@@ -264,7 +264,7 @@ describe('withFileLockAsync when the holder is signalled', () => {
   }, 60_000);
 });
 
-describe('withFileLock on a lock that waiting cannot cure', () => {
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('withFileLock on a lock that waiting cannot cure', () => {
   it.each([
     ['withFileLock', (target: string) => Promise.resolve().then(() => withFileLock(target, () => 'ok', { realpath: false, acquireTimeoutMs: 5000 }))],
     ['withFileLockAsync', (target: string) => withFileLockAsync(target, () => 'ok', { realpath: false, acquireTimeoutMs: 5000 })],

@@ -41,7 +41,7 @@ describe('the models cache', () => {
     expect(cache.entries['openclaw@1.0.3'].catalog.models).toEqual([{ id: 'model-1.0.3', isDefault: false }]);
   }, 60_000);
 
-  it('still answers when the cache cannot be written', async () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('still answers when the cache cannot be written', async () => {
     const home = seed(['2.0.0']);
     const cacheDir = path.join(home, '.agents', '.cache');
     fs.mkdirSync(cacheDir, { recursive: true });
