@@ -120,7 +120,7 @@ function readLegacyIgnoredFile(p: string): { names: string[]; updatedAt?: string
   }
 }
 
-export function migrateDeviceConfigStores(): void {
+export function migrateDeviceConfigStores(dryRun = false): boolean {
   const devicesRoot = path.join(getUserAgentsDir(), 'devices');
   const autoLaunchPath = getDevicesAutoLaunchPath();
   const self = machineId();
@@ -182,7 +182,8 @@ export function migrateDeviceConfigStores(): void {
   const hasDestinationWork = plans.length > 0 || newDocs.length > 0 || docAgents !== undefined || docIsolated !== undefined;
 
   const autoLaunchPending = fs.existsSync(autoLaunchPath);
-  if (!centralHasConfig && !hasDestinationWork && !autoLaunchPending && !legacyIgnoredPending && !centralFleetState && !centralHostsPending && !accountsPending) return;
+  if (!centralHasConfig && !hasDestinationWork && !autoLaunchPending && !legacyIgnoredPending && !centralFleetState && !centralHostsPending && !accountsPending) return false;
+  if (dryRun) return true;
 
   if (hasDestinationWork) {
 
@@ -350,6 +351,7 @@ export function migrateDeviceConfigStores(): void {
       return { ...m, accounts, deviceAccounts } as Meta;
     });
   }
+  return true;
 }
 
 function sameDocContent(a: Record<string, unknown>, b: Record<string, unknown>): boolean {

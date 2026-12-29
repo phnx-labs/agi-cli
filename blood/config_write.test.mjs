@@ -274,7 +274,22 @@ async function compareDevices() {
       assert.deepEqual(deviceState(current), deviceState(reference), 'TypeScript ' + form.join(' '));
     }
   }
+  const legacy = [['devices', 'config', 'birch', 'role', 'worker'], ...deviceMatrix ? [['config', 'set', 'lead.model', 'legacy'],
+    ['config', 'set', 'devices.birch.max-agents', '5'], ['devices', 'config', '--fleet', 'notes', 'legacy'], ['config', 'unset', 'budget.per_day']] : []];
+  const pending = dir => dir + '/.agents/.history/devices/auto-launch.json';
+  for (const form of legacy) {
+    for (const dir of [home, reference]) fs.writeFileSync(pending(dir), '{"devices":{"cedar":{"enabled":false}}}\n');
+    const [expected, first] = await Promise.all([run(before, reference, form), native(form)]);
+    assert.deepEqual(first, [3, '', ''], 'migration ' + form.join(' '));
+    assert.deepEqual(await run(ts, home, form), expected, 'migration ' + form.join(' '));
+    assert.equal(expected[0], 0, expected[2]);
+    assert.equal(fs.existsSync(pending(home)), form[0] === 'config' && form[2].startsWith('budget.'), form.join(' '));
+    assert.equal(fs.existsSync(pending(reference)), fs.existsSync(pending(home)), form.join(' '));
+    assert.deepEqual(deviceState(home), deviceState(reference), 'migration ' + form.join(' '));
+  }
+  for (const dir of [home, reference]) fs.rmSync(pending(dir), { force: true });
   console.log(`Devices: ${forms.length - handed}/${forms.length} forms native (${handed} would create a device file and went to TypeScript),`,
+    `${legacy.length} with a pending migration went to TypeScript,`,
     `${declined.length} more handed over before writing; outputs, modes, device files and commits match${deviceMatrix ? ', TypeScript unchanged' : ''}`);
 }
 
@@ -333,7 +348,8 @@ async function lostReply(socket, timeout) {
   });
   await new Promise((resolve, reject) => relay.once('error', reject).listen(socket, resolve));
   try {
-    for (const form of ['set unsupported.setting value', 'set lead.account demo', 'set daemon.enabled on']) {
+    for (const form of ['set unsupported.setting value', 'set lead.account demo', 'set daemon.enabled on',
+      ['devices', 'config', self, 'interactive.host', 'birch'], ['devices', 'config', 'birch', 'nosuch', 'x']]) {
       assert.deepEqual(await native(form), [3, '', ''], form);
       assert.equal(calls, 0, form);
     }
@@ -480,6 +496,9 @@ async function check() {
     const keys = source.split('let keys = [')[1].split(']')[0];
     assert.deepEqual(Array.from(keys.matchAll(/"([^"]+)"/g), m => m[1]).sort(), [...writableKeys].sort());
     assert.equal(extended.length, 64);
+    const devices = source.split('let devices: Vec<str> = [')[1].split(']')[0];
+    assert.deepEqual(Array.from(devices.matchAll(/"([^"]+)"/g), m => m[1]).sort(),
+      deviceSpecs.CONFIG_KEYS.filter(spec => spec.scope === 'device').map(spec => spec.name).sort());
     for (const key of [...writableKeys, 'lead.account']) {
       const spec = configKeySpec(key);
       assert.equal(spec.scope === 'user' || spec.visibility === 'machine', true, key);

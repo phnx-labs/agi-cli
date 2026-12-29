@@ -924,6 +924,11 @@ export function assertValidValue(spec: ConfigKeySpec, value: unknown): void {
 
 let migrationDone = false;
 
+export function deviceConfigMigrationPending(): boolean {
+  migrationDone ||= !migrateDeviceConfigStores(true);
+  return !migrationDone;
+}
+
 function ensureDeviceConfigMigrated(): void {
   if (migrationDone || process.env.AGENTS_SKIP_MIGRATION === '1') return;
   try {

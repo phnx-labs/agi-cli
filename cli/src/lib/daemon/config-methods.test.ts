@@ -115,6 +115,17 @@ describe('config.write refuses a device write it cannot check', () => {
     expect(fs.readdirSync(path.join(h, '.agents', 'devices'))).toEqual(['birch']);
   });
 
+  it('hands over any write while a device config migration is pending and changes no file', () => {
+    const h = seedDevices();
+    fs.writeFileSync(path.join(h, '.agents', '.history', 'devices', 'auto-launch.json'), '{"devices":{"cedar":{"enabled":false}}}');
+    const before = snapshot(h);
+    expect(callEach([
+      { home: h, ...device },
+      { home: h, action: 'set', key: 'lead.model', value: 'swift', typed: true },
+    ])).toEqual([{ result: { status: 'handover' }, warnings: '' }, { result: { status: 'handover' }, warnings: '' }]);
+    expect(snapshot(h)).toEqual(before);
+  });
+
   it('refuses every unchecked device request and changes no file', () => {
     const h = seedDevices();
     const before = snapshot(h);
