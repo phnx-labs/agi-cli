@@ -25,6 +25,7 @@ import {
 import { resolveTierOverride } from '../lib/model-tier-overrides.js';
 import {
   getConfigValue,
+  appendConfigValue,
   setConfigValue,
   unsetConfigValue,
   listConfig,
@@ -188,8 +189,7 @@ function setConfig(parsed: OtherKey, value: unknown): void {
     case 'device': {
       const configName = devicePropertyToConfigName(parsed.property);
       if (parsed.property === 'notes') {
-        const existing = (getConfigValue('notes', { device: parsed.device }).value as string[] | undefined) ?? [];
-        setConfigValue('notes', [...existing, value as string], { device: parsed.device });
+        appendConfigValue('notes', value as string, { device: parsed.device });
       } else {
         setConfigValue(configName, value, { device: parsed.device });
       }

@@ -1,1 +1,0 @@
-- Updating version resource patterns, extra repo aliases, rules presets or default versions now preserves settings another process changed while the update waited for the metadata lock.

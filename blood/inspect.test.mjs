@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 const [binary, home, typescript] = process.argv.slice(2);
 if (!binary || !home || !typescript) {
-  console.error('usage: inspect.test.mjs <binary> <home> <typescript command>');
+  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command>');
   process.exit(2);
 }
 
@@ -56,6 +56,7 @@ function build() {
   put('.agents/agents.yaml', [
     'agents:', '  claude: 2.1.100', '  codex: 0.130.0', '  goose: 1.40.0', '  copilot: 0.0.300', '  hermes: 0.12.0', '  opencode: 1.2.0',
     '  cursor: 2026.1.1', '  antigravity: 1.0.10', '  droid: 0.30.0',
+    'extraRepos:', '  extra:', '    enabled: true', '    url: https://example.test/extra.git', '  off:', '    enabled: false', '    url: https://example.test/off.git',
     'isolatedAgents:', '  kimi: 0.30.0', '  hermes: 0.10.0',
     'run:', '  claude:', '    strategy: balanced', '  amp:', '    strategy: "two\\nlines"',
     '  defaults:', '    "claude:*":', '      model: example-model', '      mode: auto', '    "codex:*":', '      mode: FULL',
@@ -98,6 +99,60 @@ function build() {
   symlinkSync(join(home, '.agents/.history/versions/claude/2.1.100/home'), join(home, '.claude'));
   symlinkSync('/srv/elsewhere\nsecond line', join(home, '.codex'));
   put('work/app/agents.yaml', 'agents:\n  opencode: 0.3.0\n');
+  const nbsp = '\u00a0';
+  put('.agents/rules/zeta.md', '---\ndescription: "  Zeta rule from frontmatter  "\n---\n# ignored\n');
+  put('.agents/rules/alpha.md', '\n\n##   Alpha heading\nbody\n');
+  put('.agents/rules/README.md', 'Readme counts as a rule\n');
+  put('.agents/rules/Mid.yaml', 'name: mid\n');
+  put('.agents/rules/.hidden.md', 'hidden\n');
+  put('.agents/rules/dup.md', 'user dup\n');
+  put('.agents/rules/folder/rule.md', `Folder rule${nbsp}\n`);
+  put('.agents/rules/\u00e9clair.md', 'accented name\n');
+  put('.agents/rules/both.md.yaml', '---\ndescription: not md\n---\nafter frontmatter\n');
+  symlinkSync(join(home, 'missing.md'), join(home, '.agents/rules/broken.md'));
+  put('.agents/.system/rules/dup.md', 'system dup\n');
+  put('.agents/.system/rules/sys.md', '---\nname: sys\n---\n\nAfter the frontmatter\n');
+  put('.agents/.system/rules/list.md', '---\n- a\n- b\n---\nlist frontmatter\n');
+  put('.agents/.system/rules/num.md', '---\ndescription: 42\n---\nnumber description\n');
+  put('.agents/subagents/README.md', 'skipped\n');
+  put('.agents/subagents/reviewer/AGENT.md', `---\ndescription: Reviews code${nbsp}\n---\n`);
+  put('.agents/subagents/helper.md', '\ufeffHelper with a byte order mark\n');
+  put('.agents/subagents/agents/README.md', '# A directory named agents is kept\n');
+  put('.agents-extra/rules/ext.md', 'From the extra repo\n');
+  put('.agents-extra/rules/dup.md', 'extra dup\n');
+  put('.agents-off/rules/off.md', 'disabled repo\n');
+  put('work/app/.agents/rules/proj.md', 'Project rule\n');
+  put('work/app/.agents/rules/dup.md', 'project dup\n');
+  put('work/app/.agents/memory/proj-fact.md', 'A project fact\n');
+  put('.agents/memory/b-fact.md', '# Title\n\n  First line here  \n');
+  put('.agents/memory/A-fact.md', `${'x'.repeat(90)}\n`);
+  put('.agents/memory/MEMORY.md', 'index\n');
+  put('.agents/memory/empty.md', '');
+  put('.agents/memory/notes.txt', 'not a fact\n');
+  put('.agents/memory/front.md', '---\nname: f\n---\n');
+  put('.agents/memory/upper.MD', 'upper case extension\n');
+  put('.agents/memory/gemini.md', 'index\n');
+  put('.agents/memory/eighty.md', `${'y'.repeat(80)}\n`);
+  put('.agents/memory/eighty-one.md', `${'z'.repeat(81)}\n`);
+  put('.agents/subagents/GEMINI.md', 'skipped\n');
+  put('.agents/subagents/markers/README.md', 'the readme\n');
+  put('.agents/subagents/markers/AGENT.md', 'the agent file\n');
+  put('.agents/subagents/markers/SKILL.md', 'the skill file\n');
+  put('.agents/rules/short.yml', 'name: short\n');
+  put('.agents/rules/markers/README.md', 'the readme\n');
+  put('.agents/rules/markers/rule.md', 'the rule file\n');
+  for (const [name, space] of Object.entries({ formfeed: '\f', tab: '\v', ogham: '\u1680', quad: '\u2000', hair: '\u200a',
+    line: '\u2028', paragraph: '\u2029', narrow: '\u202f', math: '\u205f', ideographic: '\u3000', zero: '\u200b', nel: '\u0085' })) {
+    put(`.agents/rules/space-${name}.md`, `${space}spaced${space}\n`);
+  }
+  put('.agents/rules/size-limit.md', 'read'.padEnd(65536, '\n'));
+  put('.agents/rules/size-over.md', 'not read'.padEnd(65537, '\n'));
+  const front = '---\ndescription: found\nfill: ';
+  put('.agents/rules/front-limit.md', `${front.padEnd(4092, 'x')}\n---\nafter\n`);
+  put('.agents/rules/front-over.md', `${front.padEnd(4093, 'x')}\n---\nafter\n`);
+  mkdirSync(join(home, '.agents/memory/dir.md'), { recursive: true });
+  put('.agents/.system/memory/b-fact.md', 'system copy\n');
+  put('.agents/.system/memory/c-fact.md', 'System fact\n');
   mkdirSync(join(home, 'work/app/src'), { recursive: true });
 }
 
@@ -166,7 +221,14 @@ CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
 for (const target of ['claude', 'codex', 'kimi']) CASES.push({ args: ['inspect', target, '--brief'], terminal: true });
 CASES.push({ args: ['view', '--json'] }, { args: ['view', 'copilot', '--json'] }, { args: ['view', 'codex', '--json'] }, { args: ['view', 'hermes', '--json'] });
+for (const target of ['claude', 'codex@0.115.0']) {
+  for (const kind of ['rules', 'subagents', 'memory']) CASES.push({ args: ['inspect', target, `--${kind}`, '--json'] });
+}
+CASES.push({ args: ['inspect', 'claude', '--json', '--rules'] }, { args: ['inspect', 'kimi', '--brief', '--memory', '--json'] });
+for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude', `--${kind}`, '--json'], dir: 'work/app/src' });
 const HANDOVER = [
+  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] },
+  { args: ['inspect', '--rules', 'claude', '--json'] }, { args: ['inspect', 'claude', '--rules', '--memory', '--json'] },
   { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },
   { args: ['inspect', 'claude,codex', '--brief'] }, { args: ['inspect', 'claude@9.9.9', '--brief'] }, { args: ['inspect', 'amp', '--brief'] },
   { args: ['inspect', 'user', '--brief'] }, { args: ['inspect', 'droid', '--brief', '--json'] },
@@ -176,9 +238,24 @@ const HANDOVER = [
 ];
 
 const started = Date.now();
+const LISTS = CASES.filter((c) => c.args[1] === 'claude' && c.args[3] === '--json' && c.args[2] !== '--brief');
+const saved = JSON.parse(readFileSync(new URL('testdata/inspect-lists.json', import.meta.url), 'utf8'));
+const checkSaved = (c, [stdout]) => {
+  const name = `${c.dir ? `${c.dir}: ` : ''}${c.args.join(' ')}`;
+  const text = stdout.replaceAll(realpathSync(home), '~').replaceAll(home, '~');
+  assert.deepEqual(JSON.parse(text), saved[name], `TypeScript no longer prints what blood/testdata/inspect-lists.json expects: ${name}`);
+};
+if (binary === 'typescript') {
+  const lists = await pool(LISTS.map((c) => () => run(typescript, c.args, c)), 8);
+  LISTS.forEach((c, i) => checkSaved(c, lists[i]));
+  rmSync(bin, { recursive: true });
+  console.log(`inspect: TypeScript prints the ${LISTS.length} saved lists`);
+  process.exit(0);
+}
 const results = await pool(CASES.map((c) => async () => [c, await run(typescript, c.args, c), await run(binary, c.args, c)]), 8);
 for (const [c, ts, blood] of results) {
   assert.equal(ts[2], 0, `${c.args.join(' ')}: TypeScript exited ${ts[2]}: ${ts[1]}`);
+  if (LISTS.includes(c)) checkSaved(c, ts);
   assert.deepEqual(blood, ts, `${c.terminal ? 'terminal ' : ''}${c.extra ? 'narrow color ' : ''}${c.dir ? `${c.dir}: ` : ''}${c.args.join(' ')}`);
 }
 put('bin/opencode', '#!/bin/sh\necho 1.0.0\n', 0o755);

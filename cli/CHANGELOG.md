@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.24.3-pre.1
+
+- **Device reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary can show dismissed devices and print a named device's settings in text or JSON. Interactive menus and health probes still run in TypeScript. The Blood binary is not yet shipped.
+
+- **Feed reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary renders inbox blocks and local updates in text or JSON. Views that need peer status posts still run through TypeScript. The Blood binary is not yet shipped. Source: `blood/feed.blood`, `blood/feed.test.mjs`.
+
+- **`agents inspect <harness>[@version] --brief [--json]` can run in the native Blood binary (PHNX-4818).** It prints the same header, paths, capabilities and modes as TypeScript, and hands any other form of `inspect` to TypeScript unchanged. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/inspect.blood`.
+
+- **Concurrent settings edits (PHNX-4818).** Registering, removing or toggling a repo keeps simultaneous changes to other aliases. Appending device notes preserves concurrent entries and inherited fleet notes.
+
+- Updating version resource patterns, extra repo aliases, rules presets or default versions now preserves settings another process changed while the update waited for the metadata lock.
+
+- **Config edits in the experimental Blood CLI (PHNX-4818).** With a compatible local daemon, the development binary can set and unset `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool` in Git-managed homes. It warns if the reply is lost so you can check the setting before retrying. Concurrent config edits now reread the file under lock even if its timestamp stayed the same. Both the TypeScript CLI and the daemon preserve existing file permissions on metadata replacements. New files still follow the process umask. The Blood binary is not yet shipped.
+
+- **A `fleet:` section with a missing or empty `devices:` key no longer breaks the device config migration (PHNX-4818).** The migration threw `Object.values requires that input parameter not be null or undefined` on every read that runs it, so it never finished; a missing or empty `devices:` key now means no devices. Source: `cli/src/lib/devices/config-migration.ts`.
+
+## 1.24.3
+
+- **`agents inspect <harness> --rules --json`, `--subagents --json` and `--memory --json` can run in the native Blood binary (PHNX-4818).** They print the same JSON as TypeScript; the text lists and the other resource kinds still run in TypeScript. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/resources.blood`.
+
+- **Settings changed at the same time are all kept (PHNX-4818).** Two commands that changed `agents.yaml` at the same moment could both report success while one change was lost. This affected `config set`, default versions, resource patterns, repo aliases, rules presets and device notes. Each command now applies its change to the settings as they are once it holds the lock. Source: `cli/src/lib/state.ts`, `cli/src/commands/repo.ts`, `cli/src/lib/device-config.ts`.
+
+- **`agents.yaml` keeps its file permissions (PHNX-4818).** Changing a setting could turn a private 0600 file into one other users on the machine can read. Source: `cli/src/lib/fs-atomic.ts`.
+
+- **A `fleet:` section with no `devices:` no longer prints `device config migration failed` (PHNX-4818).** The migration failed again on almost every command and never finished. Source: `cli/src/lib/devices/config-migration.ts`.
+
 ## 1.24.2-pre.2
 
 - **Recover automatic feed answers after a crash (PHNX-4818).** If the mailbox rejects an automatic answer, the block stays open. If the CLI stops after enqueueing it, retrying the same answer reuses the original message. A different reply shows the earlier text and reports that the new reply was not sent. If the earlier message expired unread, the new reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
