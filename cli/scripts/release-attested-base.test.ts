@@ -93,6 +93,17 @@ describe('release-attested-base.sh (PHNX-3705)', () => {
     expect(r.stdout.trim()).toBe('');
   });
 
+  it('rejects an older proof when the Blood source changed', () => {
+    const { root, trees } = repoWithHistory(2);
+    fs.mkdirSync(path.join(root, 'blood'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'blood/main.blood'), 'namespace agents\n');
+    git(root, 'add', 'blood/main.blood');
+    git(root, 'commit', '-m', 'change the Blood binary');
+    const r = resolve(root, [`attest-${trees[1]}.json`]);
+    expect(r.status).not.toBe(0);
+    expect(r.stdout.trim()).toBe('');
+  });
+
   it('can select the newest retained attested ancestor for bounded impact retesting', () => {
     const { root, shas, trees } = repoWithHistory(3);
     fs.mkdirSync(path.join(root, 'packages/session-tracker/src'), { recursive: true });

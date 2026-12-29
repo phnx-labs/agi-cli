@@ -33,6 +33,9 @@ if ! PROOF_BASE="$("$SCRIPT_DIR/release-attested-base.sh" "$REPO_ROOT" "$RELEASE
     "$REPO_ROOT" "$RELEASE_BASE" --allow-relevant-drift)" \
     || { echo "error: no attested origin/$DEFAULT_BRANCH ancestor is available for release" >&2; exit 1; }
 fi
+"$SCRIPT_DIR/release-attestation.sh" validate-release-inputs \
+  --repo-root "$REPO_ROOT" --base "$PROOF_BASE" --commit "$RELEASE_BASE" >/dev/null \
+  || { echo "error: the release workflow would refuse origin/$DEFAULT_BRANCH; wait until it is attested, or merge a cli/ change so that it is" >&2; exit 1; }
 if [[ "$(git -C "$REPO_ROOT" rev-parse "$PROOF_BASE")" != "$(git -C "$REPO_ROOT" rev-parse "$RELEASE_BASE")" ]]; then
   behind="$(git -C "$REPO_ROOT" rev-list --count "$PROOF_BASE..$RELEASE_BASE")"
   if [[ "$PROOF_MODE" == "compatible" ]]; then

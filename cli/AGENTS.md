@@ -2234,15 +2234,17 @@ runs the suite for CLI-affecting `main` trees and publishes each proof on
 `main-attestations`. Because that workflow intentionally ignores unrelated
 monorepo-only commits, the branch publisher searches the full ancestry (there is no
 arbitrary commit-count cutoff) and selects the newest attested ancestor
-whose `cli/**` executable inputs, `packages/session-tracker/**`, and
+whose `cli/**` executable inputs, `blood/**`, `packages/session-tracker/**`, and
 `scripts/ci-scope.ts` policy still match the release
 commit's parent. It keeps the release branch on fresh `origin/main`, then asks
 `release-attestation-produce.sh --inherit-suite-from` to re-bind that proof. The
 publisher first rejects every change from the selected attested commit through the
 release head that falls outside `cli/**`, `apps/cli/**` (the CLI's path
 before it moved to `cli/`, kept so older attested ancestors still compare),
-`packages/session-tracker/**`, or `scripts/ci-scope.ts`; this includes `.github/**`
-and the publishing workflow itself. The derive command then fails closed if any CLI
+`blood/**`, `packages/session-tracker/**`, or `scripts/ci-scope.ts`; this includes `.github/**`
+and the publishing workflow itself. `release.sh` runs the same check before it pushes a
+release branch, dry run included, because a pushed branch is fixed to its commit and a
+refused one blocks later releases. The derive command then fails closed if any CLI
 source, dependency, packaged session-tracker, policy, or other non-release metadata
 differs. When there is no byte-identical proof—for
 example, session-tracker or impact policy changed without triggering `attest-main`—
