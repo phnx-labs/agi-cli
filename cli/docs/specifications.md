@@ -3001,15 +3001,31 @@ reliability (`--timeout`/`--fallback`/`--strategy`/`--account`), budget (`--yes`
 
 | Path | Exit code | Evidence |
 |---|---|---|
-| Plain run / fallback chain (no tmux wrapper) | the child's own exit code, verbatim (a Claude per-model refusal on exit 0 reads 1, `lib/exec.ts:1306-1311,1920`) | `commands/exec.ts:3111` |
+| Plain run / fallback chain (no tmux wrapper) | the child's own exit code, verbatim; a child ended by a signal reads 128 + the signal number (`childExitCode`), never 0 (a Claude per-model refusal on exit 0 reads 1, `lib/exec.ts:1306-1311,1920`) | `commands/exec.ts:3111` |
 | tmux-wrapped run (incl. `--interactive`, `--resume` attach) | the pane's exit status when tmux reported one; `0` for a confirmed-alive pane (clean detach); otherwise **1 if unknown** — there is no child exit code to read once the pane is unreadable (EXEC-23b) | `lib/exec.ts: tmuxRunExitCode`, `runInTmux` |
 | Live budget hard-cap kill | 7 (`BUDGET_KILL_EXIT_CODE`) | `lib/exec.ts:1545,1553` |
+| Stopped by `--timeout` | 124 (`TIMEOUT_EXIT_CODE`), with `[agents] <agent> timed out after <duration>` on stderr | `lib/exec.ts` `spawnAgent` |
 | `--device`, followed to completion | the remote's own exit code (read from the sidecar `.exit` file), or 1 if unknown | `commands/exec.ts:1880` |
 | `--device`, `--no-follow` or follow window closed | 0 locally; the remote run continues untethered | `commands/exec.ts:1870-1879` |
 
 - **EXEC-IF-1 (MUST).** Exit code 7 MUST mean "budget-killed," never overloaded
   for any other failure, so CI/headless callers can tell the live watcher's
   hard-cap kill apart from an ordinary failure (`lib/exec.ts:1545,1553`).
+- **EXEC-IF-1b (MUST).** Exit code 124 MUST mean "the harness was still
+  running when its own `--timeout` expired". The stop signals only the harness and
+  the processes under it (`descendantsOf`): SIGTERM, up to 5 s, then SIGKILL for
+  whatever is still alive. It then closes the output pipes, so the run ends at the
+  limit plus that grace no matter who holds them. A process that has already left
+  the tree, such as one a shell backgrounded or a daemon like a tmux server, is
+  not stopped, and neither is anything matched by its environment. When such a
+  process still holds the output, or the process list cannot be read, or a process
+  in the tree did not exit, the run prints one line saying so. If the harness had
+  already exited, the run keeps its exit code. A link ended by its timeout, a
+  budget kill or any signal ends a `--fallback` chain; it is never rerun.
+  `--timeout` takes `<n>s|m|h|d|w` units, combined (`2h30m`), or a bare number of
+  seconds, up to 1w (`parseTimeout`, `lib/duration.ts`). A zero, unreadable or
+  over-long value is refused with exit 1 before anything starts, and a tmux-wrapped
+  interactive run refuses `--timeout` rather than ignore it.
 - **EXEC-IF-2 (MUST).** Fallback/retry/handoff banners MUST print to stderr,
   never stdout, so a piped `agents run … | jq` stays parseable
   (`lib/exec.ts:1838-1844,1883,1890,1931`).

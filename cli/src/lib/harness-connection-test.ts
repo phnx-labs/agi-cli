@@ -20,6 +20,7 @@
 
 import { spawnSync } from 'node:child_process';
 import { getCliLaunch } from './cli-entry.js';
+import { TIMEOUT_EXIT_CODE } from './exec.js';
 
 export type ConnectionTestReason = 'auth' | 'endpoint' | 'model' | 'unknown';
 
@@ -33,6 +34,9 @@ export const CONNECTION_TEST_PROMPT = 'say alive in one word';
 
 export function classifyConnectionOutput(exitCode: number | null, output: string): ConnectionTestResult {
   if (exitCode === 0) return { ok: true, message: 'Connection test passed.' };
+  if (exitCode === TIMEOUT_EXIT_CODE) {
+    return { ok: false, reason: 'endpoint', message: 'The request hung past the timeout — the endpoint may be unreachable or wrong.' };
+  }
 
   const text = output || '';
   const firstLine = text.split('\n').map((l) => l.trim()).find((l) => l.length > 0);
@@ -70,7 +74,7 @@ export async function runHarnessConnectionTest(name: string, opts: ConnectionTes
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   if (result.error && (result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
-    return { ok: false, reason: 'endpoint', message: 'The request hung past the timeout — the endpoint may be unreachable or wrong.' };
+    return classifyConnectionOutput(TIMEOUT_EXIT_CODE, '');
   }
   if (result.error) {
     return { ok: false, reason: 'unknown', message: `Could not launch the test: ${result.error.message}` };
