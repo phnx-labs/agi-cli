@@ -1,7 +1,7 @@
 
 import type { Command } from 'commander';
 import chalk from 'chalk';
-import { canWriteSetting, parseBool, parseSetting, writeDefault, writeSetting } from '../lib/config-write.js';
+import { canWriteSetting, parseBool, parseSetting, writeDefault, writeDeviceProperty, writeSetting } from '../lib/config-write.js';
 import type { AgentId } from '../lib/types.js';
 import { AGENTS } from '../lib/agents.js';
 import { setHelpSections } from '../lib/help.js';
@@ -15,7 +15,6 @@ import {
   MENUBAR_CONFIG_KEYS,
   type ParsedConfigKey,
   type ParsedRunConfigKey,
-  type ParsedDeviceConfigKey,
 } from '../lib/config-keys.js';
 import { budgetSnapshot, getBudgetValue } from '../lib/budget/config.js';
 import {
@@ -25,7 +24,6 @@ import {
 import { resolveTierOverride } from '../lib/model-tier-overrides.js';
 import {
   getConfigValue,
-  appendConfigValue,
   setConfigValue,
   unsetConfigValue,
   listConfig,
@@ -80,15 +78,13 @@ export function parseLeadAccount(raw: string): string {
   return name;
 }
 
-type OtherKey = Exclude<ParsedConfigKey, { scope: 'budget' | 'run' }>;
+type OtherKey = Exclude<ParsedConfigKey, { scope: 'budget' | 'run' | 'device' | 'browser' | 'menubar' }>;
 
 function parseValue(key: string, parsed: OtherKey, raw: string): unknown {
   switch (parsed.scope) {
     case 'interactive':
       return raw.trim();
     case 'auto':
-      return raw.trim();
-    case 'browser':
       return raw.trim();
     case 'project':
       return raw.trim();
@@ -103,40 +99,8 @@ function parseValue(key: string, parsed: OtherKey, raw: string): unknown {
       if (!level) throw new Error(`Config key '${key}' expects one of ${LOG_LEVELS.join(', ').toLowerCase()}, got '${raw}'.`);
       return level;
     }
-    case 'menubar':
-      return parseSetting(formatConfigKey(parsed), raw, key);
     case 'rules':
       return raw.trim();
-    case 'device': {
-      const property = parsed.property;
-      switch (property) {
-        case 'role':
-          return raw.trim();
-        case 'max-agents':
-          if (!/^\d+$/.test(raw.trim())) {
-            throw new Error(`Config key '${key}' expects an integer, got '${raw}'.`);
-          }
-          return Number.parseInt(raw.trim(), 10);
-        case 'daemon':
-        case 'tmux':
-        case 'browser.remote-control':
-          return parseBool(raw, key);
-        case 'browser.task-idle-minutes':
-          if (!/^\d+$/.test(raw.trim())) {
-            throw new Error(`Config key '${key}' expects a non-negative integer, got '${raw}'.`);
-          }
-          return Number.parseInt(raw.trim(), 10);
-        case 'notes':
-          return raw.trim();
-        case 'formFactor':
-          return raw.trim();
-        case 'browser.profile':
-        case 'browser.viewer':
-          return raw.trim();
-      }
-      const unhandled: never = property;
-      throw new Error(`Config key '${key}' has no parse rule for device property '${String(unhandled)}'.`);
-    }
   }
 }
 
@@ -148,18 +112,6 @@ function setConfig(parsed: OtherKey, value: unknown): void {
     }
     case 'auto': {
       setConfigValue('auto.pool', value as string);
-      return;
-    }
-    case 'browser': {
-      if (parsed.property === 'device') {
-        setConfigValue('browser.device', value as string);
-        return;
-      }
-      setConfigValue(
-        parsed.property === 'viewer' ? 'browser.viewer' : 'browser.profile',
-        value as string,
-        parsed.device ? { device: parsed.device } : undefined,
-      );
       return;
     }
     case 'project':
@@ -174,10 +126,6 @@ function setConfig(parsed: OtherKey, value: unknown): void {
       else setGlobalAutoUpdateEnabled(value as boolean);
       return;
     }
-    case 'menubar': {
-      setConfigValue(formatConfigKey(parsed), value);
-      return;
-    }
     case 'lead':
       setConfigValue(formatConfigKey(parsed), value);
       return;
@@ -186,15 +134,6 @@ function setConfig(parsed: OtherKey, value: unknown): void {
       else if (parsed.property === 'logLevel') reportMovedServicesFile(writeDaemonLogLevel(value as LogLevel));
       else reportMovedServicesFile(setDaemonServiceEnabled(parsed.service, value as boolean));
       return;
-    case 'device': {
-      const configName = devicePropertyToConfigName(parsed.property);
-      if (parsed.property === 'notes') {
-        appendConfigValue('notes', value as string, { device: parsed.device });
-      } else {
-        setConfigValue(configName, value, { device: parsed.device });
-      }
-      return;
-    }
     case 'rules':
       applyRulesPreset(parsed.agent, parsed.version, value as string);
       return;
@@ -211,18 +150,6 @@ function unsetConfig(parsed: OtherKey): boolean {
     case 'auto': {
       const had = getConfigValue('auto.pool').value !== undefined;
       unsetConfigValue('auto.pool');
-      return had;
-    }
-    case 'browser': {
-      if (parsed.property === 'device') {
-        const had = getConfigValue('browser.device').value !== undefined;
-        unsetConfigValue('browser.device');
-        return had;
-      }
-      const target = parsed.device ? { device: parsed.device } : undefined;
-      const name = parsed.property === 'viewer' ? 'browser.viewer' : 'browser.profile';
-      const had = getConfigValue(name, target).value !== undefined;
-      unsetConfigValue(name, target);
       return had;
     }
     case 'project': {
@@ -246,12 +173,6 @@ function unsetConfig(parsed: OtherKey): boolean {
       unsetGlobalAutoUpdateEnabled();
       return had;
     }
-    case 'menubar': {
-      const name = formatConfigKey(parsed);
-      const had = getConfigValue(name).value !== undefined;
-      unsetConfigValue(name);
-      return had;
-    }
     case 'lead': {
       const name = formatConfigKey(parsed);
       const had = getConfigValue(name).value !== undefined;
@@ -271,12 +192,6 @@ function unsetConfig(parsed: OtherKey): boolean {
       }
       const had = readDaemonServicesConfig().services[parsed.service] === false;
       if (had || daemonServicesConfigProblem()) reportMovedServicesFile(setDaemonServiceEnabled(parsed.service, true));
-      return had;
-    }
-    case 'device': {
-      const configName = devicePropertyToConfigName(parsed.property);
-      const had = getConfigValue(configName, { device: parsed.device }).value !== undefined;
-      unsetConfigValue(configName, { device: parsed.device });
       return had;
     }
     case 'rules':
@@ -674,7 +589,8 @@ export function registerConfigCommand(program: Command): void {
         const parsed = parseConfigKey(key);
         let typed: unknown;
         if (parsed.scope === 'budget' || parsed.scope === 'run') typed = writeDefault(parsed, value).value;
-        else if (canWriteSetting(key, false)) typed = writeSetting(key, value).value;
+        else if (parsed.scope === 'device') typed = writeDeviceProperty(key, parsed, value).value;
+        else if (parsed.scope === 'browser' || parsed.scope === 'menubar' || canWriteSetting(key, false)) typed = writeSetting(key, value).value;
         else {
           typed = parseValue(key, parsed, value);
           setConfig(parsed, typed);
@@ -695,7 +611,9 @@ export function registerConfigCommand(program: Command): void {
         const parsed = parseConfigKey(key);
         const removed = parsed.scope === 'budget' || parsed.scope === 'run'
           ? writeDefault(parsed).status === 'unset'
-          : canWriteSetting(key, true) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
+          : parsed.scope === 'device' ? writeDeviceProperty(key, parsed).status === 'unset'
+          : parsed.scope === 'browser' || parsed.scope === 'menubar' || canWriteSetting(key, true)
+            ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
         if (removed) applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));

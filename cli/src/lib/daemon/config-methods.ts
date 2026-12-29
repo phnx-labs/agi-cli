@@ -1,6 +1,8 @@
 import { fork } from 'node:child_process';
 import type { DaemonMethods } from '../feed/hub-server.js';
-import { canWriteSetting, defaultKey } from '../config-write.js';
+import { canWriteSetting, defaultKey, deviceKey } from '../config-write.js';
+import { configKeySpec } from '../device-config.js';
+import { assertValidDeviceName } from '../devices/registry.js';
 
 function compatible(params: Record<string, unknown>): boolean {
   return !!process.env.HOME && params.home === process.env.HOME &&
@@ -42,8 +44,31 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
       if (!expired && code === 0 && result) resolve({ result, warnings });
       else reject(new Error('Config write outcome unknown'));
     });
-    child.send({ key: params.key, value: params.value, cwd: params.cwd });
+    const { key, value, cwd, target, json, color } = params;
+    child.send({ key, value, cwd, target, json, color });
   });
+}
+
+function acceptsSetting(params: Record<string, unknown>): boolean {
+  const key = params.key as string;
+  const unset = params.value === undefined;
+  if (params.action !== (unset ? 'unset' : 'set')) return false;
+  if (canWriteSetting(key, unset, params.typed === true)) return true;
+  if (params.typed !== true) return false;
+  return !!deviceKey(key) || typeof params.cwd === 'string' && params.cwd.startsWith('/') &&
+    !params.cwd.includes('\0') && !!defaultKey(key);
+}
+
+function acceptsDeviceInput(params: Record<string, unknown>): boolean {
+  if (params.action !== (params.value === undefined ? 'device-unset' : 'device-set') ||
+      typeof params.json !== 'boolean' || typeof params.color !== 'boolean') return false;
+  if (params.target !== null && typeof params.target !== 'string') return false;
+  try {
+    if (params.target !== null) assertValidDeviceName(params.target as string);
+    return configKeySpec(params.key as string).scope === 'device';
+  } catch {
+    return false;
+  }
 }
 
 export function configMethods(): DaemonMethods {
@@ -53,11 +78,8 @@ export function configMethods(): DaemonMethods {
   return {
     'config.write': async (params, connected) => {
       if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' ||
-          !(params.action === 'unset' && params.value === undefined || params.action === 'set' && typeof params.value === 'string')) return { refused: true };
-      if (!canWriteSetting(params.key, params.action === 'unset', params.typed === true)) {
-        if (params.typed !== true || typeof params.cwd !== 'string' || !params.cwd.startsWith('/') ||
-            params.cwd.includes('\0') || !defaultKey(params.key)) return { refused: true };
-      }
+          !(params.value === undefined || typeof params.value === 'string')) return { refused: true };
+      if (!(params.target === undefined ? acceptsSetting(params) : acceptsDeviceInput(params))) return { refused: true };
       if (outstanding >= 5) return busy;
       outstanding++;
       const queued = performance.now();

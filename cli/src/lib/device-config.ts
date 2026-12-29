@@ -939,6 +939,10 @@ function deviceDocPath(device: string): string {
   return path.join(getUserAgentsDir(), 'devices', device, 'agents.yaml');
 }
 
+export function deviceDocExists(device: string): boolean {
+  return fs.existsSync(deviceDocPath(device));
+}
+
 function parseDeviceDoc(raw: string, p: string): Record<string, unknown> {
   const corrupted = (detail: string) =>
     new Error(`Device config corrupted at ${p}: ${detail}. Inspect and restore from backup.`);

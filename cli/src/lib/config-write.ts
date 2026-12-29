@@ -2,15 +2,16 @@ import { ALL_AGENT_IDS } from './agents.js';
 import { getBudgetValue, parseBudgetAmount, setBudgetValue } from './budget/config.js';
 import { setRunDefault, unsetRunDefault } from './run-defaults.js';
 import { clearTierOverride, setTierOverride } from './model-tier-overrides.js';
-import { MENUBAR_CONFIG_KEYS, parseConfigKey, type ParsedConfigKey } from './config-keys.js';
-import { configKeySpec, getConfigValue, setConfigValue, unsetConfigValue } from './device-config.js';
+import { devicePropertyToConfigName, MENUBAR_CONFIG_KEYS, parseConfigKey, type ParsedConfigKey, type ParsedDeviceConfigKey } from './config-keys.js';
+import { appendConfigValue, configKeySpec, deviceDocExists, getConfigValue, setConfigValue, unsetConfigValue } from './device-config.js';
+import { machineId } from './machine-id.js';
+import { assertValidDeviceName } from './devices/registry.js';
 
 const originalKeys = ['lead.model', 'summarizer.model', 'summarizer.enabled', 'auto.pool'];
 
 export const writableKeys = [
-  ...originalKeys, 'interactive.host', 'browser.device', 'lead.voice.bundle', 'summarizer.baseUrl', 'updates.auto',
-  ...ALL_AGENT_IDS.map(id => `updates.${id}.auto`),
-  ...MENUBAR_CONFIG_KEYS.filter(key => key !== 'menubar.enabled'),
+  ...originalKeys, 'interactive.host', 'browser.device', 'browser.profile', 'browser.viewer', 'lead.voice.bundle',
+  'summarizer.baseUrl', 'updates.auto', ...ALL_AGENT_IDS.map(id => `updates.${id}.auto`), ...MENUBAR_CONFIG_KEYS,
 ];
 
 export function canWriteSetting(key: string, unset: boolean, typed = true): boolean {
@@ -88,7 +89,70 @@ export function writeDefault(parsed: DefaultKey, raw?: string, cwd?: string) {
   return { status: had ? 'unset' as const : 'absent' as const };
 }
 
+function parseDeviceProperty(key: string, parsed: ParsedDeviceConfigKey, raw: string) {
+  const property = parsed.property;
+  switch (property) {
+    case 'role':
+    case 'notes':
+    case 'formFactor':
+    case 'browser.profile':
+    case 'browser.viewer':
+      return raw.trim();
+    case 'max-agents':
+      if (!/^\d+$/.test(raw.trim())) {
+        throw new Error(`Config key '${key}' expects an integer, got '${raw}'.`);
+      }
+      return Number.parseInt(raw.trim(), 10);
+    case 'daemon':
+    case 'tmux':
+    case 'browser.remote-control':
+      return parseBool(raw, key);
+    case 'browser.task-idle-minutes':
+      if (!/^\d+$/.test(raw.trim())) {
+        throw new Error(`Config key '${key}' expects a non-negative integer, got '${raw}'.`);
+      }
+      return Number.parseInt(raw.trim(), 10);
+  }
+  const unhandled: never = property;
+  throw new Error(`Config key '${key}' has no parse rule for device property '${String(unhandled)}'.`);
+}
+
+export function writeDeviceProperty(key: string, parsed: ParsedDeviceConfigKey, raw?: string) {
+  const name = devicePropertyToConfigName(parsed.property);
+  const target = { device: parsed.device };
+  if (raw === undefined) {
+    const had = getConfigValue(name, target).value !== undefined;
+    unsetConfigValue(name, target);
+    return { status: had ? 'unset' as const : 'absent' as const };
+  }
+  const value = parseDeviceProperty(key, parsed, raw);
+  if (parsed.property === 'notes') appendConfigValue(name, value as string, target);
+  else setConfigValue(name, value, target);
+  return { status: 'set' as const, value };
+}
+
+export function deviceKey(key: string): ParsedDeviceConfigKey | undefined {
+  if (!key.startsWith('devices.')) return;
+  try {
+    const parsed = parseConfigKey(key);
+    if (parsed.scope !== 'device' || !devicePropertyToConfigName(parsed.property)) return;
+    assertValidDeviceName(parsed.device);
+    return parsed;
+  } catch {
+    return;
+  }
+}
+
+export function createsDeviceDoc(key: string, target: string | null | undefined, raw?: string): boolean {
+  if (raw === undefined || target === null) return false;
+  const local = writableKeys.includes(key) && configKeySpec(key).scope === 'device';
+  const device = target ?? deviceKey(key)?.device ?? (local ? machineId() : undefined);
+  return device !== undefined && !deviceDocExists(device);
+}
+
 export function writeSetting(key: string, raw?: string, cwd?: string) {
+  const device = deviceKey(key);
+  if (device) return writeDeviceProperty(key, device, raw);
   const parsed = defaultKey(key);
   if (parsed) return writeDefault(parsed, raw, cwd);
   if (!canWriteSetting(key, raw === undefined)) throw new Error('Unsupported config key');
