@@ -81,6 +81,34 @@ pub fn device_write(args: Vec<str>) -> u8
     submit(mut params, parts[index], set)?
 }
 
+pub fn project_write(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let flags: Vec<str> = []
+    for a in args[2..args.len()] {
+        if !a.starts_with("-") { continue }
+        let at = (try a.find("=")).ok() ?? a.len()
+        flags.push(a[0..at].clone())
+    }
+    if flags.contains("-h") || flags.contains("--help") { return 3 }
+    if args[1] == "edit" {
+        let changes = false
+        for f in ["--repo", "--root", "--path", "--description", "--goal", "--add-dir", "--rm-dir", "--slug"] {
+            if flags.contains(f) { changes = true }
+        }
+        if flags.contains("--json") || !changes || (flags.contains("--add-dir") && !flags.contains("--slug")) { return 3 }
+    }
+    let params = js.Object.new()
+    params.set("action", js.text("project"))
+    let argv: Vec<std.json.Value> = []
+    for a in args[1..args.len()] { argv.push(js.text(a)) }
+    params.set("argv", js.list(argv))
+    params.set("cwd", js.text(proc.resolve(".") ?? return 3))
+    params.set("color", js.bool(term.Paint.detect().on))
+    submit(mut params, "", false)?
+}
+
 priv fn submit(mut params: js.Object, key: str, set: bool) -> u8
     needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
     fails { std.sys.IoError }
@@ -103,6 +131,14 @@ priv fn submit(mut params: js.Object, key: str, set: bool) -> u8
     let result = js.member(reply, "result")
     let status = js.get_text(result, "status") ?? return unknown()?
     if status == "handover" { return 3 }
+    if status == "project" {
+        let code = js.get(result, "code") ?? return unknown()?
+        let errors = js.get_text(result, "errors") ?? return unknown()?
+        let output = js.get_text(result, "output") ?? return unknown()?
+        if output != "" { std.sys.Stdio.write_out("$output\n")? }
+        if errors != "" { std.sys.Stdio.write_err_bytes("$errors\n")? }
+        return if code.encode() == "0" { 0 } else { 1 }
+    }
     let warnings = js.get_text(reply, "warnings") ?? return unknown()?
     let p = term.Paint.detect()
     if warnings != "" { std.sys.Stdio.write_err_bytes(warnings)? }

@@ -1,0 +1,1 @@
+- **Project definitions keep their permissions (PHNX-4818).** `agents projects edit <name>` now keeps the definition file's existing permissions instead of resetting them from your umask. The experimental Blood binary can also run `projects edit` field changes and `projects remove` through a compatible daemon; it is not yet included in the release.

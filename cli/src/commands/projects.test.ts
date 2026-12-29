@@ -12,7 +12,6 @@ import {
   formatMilestoneDue,
   formatMilestoneLines,
   formatNextMilestone,
-  projectRepoFromDir,
   registerProjectsCommands,
   detectProjectForPath,
   looksLikePath,
@@ -24,6 +23,7 @@ import {
   pullLocalArgs,
 } from '../lib/project-pull.js';
 import { machineId } from '../lib/machine-id.js';
+import { projectRepoFromDir } from '../lib/project-write.js';
 import type { ProjectDef, ProjectRepoTarget } from '../lib/projects.js';
 
 const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
