@@ -348,7 +348,15 @@ export function registerLeadCommand(program: Command): void {
     .option('--project <name>', 'Only this project\'s live sessions and open tickets')
     .option('--json', 'Print a JSON array of terms')
     .action(async (opts: { project?: string; json?: boolean }) => {
-      const { terms, unavailable } = await readVocab(vocabSources(opts.project));
+      let sources;
+      try {
+        sources = vocabSources(opts.project);
+      } catch (err) {
+        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      const { terms, unavailable } = await readVocab(sources);
       for (const u of unavailable) process.stderr.write(`vocab: ${u.source} unavailable: ${u.error}\n`);
       await writeStdoutFlushed(opts.json ? `${JSON.stringify(terms, null, 2)}\n` : terms.map((t) => `${t}\n`).join(''));
     });
