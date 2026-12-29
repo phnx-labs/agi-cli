@@ -230,9 +230,12 @@ export function parseRenameAwareRawDiff(z: string): string[] {
     const code = status[0];
     if (code === 'R' || code === 'C') {
       const score = Number.parseInt(status.slice(1), 10);
+      const from = tokens[i + 1];
       const to = tokens[i + 2];
       i += 3;
-      if (to && (score < 100 || oldMode !== newMode)) out.push(to);
+      const movesBloodSource = [from, to].some((path) => path?.startsWith('blood/'));
+      if (movesBloodSource) out.push(from, to);
+      else if (to && (score < 100 || oldMode !== newMode)) out.push(to);
     } else {
       const path = tokens[i + 1];
       i += 2;
