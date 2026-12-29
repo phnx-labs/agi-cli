@@ -196,12 +196,16 @@ describe('migrateDeviceConfigStores', () => {
     expect(readDoc('mac-mini')).toContain('maxAgents: 4');
   });
 
-  it('reads a fleet section that has no devices key as no devices', async () => {
-    writeCentral('fleet:\n  ignored: []\n');
+  it.each([['no devices key', ''], ['an empty devices key', '  devices:\n']])('reads a fleet section with %s as no devices', async (_label, devices) => {
+    writeCentral(`fleet:\n${devices}  ignored:\n    - { name: phone, ignoredAt: "2026-07-01T00:00:00.000Z", ignoredOn: alder }\n`);
     writeDoc('birch', 'config:\n  maxAgents: 2\n');
-    const { migrateDeviceConfigStores } = await freshModules();
-    expect(() => migrateDeviceConfigStores()).not.toThrow();
-    expect(() => migrateDeviceConfigStores()).not.toThrow();
+    const { migrateDeviceConfigStores, loadIgnoredEntries } = await freshModules();
+    migrateDeviceConfigStores();
+    const afterFirst = [readCentral(), readDoc('testbox'), readDoc('birch')];
+    migrateDeviceConfigStores();
+    expect([readCentral(), readDoc('testbox'), readDoc('birch')]).toEqual(afterFirst);
+    expect(loadIgnoredEntries().map((e) => e.name)).toEqual(['phone']);
+    expect(readCentral()).not.toContain('fleet:');
     expect(readDoc('birch')).toContain('maxAgents: 2');
   });
 

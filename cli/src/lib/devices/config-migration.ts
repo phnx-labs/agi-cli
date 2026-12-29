@@ -282,8 +282,8 @@ export function migrateDeviceConfigStores(): void {
       }
       const fleetEmpty =
         !fleet ||
-        ((fleet.devices === undefined ||
-          (fleet.devices !== 'all' && Object.keys(fleet.devices).length === 0)) &&
+        (fleet.devices !== 'all' &&
+          Object.keys(fleet.devices ?? {}).length === 0 &&
           !fleet.defaults &&
           !fleet.secrets);
       if (fleetEmpty) {
