@@ -15,7 +15,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-async function liveTeammate(): Promise<{ agentsDir: string; id: string; release: () => Promise<void> }> {
+async function liveTeammate(exitCode = 0): Promise<{ agentsDir: string; id: string; release: () => Promise<void> }> {
   const agentsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-live-status-'));
   dirs.push(agentsDir);
   const id = 'live-teammate';
@@ -23,7 +23,7 @@ async function liveTeammate(): Promise<{ agentsDir: string; id: string; release:
   fs.mkdirSync(dir);
   const gate = path.join(dir, 'release');
   const stdout = fs.openSync(path.join(dir, 'stdout.log'), 'w');
-  const script = `cat '${FIXTURE}'; while [ ! -f '${gate}' ]; do sleep 0.05; done`;
+  const script = `cat '${FIXTURE}'; while [ ! -f '${gate}' ]; do sleep 0.05; done; exit ${exitCode}`;
   const child = spawn('/bin/sh', ['-c', buildSentinelCommand(['/bin/sh', '-c', script], path.join(dir, 'exit_code'))], {
     stdio: ['ignore', stdout, stdout],
     detached: true,
@@ -59,6 +59,14 @@ describe.skipIf(IS_WINDOWS)('a teammate whose process is still working', () => {
     const done = (await new AgentManager(50, agentsDir).get(id))!;
     expect(done.status).toBe(AgentStatus.COMPLETED);
     expect(done.completedAt).not.toBeNull();
+  });
+
+  it('fails when its process exits non-zero after a success result', async () => {
+    const { agentsDir, id, release } = await liveTeammate(3);
+    await release();
+    const done = (await new AgentManager(50, agentsDir).get(id))!;
+    expect(done.status).toBe(AgentStatus.FAILED);
+    expect(done.failure).toMatchObject({ code: 'process-exit-nonzero', exit_code: 3 });
   });
 
   it('is steered by teams message instead of resumed into a second process', async () => {
