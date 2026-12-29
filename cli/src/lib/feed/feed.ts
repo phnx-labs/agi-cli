@@ -693,15 +693,24 @@ CLEAR_EVENTS = {
     "SessionEnd",
 }
 AUTOMATED_PROMPT_TAGS = ${JSON.stringify(AUTOMATED_PROMPT_TAGS)}
-AUTOMATED_BLOCK = re.compile(
-    r"<(" + "|".join(AUTOMATED_PROMPT_TAGS) + r")(?=[\\s>])[^>]*>.*?</\\1\\s*>", re.S | re.I
-)
+AUTOMATED_OPEN = re.compile(r"\\s*<(" + "|".join(AUTOMATED_PROMPT_TAGS) + r")(?=[\\s>])[^>]*>", re.I)
 
 
 def typed_by_person(prompt):
     if not isinstance(prompt, str):
         return True
-    return AUTOMATED_BLOCK.sub("", prompt).strip() != ""
+    pos = 0
+    removed = 0
+    while True:
+        opening = AUTOMATED_OPEN.match(prompt, pos)
+        if not opening:
+            break
+        closing = re.compile(r"</" + opening.group(1) + r"\\s*>", re.I).search(prompt, opening.end())
+        if not closing:
+            break
+        pos = closing.end()
+        removed += 1
+    return removed == 0 or prompt[pos:].strip() != ""
 
 
 def read_json(path):

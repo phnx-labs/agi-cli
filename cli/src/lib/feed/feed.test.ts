@@ -1118,9 +1118,16 @@ describe.runIf(hasPython)('real hook UserPromptSubmit with a prompt nobody typed
     fs.rmSync(home, { recursive: true, force: true });
   });
 
-  it('closes the ask when the person typed something, even with a system reminder attached', () => {
+  const typed = JSON.parse(payload('claude-user-prompt-submit-typed-with-reminder.json'));
+  it.each([
+    ['typed text with a system reminder attached', typed.prompt],
+    ['an empty prompt, as an image-only answer sends', ''],
+    ['many unterminated notification openings', '<task-notification>'.repeat(16_000)],
+  ])('closes the ask for %s', (_name, prompt) => {
     const { home, feedDir, blockId, hook } = openAsk();
-    hook(payload('claude-user-prompt-submit-typed-with-reminder.json'));
+    const started = Date.now();
+    hook(JSON.stringify({ ...typed, prompt }));
+    expect(Date.now() - started).toBeLessThan(3000);
     expect(listBlocks(feedDir)).toEqual([]);
     expect(isBlockAnswered(blockId, feedDir)).toBe(true);
     expect(readResolution(blockId, feedDir)).toMatchObject({ blockId, reason: 'answered' });
