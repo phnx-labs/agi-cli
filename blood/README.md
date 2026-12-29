@@ -37,9 +37,10 @@ the three summarizer settings, global and per-harness update switches and the me
 preferences except the machine-local `menubar.enabled`. It also unsets `lead.account`.
 Setting that key needs the caller's account registry. Other unknown keys hand over before connecting,
 except keys starting with `budget.` or `run.`. Blood sends those to the daemon, whose key parser refuses an
-impossible one such as `run.nonesuch.model`, and then hands over. If the daemon does not answer, Blood prints
-"outcome unknown" even for such a key. Checking them in Blood would need a second copy of the CLI's key
-grammar: agent ids, version forms, properties and tiers.
+impossible one such as `run.nonesuch.model`, and then hands over. With no daemon running it hands over too.
+Only a running daemon that times out or fails makes Blood print "outcome unknown", even for such a key.
+Checking them in Blood would need a second copy of the CLI's key grammar: agent ids, version forms,
+properties and tiers.
 
 Blood also routes budget caps, run defaults and model tiers through the same worker.
 It sends the resolved working directory for these keys. The daemon requires this field
