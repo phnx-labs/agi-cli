@@ -61,9 +61,7 @@ pub fn extra_dirs(meta: std.json.Value) -> Vec<(str, str)> needs { std.sys.Fs, s
         let dir = "${store.home()}/.agents-${e.0}"
         if truthy(path) {
             let Option.Some(p) = path.as_str() else { fail bad("extra repo path") }
-            if !p.starts_with("/") || p.contains("//") || p.contains("/./") || p.contains("/../") || p.ends_with("/") || p.ends_with("/.") || p.ends_with("/..") {
-                fail bad("extra repo path $p")
-            }
+            if !store.canonical(p) { fail bad("extra repo path $p") }
             dir = p.clone()
         }
         if !installs.exists(dir) { continue }

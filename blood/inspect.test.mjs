@@ -224,9 +224,9 @@ const TARGETS = ['claude', 'claude@2.1.99', 'claude@oldest', 'claude@default', '
 const CASES = [];
 for (const target of TARGETS) {
   CASES.push({ args: ['inspect', target, '--brief', '--json'] });
-  CASES.push({ args: ['inspect', '--brief', target] });
   CASES.push({ args: ['inspect', target, '--brief'], extra: { FORCE_COLOR: '1', COLUMNS: '70' } });
 }
+CASES.push({ args: ['inspect', '--brief', 'claude'] }, { args: ['inspect', '--brief', 'codex'] });
 CASES.push({ args: ['inspect', 'opencode', '--brief', '--json'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
@@ -261,6 +261,7 @@ const HANDOVER = [
   { args: ['inspect', 'claude', '--rules'], terminal: true, typing: true }, { args: ['inspect', 'user', '--skills'], terminal: true, typing: true },
   { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] }, { args: ['inspect', 'user', '--skills', 'alpha'] },
   { args: ['inspect', 'claude', '--skills', '--json'] }, { args: ['inspect', 'user', '--hooks', '--json'] }, { args: ['inspect', 'user', '--json'] },
+  { args: ['inspect', 'user', '--commands', '--json'], extra: { HOME: `${home}/` } }, { args: ['inspect', 'claude', '--brief', '--json'], extra: { HOME: `${home}/.` } },
   { args: ['inspect', 'warp', '--rules', '--json'] }, { args: ['inspect', 'missing', '--rules', '--json'] }, { args: ['inspect', 'project', '--rules', '--json'], dir: 'work/bare' }, { args: ['inspect', 'user', '--rules', '--json'] }, { args: ['inspect', '~/.agents', '--rules'] },
   { args: ['inspect', '--rules', 'claude', '--json'] }, { args: ['inspect', 'claude', '--rules', '--memory', '--json'] },
   { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },

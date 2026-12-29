@@ -97,6 +97,8 @@ TypeScript and the current TypeScript with Blood for every valid and invalid for
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
+  Every command goes to TypeScript when HOME is not a canonical absolute path (a trailing `/`, `//`, `.` or `..`),
+  because TypeScript joins it with `path.join`, which normalises it.
 - `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
