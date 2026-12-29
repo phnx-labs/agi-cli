@@ -1,0 +1,1 @@
+- **Budget and run settings (PHNX-4818).** The experimental Blood CLI can set and unset budget caps, run defaults and model tier overrides through a compatible daemon. It is not yet shipped. TypeScript and daemon writes now sort stored run and tier selectors using English collation, which can reorder keys under other locales.

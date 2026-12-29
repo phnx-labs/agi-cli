@@ -1,7 +1,7 @@
 
 import type { Command } from 'commander';
 import chalk from 'chalk';
-import { canWriteSetting, parseBool, parseSetting, writeSetting } from '../lib/config-write.js';
+import { canWriteSetting, parseBool, parseSetting, writeDefault, writeSetting } from '../lib/config-write.js';
 import type { AgentId } from '../lib/types.js';
 import { AGENTS } from '../lib/agents.js';
 import { setHelpSections } from '../lib/help.js';
@@ -17,16 +17,12 @@ import {
   type ParsedRunConfigKey,
   type ParsedDeviceConfigKey,
 } from '../lib/config-keys.js';
-import { budgetSnapshot, getBudgetValue, setBudgetValue, parseBudgetAmount } from '../lib/budget/config.js';
+import { budgetSnapshot, getBudgetValue } from '../lib/budget/config.js';
 import {
   resolveRunDefaults,
-  setRunDefaultModel,
-  setRunDefaultMode,
-  setRunDefaultEffort,
-  unsetRunDefault,
   type RunDefaultEntry,
 } from '../lib/run-defaults.js';
-import { resolveTierOverride, setTierOverride, clearTierOverride } from '../lib/model-tier-overrides.js';
+import { resolveTierOverride } from '../lib/model-tier-overrides.js';
 import {
   getConfigValue,
   setConfigValue,
@@ -83,12 +79,10 @@ export function parseLeadAccount(raw: string): string {
   return name;
 }
 
-function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown {
+type OtherKey = Exclude<ParsedConfigKey, { scope: 'budget' | 'run' }>;
+
+function parseValue(key: string, parsed: OtherKey, raw: string): unknown {
   switch (parsed.scope) {
-    case 'budget':
-      return parseBudgetAmount(parsed.property, raw);
-    case 'run':
-      return raw.trim();
     case 'interactive':
       return raw.trim();
     case 'auto':
@@ -145,26 +139,8 @@ function parseValue(key: string, parsed: ParsedConfigKey, raw: string): unknown 
   }
 }
 
-function setConfig(parsed: ParsedConfigKey, value: unknown): void {
+function setConfig(parsed: OtherKey, value: unknown): void {
   switch (parsed.scope) {
-    case 'budget':
-      setBudgetValue(parsed.property, value);
-      return;
-    case 'run': {
-      const selector = `${parsed.agent}:${parsed.version}`;
-      if (parsed.property === 'tier') {
-        setTierOverride(selector, parsed.tier!, value as string);
-        return;
-      }
-      if (parsed.property === 'model') {
-        setRunDefaultModel(selector, value as string);
-      } else if (parsed.property === 'mode') {
-        setRunDefaultMode(selector, value as string);
-      } else {
-        setRunDefaultEffort(selector, value as string);
-      }
-      return;
-    }
     case 'interactive': {
       setConfigValue('interactive.host', value as string);
       return;
@@ -225,20 +201,8 @@ function setConfig(parsed: ParsedConfigKey, value: unknown): void {
   }
 }
 
-function unsetConfig(parsed: ParsedConfigKey): boolean {
+function unsetConfig(parsed: OtherKey): boolean {
   switch (parsed.scope) {
-    case 'budget': {
-      const had = getBudgetValue(parsed.property) !== undefined;
-      setBudgetValue(parsed.property, undefined);
-      return had;
-    }
-    case 'run': {
-      const selector = `${parsed.agent}:${parsed.version}`;
-      if (parsed.property === 'tier') {
-        return clearTierOverride(selector, parsed.tier);
-      }
-      return unsetRunDefault(selector);
-    }
     case 'interactive': {
       const had = getConfigValue('interactive.host').value !== undefined;
       unsetConfigValue('interactive.host');
@@ -709,7 +673,8 @@ export function registerConfigCommand(program: Command): void {
       try {
         const parsed = parseConfigKey(key);
         let typed: unknown;
-        if (canWriteSetting(key, false)) typed = writeSetting(key, value).value;
+        if (parsed.scope === 'budget' || parsed.scope === 'run') typed = writeDefault(parsed, value).value;
+        else if (canWriteSetting(key, false)) typed = writeSetting(key, value).value;
         else {
           typed = parseValue(key, parsed, value);
           setConfig(parsed, typed);
@@ -728,7 +693,9 @@ export function registerConfigCommand(program: Command): void {
     .action((key: string) => {
       try {
         const parsed = parseConfigKey(key);
-        const removed = canWriteSetting(key, true) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
+        const removed = parsed.scope === 'budget' || parsed.scope === 'run'
+          ? writeDefault(parsed).status === 'unset'
+          : canWriteSetting(key, true) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
         if (removed) applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));

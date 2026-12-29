@@ -34,19 +34,21 @@ priv fn unknown() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
 }
 
 pub fn write(args: Vec<str>) -> u8
-    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
     fails { std.sys.IoError }
 {
     let set = args[1] == "set"
     if args.len() != (if set { 4 } else { 3 }) { return 3 }
     let key = args[2]
-    if !writable(key, set) || (set && args[3].starts_with("-")) { return 3 }
+    let defaults = key.starts_with("budget.") || key.starts_with("run.")
+    if (!defaults && !writable(key, set)) || (set && args[3].starts_with("-")) { return 3 }
     for entry in std.sys.Env.vars_bytes() {
         let name = std.text.from_utf8_slice(entry.key.view_of()) ?? return 3
         if name.starts_with("GIT_") || name.starts_with("AGENTS_") || name == "EMAIL" || name == "XDG_CONFIG_HOME" { return 3 }
     }
     let home = std.sys.Env.var("HOME") ?? return 3
     let params = js.Object.new()
+    if defaults { params.set("cwd", js.text(proc.resolve(".") ?? return 3)) }
     params.set("typed", js.bool(true))
     params.set("home", js.text(home))
     params.set("key", js.text(key))

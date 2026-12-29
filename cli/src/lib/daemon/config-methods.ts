@@ -1,6 +1,6 @@
 import { fork } from 'node:child_process';
 import type { DaemonMethods } from '../feed/hub-server.js';
-import { canWriteSetting } from '../config-write.js';
+import { canWriteSetting, defaultKey } from '../config-write.js';
 
 function compatible(params: Record<string, unknown>): boolean {
   return !!process.env.HOME && params.home === process.env.HOME &&
@@ -42,7 +42,7 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
       if (!expired && code === 0 && result) resolve({ result, warnings });
       else reject(new Error('Config write outcome unknown'));
     });
-    child.send({ key: params.key, value: params.value });
+    child.send({ key: params.key, value: params.value, cwd: params.cwd });
   });
 }
 
@@ -52,8 +52,12 @@ export function configMethods(): DaemonMethods {
   const busy = { result: { status: 'error', message: 'Config write queue busy. No change made. Try again later.' }, warnings: '' };
   return {
     'config.write': async (params, connected) => {
-      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' || !canWriteSetting(params.key, params.action === 'unset', params.typed === true) ||
+      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' ||
           !(params.action === 'unset' && params.value === undefined || params.action === 'set' && typeof params.value === 'string')) return { refused: true };
+      if (!canWriteSetting(params.key, params.action === 'unset', params.typed === true)) {
+        if (params.typed !== true || typeof params.cwd !== 'string' || !params.cwd.startsWith('/') ||
+            params.cwd.includes('\0') || !defaultKey(params.key)) return { refused: true };
+      }
       if (outstanding >= 5) return busy;
       outstanding++;
       const queued = performance.now();

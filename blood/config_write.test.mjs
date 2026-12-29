@@ -14,6 +14,7 @@ const reference = path.join(base, 'reference');
 const bin = path.join(home, 'dist/bin/agents');
 const binary = process.argv[2] && path.resolve(process.argv[2]);
 const previous = process.argv.includes('--previous') && path.resolve(process.argv[process.argv.indexOf('--previous') + 1]);
+const defaults = process.argv.includes('--defaults');
 const full = process.argv.includes('--keys');
 const built = process.argv.includes('--built');
 const lib = built ? '../cli/dist/lib' : '../cli/src/lib';
@@ -63,11 +64,11 @@ function snapshot(dir) {
     git(dir, 'log', '--format=%s %T %an %ae')];
 }
 
-async function run(cmd, dir, form, extra = {}) {
+async function run(cmd, dir, form, extra = {}, cwd = dir) {
   const mask = process.umask() === 0o022 ? '077' : '022';
   const result = await promisify(execFile)('sh', ['-c', 'umask "$1"; shift; exec "$@"', 'caller', mask, ...cmd, 'config', ...form.split(' ')], {
     env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd === ts ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },
-    cwd: dir, timeout: 30000,
+    cwd, timeout: 30000,
   }).catch(e => e);
   return [result.code ?? 0, result.stdout, result.stderr];
 }
@@ -101,6 +102,46 @@ function keyCases(keys) {
   });
   invalid.push('set menubar.menu.workingRowsShown 5', 'set menubar.menu.hiddenTabs [');
   return { valid, invalid };
+}
+
+const { ALL_AGENT_IDS } = await import(`${lib}/agents.js`);
+const caps = ['per_day', 'per_project', 'per_run', 'require_confirm_over', 'on_exceed', ...ALL_AGENT_IDS.map(id => 'per_agent.' + id)];
+const preferences = { model: 'swift', mode: 'full', effort: 'high', 'tier.cheap': 'small', 'tier.default': 'base', 'tier.best': 'large', 'tier.ultra': 'top' };
+const changes = [
+  ...caps.map(cap => ['budget.' + cap, cap === 'on_exceed' ? 'warn' : '$1.25', 'bad']),
+  ...['claude', 'codex@*', 'kimi:0.19.2', 'claude@2.1.45'].flatMap(selector =>
+    Object.entries(preferences).map(([field, value]) => [`run.${selector}.${field}`, value, ['effort', 'mode'].includes(field) ? 'bad' : ''])),
+];
+const validDefaults = changes.flatMap(([key, value]) => [`set ${key} ${value}`, `unset ${key}`]);
+
+async function compareDefaults() {
+  const selectors = ['kimi:0.19.2', 'codex:*', 'claude:2.1.45', 'kimi:*', 'claude:*', 'claude:i', 'claude:I'];
+  for (const dir of [home, reference]) {
+    const rows = field => selectors.map(key => `    "${key}": { ${field}: demo }\n`).join('');
+    fs.appendFileSync(file(dir), 'run:\n  defaults:\n' + rows('model') + 'model:\n  tiers:\n' + rows('cheap'));
+    fs.mkdirSync(dir + '/project/sub', { recursive: true });
+    fs.writeFileSync(dir + '/project/agents.yaml', 'budget: { per_day: 42 }\n');
+  }
+  const invalid = changes.map(([key, , bad]) => `set ${key} ${bad}`);
+  const cases = defaults ? [...validDefaults, ...invalid] : ['set budget.per_day $1.25', 'unset budget.per_day', 'set run.claude.mode full', 'set run.codex.tier.best large', 'set run.claude.effort bad'];
+  process.env.LANG = 'tr_TR.UTF-8';
+  let n = 0;
+  for (const form of [...cases, 'unset budget.per_day', 'unset budget.per_day']) {
+    const project = n === cases.length;
+    const suffix = project ? '/project/sub' : '';
+    const error = invalid.includes(form);
+    const env = { FORCE_COLOR: error && !built ? '0' : String(n % 2), LANG: 'en_US.UTF-8' };
+    const before = error && snapshot(home);
+    const [expected, actual] = await Promise.all([run(ts, reference, form, env, reference + suffix), run([bin], home, form, env, home + suffix)]);
+    assert.equal(expected[0], error ? 1 : 0, form + ' ' + expected[2]);
+    if (n >= cases.length) assert.ok(expected[1].includes(project ? 'Unset budget.per_day' : 'No value set for budget.per_day'));
+    assert.deepEqual(actual, expected, form);
+    if (error) assert.deepEqual(snapshot(home), before, form);
+    assert.deepEqual(snapshot(home), snapshot(reference), form);
+    n++;
+  }
+  delete process.env.LANG;
+  console.log(`Defaults: ${n}/${n} native, outputs, modes, files and commits match`);
 }
 
 async function compareKeys() {
@@ -304,8 +345,9 @@ async function check() {
     const prior = new Previous();
     await prior.start({ log: () => {} });
     try {
-      assert.deepEqual(await callDaemon('config.write', { home, action: 'unset', key: 'lead.account', typed: true }), { refused: true });
-      const { valid } = keyCases(extended);
+      const key = defaults ? 'budget.per_day' : 'lead.account';
+      assert.deepEqual(await callDaemon('config.write', { home, action: 'unset', key, typed: true, cwd: home }), { refused: true });
+      const valid = defaults ? validDefaults : keyCases(extended).valid;
       for (const form of valid) await decline(form);
       assert.deepEqual(snapshot(home), snapshot(reference));
       console.log(`Previous daemon: 0/${valid.length} native, no writes`);
@@ -325,6 +367,16 @@ async function check() {
     assert.deepEqual(await callDaemon('config.write', params), { refused: true });
     assert.deepEqual(await callDaemon('config.write', { ...params, home, key: 'daemon.enabled' }), { refused: true });
     assert.deepEqual(snapshot(home), snapshot(reference));
+    assert.deepEqual(await callDaemon('config.write', { home, action: 'set', key: 'budget.per_day', value: '1', typed: true }), { refused: true });
+    for (const form of ['set run.unknown.mode full', 'unset budget.spend', 'unset run.claude.unknown']) await decline(form);
+    if (defaults && previous) {
+      fs.copyFileSync(path.join(previous, 'bin/agents'), bin);
+      for (const form of validDefaults) await decline(form);
+      assert.deepEqual(snapshot(home), snapshot(reference));
+      fs.copyFileSync(binary, bin);
+      console.log(`Previous binary: 0/${validDefaults.length} native, no writes`);
+    }
+    if (defaults) return await compareDefaults();
     if (process.argv.includes('--before')) {
       for (const form of forms) await decline(form);
       console.log('Git home: 0/8 native');
@@ -360,6 +412,7 @@ async function check() {
     assert.equal(Number(git(home, 'rev-list', '--count', 'HEAD')), commits + 8);
     console.log('Git home: 8/8 native, bytes, modes, commits, output and validation match');
     await compareKeys();
+    await compareDefaults();
     const results = await Promise.all(sets.map((form, i) => i < 2 ? native(form) : run(ts, home, form)));
     for (const result of results) assert.equal(result[0], 0, result[2]);
     const written = snapshot(home)[0];
