@@ -237,15 +237,19 @@ export function setRunDefault(selectorInput: string, defaultsInput: RunDefaultsI
   };
 }
 
-export function unsetRunDefault(selectorInput: string): boolean {
+export function unsetRunDefault(selectorInput: string, property: keyof RunDefaults): boolean {
   const parsed = parseRunDefaultSelector(selectorInput);
   let removed = false;
 
   updateMeta((meta) => {
     const run = { ...(meta.run ?? {}) } as RunConfig;
     const currentDefaults = { ...(run.defaults ?? {}) };
-    removed = Object.prototype.hasOwnProperty.call(currentDefaults, parsed.selector);
-    delete currentDefaults[parsed.selector];
+    const entry = { ...(currentDefaults[parsed.selector] ?? {}) };
+    removed = Object.prototype.hasOwnProperty.call(entry, property);
+    if (!removed) return meta;
+    delete entry[property];
+    if (Object.keys(entry).length > 0) currentDefaults[parsed.selector] = entry;
+    else delete currentDefaults[parsed.selector];
     if (Object.keys(currentDefaults).length > 0) {
       run.defaults = sortedSelectors(currentDefaults);
     } else {

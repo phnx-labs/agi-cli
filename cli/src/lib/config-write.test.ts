@@ -46,4 +46,24 @@ describe('writeDefault', () => {
     const meta = yaml.parse(fs.readFileSync(path.join(home, '.agents', 'agents.yaml'), 'utf-8'));
     expect(meta.model.tiers['claude:2.0.0']).toEqual({ best: 'large-model' });
   });
+
+  it('unsets one run default and keeps the others until the last one goes', () => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), 'config-write-'));
+    fs.mkdirSync(path.join(home, '.agents'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.agents', 'agents.yaml'), '{}\n');
+    const runConfig = () => yaml.parse(fs.readFileSync(path.join(home!, '.agents', 'agents.yaml'), 'utf-8')).run;
+
+    const results = write([
+      ['run.claude.model', 'opus'],
+      ['run.claude.mode', 'plan'],
+      ['run.claude.effort', 'high'],
+      ['run.claude.model'],
+      ['run.claude.model'],
+    ]);
+    expect(results.slice(3)).toEqual([{ status: 'unset' }, { status: 'absent' }]);
+    expect(runConfig()).toEqual({ defaults: { 'claude:*': { mode: 'plan', effort: 'high' } } });
+
+    expect(write([['run.claude.mode'], ['run.claude.effort']])).toEqual([{ status: 'unset' }, { status: 'unset' }]);
+    expect(runConfig()).toEqual({});
+  });
 });

@@ -83,7 +83,7 @@ export function writeDefault(parsed: DefaultKey, raw?: string, cwd?: string) {
       else setRunDefault(selector, { [parsed.property]: value });
       return { status: 'set' as const, value };
     }
-    had = parsed.property === 'tier' ? clearTierOverride(selector, parsed.tier) : unsetRunDefault(selector);
+    had = parsed.property === 'tier' ? clearTierOverride(selector, parsed.tier) : unsetRunDefault(selector, parsed.property);
   }
   return { status: had ? 'unset' as const : 'absent' as const };
 }
