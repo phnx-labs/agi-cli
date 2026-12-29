@@ -1057,7 +1057,7 @@ function resolveAccountCredentialPath(agent: AgentId, base: string, ...segments:
   return null;
 }
 
-const CREDENTIAL_FILE_SEGMENTS: Partial<Record<AgentId, string[][]>> = {
+export const CREDENTIAL_FILE_SEGMENTS: Partial<Record<AgentId, string[][]>> = {
   claude: [['.claude', '.claude.json'], ['.claude.json']],
   codex: [['.codex', 'auth.json']],
   grok: [['.grok', 'auth.json']],
