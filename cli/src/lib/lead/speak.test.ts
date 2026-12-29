@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, playerArgv, speakable } from './speak.js';
+import { BannedPhraseFilter, LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, containsBanned, playerArgv, speakable, stripBanned } from './speak.js';
+import type { LeadEvent } from './events.js';
 
 function split(deltas: string[]): string[] {
   const s = new SentenceSplitter();
@@ -29,6 +30,31 @@ describe('sentence splitting', () => {
   it('speaks words, not markup or links', () => {
     expect(speakable('**Merged** `#12`, see https://github.com/a/b/pull/12')).toBe('Merged #12, see');
     expect(speakable('- ---')).toBeNull();
+  });
+
+  it('finds a banned phrase as whole words, whatever the case or apostrophe', () => {
+    const banned = ['let me check', "I'll add that", 'on it'];
+    expect(containsBanned('Let me  check the PR.', banned)).toBe(true);
+    expect(containsBanned('I’ll add that to the ticket.', banned)).toBe(true);
+    expect(containsBanned('Merged; the button is on items now.', banned)).toBe(false);
+    expect(containsBanned('Mention it, then I\'ll add thatch.', banned)).toBe(false);
+  });
+
+  it('removes each sentence holding a banned phrase from the reply and from its deltas alike', () => {
+    const banned = ['let me check', 'on it'];
+    const text = 'Let me check that. Two sessions:\n- Fix login: running\n- Docs: waiting on you\nOn it! Done.';
+    const want = 'Two sessions:\n- Fix login: running\n- Docs: waiting on you\nDone.';
+    expect(stripBanned(text, banned)).toBe(want);
+    expect(stripBanned('Let me check.', banned)).toBe('');
+    for (const cut of [text.length, 5, 1]) {
+      const out: LeadEvent[] = [];
+      const filter = new BannedPhraseFilter(banned, (e) => out.push(e));
+      for (const piece of text.match(new RegExp(`.{1,${cut}}`, 'gs'))!) filter.emit({ type: 'text', delta: piece });
+      filter.emit({ type: 'status', state: 'answering' });
+      const deltas = out.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('');
+      expect(deltas.trim()).toBe(' Two sessions:\n- Fix login: running\n- Docs: waiting on you\n Done.'.trim());
+      expect(out.at(-1)).toEqual({ type: 'status', state: 'answering' });
+    }
   });
 
   it('plays with afplay on macOS and ffplay elsewhere', () => {

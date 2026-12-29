@@ -20,6 +20,14 @@ export class SentenceSplitter {
   private buf = '';
 
   push(delta: string): string[] {
+    return this.pushRaw(delta).map((s) => s.trim()).filter(Boolean);
+  }
+
+  flush(): string[] {
+    return this.flushRaw().map((s) => s.trim()).filter(Boolean);
+  }
+
+  pushRaw(delta: string): string[] {
     this.buf += delta;
     const out: string[] = [];
     let from = 0;
@@ -28,17 +36,60 @@ export class SentenceSplitter {
       const end = m.index + m[0].length;
       const candidate = this.buf.slice(from, end).trim();
       if (!m[0].startsWith('\n') && (ABBREVIATION.test(candidate) || LIST_MARKER.test(candidate))) continue;
-      if (candidate) out.push(candidate);
+      out.push(this.buf.slice(from, end));
       from = end;
     }
     this.buf = this.buf.slice(from);
     return out;
   }
 
-  flush(): string[] {
-    const rest = this.buf.trim();
+  flushRaw(): string[] {
+    const rest = this.buf;
     this.buf = '';
     return rest ? [rest] : [];
+  }
+}
+
+function normalized(text: string): string {
+  return text.toLowerCase().replace(/[‘’ʼ`]/g, "'").replace(/\s+/g, ' ');
+}
+
+export function containsBanned(sentence: string, phrases: readonly string[]): boolean {
+  const text = normalized(sentence);
+  return phrases.some((p) => {
+    const phrase = normalized(p).trim();
+    if (!phrase) return false;
+    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^\\p{L}\\p{N}'])${escaped}(?=$|[^\\p{L}\\p{N}'])`, 'u').test(text);
+  });
+}
+
+export function stripBanned(text: string, phrases: readonly string[]): string {
+  const splitter = new SentenceSplitter();
+  const segments = [...splitter.pushRaw(text), ...splitter.flushRaw()];
+  const kept = segments.filter((s) => !containsBanned(s, phrases));
+  if (kept.length === segments.length) return text;
+  return kept.join('').replace(/(^|\n)[ \t]+/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+export class BannedPhraseFilter {
+  private readonly splitter = new SentenceSplitter();
+
+  constructor(private readonly phrases: readonly string[], private readonly out: (e: LeadEvent) => void) {}
+
+  readonly emit = (e: LeadEvent): void => {
+    if (e.type === 'text') { this.send(this.splitter.pushRaw(e.delta)); return; }
+    this.flush();
+    this.out(e);
+  };
+
+  flush(): void {
+    this.send(this.splitter.flushRaw());
+  }
+
+  private send(segments: string[]): void {
+    const delta = segments.filter((s) => !containsBanned(s, this.phrases)).join('');
+    if (delta) this.out({ type: 'text', delta });
   }
 }
 

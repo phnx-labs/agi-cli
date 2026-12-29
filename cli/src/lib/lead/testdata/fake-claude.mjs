@@ -28,7 +28,7 @@ const result = (text, tokens = 50_000) => out({
 });
 const streamText = (text) => {
   out({ type: 'stream_event', event: { type: 'message_start' } });
-  for (const piece of text.match(/.{1,12}/g)) {
+  for (const piece of text.match(/[\s\S]{1,12}/g)) {
     out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: piece } } });
   }
   out({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
@@ -112,6 +112,12 @@ rl.on('line', async (line) => {
     });
     streamText(`Opened ${label}.`);
     result(`Opened ${label}.`);
+    return;
+  }
+  if (content.includes('BANNED')) {
+    const said = 'Let me check that. Two sessions are running.\n- Fix the flaky login test: running\nOn it.';
+    streamText(said);
+    result(said);
     return;
   }
   if (content.includes('ROSTER')) {

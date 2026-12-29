@@ -57,6 +57,10 @@ describe('Lead tool shapes', () => {
     const out = appendNote(many, 'last').trim().split('\n');
     expect(out).toHaveLength(60);
     expect(out.at(-1)).toBe('- last');
+    const withRule = appendNote(`- Banned phrase: on it\n${many}`, 'Reply rule: one word').trim().split('\n');
+    expect(withRule).toHaveLength(60);
+    expect(withRule.slice(0, 2)).toEqual(['- Banned phrase: on it', '- Reply rule: one word']);
+    expect(withRule.at(-1)).toBe('- n69');
   });
 
   it('runs only inside a Lead', () => {

@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { DRAFT_TURN_PREFIX, appendHistory, appendLog, readHistory, readSessionState, writeSessionState, clearSessionState } from './store.js';
+import { DRAFT_TURN_PREFIX, appendHistory, appendLog, bannedPhrases, keepOwnerRules, readHistory, readSessionState, writeSessionState, clearSessionState } from './store.js';
 import { ensureLeadDir } from './paths.js';
 
 const turn = (n: number) => ({
@@ -44,5 +44,12 @@ describe('Lead store', () => {
     appendLog(p, 'x'.repeat(20), 10);
     appendLog(p, 'second', 10);
     expect(fs.readFileSync(p.log, 'utf-8')).toBe('second\n');
+  });
+
+  it('reads saved banned phrases beside the defaults, and a rotation keeps the owner\'s rules', () => {
+    const memory = '- Banned phrase: "On it."\n- banned phrase: sounds good\n- Reply rule: one word\n- PHNX-1 went to Claude\n';
+    expect(bannedPhrases(memory)).toEqual(['let me check', "I'll add that", "I'll look into it", 'On it', 'sounds good']);
+    expect(keepOwnerRules(memory, '- PHNX-2 went to Codex\n- Reply rule: one word')).toBe(
+      '- Banned phrase: "On it."\n- banned phrase: sounds good\n- PHNX-2 went to Codex\n- Reply rule: one word');
   });
 });

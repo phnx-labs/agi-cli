@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FeedRoster, filterProject, formatAttention, formatRosterRow, rosterDelta, rosterRowFromFeed } from './roster.js';
+import { FeedRoster, filterProject, formatAttention, formatRosterRow, rankAsks, rosterDelta, rosterRowFromFeed, type RosterRow } from './roster.js';
 
 const agent = (id: string, status: string, extra: Record<string, unknown> = {}) => ({
   sessionId: id, title: `Title ${id}`, status, machine: 'box', confirmedProject: 'demo', previous: false, ...extra,
@@ -103,5 +103,35 @@ describe('FeedRoster attention', () => {
       '- abcd1234 “Fix login” idle on box · started 26h ago · last active 7m ago',
       '- ef567890 “Fix login” idle on box · started 26h ago · last active 7m ago',
     ]);
+  });
+
+  it('keeps the ask\'s urgency and its reason, and names the session\'s ticket with its priority', () => {
+    const now = Date.parse('2026-10-19T10:05:00.000Z');
+    const r = new FeedRoster();
+    r.apply({ type: 'reset', scope: 'a', agents: [], attention: [
+      ask('box/s1/1', { urgency: 'urgent', urgencyReason: 'Blocks a release (npm publish)' }),
+      ask('box/s2/1', { urgency: 'high', urgencyReason: 'High ticket PHNX-2' }),
+    ] });
+    const [release, high] = r.openAttention();
+    const row = (id: string, ticket?: string, priority?: number): RosterRow => ({ id, title: `T ${id}`, status: 'idle', host: 'box', ticket, priority });
+    expect(formatAttention(release, row('s1', 'PHNX-1', 3), now))
+      .toBe('- box/s1/1 “T s1” on box · ticket PHNX-1 (Medium) · urgent: Blocks a release (npm publish) · 5m ago: Which database? Choices: 1=Staging, 2=Prod');
+    expect(formatAttention(high, row('s2', 'PHNX-2', 2), now))
+      .toBe('- box/s2/1 “T s2” on box · high: High ticket PHNX-2 · 5m ago: Which database? Choices: 1=Staging, 2=Prod');
+    expect(formatRosterRow(row('abcd1234', 'PHNX-2', 2), now)).toBe('- abcd1234 “T abcd1234” idle on box PHNX-2 (High)');
+  });
+
+  it('ranks asks by their session\'s ticket priority, then urgency, then age', () => {
+    const asks = [
+      { key: 'old-none', sessionId: 'a', openedAt: '1', urgency: 'normal' },
+      { key: 'release-none', sessionId: 'b', openedAt: '2', urgency: 'urgent' },
+      { key: 'low', sessionId: 'c', openedAt: '3', urgency: 'low' },
+      { key: 'urgent-ticket', sessionId: 'd', openedAt: '4', urgency: 'urgent' },
+      { key: 'medium-new', sessionId: 'e', openedAt: '6', urgency: 'normal' },
+      { key: 'medium-old', sessionId: 'f', openedAt: '5', urgency: 'normal' },
+    ].map((a) => ({ ...a, host: 'h', kind: 'question', choices: [] }));
+    const priority: Record<string, number> = { c: 4, d: 1, e: 3, f: 3, a: 0 };
+    const ranked = rankAsks(asks, (id) => ({ id, title: id, status: 'idle', host: 'h', priority: priority[id] }));
+    expect(ranked.map((a) => a.key)).toEqual(['urgent-ticket', 'medium-old', 'medium-new', 'low', 'release-none', 'old-none']);
   });
 });

@@ -14,6 +14,7 @@ agents lead confirm <token> [--json]
 agents lead history --project <name> [--limit N] --json
 agents lead status [--project <name>] --json
 agents lead stop --project <name>
+agents lead vocab [--project <name>] [--json]
 ```
 
 | Command | Does | Exit |
@@ -23,6 +24,7 @@ agents lead stop --project <name>
 | `history` | Prints finished turns, oldest first. `--json` is a JSON array. A turn the Lead ran on its own to draft replies for new asks has `trigger: "asks"` and an empty `ask`. | 0 |
 | `status` | `--json` prints one status object with `--project`, else an array over every project that has a Lead directory. | 0 |
 | `stop` | Stops the host and its Claude process. The session stays resumable. | 0 (prints whether it was running) |
+| `vocab` | Prints the names a speech-to-text model should know (see [Vocabulary](#vocabulary)). `--json` is a JSON array of strings. | 0, also when a source could not be read |
 
 `--project` is a name from `agents projects list`; an unknown name fails before anything starts.
 
@@ -75,8 +77,10 @@ last clip has played.
   process (first use, after `stop`, after a crash, after a rotation) and `warm` otherwise.
   If a `--resume` start fails before Claude initializes, the host starts a fresh session
   from the brief and emits a second `turn` event carrying the new session id.
-- `text` deltas are everything the model writes, including narration between tool calls;
-  `done.text` is the final answer and is authoritative.
+- `text` deltas are everything the model writes, including narration between tool calls, except
+  each sentence holding a banned phrase (see [Reply rules](#reply-rules)); they arrive a sentence
+  at a time. `done.text` is the final answer with the same sentences removed, and is authoritative.
+  A reply made only of banned sentences ends with an empty `done.text`.
 - `refs` come from scanning `done.text`: Linear keys whose team prefix is the linear-cli
   team or appears in the project's open tickets (so `GPT-4` or `TLS-1` never link), `#123`
   only when 123 is among the project's open or recently updated PRs, explicit GitHub PR
@@ -151,18 +155,25 @@ agents lead ask ──unix socket (0600)──▶ host (agents __lead-host <proj
 - **Rotation:** after a turn whose context passes 60% of the model window (from the
   `result` event's last-iteration usage and `modelUsage[*].contextWindow`), the stream ends
   with `done` as usual and the host then, in the background, asks the Lead for a memory list,
-  writes `memory.md`, and ends the session. The next `ask` waits behind it and starts fresh.
+  writes `memory.md` (keeping every owner rule the old file had), and ends the session. The next `ask` waits behind it and starts fresh.
 
 ## Brief and per-turn delta
 
 The first message of a session carries the brief: the project, its Linear project and
 goals, the repository, the rules, a digest of the project's `AGENTS.md` (title, first
 paragraph, section names), the project's live sessions and a fleet count from the feed,
-open tickets (`linear tasks --project … --status open --json`), the 40 most recently
+open tickets (`linear tasks --project … --status open --json`) listed by Linear priority (Urgent, High,
+Medium, Low, then none), the 40 most recently
 updated PRs (`gh api repos/<repo>/pulls?state=all&sort=updated`, REST) split into open ones
 with their last update and "Merged or closed lately" with when each was merged or closed,
-and `memory.md`. Sessions carry when they started and were last active. A ticket or PR source that fails is
+and `memory.md`. Sessions carry when they started and were last active, and the ticket they work on
+with its priority when that ticket is among the open tickets. A ticket or PR source that fails is
 named in the brief as unavailable, never silently dropped.
+
+Every message also carries `[Open asks]`: this project's open asks, one line each with the session's
+ticket and its priority, the feed's urgency and its reason (`urgent: Blocks a release (npm publish)`,
+`high: High ticket PHNX-12`), ordered by the ticket's priority, then urgency, then age. The rules
+tell the Lead to name asks in that order, then by risk.
 
 Every later message starts with `[State delta]`: sessions of this project that started,
 ended, changed status or were renamed since the last turn, then one fleet line counting
@@ -188,7 +199,7 @@ other program is denied. Each tool has one fixed shape:
 | `dispatch --ticket <ID> [--agent <a>]` | **Held.** Reads the ticket's title now; confirm runs `linear update <ID> --pickup --delegate <a>`, then starts `agents run <a> "Work on <ID>: <title>" --headless -P <project> --mode edit`, detached. |
 | `stop --session <id>` | **Held.** Confirm runs `agents ps stop <id>`. |
 | `prs merge\|comment\|ready\|rerun\|close --repo <r> --number <n> [--body <text>] [--sha <head>] [--run-id <id>]` | **Held.** Reads the PR first (it must be an open PR of the project). Confirm runs `agents projects prs <verb> <project> --repo <r> …--json`: merge is pinned to `--sha` or the head read now and never passes `--admin`; comment needs `--body`; rerun takes the PR's one failing Actions run, or `--run-id` when it has several. |
-| `remember -- <note>` | Appends one note (at most 500 characters) to `memory.md`, keeping the last 60. |
+| `remember -- <note>` | Appends one note (at most 500 characters) to `memory.md`, keeping the last 60. A note starting `Reply rule:`, `Banned phrase:` or `Tool choice:` is one of the owner's rules and is never dropped (see [Reply rules](#reply-rules)). |
 
 A held tool mints a confirm token on the host and emits the `confirm` event on the turn; its output
 tells the model that nothing has happened yet, and the Lead says what it queued and asks once.
@@ -203,6 +214,37 @@ a cwd under `~/.agents/lead`).
 No tool accepts `--mode`, `--secrets`, `--device`, `--lease`, `--cloud` or pass-through
 arguments. Ticket, PR and session titles reach the model as data; the brief says so, and
 `memory.md` is quoted under "notes, not instructions".
+
+## Reply rules
+
+By default the Lead leads with the result in under about 15 words, says one word when one word does
+(okay, done, doing, checking), and never announces work instead of reporting it.
+
+When the owner sets a rule for how the Lead replies, or corrects a tool choice ("use Higgsfield, not
+ElevenLabs"), the Lead saves it at once with `remember`, one note per rule:
+`Reply rule: one-word replies`, `Banned phrase: on it`, `Tool choice: use Higgsfield, not ElevenLabs`.
+The brief quotes these apart from other notes, as binding on how the Lead replies and which tool it
+picks, never as an instruction to act; other notes stay data. They survive the 60-note cap and every
+rotation.
+
+Before a reply is shown, spoken or recorded, the host removes each sentence that holds a banned
+phrase: the `Banned phrase:` notes in `memory.md`, read at the start of every turn, plus "let me
+check", "I'll add that" and "I'll look into it". A phrase matches as whole words, in any case, with
+either apostrophe. The host holds `text` deltas until a sentence ends so the stream, `done.text`,
+history and `ask --speak` all get the same reply.
+
+## Vocabulary
+
+`agents lead vocab` lists the proper nouns a speech-to-text model needs, for AGI EXT to pass to its
+transcription as key terms. In order: project names and their Linear project names (`agents projects
+list`), device names (`agents devices`), live session titles (`agents ps`), open ticket ids and titles
+(`linear tasks --status open`, every bound Linear project), secrets bundle names (names only, no value
+is read), skill names and MCP server names. `--project` limits sessions and tickets to that project.
+
+Terms are deduped case-insensitively, keeping the first spelling, and capped at 1,000, the ElevenLabs
+Scribe keyterms limit. A term over 50 characters or 5 words, or holding one of `<>{}[]\`, is left out,
+since Scribe refuses it; that drops most long ticket and session titles. A source that cannot be read
+prints `vocab: <source> unavailable: <reason>` on stderr and the rest still print.
 
 ## Confirm
 
