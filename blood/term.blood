@@ -181,10 +181,22 @@ pub fn js_truncate(s: str, max: u64) -> str {
     out
 }
 
+pub fn parse_int(raw: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < raw.len() && resources.space_at(raw, i) > 0 { i += resources.space_at(raw, i) }
+    if i < raw.len() && raw.byte(i) == '-' { return .None }
+    if i < raw.len() && raw.byte(i) == '+' { i += 1 }
+    let n: u64 = 0
+    while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+        n = std.num.min(n * 10 + (raw.byte(i) - '0').to_u64(), 1000000u64)
+        i += 1
+    }
+    if n == 0 { .None } else { .Some(n) }
+}
+
 pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
     let raw: u64 = 100
-    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if set > 0 { raw = set }
+    if parse_int(std.sys.Env.var("COLUMNS") ?? "") is .Some(set) { raw = set }
     else {
         let out = std.os.from_raw(1)
         if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
