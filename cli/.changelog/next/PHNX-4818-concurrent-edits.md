@@ -1,1 +1,0 @@
-- **Concurrent settings edits (PHNX-4818).** Registering, removing or toggling a repo keeps simultaneous changes to other aliases. Appending device notes preserves concurrent entries and inherited fleet notes.
