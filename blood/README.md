@@ -6,6 +6,7 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 
 Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
 `config get` for user settings,
+limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
 `inspect <harness>[@version] --brief [--json]`, and `view --json`.
@@ -24,8 +25,33 @@ check, the system repo sync, the multiple-installs notice, usage events and the 
 - Return `UNPORTED` or fail with `store.Fatal` for anything not covered: a flag, `--help`, a mistake in the
   arguments, a file that does not load, or state that has to be written first. TypeScript then runs the command
   and prints its own error, so do this before printing anything.
-- Read-only commands move first.
+- Decide whether to hand over before sending a mutation. Never replay a write after losing its reply.
 - Web requests go through `curl`, credentials through the `secrets` CLI, and session history through `sessions`.
+
+## Config writes
+
+`config_write` handles `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool`.
+Blood sends one `config.write` on the feed socket (0600 inside a 0700 directory). It hands
+over before connecting for flags, prompts, daemon settings and callers with `AGENTS_*`,
+`GIT_*`, `EMAIL` or `XDG_CONFIG_HOME`. A failed connection, an older daemon's
+`METHOD_NOT_FOUND`, or an explicit refusal before queueing (including other keys or
+mismatched homes) is safe to hand over. The worker runs the same TypeScript config operation
+as the CLI, including the metadata lock, machine overlays, YAML serialization, Git commit and
+sync. Existing metadata files retain their permission bits. New files follow the writer's umask.
+The daemon runs one worker with up to four waiting. It refuses overflow, skips disconnected
+callers and declines work that waited nine seconds. At eight seconds of execution it sends
+SIGTERM to the worker process group, then SIGKILL after half a second.
+
+If a write loses its reply, Blood exits 1 with an unknown outcome. The queue lives in the
+daemon process. Restarting the feed service disconnects queued callers. Exiting the daemon loses pending work and a child already running may still
+finish. Check the setting before retrying. Replaying an unset can claim that no value was
+set even though the first request just removed it.
+
+`scripts/check.sh` compares disposable Git homes and tests a dropped reply. After building the
+CLI, run `node config_write.test.mjs <blood-binary> --built --timeout` from this directory
+to include a full 20-second timeout and concurrent roster and feed reads. Replace `--timeout`
+with `--private` to reverse caller and service umasks or `--failures` for the slow interruption,
+queue and filesystem tests on Linux.
 
 ## Where things are
 

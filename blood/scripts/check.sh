@@ -31,7 +31,10 @@ env -i PATH="$PATH" HOME="$OUT/home" bun devices.test.mjs "$OUT/dist/bin/agents"
 device_check=$!
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --ps "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick &
 ps_check=$!
+env -i PATH="$PATH" HOME="$OUT/home" node --import "$PWD/../cli/node_modules/tsx/dist/loader.mjs" config_write.test.mjs "$OUT/dist/bin/agents" &
+write_check=$!
 env -i PATH="$PATH" HOME="$OUT/home" bun contract.mjs --feed "bun $PWD/../cli/src/index.ts" "$OUT/dist/bin/agents" --quick || status=$?
+wait "$write_check" || status=$?
 wait "$device_check" || status=$?
 wait "$ps_check" || status=$?
 if ((status)); then exit "$status"; fi

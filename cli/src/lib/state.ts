@@ -532,7 +532,9 @@ function writeIfChanged(filePath: string, content: string): boolean {
   let current: string | null = null;
   try { current = fs.readFileSync(filePath, 'utf-8'); } catch {  }
   if (current === content) return false;
-  atomicWriteFileSync(filePath, content);
+  const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+  const mode = stat && (stat.mode & 0o777);
+  atomicWriteFileSync(filePath, content, { mode }, mode);
   return true;
 }
 
@@ -1003,6 +1005,7 @@ export function writeMeta(meta: Meta): void {
 export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta)): Meta {
   let centralChanged = false;
   const newMeta = withMetaLock(() => {
+    metaCache = null;
     const meta = readMeta();
     const nm = typeof updates === 'function'
       ? updates(meta)

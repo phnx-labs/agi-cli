@@ -1,0 +1,55 @@
+namespace config
+
+priv fn unknown() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes("Config write outcome unknown. Check with 'agents config get' before retrying.\n")?
+    1
+}
+
+pub fn write(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let set = args[1] == "set"
+    if args.len() != (if set { 4 } else { 3 }) { return 3 }
+    let key = args[2]
+    if key.starts_with("daemon.") || key.starts_with("-") || (set && args[3].starts_with("-")) { return 3 }
+    for entry in std.sys.Env.vars_bytes() {
+        let name = std.text.from_utf8_slice(entry.key.view_of()) ?? return 3
+        if name.starts_with("GIT_") || name.starts_with("AGENTS_") || name == "EMAIL" || name == "XDG_CONFIG_HOME" { return 3 }
+    }
+    let home = std.sys.Env.var("HOME") ?? return 3
+    let params = js.Object.new()
+    params.set("home", js.text(home))
+    params.set("key", js.text(key))
+    params.set("action", js.text(args[1]))
+    if set { params.set("value", js.text(args[3])) }
+    let request = params.finish()
+    if request.encode().len() > 900 { return 3 }
+    let reply = try { daemon.call("config.write", request)? } catch {
+        daemon.Error.Declined => { return 3 },
+        daemon.Error.Unavailable => { return unknown()? },
+        daemon.Error.TimedOut => { return unknown()? },
+        daemon.Error.Refused { .. } => { return unknown()? },
+    }
+    if js.is_bool(reply, "refused", true) && js.get(reply, "result") is .None { return 3 }
+    let result = js.member(reply, "result")
+    let status = js.get_text(result, "status") ?? return unknown()?
+    let warnings = js.get_text(reply, "warnings") ?? return unknown()?
+    let p = term.Paint.detect()
+    if warnings != "" { std.sys.Stdio.write_err_bytes(warnings)? }
+    if status == "error" {
+        let message = js.get_text(result, "message") ?? return unknown()?
+        std.sys.Stdio.write_err_bytes("${p.red(message)}\n")?
+        return 1
+    }
+    let line = if set && status == "set" {
+        let v = js.get(result, "value") ?? return unknown()?
+        let shown = if v is .Bool { value: b } { if b { p.green("true") } else { p.red("false") } }
+            else if v is .Str { .. } { p.cyan(v.encode()) } else { return unknown()? }
+        "${p.green("Set:")} ${p.cyan(key)} = $shown"
+    } else if !set && status == "unset" { p.green("Unset $key") }
+    else if !set && status == "absent" { p.gray("No value set for $key") }
+    else { return unknown()? }
+    std.sys.Stdio.write_out("$line\n")?
+    0
+}

@@ -1,6 +1,7 @@
 
 import type { Command } from 'commander';
 import chalk from 'chalk';
+import { parseBool, writableKeys, writeSetting } from '../lib/config-write.js';
 import type { AgentId } from '../lib/types.js';
 import { AGENTS } from '../lib/agents.js';
 import { setHelpSections } from '../lib/help.js';
@@ -70,13 +71,6 @@ interface ConfigListOptions {
   device?: string;
 }
 
-
-function parseBool(value: string, key: string): boolean {
-  const v = value.trim().toLowerCase();
-  if (v === 'on' || v === 'true') return true;
-  if (v === 'off' || v === 'false') return false;
-  throw new Error(`Config key '${key}' expects a boolean ('on' or 'off'), got '${value}'.`);
-}
 
 function parseStringList(raw: string, key: string): string[] {
   const text = raw.trim();
@@ -741,8 +735,12 @@ export function registerConfigCommand(program: Command): void {
     .action((key: string, value: string) => {
       try {
         const parsed = parseConfigKey(key);
-        const typed = parseValue(key, parsed, value);
-        setConfig(parsed, typed);
+        let typed: unknown;
+        if (writableKeys.includes(key)) typed = writeSetting(key, value).value;
+        else {
+          typed = parseValue(key, parsed, value);
+          setConfig(parsed, typed);
+        }
         console.log(chalk.green('Set:') + ` ${chalk.cyan(key)} = ${formatValue(parsed.scope === 'daemon' && parsed.property === 'logLevel' ? (typed as string).toLowerCase() : typed)}`);
         applyDaemonConfigLive(parsed);
       } catch (err: any) {
@@ -757,7 +755,7 @@ export function registerConfigCommand(program: Command): void {
     .action((key: string) => {
       try {
         const parsed = parseConfigKey(key);
-        const removed = unsetConfig(parsed);
+        const removed = writableKeys.includes(key) ? writeSetting(key).status === 'unset' : unsetConfig(parsed);
         if (removed) applyDaemonConfigLive(parsed);
         if (removed) {
           console.log(chalk.green(`Unset ${key}`));
