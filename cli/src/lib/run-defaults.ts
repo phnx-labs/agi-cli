@@ -256,15 +256,3 @@ export function unsetRunDefault(selectorInput: string): boolean {
 
   return removed;
 }
-
-export function setRunDefaultModel(selectorInput: string, model: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { model });
-}
-
-export function setRunDefaultMode(selectorInput: string, mode: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { mode });
-}
-
-export function setRunDefaultEffort(selectorInput: string, effort: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { effort });
-}
