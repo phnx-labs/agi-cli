@@ -1108,12 +1108,9 @@ describe.runIf(hasPython)('real hook UserPromptSubmit with a prompt nobody typed
     return { home, feedDir, blockId: block.blockId, hook };
   }
 
-  it.each([
-    ['a background-task notification', 'claude-user-prompt-submit-task-notification.json'],
-    ['a subagent hand-back', 'claude-user-prompt-submit-agent-message.json'],
-  ])('leaves the ask open after %s and the turn that follows it', (_name, file) => {
+  it('leaves the ask open after a background-task notification and the turn that follows it', () => {
     const { home, feedDir, blockId, hook } = openAsk();
-    hook(payload(file));
+    hook(payload('claude-user-prompt-submit-task-notification.json'));
     hook(JSON.stringify({ session_id: 'fixture-automated-turn', hook_event_name: 'Stop' }));
     expect(listBlocks(feedDir).map((b) => b.blockId)).toEqual([blockId]);
     expect(isBlockAnswered(blockId, feedDir)).toBe(false);

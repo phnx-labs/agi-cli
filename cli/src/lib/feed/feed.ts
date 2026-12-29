@@ -658,7 +658,7 @@ export function removeBlock(blockId: string, root?: string): boolean {
 }
 
 
-export const AUTOMATED_PROMPT_TAGS = ['task-notification', 'system-reminder', 'agent-message'] as const;
+export const AUTOMATED_PROMPT_TAGS = ['task-notification'] as const;
 
 export const FEED_PUBLISH_HOOK_SCRIPT = `#!/usr/bin/env python3
 """Publish and clear open-block records for \`agents feed\`.
