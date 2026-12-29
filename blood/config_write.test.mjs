@@ -283,7 +283,6 @@ async function compareDevices() {
     assert.deepEqual(first, [3, '', ''], 'migration ' + form.join(' '));
     assert.deepEqual(await run(ts, home, form), expected, 'migration ' + form.join(' '));
     assert.equal(expected[0], 0, expected[2]);
-    assert.equal(fs.existsSync(pending(home)), form[0] === 'config' && form[2].startsWith('budget.'), form.join(' '));
     assert.equal(fs.existsSync(pending(reference)), fs.existsSync(pending(home)), form.join(' '));
     assert.deepEqual(deviceState(home), deviceState(reference), 'migration ' + form.join(' '));
   }

@@ -126,6 +126,21 @@ describe('config.write refuses a device write it cannot check', () => {
     expect(snapshot(h)).toEqual(before);
   });
 
+  it.each([
+    ['with a pending device migration', true],
+    ['alone', false],
+  ])('hands over while the old meta file is unconverted, %s, and changes no file', (_name, autoLaunch) => {
+    const h = seedDevices();
+    fs.rmSync(path.join(h, '.agents', 'agents.yaml'));
+    fs.mkdirSync(path.join(h, '.agents', '.system'), { recursive: true });
+    fs.writeFileSync(path.join(h, '.agents', '.system', 'meta.yaml'), 'versions:\n  claude:\n    default: 2.0.0\n');
+    if (autoLaunch) fs.writeFileSync(path.join(h, '.agents', '.history', 'devices', 'auto-launch.json'), '{"devices":{"cedar":{"enabled":false}}}');
+    const before = snapshot(h);
+    expect(callEach([{ home: h, action: 'set', key: 'lead.model', value: 'swift', typed: true }]))
+      .toEqual([{ result: { status: 'handover' }, warnings: '' }]);
+    expect(snapshot(h)).toEqual(before);
+  });
+
   it('refuses every unchecked device request and changes no file', () => {
     const h = seedDevices();
     const before = snapshot(h);
