@@ -5,6 +5,10 @@ pub struct Fatal { message: str }
 
 pub fn home() -> str needs { std.sys.Env } { std.sys.Env.var("HOME") ?? "" }
 
+pub fn canonical(p: str) -> bool {
+    p.starts_with("/") && !p.ends_with("/") && !p.ends_with("/.") && !p.ends_with("/..") && !p.contains("//") && !p.contains("/./") && !p.contains("/../")
+}
+
 pub fn agents_path(rest: str) -> str needs { std.sys.Env } { "${home()}/.agents/$rest" }
 
 pub fn machine_id() -> str needs { std.sys.Env } {

@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const [binary, home, typescript] = process.argv.slice(2);
+const full = process.argv.includes('--full');
+const [binary, home, typescript] = process.argv.slice(2).filter((a) => a !== '--full');
 if (!binary || !home || !typescript) {
-  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command>');
+  console.error('usage: inspect.test.mjs <binary, or typescript to check only the saved lists> <home> <typescript command> [--full]');
   process.exit(2);
 }
 
@@ -155,6 +156,31 @@ function build() {
   put('.agents/.system/memory/b-fact.md', 'system copy\n');
   put('.agents/.system/memory/c-fact.md', 'System fact\n');
   mkdirSync(join(home, 'work/app/src'), { recursive: true });
+  put('.agents/skills/alpha/SKILL.md', '---\ndescription: "Reads the alpha files and reports. Triggers on alpha, beta"\n---\n');
+  put('.agents/skills/long/SKILL.md', `---\ndescription: "This first sentence runs well past forty units. (Second part.) More"\n---\n${'x'.repeat(2000)}\n`);
+  put('.agents/skills/short/SKILL.md', '---\ndescription: "Short one.  Next\\twords   here  use this skill WHEN asked"\n---\n');
+  put('.agents/skills/nbsp/SKILL.md', `---\ndescription: "Triggers onward${nbsp}and\\nmore lines. Then"\n---\n`);
+  put('.agents/skills/README.md', 'a doc, skipped\n');
+  put('.agents/skills/__pycache__/x.pyc', 'cache');
+  put('.agents/skills/node_modules/x/index.js', '');
+  put('.agents/skills/tool.toml', 'name = "tool"\n');
+  symlinkSync(join(home, '.agents/skills/alpha'), join(home, '.agents/skills/linked'));
+  writeFileSync(join(home, '.agents/skills/big.json'), '');
+  truncateSync(join(home, '.agents/skills/big.json'), 3 * 1024 * 1024 + 300);
+  put('.agents/skills/kb.md', 'k'.repeat(10 * 1024 - 40));
+  put('.agents/skills/README', 'no extension, still a doc\n');
+  put('.agents/skills/a-skill-name-past-the-cap/SKILL.md', 'Long name\n');
+  put('.agents/.system/commands/go.md', '---\ndescription: Go somewhere\n---\n');
+  put('.agents/.system/commands/AGENTS.md', 'skipped\n');
+  put('work/lone/rules/subrules/inner.md', '# Inner rule\n');
+  put('work/lone/rules/subrules/README.md', 'Kept for rules\n');
+  put('.agents/.system/memory/README.md', 'an index\n');
+  put('.agents/.system/memory/notes.json', '{}\n');
+  put('.agents-extra/commands/scout.md', 'Scouts ahead\n');
+  put('work/app/.agents/commands/ship.md', 'Ships it\n');
+  mkdirSync(join(home, 'work/bare/.git'), { recursive: true });
+  put('work/lone/hooks.yaml', 'hooks: {}\n');
+  put('work/lone/skills/x.md', 'x\n');
 }
 
 const bin = mkdtempSync(join(tmpdir(), 'inspect-path-'));
@@ -164,12 +190,12 @@ for (const tool of ['node', 'bun', 'git']) {
 }
 const env = (extra = {}) => ({
   PATH: `${bin}:/usr/bin:/bin`, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
-  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', ...extra,
+  AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1', COLUMNS: '120', NODE_COMPILE_CACHE: join(bin, 'compile-cache'), ...extra,
 });
 const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
-const run = (command, args, { extra, dir = '', terminal = false } = {}) => new Promise((resolve) => {
+const run = (command, args, { extra, dir = '', terminal = false, typing = false } = {}) => new Promise((resolve) => {
   const [file, ...head] = command.split(' ');
-  const argv = terminal ? ['python3', [TERMINAL, 'null', file, ...head, ...args]] : [file, [...head, ...args]];
+  const argv = terminal ? ['python3', [TERMINAL, typing ? 'tty' : 'null', file, ...head, ...args]] : [file, [...head, ...args]];
   const ptyEnv = terminal ? { PATH: `${join(home, '.agents/.cache/shims')}:${bin}:/usr/bin:/bin`, TERM: 'xterm-256color' } : {};
   const child = spawn(argv[0], argv[1], { cwd: join(home, dir), env: env({ ...ptyEnv, ...extra }), stdio: ['ignore', 'pipe', 'pipe'] });
   let stdout = '';
@@ -198,9 +224,9 @@ const TARGETS = ['claude', 'claude@2.1.99', 'claude@oldest', 'claude@default', '
 const CASES = [];
 for (const target of TARGETS) {
   CASES.push({ args: ['inspect', target, '--brief', '--json'] });
-  CASES.push({ args: ['inspect', '--brief', target] });
   CASES.push({ args: ['inspect', target, '--brief'], extra: { FORCE_COLOR: '1', COLUMNS: '70' } });
 }
+CASES.push({ args: ['inspect', '--brief', 'claude'] }, { args: ['inspect', '--brief', 'codex'] });
 CASES.push({ args: ['inspect', 'opencode', '--brief', '--json'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'opencode', '--brief'], dir: 'work/app/src' });
 CASES.push({ args: ['inspect', 'amp@0.2.0', '--brief', '--json'] });
@@ -211,8 +237,32 @@ for (const target of ['claude', 'codex@0.115.0']) {
 }
 CASES.push({ args: ['inspect', 'claude', '--json', '--rules'] }, { args: ['inspect', 'kimi', '--brief', '--memory', '--json'] });
 for (const kind of ['rules', 'memory']) CASES.push({ args: ['inspect', 'claude', `--${kind}`, '--json'], dir: 'work/app/src' });
+const src = { dir: 'work/app/src' };
+CASES.push({ args: ['inspect', 'user', '--skills'], ...src }, { args: ['inspect', 'user', '--skills'], ...src, extra: { COLUMNS: '100' } },
+  { args: ['inspect', 'user', '--skills'], ...src, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args: ['inspect', 'user', '--skills'], ...src, terminal: true },
+  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules'], extra: { FORCE_COLOR: '1', COLUMNS: '60' } },
+  { args: ['inspect', '..', '--commands', '--json'], ...src }, { args: ['inspect', '../../lone', '--rules', '--json'], ...src },
+  { args: ['inspect', 'system', '--memory', '--json'], ...src }, { args: ['inspect', 'user', '--commands'], terminal: true, typing: true },
+  { args: ['inspect', 'extra', '--commands', '--json'], ...src }, { args: ['inspect', 'project', '--commands', '--json'], ...src },
+  { args: ['inspect', '~/.agents', '--skills', '--json'], ...src }, { args: ['inspect', 'system', '--brief', '--commands'], ...src });
+if (full) {
+  for (const target of ['user', 'system', 'project', 'extra', '~/.agents', '../.agents', '../../lone', '..']) {
+    for (const kind of ['commands', 'skills', 'rules', 'subagents', 'memory']) {
+      if (kind === 'rules' && (target === 'user' || target === '~/.agents')) continue;
+      CASES.push({ args: ['inspect', target, `--${kind}`, '--json'], ...src }, { args: ['inspect', target, `--${kind}`], ...src });
+    }
+  }
+  for (const args of [['inspect', 'user', '--skills'], ['inspect', 'claude', '--rules'], ['inspect', 'kimi', '--memory'], ['inspect', 'system', '--brief', '--commands']]) {
+    CASES.push({ args }, { args, terminal: true }, { args, extra: { FORCE_COLOR: '1', COLUMNS: '70' } }, { args, extra: { COLUMNS: '60' } }, { args, extra: { COLUMNS: '200' } });
+  }
+  CASES.push({ args: ['inspect', 'user', '--memory', '--json'], terminal: true, typing: true });
+}
 const HANDOVER = [
-  { args: ['inspect', 'claude', '--rules'] }, { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] },
+  { args: ['inspect', 'claude', '--rules'], terminal: true, typing: true }, { args: ['inspect', 'user', '--skills'], terminal: true, typing: true },
+  { args: ['inspect', 'claude', '--rules', 'alpha', '--json'] }, { args: ['inspect', 'user', '--skills', 'alpha'] },
+  { args: ['inspect', 'claude', '--skills', '--json'] }, { args: ['inspect', 'user', '--hooks', '--json'] }, { args: ['inspect', 'user', '--json'] },
+  { args: ['inspect', 'user', '--commands', '--json'], extra: { HOME: `${home}/` } }, { args: ['inspect', 'claude', '--brief', '--json'], extra: { HOME: `${home}/.` } },
+  { args: ['inspect', 'warp', '--rules', '--json'] }, { args: ['inspect', 'missing', '--rules', '--json'] }, { args: ['inspect', 'project', '--rules', '--json'], dir: 'work/bare' }, { args: ['inspect', 'user', '--rules', '--json'] }, { args: ['inspect', '~/.agents', '--rules'] },
   { args: ['inspect', '--rules', 'claude', '--json'] }, { args: ['inspect', 'claude', '--rules', '--memory', '--json'] },
   { args: ['inspect', 'claude'] }, { args: ['inspect', 'claude', '--brief', '--skills'] }, { args: ['inspect', 'Claude', '--brief'] },
   { args: ['inspect', 'claude,codex', '--brief'] }, { args: ['inspect', 'claude@9.9.9', '--brief'] }, { args: ['inspect', 'amp', '--brief'] },
@@ -249,4 +299,4 @@ rmSync(join(home, '.agents/.history/versions/opencode/1.2.0/node_modules/.bin'),
 const handed = await pool(HANDOVER.map((c) => () => run(binary, c.args, c)), 8);
 HANDOVER.forEach((c, i) => assert.deepEqual(handed[i], [`${c.args.join('|')}\n`, '', 7], `hands over: ${c.args.join(' ')}`));
 rmSync(bin, { recursive: true });
-console.log(`inspect: ${CASES.length} cases match TypeScript, ${HANDOVER.length} hand over (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+console.log(`inspect${full ? ' (full)' : ''}: ${CASES.length} cases match TypeScript, ${HANDOVER.length} hand over (${((Date.now() - started) / 1000).toFixed(1)} s)`);

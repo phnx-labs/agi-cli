@@ -59,6 +59,25 @@ pub fn memory() -> Vec<Item> needs { std.sys.Fs, std.sys.Env } fails { store.Fat
     out
 }
 
+pub fn repo_dir(dir: str, kind: str, source: str) -> Vec<Item> needs { std.sys.Fs } fails { store.Fatal } {
+    let Result.Ok(entries) = try std.sys.Fs.list(dir) else { return [] }
+    let out: Vec<Item> = []
+    for entry in entries {
+        if entry.name.starts_with(".") || entry.name == "__pycache__" || entry.name == "node_modules" { continue }
+        let name = entry.name.clone()
+        for ext in [".md", ".yaml", ".yml", ".toml", ".json"] {
+            if name.ends_with(ext) { name = name[0..name.len() - ext.len()].clone(); break }
+        }
+        if !(entry.kind is .Dir) && kind != "memory" && kind != "rules" && doc_names().contains(name.lower()) { continue }
+        if !ascii(name) { fail bad("a name outside ASCII, which TypeScript sorts by locale") }
+        for o in out { if o.name == name { fail bad("two entries named $name, which TypeScript keeps in directory order") } }
+        let path = "$dir/${entry.name}"
+        out.push(Item { name: name, source: source.clone(), path: path.clone(), description: describe(path)? })
+    }
+    out.sort_by { (a: Item, b: Item) -> std.Ordering => js.compare_names(a.name, b.name) }
+    out
+}
+
 priv fn summarize(text: str) -> str fails { store.Fatal } {
     for raw in text.split("\n") {
         let line = js_trim(raw)
@@ -135,12 +154,12 @@ priv fn prose(path: str) -> str needs { std.sys.Fs } fails { store.Fatal } {
     ""
 }
 
-priv fn ascii(s: str) -> bool {
+pub fn ascii(s: str) -> bool {
     for i in 0..s.len() { if s.byte(i) >= 0x80u8 { return false } }
     true
 }
 
-priv fn space_at(s: str, i: u64) -> u64 {
+pub fn space_at(s: str, i: u64) -> u64 {
     let b = s.byte(i)
     if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0bu8 || b == 0x0cu8 { return 1 }
     if matches(s, i, [0xc2u8, 0xa0u8]) { return 2 }
@@ -168,7 +187,7 @@ priv fn js_trim_start(s: str) -> str {
     s[i..s.len()].clone()
 }
 
-priv fn js_trim(s: str) -> str {
+pub fn js_trim(s: str) -> str {
     let start = js_trim_start(s)
     let end = start.len()
     while end > 0 {
