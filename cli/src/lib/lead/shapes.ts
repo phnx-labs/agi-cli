@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentId } from '../types.js';
 import type { ProjectDef } from '../projects.js';
 import type { ConfirmAction } from './confirm.js';
-import { isOwnerRule } from './store.js';
+import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
 
 export const MAX_TASK_CHARS = 4_000;
 export const MAX_NOTE_CHARS = 500;
@@ -302,10 +302,25 @@ export function appendNote(memory: string, note: string): string {
   const clean = note.replace(/\s+/g, ' ').trim();
   if (!clean) throw new LeadToolError('The note is empty.');
   if (clean.length > MAX_NOTE_CHARS) throw new LeadToolError(`A note is at most ${MAX_NOTE_CHARS} characters.`);
-  const lines = [...memory.split('\n').filter((l) => l.trim().length > 0), `- ${clean}`];
-  const rules = lines.filter(isOwnerRule);
-  const notes = lines.filter((l) => !isOwnerRule(l));
-  const keep = Math.max(0, MAX_MEMORY_LINES - rules.length);
+  const lines = memory.split('\n').filter((l) => l.trim().length > 0);
+  const allowed = phraseAfter(ALLOW_PREFIX, clean);
+  if (allowed !== undefined) {
+    if (DEFAULT_BANNED_PHRASES.some((p) => samePhrase(p, allowed))) throw new LeadToolError(`"${allowed}" is a built-in banned phrase and cannot be allowed.`);
+    const kept = lines.filter((l) => { const p = phraseAfter('Banned phrase:', l); return p === undefined || !samePhrase(p, allowed); });
+    if (kept.length === lines.length) throw new LeadToolError(`No saved banned phrase matches "${allowed}".`);
+    return `${kept.join('\n')}\n`;
+  }
+  const banned = phraseAfter('Banned phrase:', clean);
+  const duplicate = banned !== undefined
+    ? bannedPhrases(lines.join('\n')).some((p) => samePhrase(p, banned))
+    : lines.some((l) => samePhrase(l.replace(/^\s*-\s*/, ''), clean));
+  if (duplicate) return memory;
+  const all = [...lines, `- ${clean}`];
+  const rules = all.filter(isOwnerRule);
+  if (rules.length > MAX_MEMORY_LINES) throw new LeadToolError(`Memory already holds ${MAX_MEMORY_LINES} owner rules; nothing was saved.`);
+  const notes = all.filter((l) => !isOwnerRule(l));
+  const keep = MAX_MEMORY_LINES - rules.length;
+  if (!isOwnerRule(clean) && keep === 0) throw new LeadToolError(`Memory is full of owner rules (${MAX_MEMORY_LINES}); the note was not saved.`);
   return `${[...rules, ...notes.slice(Math.max(0, notes.length - keep))].join('\n')}\n`;
 }
 

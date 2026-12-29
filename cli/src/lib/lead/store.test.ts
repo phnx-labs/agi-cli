@@ -46,10 +46,10 @@ describe('Lead store', () => {
     expect(fs.readFileSync(p.log, 'utf-8')).toBe('second\n');
   });
 
-  it('reads saved banned phrases beside the defaults, and a rotation keeps the owner\'s rules', () => {
-    const memory = '- Banned phrase: "On it."\n- banned phrase: sounds good\n- Reply rule: one word\n- PHNX-1 went to Claude\n';
+  it('reads saved banned phrases beside the defaults, and a rotation keeps the owner\'s rules but never adds one', () => {
+    const memory = '- Banned phrase: "On it." (owner, Dec 27)\n- banned phrase: sounds good\n- Banned phrase: Let me check\n- Reply rule: one word\n- PHNX-1 went to Claude\n';
     expect(bannedPhrases(memory)).toEqual(['let me check', "I'll add that", "I'll look into it", 'On it', 'sounds good']);
-    expect(keepOwnerRules(memory, '- PHNX-2 went to Codex\n- Reply rule: one word')).toBe(
-      '- Banned phrase: "On it."\n- banned phrase: sounds good\n- PHNX-2 went to Codex\n- Reply rule: one word');
+    expect(keepOwnerRules(memory, '- PHNX-2 went to Codex\n- Reply rule: one word\n- Banned phrase: merged\n- Allowed phrase: on it')).toBe(
+      '- Banned phrase: "On it." (owner, Dec 27)\n- banned phrase: sounds good\n- Banned phrase: Let me check\n- Reply rule: one word\n- PHNX-2 went to Codex');
   });
 });

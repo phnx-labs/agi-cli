@@ -71,26 +71,47 @@ export function readMemory(paths: LeadPaths): string {
 }
 
 const OWNER_RULE_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:'] as const;
+export const ALLOW_PREFIX = 'Allowed phrase:';
 export const DEFAULT_BANNED_PHRASES = ['let me check', "I'll add that", "I'll look into it"];
 
+function noteText(line: string): string {
+  return line.replace(/^\s*-\s*/, '').trim();
+}
+
+function startsWithPrefix(line: string, prefix: string): boolean {
+  return noteText(line).toLowerCase().startsWith(prefix.toLowerCase());
+}
+
 export function isOwnerRule(line: string): boolean {
-  const note = line.replace(/^\s*-\s*/, '');
-  return OWNER_RULE_PREFIXES.some((p) => note.toLowerCase().startsWith(p.toLowerCase()));
+  return OWNER_RULE_PREFIXES.some((p) => startsWithPrefix(line, p));
+}
+
+export function isRuleChange(note: string): boolean {
+  return isOwnerRule(note) || startsWithPrefix(note, ALLOW_PREFIX);
+}
+
+export function phraseAfter(prefix: string, line: string): string | undefined {
+  if (!startsWithPrefix(line, prefix)) return undefined;
+  const rest = noteText(line).slice(prefix.length).trim();
+  const quoted = /^["“](.+?)["”]/.exec(rest) ?? /^['‘](.+)['’](?=\s|$|\()/.exec(rest);
+  const phrase = (quoted ? quoted[1] : rest.replace(/\s*\([^)]*\)\s*$/, '')).replace(/[.!?;,]+$/, '');
+  return phrase.trim() || undefined;
+}
+
+export function samePhrase(a: string, b: string): boolean {
+  const norm = (t: string) => t.toLowerCase().replace(/[‘’ʼ`]/g, "'").replace(/\s+/g, ' ').trim();
+  return norm(a) === norm(b);
 }
 
 export function bannedPhrases(memory: string): string[] {
-  const saved = memory.split('\n').flatMap((line) => {
-    const m = /^\s*-?\s*banned phrase:\s*(.+)$/i.exec(line);
-    const phrase = m?.[1].trim().replace(/^["“'‘]+|["”'’.]+$/g, '').trim();
-    return phrase ? [phrase] : [];
-  });
-  return [...new Set([...DEFAULT_BANNED_PHRASES, ...saved])];
+  const saved = memory.split('\n').flatMap((line) => phraseAfter('Banned phrase:', line) ?? []);
+  return [...DEFAULT_BANNED_PHRASES, ...saved].filter((p, i, all) => all.findIndex((q) => samePhrase(p, q)) === i);
 }
 
 export function keepOwnerRules(previous: string, next: string): string {
-  const have = new Set(next.split('\n').map((l) => l.trim()));
-  const kept = previous.split('\n').filter((l) => isOwnerRule(l) && !have.has(l.trim()));
-  return [...kept, ...next.split('\n')].filter((l) => l.trim().length > 0).join('\n');
+  const rules = previous.split('\n').filter(isOwnerRule);
+  const notes = next.split('\n').filter((l) => l.trim().length > 0 && !isRuleChange(l));
+  return [...rules, ...notes].join('\n');
 }
 
 export function writeMemory(paths: LeadPaths, text: string): void {

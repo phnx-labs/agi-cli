@@ -114,6 +114,18 @@ rl.on('line', async (line) => {
     result(`Opened ${label}.`);
     return;
   }
+  const remember = /REMEMBER (.+)$/m.exec(content);
+  if (remember) {
+    let said = '';
+    await toolCall('toolu_remember', `agents lead tool remember -- ${remember[1]}`, async () => {
+      const r = await hostCall({ op: 'remember', note: remember[1] });
+      said = r.text ?? r.message;
+      return said;
+    });
+    streamText(said);
+    result(said);
+    return;
+  }
   if (content.includes('BANNED')) {
     const said = 'Let me check that. Two sessions are running.\n- Fix the flaky login test: running\nOn it.';
     streamText(said);

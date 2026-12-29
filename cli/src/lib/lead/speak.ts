@@ -50,36 +50,59 @@ export class SentenceSplitter {
   }
 }
 
-function normalized(text: string): string {
-  return text.toLowerCase().replace(/[‘’ʼ`]/g, "'").replace(/\s+/g, ' ');
+export const EMPTY_REPLY = 'Done.';
+const QUOTED = /“[^”]*”|"[^"]*"|`[^`]*`/g;
+const LEAD_IN_END = /^(?:\s*:|\s*[—–]|\s+-)\s*/;
+
+function phraseRegex(phrase: string): RegExp {
+  const words = phrase.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’ʼ]/g, "['‘’ʼ]"));
+  return new RegExp(`(?<![\\p{L}\\p{N}'’])${words.join('\\s+')}(?![\\p{L}\\p{N}'’])`, 'iu');
 }
 
-export function containsBanned(sentence: string, phrases: readonly string[]): boolean {
-  const text = normalized(sentence);
-  return phrases.some((p) => {
-    const phrase = normalized(p).trim();
-    if (!phrase) return false;
-    const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`(?:^|[^\\p{L}\\p{N}'])${escaped}(?=$|[^\\p{L}\\p{N}'])`, 'u').test(text);
-  });
+function firstHit(text: string, phrases: readonly string[]): { index: number; end: number } | undefined {
+  const masked = text.replace(QUOTED, (m) => `${m[0]}${'_'.repeat(m.length - 2)}${m[m.length - 1]}`);
+  let best: { index: number; end: number } | undefined;
+  for (const p of phrases) {
+    if (!p.trim()) continue;
+    const m = phraseRegex(p).exec(masked);
+    if (m && (!best || m.index < best.index)) best = { index: m.index, end: m.index + m[0].length };
+  }
+  return best;
+}
+
+export function cleanSentence(segment: string, phrases: readonly string[]): string | null {
+  let text = segment;
+  for (let hit = firstHit(text, phrases); hit; hit = firstHit(text, phrases)) {
+    const lead = /^\s*/.exec(text)![0];
+    const after = hit.index === lead.length ? LEAD_IN_END.exec(text.slice(hit.end)) : null;
+    const rest = after ? text.slice(hit.end + after[0].length) : '';
+    if (!after || !/[\p{L}\p{N}]/u.test(rest)) return null;
+    text = `${lead}${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+  }
+  return text;
 }
 
 export function stripBanned(text: string, phrases: readonly string[]): string {
   const splitter = new SentenceSplitter();
   const segments = [...splitter.pushRaw(text), ...splitter.flushRaw()];
-  const kept = segments.filter((s) => !containsBanned(s, phrases));
-  if (kept.length === segments.length) return text;
-  return kept.join('').replace(/(^|\n)[ \t]+/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  const cleaned = segments.map((s) => cleanSentence(s, phrases));
+  if (cleaned.every((c, i) => c === segments[i])) return text;
+  const kept = cleaned.filter((c): c is string => c !== null).join('').replace(/(^|\n)[ \t]+/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  return kept || EMPTY_REPLY;
 }
 
 export class BannedPhraseFilter {
   private readonly splitter = new SentenceSplitter();
+  private kept = false;
+  private dropped = false;
 
   constructor(private readonly phrases: readonly string[], private readonly out: (e: LeadEvent) => void) {}
 
   readonly emit = (e: LeadEvent): void => {
     if (e.type === 'text') { this.send(this.splitter.pushRaw(e.delta)); return; }
     this.flush();
+    if (e.type === 'done' && this.dropped && !this.kept) this.out({ type: 'text', delta: EMPTY_REPLY });
+    if (e.type !== 'status') { this.kept = false; this.dropped = false; }
     this.out(e);
   };
 
@@ -88,7 +111,10 @@ export class BannedPhraseFilter {
   }
 
   private send(segments: string[]): void {
-    const delta = segments.filter((s) => !containsBanned(s, this.phrases)).join('');
+    const cleaned = segments.map((s) => cleanSentence(s, this.phrases));
+    if (cleaned.some((c) => c === null)) this.dropped = true;
+    const delta = cleaned.filter((c): c is string => c !== null).join('');
+    if (/[\p{L}\p{N}]/u.test(delta)) this.kept = true;
     if (delta) this.out({ type: 'text', delta });
   }
 }

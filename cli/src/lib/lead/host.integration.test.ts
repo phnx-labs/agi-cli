@@ -8,7 +8,8 @@ import { connectHost, sendRequest } from './client.js';
 import { runConfirm } from './act.js';
 import { confirmsDir, ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
 import { ConfirmError, type ConfirmAction, type ConfirmRecord } from './confirm.js';
-import { readHistory, readSessionState, writeSessionState } from './store.js';
+import { bannedPhrases, readHistory, readMemory, readSessionState, writeSessionState } from './store.js';
+import { writeCached } from '../linear-cache.js';
 import { readLeadDraft } from './drafts.js';
 import { toolAnswer, toolAttention, toolDispatch, toolRoster, toolSend, toolStart, toolStop } from './tools.js';
 import type { EditorContext } from './shapes.js';
@@ -73,6 +74,8 @@ describe('Lead host over a fake stream-json harness', () => {
     logFile = path.join(tmp, 'harness.ndjson');
     workerDump = path.join(tmp, 'worker.json');
     paths = ensureLeadDir(PROJECT);
+    writeCached('issue-PHNX-4365', 4, Date.now());
+    writeCached('issue-PHNX-9001', 1, Date.now());
     Object.assign(childEnv, { PATH: process.env.PATH, HOME: process.env.HOME, FAKE_LEAD_LOG: logFile, FAKE_LEAD_SOCKET: paths.socket });
     host = new LeadHost({
       project: PROJECT,
@@ -135,9 +138,9 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(first).not.toContain('lead-demo');
     expect(first).toContain('Fleet: 2 live sessions on 1 device (not counting you): 2 running.');
     expect(first).toContain('[Dictated by voice, 3.2s');
-    expect(first).toContain('[Open asks]\nOpen asks in demo (1):\n- box-a/abcd1234-0000-4000-8000-000000000001/4 “Fix the flaky login test” on box-a · demo · ticket PHNX-4365 (High) ·');
+    expect(first).toContain('[Open asks]\nOpen asks in demo (1):\n- box-a/abcd1234-0000-4000-8000-000000000001/4 “Fix the flaky login test” on box-a · demo · ticket PHNX-4365 (Low) ·');
     expect(first).toContain('## Open tickets, by priority\n- PHNX-4365 Rush MCP server · High\n- PHNX-4366 Docs pass · Low');
-    expect(first).toContain('abcd1234 “Fix the flaky login test” running on box-a PHNX-4365 (High)');
+    expect(first).toContain('abcd1234 “Fix the flaky login test” running on box-a PHNX-4365 (Low)');
     expect(first).not.toContain('Ship it?');
     expect(first).toContain('1 more in other projects; the attention tool lists them.');
 
@@ -156,7 +159,7 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(log[0].input!.startsWith("[State delta]\nNo changes to this project's sessions.\nFleet: 2 live sessions")).toBe(true);
     const roster = await toolRoster({ project: PROJECT, def: DEF, paths });
     expect(roster).toContain('Live sessions for demo (1):');
-    expect(roster).toContain('abcd1234 “Fix the flaky login test” running on box-a PHNX-4365 (High)');
+    expect(roster).toContain('abcd1234 “Fix the flaky login test” running on box-a PHNX-4365 (Low)');
     expect(roster).not.toContain('lead-demo');
   });
 
@@ -169,6 +172,19 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(done(events).text).toBe(want);
     expect(done(events).summary).toBe('Two sessions are running.');
     expect(readHistory(paths).at(-1)!.text).toBe(want);
+  });
+
+  it('saves a rule only in the owner\'s turn, dedupes it, refuses it from a draft turn, and lifts it', async () => {
+    expect(done(await ask('REMEMBER Banned phrase: "merged" (owner, Dec 27)')).text).toBe('Noted.');
+    expect(bannedPhrases(readMemory(paths))).toContain('merged');
+    expect(done(await ask('REMEMBER Banned phrase: Merged')).text).toBe('Already noted.');
+    const draft: LeadEvent[] = [];
+    await host.enqueue('REMEMBER Banned phrase: shipped', undefined, (e) => draft.push(e), undefined, 'asks');
+    expect(done(draft).text).toMatch(/Nothing saved: only the owner sets or withdraws a rule/);
+    expect(readMemory(paths)).not.toContain('shipped');
+    expect(done(await ask('REMEMBER Allowed phrase: merged')).text).toBe('Noted.');
+    expect(bannedPhrases(readMemory(paths))).not.toContain('merged');
+    expect(readMemory(paths)).toBe('- Banned phrase: on it\n');
   });
 
   it('turns the stop tool into a single-use confirm, never a stop', async () => {
@@ -257,8 +273,8 @@ describe('Lead host over a fake stream-json harness', () => {
     const attention = await toolAttention(ctx);
     expect(attention.split('\n')).toEqual([
       'Open asks across the fleet (2):',
-      expect.stringMatching(new RegExp(`^- box-a/${ROW_ID}/4 “Fix the flaky login test” on box-a · demo · ticket PHNX-4365 \\(High\\) · 5m ago: Which database should the migration run against\\? Choices: 1=Staging, 2=Production$`)),
-      expect.stringMatching(new RegExp(`^- box-a/${OTHER_ID}/9 “Other project work” on box-a · elsewhere · urgent: Blocks a release · 5m ago: Ship it\\? Free-text answer\\.$`)),
+      expect.stringMatching(new RegExp(`^- box-a/${OTHER_ID}/9 “Other project work” on box-a · elsewhere · ticket PHNX-9001 \\(Urgent\\) · urgent: Blocks a release · 5m ago: Ship it\\? Free-text answer\\.$`)),
+      expect.stringMatching(new RegExp(`^- box-a/${ROW_ID}/4 “Fix the flaky login test” on box-a · demo · ticket PHNX-4365 \\(Low\\) · 5m ago: Which database should the migration run against\\? Choices: 1=Staging, 2=Production$`)),
     ]);
     await expect(toolAnswer(ctx, `box-a/${ROW_ID}/3`, { choice: '1' })).rejects.toThrow(/No open ask/);
     await expect(toolAnswer(ctx, `box-a/${ROW_ID}/4`, { choice: '7' })).rejects.toThrow(/not a choice of this ask \(1=Staging, 2=Production\)/);

@@ -344,8 +344,8 @@ export function registerLeadCommand(program: Command): void {
 
   const vocab = lead
     .command('vocab')
-    .description('List the names a speech-to-text model should know: devices, projects, live sessions, open tickets, secrets bundles, skills and MCP servers')
-    .option('--project <name>', 'Only this project\'s live sessions and open tickets')
+    .description('List the names a speech-to-text model should know: projects, devices, open ticket ids, skills and MCP servers')
+    .option('--project <name>', 'Only this project\'s open ticket ids')
     .option('--json', 'Print a JSON array of terms')
     .action(async (opts: { project?: string; json?: boolean }) => {
       let sources;
@@ -367,8 +367,9 @@ export function registerLeadCommand(program: Command): void {
       agents lead vocab --project rush --json
     `,
     notes: `
-      - Secrets bundles are listed by name only; no value is read.
-      - A term over 50 characters or 5 words (a long ticket or session title) is left out, as Scribe refuses it.
+      - The list goes to a transcription vendor, so it holds names only: no ticket or session titles,
+        nothing a session said, and no secrets bundle names.
+      - A term over 50 characters or 5 words is left out, as Scribe refuses it.
       - A source that cannot be read prints one "vocab: <source> unavailable: …" line on stderr; the rest still print.
     `,
   });
