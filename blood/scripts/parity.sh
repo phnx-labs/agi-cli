@@ -16,6 +16,8 @@ run() {
 out() { [[ "$(<"$WORK/out")" == "$1" ]]; }
 has() { grep -qF "$1" "$WORK/out"; }
 
+env -i PATH="$PATH" HOME="$WORK/home" bun scripts/harness-parity.ts
+
 VERSION="$(bun -e 'console.log(require("../cli/package.json").version)')"
 for flag in --version -V; do
   run "$flag"

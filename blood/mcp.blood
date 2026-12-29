@@ -86,7 +86,7 @@ priv fn json_object(text: str) -> Option<std.json.Value> fails { store.Fatal } {
 
 priv fn servers_of(agent: str, path: str) -> std.json.Value needs { std.sys.Fs } fails { store.Fatal } {
     let empty = js.Object.new().finish()
-    if !plugins.present(path) { return empty }
+    if !installs.exists(path) { return empty }
     let Option.Some(text) = store.read_optional(path)? else { return empty }
     if agent == "codex" || agent == "grok" {
         let config = toml(text)?
@@ -190,7 +190,7 @@ priv fn central(project: Option<str>, mut warnings: Vec<str>) -> Vec<(str, str)>
     dirs.push(store.agents_path(".system/mcp"))
     let out: Vec<(str, str)> = []
     for dir in dirs {
-        if !plugins.present(dir) { continue }
+        if !installs.exists(dir) { continue }
         if !plugins.is_dir(dir) { fail bad("$dir is not a directory") }
         let entries = try { std.sys.Fs.list(dir)? } catch { std.sys.IoError { .. } => fail bad("cannot list $dir") }
         let before = warnings.len()
@@ -262,7 +262,7 @@ priv fn server(v: std.json.Value, path: str, mut warnings: Vec<str>) -> Option<(
 
 priv fn manifest() -> Vec<(str, std.json.Value)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let path = store.agents_path("agents.yaml")
-    if !plugins.present(path) { return [] }
+    if !installs.exists(path) { return [] }
     let Option.Some(text) = store.read_optional(path)? else { return [] }
     let doc = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("agents.yaml that Blood cannot read") }
     let servers = if doc.is_object() { js.member(doc, "mcp") } else { std.json.Value.Null }
