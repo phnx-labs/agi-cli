@@ -1002,7 +1002,7 @@ export function writeMeta(meta: Meta): void {
   commitCentralConfigAfterWrite(centralChanged);
 }
 
-export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta)): Meta {
+export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta | null)): Meta {
   let centralChanged = false;
   const newMeta = withMetaLock(() => {
     metaCache = null;
@@ -1010,6 +1010,7 @@ export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta)): Met
     const nm = typeof updates === 'function'
       ? updates(meta)
       : { ...meta, ...updates };
+    if (nm === null) return meta;
     centralChanged = writeMetaUnlocked(nm);
     return nm;
   });
@@ -1046,28 +1047,31 @@ export function recordVersionResources(
   // intentional no-op — tracking moved to pattern-based ensureVersionResourcePatterns
 }
 
+function versionSlot(meta: Meta, agent: AgentId, version: string): VersionResources {
+  meta.versions ??= {};
+  const versions = meta.versions[agent] ??= {};
+  return versions[version] ??= {};
+}
+
 export function ensureVersionResourcePatterns(
   agent: AgentId,
   version: string,
   updates: Partial<Record<Exclude<keyof VersionResources, 'rulesPreset'>, ResourcePattern[]>>
 ): void {
-  const meta = readMeta();
-  if (!meta.versions) meta.versions = {};
-  if (!meta.versions[agent]) meta.versions[agent] = {};
-  if (!meta.versions[agent]![version]) meta.versions[agent]![version] = {};
-
-  const vr = meta.versions[agent]![version];
-  let changed = false;
-  for (const [type, patterns] of Object.entries(updates) as [Exclude<keyof VersionResources, 'rulesPreset'>, ResourcePattern[]][]) {
-    if (!vr[type] || (vr[type] as ResourcePattern[]).length === 0) {
-      (vr as Record<string, unknown>)[type] = patterns;
-      changed = true;
+  updateMeta(meta => {
+    let changed = false;
+    for (const type of Object.keys(updates) as (keyof typeof updates)[]) {
+      const patterns = updates[type];
+      if (patterns && !meta.versions?.[agent]?.[version]?.[type]?.length) {
+        versionSlot(meta, agent, version)[type] = patterns;
+        changed = true;
+      }
     }
-  }
-  if (changed) writeMeta(meta);
+    return changed ? meta : null;
+  });
 }
 
-const EXTRA_ELIGIBLE_TYPES: readonly (keyof VersionResources)[] = [
+const EXTRA_ELIGIBLE_TYPES: readonly Exclude<keyof VersionResources, 'rulesPreset'>[] = [
   'commands', 'skills', 'hooks', 'subagents', 'plugins',
 ];
 
@@ -1090,29 +1094,26 @@ export function withoutAlias(list: ResourcePattern[], alias: string): ResourcePa
 }
 
 export function applyExtraAliasToVersions(alias: string, add: boolean): number {
-  const meta = readMeta();
-  if (!meta.versions) return 0;
-  let changed = false;
   let count = 0;
-  for (const versions of Object.values(meta.versions)) {
-    if (!versions) continue;
-    for (const vr of Object.values(versions)) {
-      if (!vr) continue;
-      let touched = false;
-      for (const type of EXTRA_ELIGIBLE_TYPES) {
-        const cur = (vr as Record<string, ResourcePattern[] | undefined>)[type];
-        if (!Array.isArray(cur) || cur.length === 0) continue;
-        const next = add ? withAlias(cur, alias) : withoutAlias(cur, alias);
-        if (next !== cur) {
-          (vr as Record<string, ResourcePattern[]>)[type] = next;
-          touched = true;
-          changed = true;
+  updateMeta(meta => {
+    for (const versions of Object.values(meta.versions ?? {})) {
+      for (const vr of Object.values(versions ?? {})) {
+        if (!vr) continue;
+        let touched = false;
+        for (const type of EXTRA_ELIGIBLE_TYPES) {
+          const cur = vr[type];
+          if (!Array.isArray(cur) || cur.length === 0) continue;
+          const next = add ? withAlias(cur, alias) : withoutAlias(cur, alias);
+          if (next !== cur) {
+            vr[type] = next;
+            touched = true;
+          }
         }
+        if (touched) count++;
       }
-      if (touched) count++;
     }
-  }
-  if (changed) writeMeta(meta);
+    return count ? meta : null;
+  });
   return count;
 }
 
@@ -1134,19 +1135,20 @@ export function setActiveRulesPreset(
   version: string,
   preset: string
 ): void {
-  const meta = readMeta();
-  if (!meta.versions) meta.versions = {};
-  if (!meta.versions[agent]) meta.versions[agent] = {};
-  if (!meta.versions[agent]![version]) meta.versions[agent]![version] = {};
-  meta.versions[agent]![version].rulesPreset = preset;
-  writeMeta(meta);
+  updateMeta(meta => {
+    versionSlot(meta, agent, version).rulesPreset = preset;
+    return meta;
+  });
 }
 
 export function clearActiveRulesPreset(agent: AgentId, version: string): boolean {
-  const meta = readMeta();
-  const slot = meta.versions?.[agent]?.[version];
-  if (!slot?.rulesPreset) return false;
-  delete slot.rulesPreset;
-  writeMeta(meta);
-  return true;
+  let cleared = false;
+  updateMeta(meta => {
+    const slot = meta.versions?.[agent]?.[version];
+    if (!slot?.rulesPreset) return null;
+    delete slot.rulesPreset;
+    cleared = true;
+    return meta;
+  });
+  return cleared;
 }
