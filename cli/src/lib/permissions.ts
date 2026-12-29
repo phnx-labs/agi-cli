@@ -1768,14 +1768,19 @@ function expectedNativePermissionRules(agent: AgentId, set: PermissionSet): Nati
   }
 }
 
+export function groupHasNativeRules(agent: AgentId, groupName: string): boolean {
+  if (!PERMISSIONS_REPRESENTABLE.has(agent)) return true;
+  const expected = expectedNativePermissionRules(agent, buildPermissionsFromGroups([groupName]));
+  return expected.allow.size + expected.deny.size + expected.ask.size > 0;
+}
+
 export function permissionsGroupMatches(
   agent: AgentId,
   versionHome: string,
   groupName: string,
 ): boolean {
-  if (!PERMISSIONS_REPRESENTABLE.has(agent)) return true;
+  if (!groupHasNativeRules(agent, groupName)) return true;
   const expected = expectedNativePermissionRules(agent, buildPermissionsFromGroups([groupName]));
-  if (expected.allow.size === 0 && expected.deny.size === 0 && expected.ask.size === 0) return true;
   const home = homeNativePermissionRules(agent, versionHome);
   if (!home) return false;
   for (const r of expected.allow) if (!home.allow.has(r)) return false;

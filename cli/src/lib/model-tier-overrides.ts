@@ -1,6 +1,6 @@
 import type { AgentId } from './types.js';
 import { readMeta, updateMeta } from './state.js';
-import { parseRunDefaultSelector } from './run-defaults.js';
+import { parseRunDefaultSelector, sortedSelectors } from './run-defaults.js';
 import { MODEL_TIERS, type ModelTier } from './model-tiers.js';
 
 type TierOverrideMap = Partial<Record<ModelTier, string>>;
@@ -29,10 +29,6 @@ function normalize(raw: unknown): TierOverrideMap {
     if (isTier(k) && typeof v === 'string' && v.trim()) out[k] = v.trim();
   }
   return out;
-}
-
-function sortedSelectors<T>(map: Record<string, T>): Record<string, T> {
-  return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 export function resolveTierOverrideFrom(

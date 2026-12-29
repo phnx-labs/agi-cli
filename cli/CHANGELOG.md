@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.24.3
+
+- **`agents inspect <harness> --rules --json`, `--subagents --json` and `--memory --json` can run in the native Blood binary (PHNX-4818).** They print the same JSON as TypeScript; the text lists and the other resource kinds still run in TypeScript. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/resources.blood`.
+
+- **Settings changed at the same time are all kept (PHNX-4818).** Two commands that changed `agents.yaml` at the same moment could both report success while one change was lost. This affected `config set`, default versions, resource patterns, repo aliases, rules presets and device notes. Each command now applies its change to the settings as they are once it holds the lock. Source: `cli/src/lib/state.ts`, `cli/src/commands/repo.ts`, `cli/src/lib/device-config.ts`.
+
+- **`agents.yaml` keeps its file permissions (PHNX-4818).** Changing a setting could turn a private 0600 file into one other users on the machine can read. Source: `cli/src/lib/fs-atomic.ts`.
+
+- **A `fleet:` section with no `devices:` no longer prints `device config migration failed` (PHNX-4818).** The migration failed again on almost every command and never finished. Source: `cli/src/lib/devices/config-migration.ts`.
+
 ## 1.24.3-pre.1
 
 - **Device reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary can show dismissed devices and print a named device's settings in text or JSON. Interactive menus and health probes still run in TypeScript. The Blood binary is not yet shipped.
@@ -16,15 +26,11 @@
 
 - **A `fleet:` section with a missing or empty `devices:` key no longer breaks the device config migration (PHNX-4818).** The migration threw `Object.values requires that input parameter not be null or undefined` on every read that runs it, so it never finished; a missing or empty `devices:` key now means no devices. Source: `cli/src/lib/devices/config-migration.ts`.
 
-## 1.24.3
+## 1.24.2
 
-- **`agents inspect <harness> --rules --json`, `--subagents --json` and `--memory --json` can run in the native Blood binary (PHNX-4818).** They print the same JSON as TypeScript; the text lists and the other resource kinds still run in TypeScript. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/resources.blood`.
+- **Automatic feed answers are no longer lost or misreported (PHNX-4818).** When the mailbox rejects an automatic answer, the question stays in `agents feed` until it is answered. If the CLI stopped after sending one, a different reply from you now says which text the agent has, instead of reporting yours as delivered. If the agent never read the earlier answer and it expired, your reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
 
-- **Settings changed at the same time are all kept (PHNX-4818).** Two commands that changed `agents.yaml` at the same moment could both report success while one change was lost. This affected `config set`, default versions, resource patterns, repo aliases, rules presets and device notes. Each command now applies its change to the settings as they are once it holds the lock. Source: `cli/src/lib/state.ts`, `cli/src/commands/repo.ts`, `cli/src/lib/device-config.ts`.
-
-- **`agents.yaml` keeps its file permissions (PHNX-4818).** Changing a setting could turn a private 0600 file into one other users on the machine can read. Source: `cli/src/lib/fs-atomic.ts`.
-
-- **A `fleet:` section with no `devices:` no longer prints `device config migration failed` (PHNX-4818).** The migration failed again on almost every command and never finished. Source: `cli/src/lib/devices/config-migration.ts`.
+- **`agents feed` and `agents ps` lists can come from the daemon (PHNX-4818).** Two reads at the same time share one gather and one automatic answer. The daemon installs missing feed hooks when it starts. Without a compatible daemon the CLI gathers the lists itself. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
 
 ## 1.24.2-pre.2
 
@@ -41,12 +47,6 @@
 - **`agents ps` can read the complete roster from the daemon (PHNX-4818).** The list uses the existing 15-second freshness limit. Named devices, `--max-age 0` and installations without a compatible daemon still gather in the CLI. Source: `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
 
 - **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
-
-## 1.24.2
-
-- **Automatic feed answers are no longer lost or misreported (PHNX-4818).** When the mailbox rejects an automatic answer, the question stays in `agents feed` until it is answered. If the CLI stopped after sending one, a different reply from you now says which text the agent has, instead of reporting yours as delivered. If the agent never read the earlier answer and it expired, your reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
-
-- **`agents feed` and `agents ps` lists can come from the daemon (PHNX-4818).** Two reads at the same time share one gather and one automatic answer. The daemon installs missing feed hooks when it starts. Without a compatible daemon the CLI gathers the lists itself. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
 
 ## 1.24.1
 

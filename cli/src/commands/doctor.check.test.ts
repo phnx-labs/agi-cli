@@ -130,6 +130,56 @@ describe('agents doctor --check — CI drift gate exit code', () => {
     expect(r.stderr).toContain('drift');
   });
 
+  it('exits non-zero when the version home was edited by hand after a sync', () => {
+    seedHome();
+    syncSnapshot();
+    const installed = path.join(testHome, '.agents', '.history', 'versions', 'claude', '2.0.0', 'home', '.claude', 'commands', 'demo.md');
+    fs.appendFileSync(installed, '\nhand edit\n');
+
+    const r = runCheck('--json');
+    expect(r.status).toBe(1);
+    expect(JSON.parse(r.stdout).versions[0]).toMatchObject({ status: 'stale', divergence: ['commands    1 drifted'] });
+  });
+
+  it('does not count the project directory own resources against the version', () => {
+    seedHome();
+    syncSnapshot();
+    fs.mkdirSync(path.join(projectDir, '.agents', 'commands'), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, '.agents', 'commands', 'local.md'), '---\ndescription: local\n---\n\n# local\n');
+
+    const r = runCheck();
+    expect(r.stdout).toContain('check: ok');
+    expect(r.status).toBe(0);
+  });
+
+  it('reports a command whose source was removed as an orphan, not as stale', () => {
+    const { commandSrc } = seedHome();
+    syncSnapshot();
+    fs.rmSync(commandSrc);
+
+    const r = runCheck('--json');
+    expect(r.status).toBe(0);
+    expect(JSON.parse(r.stdout)).toMatchObject({ stale: 0, orphanVersions: 1 });
+  });
+
+  it('gives devices list --health the same per-version state as doctor --check', () => {
+    seedHome();
+    syncSnapshot();
+    const installed = path.join(testHome, '.agents', '.history', 'versions', 'claude', '2.0.0', 'home', '.claude', 'commands', 'demo.md');
+    fs.appendFileSync(installed, '\nhand edit\n');
+
+    const r = spawnSync('bun', [INDEX, 'devices', 'list', '--health', '--no-stats', '--json'], {
+      cwd: projectDir,
+      env: { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_DEVICES_DIR: path.join(testHome, '.agents', '.history', 'devices') },
+      encoding: 'utf-8',
+    });
+    expect(r.status).toBe(0);
+    const sync = JSON.parse(r.stdout).devices[0].sync;
+    expect(sync).toEqual(JSON.parse(runCheck('--json').stdout).versions.map((v: any) => ({
+      agent: v.agent, version: v.version, status: v.status, isDefault: v.isDefault, divergence: v.divergence,
+    })));
+  });
+
   it('exits non-zero for a never-synced installed version (no manifest)', () => {
     seedHome();
     const r = runCheck();
@@ -241,5 +291,72 @@ describe('agents doctor --check — CI drift gate exit code', () => {
     const parsed = JSON.parse(r.stdout);
     expect(parsed.hasDrift).toBe(true);
     expect(parsed.devices.some((d: any) => d.device === 'deadbox' && d.error === 'offline')).toBe(true);
+  });
+});
+
+describe('agents doctor --check after a successful sync', () => {
+  function seedHarness(agent: string, version: string): void {
+    seedHome();
+    const userDir = path.join(testHome, '.agents');
+    fs.rmSync(path.join(userDir, '.history', 'versions', 'claude'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(userDir, 'agents.yaml'), `agents:\n  ${agent}: "${version}"\n`);
+    const binDir = path.join(userDir, '.history', 'versions', agent, version, 'node_modules', '.bin');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.writeFileSync(path.join(binDir, agent), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const w = (rel: string, body: string) => {
+      fs.mkdirSync(path.dirname(path.join(userDir, rel)), { recursive: true });
+      fs.writeFileSync(path.join(userDir, rel), body);
+    };
+    w('.system/rules/AGENTS.md', '# rules\n\nKeep changes small.\n');
+    w('.system/rules/rules.yaml', 'presets:\n  default:\n    subrules:\n      - core\n');
+    w('.system/rules/subrules/core.md', 'Core rule.\n');
+    w('permissions/groups/base.yaml', '  - "Bash(ls:*)"\n');
+    w('mcp/echo.yaml', 'name: echo\ntransport: stdio\ncommand: echo\nargs: [hi]\n');
+    w('plugins/demo-plugin/.claude-plugin/plugin.json', JSON.stringify({ name: 'demo-plugin', version: '1.0.0', description: 'demo' }));
+    w('plugins/demo-plugin/opencode/index.ts', 'export const DemoPlugin = async () => ({});\n');
+  }
+
+  function syncHarness(agent: string, version: string): void {
+    execFileSync('bun', [INDEX, 'sync', `${agent}@${version}`, '-y', '--cwd', projectDir], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_DEVICES_DIR: path.join(testHome, '.agents', '.history', 'devices') },
+      stdio: 'ignore',
+    });
+  }
+
+  it('sync reports the state doctor --check sees, after its own repair pass', () => {
+    seedHarness('claude', '2.0.0');
+    for (const dir of ['permissions', 'mcp']) fs.rmSync(path.join(testHome, '.agents', dir), { recursive: true, force: true });
+    syncHarness('claude', '2.0.0');
+    fs.mkdirSync(path.join(testHome, '.agents', 'permissions', 'groups'), { recursive: true });
+    fs.writeFileSync(path.join(testHome, '.agents', 'permissions', 'groups', 'base.yaml'), '  - "Bash(ls:*)"\n');
+    const sync = spawnSync('bun', [INDEX, 'sync', '--yes', '--cwd', projectDir], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, HOME: testHome, AGENTS_NO_AUTOPULL: '1', AGENTS_DEVICES_DIR: path.join(testHome, '.agents', '.history', 'devices') },
+      encoding: 'utf-8',
+    });
+    const check = runCheck('--json');
+    expect(check.status, sync.stdout + sync.stderr + check.stdout).toBe(0);
+    expect(sync.stdout + sync.stderr).not.toContain('did not fully reconcile');
+  });
+
+  it('flags an opencode plugin module edited at its source after the sync', () => {
+    seedHarness('opencode', '2.6.7');
+    syncHarness('opencode', '2.6.7');
+    fs.writeFileSync(path.join(testHome, '.agents', 'plugins', 'demo-plugin', 'opencode', 'index.ts'), 'export const DemoPlugin = async () => ({ changed: true });\n');
+    const r = runCheck();
+    expect(r.status).toBe(1);
+    expect(runCheck('--json').stdout).toContain('stale module: demo-plugin.ts');
+  });
+
+  it.each([
+    ['opencode', '2.6.7'],
+    ['openclaw', '2026.12.1'],
+    ['copilot', '1.0.129'],
+  ])('%s is clean once sync has written everything it can', (agent, version) => {
+    seedHarness(agent, version);
+    syncHarness(agent, version);
+    const r = runCheck();
+    expect(r.status, runCheck('--json').stdout).toBe(0);
   });
 });

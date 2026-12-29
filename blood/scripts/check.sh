@@ -10,11 +10,14 @@ OUT="$(mktemp -d /tmp/blood.XXXXXX)"
 NODE_TS="$(mktemp -d "$(cd ../cli && pwd)/.blood-ts-XXXXXX")"
 trap 'rm -rf "$OUT" "$NODE_TS"' EXIT
 mkdir -p "$OUT/dist/bin"
-(scripts/parity.sh && "$BLOOD" test) &
-checks=$!
+scripts/parity.sh &
+parity=$!
+"$BLOOD" test &
+tests=$!
 status=0
 "$BLOOD" build --release -o "$OUT/dist/bin/agents" || status=$?
-wait "$checks" || status=$?
+wait "$parity" || status=$?
+wait "$tests" || status=$?
 if ((status)); then exit "$status"; fi
 echo '{"version":"9.8.7"}' > "$OUT/package.json"
 echo 'console.log(process.argv.slice(2).join("|")); process.exit(7)' > "$OUT/dist/index.js"

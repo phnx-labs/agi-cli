@@ -341,7 +341,6 @@ export interface LocalFindingInputs {
 export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
   const out: DoctorFinding[] = [];
   const device = input.device;
-  const detailedVersions = new Set<string>();
 
   for (const agent of input.cliMissing ?? []) {
     out.push(finding({
@@ -430,20 +429,11 @@ export function buildLocalFindings(input: LocalFindingInputs): DoctorFinding[] {
       emitGroup(out, missingPlugins, FINDING_SEVERITY['missing-plugin'], 'missing-plugin', device, agent, version, 'plugin', 'missing');
       emitGroup(out, missingOther, FINDING_SEVERITY['missing-resource'], 'missing-resource', device, agent, version, 'resource', 'missing');
       emitGroup(out, drifted, FINDING_SEVERITY['content-drift'], 'content-drift', device, agent, version, 'resource', 'drifted');
-      if (missingHooks.length + missingPlugins.length + missingOther.length + drifted.length > 0) {
-        detailedVersions.add(`${agent}@${version}`);
-      }
     }
   }
 
   for (const row of input.syncRows) {
-    if (row.status === 'stale') {
-      if (detailedVersions.has(`${row.agent}@${row.version}`)) continue;
-      out.push(finding({
-        severity: FINDING_SEVERITY['stale'], kind: 'stale', device, agent: row.agent, version: row.version,
-        message: 'sources changed since last sync',
-      }));
-    } else if (row.status === 'never-synced') {
+    if (row.status === 'never-synced') {
       const hadCritical = input.reports.some(
         (rep) => rep.agent === row.agent && rep.version === row.version &&
           Object.values(rep.kinds).some((rows) => rows.some((r) => r.status === 'missing')),
