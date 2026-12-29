@@ -16,6 +16,7 @@ const binary = process.argv[2] && path.resolve(process.argv[2]);
 const previous = process.argv.includes('--previous') && path.resolve(process.argv[process.argv.indexOf('--previous') + 1]);
 const defaults = process.argv.includes('--defaults');
 const deviceMatrix = process.argv.includes('--devices');
+const projectMatrix = process.argv.includes('--projects');
 const full = process.argv.includes('--keys');
 const built = process.argv.includes('--built');
 const lib = built ? '../cli/dist/lib' : '../cli/src/lib';
@@ -292,6 +293,76 @@ async function compareDevices() {
     `${declined.length} more handed over before writing; outputs, modes, device files and commits match${deviceMatrix ? ', TypeScript unchanged' : ''}`);
 }
 
+function seedProjects(dir) {
+  const root = dir + '/.agents/projects/';
+  fs.mkdirSync(root, { recursive: true });
+  fs.mkdirSync(dir + '/src/infra', { recursive: true });
+  fs.writeFileSync(root + 'rush.yaml', 'name: rush\nroot: ~/src/rush\nrepo: org/rush\ndescription: "Main app — café"\n' +
+    'repos:\n  - slug: org/rush-infra\n    path: ~/src/rush-infra\n  - slug: org/docs\n    subpath: docs\ngoals:\n  - objective: ship\n', { mode: 0o640 });
+  fs.writeFileSync(root + 'atlas.yaml', 'name: atlas\nlinear:\n  projectId: abc\n', { mode: 0o600 });
+  fs.writeFileSync(root + 'notes.yaml', 'name: notes\nroot: ~/notes\n', { mode: 0o644 });
+}
+
+const projectState = dir => [fs.statSync(file(dir)).mode & 0o777, fs.readFileSync(file(dir), 'utf8'),
+  git(dir, 'log', '--format=%s %T %an %ae'), fs.readdirSync(dir + '/.agents/projects').sort().map(name => {
+  const file = dir + '/.agents/projects/' + name;
+  return [name, fs.statSync(file).mode & 0o777, fs.readFileSync(file, 'utf8')];
+})];
+
+function projectCases() {
+  const p = (...args) => ['projects', ...args];
+  const valid = [p('edit', 'rush', '--repo', 'org/rush2'), p('edit', 'rush', '--description', 'One line — naïve'),
+    p('edit', 'rush', '--goal', 'ship:weekly', 'docs'), p('edit', 'rush', '--root', '~/src/rush', '--path', '/apps/web'),
+    p('edit', 'notes', '--root=src/rel'), p('edit', 'rush', '--rm-dir', '~/src/rush-infra'),
+    p('edit', 'rush', '--add-dir', 'src/infra', '--slug', 'org/infra'), p('remove', 'notes'), p('rm', 'atlas', '--json')];
+  const invalid = [p('edit', 'atlas', '--path', 'x'), p('edit', 'nosuch', '--repo', 'a/b'), p('edit', 'rush', '--rm-dir', '~/nothere'),
+    p('edit', 'rush', '--add-dir', '~/src/infra', '--slug', 'org/infra'), p('edit', 'rush', '--slug', 'org/x'),
+    p('edit', 'rush', '--add-dir', '~/missing', '--slug', 'a/b'), p('remove', 'nosuch'), p('remove', 'nosuch', '--json'),
+    p('remove', 'Bad Name'), p('rm', 'Bad Name', '--json')];
+  const declined = [p('edit', 'rush'), p('edit', 'rush', '--json'), p('edit', 'rush', '--add-dir', 'src/infra'),
+    p('edit', 'rush', '--repo', 'a', '--bogus'), p('edit', 'rush', 'extra', '--repo', 'a'), p('edit', 'rush', '--repo'),
+    p('remove', '--help'), p('edit', '-h')];
+  return { valid, invalid, declined };
+}
+
+let projectsSeeded = false;
+function prepareProjects() {
+  if (!projectsSeeded) for (const dir of [home, reference]) seedProjects(dir);
+  projectsSeeded = true;
+}
+
+async function compareProjects() {
+  prepareProjects();
+  const { valid, invalid, declined } = projectCases();
+  const quick = ['edit rush --add-dir src/infra --slug org/infra', 'rm atlas --json', 'edit atlas --path x'];
+  const forms = projectMatrix ? [...valid, ...invalid] : quick.map(text => [...valid, ...invalid].find(f => f.slice(1).join(' ') === text));
+  assert.ok(forms.every(Boolean));
+  for (const form of projectMatrix ? declined : declined.slice(0, 1)) await decline(form);
+  let n = 0;
+  for (const form of forms) {
+    const error = invalid.includes(form);
+    const env = { FORCE_COLOR: error && !built ? '0' : String(n++ % 2) };
+    const same = (result, dir) => result.map(part => typeof part === 'string' ? part.replaceAll(dir, '<home>') : part);
+    const [expected, actual] = await Promise.all([run(ts, reference, form, env), native(form, env)]);
+    assert.equal(expected[0], error ? 1 : 0, form.join(' ') + ' ' + expected[2]);
+    assert.deepEqual(same(actual, home), same(expected, reference), form.join(' '));
+    assert.deepEqual(projectState(home), projectState(reference), form.join(' '));
+  }
+  const pending = dir => dir + '/.agents/.history/devices/auto-launch.json';
+  for (const dir of [home, reference]) fs.writeFileSync(pending(dir), '{"devices":{"cedar":{"enabled":false}}}\n');
+  const migrating = ['projects', 'edit', 'rush', '--repo', 'org/migrated'];
+  const before = projectState(home);
+  assert.deepEqual(await native(migrating), [3, '', '']);
+  assert.deepEqual(projectState(home), before);
+  if (projectMatrix) {
+    assert.deepEqual(await run(ts, home, migrating), await run(ts, reference, migrating));
+    assert.deepEqual(projectState(home), projectState(reference));
+  }
+  for (const dir of [home, reference]) fs.rmSync(pending(dir), { force: true });
+  console.log(`Projects: ${forms.length} forms native (${forms.filter(f => valid.includes(f)).length} valid), one with a pending migration`,
+    `and ${projectMatrix ? declined.length : 1} other forms went to TypeScript; outputs, modes and project files match`);
+}
+
 async function concurrentDevices() {
   const notes = () => yaml.parse(fs.readFileSync(home + '/.agents/devices/birch/agents.yaml', 'utf8')).config.notes;
   fs.mkdirSync(home + '/.agents/devices/cedar', { recursive: true });
@@ -371,6 +442,14 @@ async function lostReply(socket, timeout) {
     assert.equal(yaml.parse(fs.readFileSync(file(home), 'utf8')).fleet.defaults.config.role, 'worker');
     assert.equal(Number(git(home, 'rev-list', '--count', 'HEAD')), Number(commits) + 1);
     console.log('Dropped device reply after one committed fleet write, no retry');
+    dropped = 'project';
+    fs.mkdirSync(home + '/.agents/projects', { recursive: true });
+    fs.writeFileSync(home + '/.agents/projects/lost.yaml', 'name: lost\n');
+    const gone = await native(['projects', 'remove', 'lost']);
+    assert.deepEqual([gone[0], gone[1], writes, calls], [1, '', 3, 3]);
+    assert.match(gone[2], /outcome unknown/);
+    assert.ok(!fs.existsSync(home + '/.agents/projects/lost.yaml'));
+    console.log('Dropped project reply after one removal, no retry');
   } finally {
     await new Promise(resolve => relay.close(resolve));
     fs.renameSync(upstream, socket);
@@ -529,12 +608,15 @@ async function check() {
     try {
       const key = defaults ? 'budget.per_day' : 'lead.account';
       const request = deviceMatrix ? { home, action: 'device-set', key: 'role', value: 'worker', target: 'birch', json: false, color: false }
+        : projectMatrix ? { home, action: 'project', argv: ['remove', 'rush'], cwd: home, color: false }
         : { home, action: 'unset', key, typed: true, cwd: home };
       assert.deepEqual(await callDaemon('config.write', request), { refused: true });
       if (deviceMatrix) prepareDevices();
-      const valid = defaults ? validDefaults : deviceMatrix ? deviceCases().valid : keyCases(extended).valid;
+      if (projectMatrix) prepareProjects();
+      const valid = defaults ? validDefaults : deviceMatrix ? deviceCases().valid : projectMatrix ? projectCases().valid : keyCases(extended).valid;
       for (const form of valid) await decline(form);
-      assert.deepEqual(deviceMatrix ? deviceState(home) : snapshot(home), deviceMatrix ? deviceState(reference) : snapshot(reference));
+      const state = deviceMatrix ? deviceState : projectMatrix ? projectState : snapshot;
+      assert.deepEqual(state(home), state(reference));
       console.log(`Previous daemon: 0/${valid.length} native, no writes`);
     } finally { await prior.stop(); }
     if (process.argv.includes('--previous-only')) return;
@@ -570,6 +652,19 @@ async function check() {
       assert.deepEqual(deviceState(home), deviceState(reference));
       fs.copyFileSync(binary, bin);
       console.log(`Previous binary: 0/${valid.length} device forms native, no writes`);
+    }
+    if (projectMatrix && previous) {
+      prepareProjects();
+      fs.copyFileSync(path.join(previous, 'bin/agents'), bin);
+      const { valid } = projectCases();
+      for (const form of valid) await decline(form);
+      assert.deepEqual(projectState(home), projectState(reference));
+      fs.copyFileSync(binary, bin);
+      console.log(`Previous binary: 0/${valid.length} project forms native, no writes`);
+    }
+    if (projectMatrix) {
+      await compareProjects();
+      return await lostReply(socket, false);
     }
     if (deviceMatrix) {
       await compareDevices();
@@ -613,6 +708,7 @@ async function check() {
     await compareKeys();
     await compareDefaults();
     await compareDevices();
+    await compareProjects();
     const results = await Promise.all(sets.map((form, i) => i < 2 ? native(form) : run(ts, home, form)));
     for (const result of results) assert.equal(result[0], 0, result[2]);
     const written = snapshot(home)[0];

@@ -5,7 +5,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
-`devices config <name> <key> <value>`, `--unset` and `--fleet` with a compatible daemon, `config get` for user settings,
+`devices config <name> <key> <value>`, `--unset` and `--fleet` with a compatible daemon, `projects edit <name>` field
+changes and `projects remove` with a compatible daemon, `config get` for user settings,
 limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
@@ -63,6 +64,17 @@ and its directory get the caller's umask. A write of any key while the one-time 
 pending goes back the same way, because that migration writes other devices' files. An older daemon refuses
 both request forms and an older binary never sends them.
 
+`projects edit <name>` with `--repo`, `--root`, `--path`, `--description`, `--goal`, `--rm-dir` or `--add-dir`
+with `--slug`, and `projects remove|rm <name> [--json]`, send `action: "project"` with the arguments, the
+resolved working directory and `color`. The worker parses them with the same commander definitions as the CLI,
+moves to that directory so relative paths resolve the same way, and runs the CLI's own edit or removal. Blood
+prints the worker's stdout and stderr and exits with its code. Help, `--json` edits (stdin), a bare edit
+(`$EDITOR`) and `--add-dir` without `--slug` (which reads the directory's Git origin, and a service PATH may
+lack `git`) hand over before connecting. A parse error, an unreadable definition or a pending migration
+hands over from the worker before anything is written. Both CLIs now keep an edited definition's file mode.
+`add`, `link`, `status`, `prs`, `todo`, `probe` and `pull-local` stay in TypeScript: they create files, prompt,
+or use the network, Git or other machines.
+
 The request advertises `typed: true` so the daemon knows the caller can display numbers
 and lists. Older clients can send arbitrary keys but understand only string and boolean
 results. The daemon keeps those clients on the original four keys. A previous daemon
@@ -94,6 +106,8 @@ For budgets and run defaults use `--built --defaults --previous <previous-dist>`
 with the previous Blood binary at `<previous-dist>/bin/agents` to check both upgrade orders.
 For device settings use `--built --devices --previous <previous-dist>`. It also compares the previous
 TypeScript and the current TypeScript with Blood for every valid and invalid form.
+For projects use `--built --projects --previous <previous-dist>`. It compares the current TypeScript with
+Blood, because the previous one rewrote an edited definition with the writer's umask.
 
 ## Where things are
 
