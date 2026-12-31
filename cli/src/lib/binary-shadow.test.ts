@@ -73,7 +73,7 @@ describe('detectAgentsBinaryShadows', () => {
 
   describe.skipIf(process.platform === 'win32')('wrapper scripts', () => {
     const savedHome = process.env.HOME;
-    const wrapperFixture = path.join(__dirname, 'testdata', 'binary-shadow', 'nvm-wrapper.sh');
+    const fixtures = path.join(__dirname, 'testdata', 'binary-shadow');
 
     afterEach(() => {
       process.env.HOME = savedHome;
@@ -82,48 +82,51 @@ describe('detectAgentsBinaryShadows', () => {
     function installUnder(home: string, prefix: string): string {
       const entry = path.join(home, prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli', 'dist', 'index.js');
       fs.mkdirSync(path.dirname(entry), { recursive: true });
-      writeBinary(entry, '1.24.4');
+      fs.writeFileSync(entry, `#!/usr/bin/env node\nconsole.log('${prefix}');\n`, { mode: 0o755 });
       const bin = path.join(home, prefix, 'bin', 'agents');
       fs.mkdirSync(path.dirname(bin), { recursive: true });
       fs.symlinkSync(path.relative(path.dirname(bin), entry), bin);
       return bin;
     }
 
-    function copyWrapper(home: string): string {
-      const dir = path.join(home, 'usr-local-bin');
-      fs.mkdirSync(dir, { recursive: true });
-      const wrapper = path.join(dir, 'agents');
-      fs.copyFileSync(wrapperFixture, wrapper);
-      fs.chmodSync(wrapper, 0o755);
-      return dir;
-    }
-
-    it('does not report a wrapper that execs this install as a shadow', () => {
+    function shadowsWith(fixture: string, currentPrefix: string): string[] {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-'));
       process.env.HOME = home;
-      const current = installUnder(home, '.local');
-      const wrapperDir = copyWrapper(home);
-      process.env.PATH = withSystemPath(path.dirname(current));
       try {
-        expect(detectAgentsBinaryShadows(current, [wrapperDir])).toEqual([]);
+        const installs: Record<string, string> = {
+          '.local': installUnder(home, '.local'),
+          '.npm-global': installUnder(home, '.npm-global'),
+        };
+        const current = installs[currentPrefix];
+        const wrapperDir = path.join(home, 'usr-local-bin');
+        fs.mkdirSync(wrapperDir);
+        const wrapper = path.join(wrapperDir, 'agents');
+        fs.copyFileSync(path.join(fixtures, fixture), wrapper);
+        fs.chmodSync(wrapper, 0o755);
+        process.env.PATH = withSystemPath(path.dirname(current));
+        return detectAgentsBinaryShadows(current, [wrapperDir])
+          .map((s) => path.relative(home, s.path));
       } finally {
         fs.rmSync(home, { recursive: true, force: true });
       }
+    }
+
+    it.each(['nvm-wrapper.sh', 'braced-home-wrapper.sh', 'tilde-wrapper.sh'])(
+      '%s execs this install, so it is not a shadow',
+      (fixture) => {
+        expect(shadowsWith(fixture, '.local')).toEqual([]);
+      },
+    );
+
+    it('reports the nvm wrapper when this process runs a different install', () => {
+      expect(shadowsWith('nvm-wrapper.sh', '.npm-global')).toEqual([path.join('usr-local-bin', 'agents')]);
     });
 
-    it('still reports a wrapper that execs a different install', () => {
-      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-other-'));
-      process.env.HOME = home;
-      installUnder(home, '.local');
-      const current = installUnder(home, '.npm-global');
-      const wrapperDir = copyWrapper(home);
-      process.env.PATH = withSystemPath(path.dirname(current));
-      try {
-        const shadows = detectAgentsBinaryShadows(current, [wrapperDir]);
-        expect(shadows.map((s) => s.path)).toEqual([path.join(wrapperDir, 'agents')]);
-      } finally {
-        fs.rmSync(home, { recursive: true, force: true });
-      }
-    });
+    it.each(['comment-names-entry.sh', 'echo-names-entry.sh', 'override-entry.sh', 'guarded-other-install.sh'])(
+      '%s can run another install, so it is a shadow',
+      (fixture) => {
+        expect(shadowsWith(fixture, '.local')).toEqual([path.join('usr-local-bin', 'agents')]);
+      },
+    );
   });
 });

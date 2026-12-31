@@ -74,9 +74,6 @@ export function detectAgentsBinaryShadows(
   return shadows;
 }
 
-// A wrapper script (e.g. one that loads nvm, then execs node on this install's
-// dist/index.js) is a different file from the entry it runs, so sameFile alone
-// reports it as a shadow. It is the same install when its text names the entry.
 const MAX_WRAPPER_BYTES = 64 * 1024;
 
 function scriptRunsEntry(candidate: string, entry: string): boolean {
@@ -89,13 +86,14 @@ function scriptRunsEntry(candidate: string, entry: string): boolean {
   }
   if (!text.startsWith('#!')) return false;
   const home = os.homedir();
-  const expanded = text
-    .replace(/\$\{HOME\}|\$HOME\b/g, home)
-    .replace(/(^|[\s"'=:])~(?=\/)/gm, `$1${home}`);
-  for (const token of expanded.match(/\/[^\s"'`;|&<>()$]+/g) ?? []) {
-    if (sameFile(token, entry)) return true;
-  }
-  return false;
+  const code = text.split(/\r?\n/).slice(1).filter((line) => !/^\s*(#|$)/.test(line));
+  const runLines = code.filter((line) => /\bexec\b|agents/.test(line));
+  if (runLines.length !== 1 || !/^\s*exec\s/.test(runLines[0])) return false;
+  return runLines[0].trim().split(/\s+/).slice(1).some((word) => {
+    const arg = word.replace(/^(["'])(.*)\1$/, '$2')
+      .replace(/^(\$\{HOME\}|\$HOME\b|~(?=\/))/, home);
+    return path.isAbsolute(arg) && !/[$`{}*?]/.test(arg) && sameFile(arg, entry);
+  });
 }
 
 function agentBinaryNames(): string[] {

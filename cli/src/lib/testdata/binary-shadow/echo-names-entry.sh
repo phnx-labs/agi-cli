@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "running $HOME/.local/lib/node_modules/@phnx-labs/agents-cli/dist/index.js"
+exec node "$HOME/.npm-global/lib/node_modules/@phnx-labs/agents-cli/dist/index.js" "$@"
