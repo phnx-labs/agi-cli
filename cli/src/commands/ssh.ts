@@ -1236,6 +1236,7 @@ function registerSshWrapper(program: Command): void {
   const sshCmd = program
     .command('ssh [name] [cmd...]')
     .description('Connect to a registered device, or run a command on every online one with --all. Preflights reachability, picks the right shell, and authenticates (key or password-from-bundle).')
+    .helpOption(false)
     .allowUnknownOption()
     .option('--argv <json>', 'run a JSON array of argv tokens with exact per-token fidelity (no shell splitting)')
     .option('--all', 'run the command on every online registered device (this one included) and print one row per device; offline devices are skipped')
@@ -1272,7 +1273,11 @@ token on the peer, so a token containing a space, '&', '|', '$' or a quote
 arrives intact. The positional form keeps its existing semantics — the remote
 shell parses it — so the two are mutually exclusive rather than interchangeable.
 `)
-    .action(async (name: string | undefined, cmd: string[], opts: { argv?: string; all?: boolean }) => {
+    .action(async (name: string | undefined, cmd: string[], opts: { argv?: string; all?: boolean }, command: Command) => {
+      if ((name === '-h' || name === '--help') && cmd.length === 0 && !opts.all && opts.argv === undefined) {
+        sshCmd.outputHelp();
+        return;
+      }
       if (opts.all) {
         const words = name === undefined ? cmd : [name, ...cmd];
         if (opts.argv !== undefined && words.length > 0) {
@@ -1312,12 +1317,16 @@ shell parses it — so the two are mutually exclusive rather than interchangeabl
         return;
       }
       if (name === 'cp' && opts.argv === undefined) {
+        const rawArgs: string[] = (command.parent as { rawArgs?: string[] } | null)?.rawArgs ?? [];
+        const sshIdx = rawArgs.indexOf('ssh');
+        const cpIdx = sshIdx >= 0 ? rawArgs.indexOf('cp', sshIdx + 1) : -1;
+        const cpTokens = cpIdx >= 0 ? rawArgs.slice(cpIdx + 1) : cmd;
         const { looksLikeSshCopyInvocation, runSshCopy } = await import('../lib/ssh-copy.js');
-        if (!looksLikeSshCopyInvocation(cmd) && (await getDevice('cp'))) {
+        if (!looksLikeSshCopyInvocation(cpTokens) && (await getDevice('cp'))) {
           console.error(chalk.red("Device 'cp' collides with 'agents ssh cp'. Run commands on it with 'agents ssh cp --argv [...]' or rename the device."));
           process.exit(1);
         }
-        await runSshCopy(cmd);
+        await runSshCopy(cpTokens);
         return;
       }
       let target = name;

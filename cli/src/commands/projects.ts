@@ -854,6 +854,10 @@ async function runProjectCard(
 
 
   const printFailureChecks = (report: CiFailureReport, repo: string, projectName?: string): void => {
+    if (report.error) {
+      console.error(chalk.red(`Could not read the checks of ${repo}@${report.sha.slice(0, 7)}: ${report.error}`));
+      return;
+    }
     for (const check of report.checks) {
       console.log(`${chalk.red('✗')} ${chalk.bold(check.name)}  ${chalk.gray(check.conclusion.toLowerCase())}${check.url ? `  ${chalk.gray(check.url)}` : ''}`);
       for (const line of check.excerpt) console.log(`    ${line}`);
@@ -912,13 +916,14 @@ async function runProjectCard(
           let waited;
           try {
             waited = await waitForPrChecks(
-              () => buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number }),
+              () => buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number, skipReview: true }),
               (env) => {
                 const repoRow = env.repositories[0];
                 const pr = repoRow?.pullRequests[0];
                 return repoRow && pr ? { repo: repoRow.slug, pr } : null;
               },
               { failFast: opts.failFast, timeoutSec },
+              { finalize: () => buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number }) },
             );
           } catch (e) {
             prFail(e instanceof Error ? e.message : String(e));
@@ -956,13 +961,14 @@ async function runProjectCard(
       try {
         if (opts.wait) {
           const waited = await waitForPrChecks(
-            () => buildProjectPrs(def, { repo: opts.repo, number }, undefined, listProjectDefs()),
+            () => buildProjectPrs(def, { repo: opts.repo, number, skipReview: true }, undefined, listProjectDefs()),
             (env) => {
               const repoRow = env.repositories[0];
               const pr = repoRow?.pullRequests[0];
               return repoRow && pr ? { repo: repoRow.slug, pr } : null;
             },
             { failFast: opts.failFast, timeoutSec },
+            { finalize: () => buildProjectPrs(def, { repo: opts.repo, number }, undefined, listProjectDefs()) },
           );
           envelope = waited.envelope;
           waitSummary = {
@@ -988,7 +994,7 @@ async function runProjectCard(
           }
           : envelope;
         console.log(JSON.stringify(out, null, 2));
-        if (waitSummary && (waitSummary.failed || waitSummary.timedOut)) process.exit(1);
+        if (waitSummary && (waitSummary.failed || waitSummary.timedOut || envelope.partial)) process.exit(1);
         return;
       } else {
         for (const r of envelope.repositories) {

@@ -12,7 +12,7 @@ import {
   waitForPrChecks,
   type CiFailureReport,
 } from './ci-failure.js';
-import type { ProjectPr } from './project-prs.js';
+import { enrichPr, type ProjectPr } from './project-prs.js';
 
 const testdata = (name: string) => fs.readFileSync(path.join(__dirname, 'testdata', name), 'utf-8');
 
@@ -189,22 +189,39 @@ describe('waitForPrChecks', () => {
       { name: 'test', status: 'IN_PROGRESS', conclusion: null, link: '' },
       { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS', link: '' },
       { name: 'deploy', state: 'PENDING', link: '' },
-    ])).toEqual(['test', 'deploy']);
+      { name: 'gate', state: 'EXPECTED', link: '' },
+    ])).toEqual(['test', 'deploy', 'gate']);
   });
 
-  it('polls until pending checks turn green', async () => {
+  it('enrichPr with skipReview uses pure REST and skips GraphQL gh pr view', async () => {
+    const { gh, asked } = recordedGh({
+      [`repos/${REPO}/commits/${SHA}/check-runs`]: JSON.stringify({ check_runs: [] }),
+      [`repos/${REPO}/commits/${SHA}/status`]: JSON.stringify({ statuses: [] }),
+    });
+    const { pr, reviewError } = await enrichPr(REPO, fakePr({ checks: null, ciState: null }), gh, { skipReview: true });
+    expect(reviewError).toBeNull();
+    expect(pr.reviewDecision).toBeNull();
+    expect(asked.some((args) => args[0] === 'pr' && args[1] === 'view')).toBe(false);
+  });
+
+  it('polls REST-only and invokes finalize exactly once when checks settle', async () => {
     const states = [
       fakePr({ ciState: 'PENDING', checks: [{ name: 'test', status: 'IN_PROGRESS', conclusion: null, link: '' }] }),
       fakePr({ ciState: 'SUCCESS', checks: [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS', link: '' }] }),
     ];
     let idx = 0;
     let clock = 0;
+    let finalized = 0;
     const sleeps: number[] = [];
     const res = await waitForPrChecks(
-      async () => ({ pr: states[idx++]! }),
+      async () => ({ pr: states[idx++]!, review: null as string | null }),
       (e) => ({ repo: REPO, pr: e.pr }),
       { timeoutSec: 60, intervalMs: 5000 },
       {
+        finalize: async (env) => {
+          finalized++;
+          return { ...env, review: 'APPROVED' };
+        },
         now: () => clock,
         sleep: async (ms) => {
           sleeps.push(ms);
@@ -216,6 +233,8 @@ describe('waitForPrChecks', () => {
     expect(res.timedOut).toBe(false);
     expect(res.failure).toBeNull();
     expect(res.pendingChecks).toEqual([]);
+    expect(res.envelope.review).toBe('APPROVED');
+    expect(finalized).toBe(1);
     expect(sleeps).toEqual([5000]);
   });
 

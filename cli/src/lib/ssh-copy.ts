@@ -28,8 +28,9 @@ import { controlOpts } from './ssh-exec.js';
 export const DEFAULT_SSH_COPY_TIMEOUT_SEC = 300;
 export const MAX_SSH_COPY_TIMEOUT_SEC = 3600;
 
-const DEVICE_NAME_RE = /^[A-Za-z0-9._-]+$/;
+const DEVICE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const WIN_DRIVE_RE = /^[A-Za-z]:[\\/]/;
+const WIN_DRIVE_ROOT_RE = /^[A-Za-z]:[\\/]?$/;
 
 export type CopyEndpoint =
   | { kind: 'local'; path: string }
@@ -170,11 +171,26 @@ export function looksLikeSshCopyInvocation(tokens: readonly string[]): boolean {
 
 export function remoteParentDir(remotePath: string, shell: DeviceProfile['shell']): string | null {
   const isWin = shell === 'powershell';
+  const endsWithSep = isWin ? /[\\/]$/.test(remotePath) : remotePath.endsWith('/');
   const trimmed = remotePath.replace(isWin ? /[\\/]+$/ : /\/+$/, '');
   if (!trimmed || trimmed === '~' || trimmed === '/' || trimmed === '.') return null;
+  if (isWin && WIN_DRIVE_ROOT_RE.test(trimmed)) return null;
+  if (endsWithSep) return trimmed;
   const parent = isWin ? path.win32.dirname(trimmed) : path.posix.dirname(trimmed);
   if (!parent || parent === '.' || parent === '~' || parent === '/' || parent === trimmed) return null;
+  if (isWin && WIN_DRIVE_ROOT_RE.test(parent)) return null;
   return parent;
+}
+
+export function normalizeScpLocalPath(localPath: string): string {
+  if (!localPath || WIN_DRIVE_RE.test(localPath) || path.isAbsolute(localPath)) return localPath;
+  const colon = localPath.indexOf(':');
+  if (colon === -1) return localPath;
+  const slash = localPath.indexOf('/');
+  const backslash = localPath.indexOf('\\');
+  const firstSep = slash === -1 ? backslash : backslash === -1 ? slash : Math.min(slash, backslash);
+  if (firstSep === -1 || colon < firstSep) return `./${localPath}`;
+  return localPath;
 }
 
 export function buildRemoteMkdirInvocation(
@@ -220,8 +236,6 @@ export function buildScpInvocation(
   const args: string[] = [
     ...hostKeyCheckingOpts(hostKey.pinned ?? false, hostKey.knownHostsFile),
     '-o', 'ConnectTimeout=10',
-    '-o', 'ServerAliveInterval=15',
-    '-o', 'ServerAliveCountMax=3',
   ];
 
   if (resolved.auth.method === 'password') {
@@ -238,13 +252,16 @@ export function buildScpInvocation(
     args.push(...deviceIdentityArgs(resolved));
   }
 
-  if (opts.multiplex !== false) args.push(...controlOpts());
+  const mux = opts.multiplex !== false ? controlOpts() : [];
+  if (mux.length > 0) args.push(...mux);
+  else args.push('-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=3');
   if (opts.recursive) args.push('-r');
 
+  const safeLocalPath = normalizeScpLocalPath(localPath);
   const remoteArg = `${target}:${remotePath}`;
   args.push('--');
-  if (direction === 'upload') args.push(localPath, remoteArg);
-  else args.push(remoteArg, localPath);
+  if (direction === 'upload') args.push(safeLocalPath, remoteArg);
+  else args.push(remoteArg, safeLocalPath);
   return { args, env };
 }
 
@@ -357,9 +374,15 @@ export async function runSshCopy(tokens: readonly string[]): Promise<void> {
       process.exit(1);
     }
   } else if (parsed.mkdir) {
-    const parent = path.dirname(plan.localPath);
-    if (parent && parent !== '.') fs.mkdirSync(parent, { recursive: true });
+    const endsWithSep = plan.localPath.endsWith('/') || plan.localPath.endsWith(path.sep);
+    const dirToCreate = endsWithSep ? plan.localPath : path.dirname(plan.localPath);
+    if (dirToCreate && dirToCreate !== '.') fs.mkdirSync(dirToCreate, { recursive: true });
   }
+
+  const localDstExistedAsDir =
+    plan.direction === 'download' &&
+    fs.existsSync(plan.localPath) &&
+    fs.statSync(plan.localPath).isDirectory();
 
   const startedAt = Date.now();
   const timeoutMs = parsed.timeoutSec * 1000;
@@ -413,7 +436,7 @@ export async function runSshCopy(tokens: readonly string[]): Promise<void> {
       process.exit(res.status ?? 1);
     }
 
-    const measuredPath = plan.direction === 'download' && fs.existsSync(plan.localPath) && fs.statSync(plan.localPath).isDirectory()
+    const measuredPath = plan.direction === 'download' && localDstExistedAsDir
       ? path.join(plan.localPath, path.posix.basename(plan.remotePath.replace(/\\/g, '/')))
       : plan.localPath;
     const result: SshCopyResult = {

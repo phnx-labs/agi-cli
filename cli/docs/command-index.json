@@ -6216,16 +6216,6 @@
           "optional": false,
           "variadic": false,
           "negate": false
-        },
-        {
-          "flags": "-h, --help",
-          "description": "Show help",
-          "short": "-h",
-          "long": "--help",
-          "required": false,
-          "optional": false,
-          "variadic": false,
-          "negate": false
         }
       ],
       "subcommands": []

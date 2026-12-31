@@ -9,6 +9,7 @@ import {
   buildScpInvocation,
   looksLikeSshCopyInvocation,
   measureLocalBytes,
+  normalizeScpLocalPath,
   parseCopyEndpoint,
   parseCopyTimeoutSec,
   parseSshCopyArgs,
@@ -57,10 +58,12 @@ function sampleDevice(overrides: Partial<DeviceProfile> = {}): DeviceProfile {
   return {
     name: 'yosemite-s0',
     platform: 'linux',
-    shell: 'sh',
+    shell: 'posix',
     user: 'muqsit',
-    address: { dnsName: 'yosemite-s0.tail.ts.net' },
+    address: { dnsName: 'yosemite-s0.tail.ts.net', via: 'manual' },
     auth: { method: 'key', identityFile: '/home/u/.ssh/id_ed25519' },
+    createdAt: '2026-12-30T00:00:00.000Z',
+    updatedAt: '2026-12-30T00:00:00.000Z',
     ...overrides,
   };
 }
@@ -131,11 +134,16 @@ describe('ssh-copy parsing & planning', () => {
 });
 
 describe('ssh-copy command builders', () => {
-  it('computes remote parent directories and builds safe POSIX and PowerShell mkdir invocations', () => {
-    expect(remoteParentDir('~/artifacts/my dir/out.html', 'sh')).toBe('~/artifacts/my dir');
-    expect(remoteParentDir('/tmp/out.html', 'sh')).toBe('/tmp');
-    expect(remoteParentDir('~/out.html', 'sh')).toBeNull();
+  it('computes remote parent directories including trailing-slash dirs and builds safe POSIX/PowerShell mkdir invocations', () => {
+    expect(remoteParentDir('~/artifacts/my dir/out.html', 'posix')).toBe('~/artifacts/my dir');
+    expect(remoteParentDir('~/newdir/', 'posix')).toBe('~/newdir');
+    expect(remoteParentDir('~/a/b/', 'posix')).toBe('~/a/b');
+    expect(remoteParentDir('/tmp/out.html', 'posix')).toBe('/tmp');
+    expect(remoteParentDir('~/out.html', 'posix')).toBeNull();
     expect(remoteParentDir('C:\\Users\\me\\sub dir\\a.txt', 'powershell')).toBe('C:\\Users\\me\\sub dir');
+    expect(remoteParentDir('C:\\Users\\me\\newdir\\', 'powershell')).toBe('C:\\Users\\me\\newdir');
+    expect(remoteParentDir('C:\\file.txt', 'powershell')).toBeNull();
+    expect(remoteParentDir('C:\\', 'powershell')).toBeNull();
 
     const posixHome = buildRemoteMkdirInvocation(sampleDevice(), '~/my dir/sub/out.html', '/tmp/askpass.sh');
     expect(posixHome).not.toBeNull();
@@ -149,6 +157,28 @@ describe('ssh-copy command builders', () => {
     const winInv = buildRemoteMkdirInvocation(winDev, '~/sub dir/out.html', '/tmp/askpass.sh');
     expect(winInv).not.toBeNull();
     expect(winInv!.args.at(-1)).toContain('-EncodedCommand');
+  });
+
+  it('prefixes relative local paths containing a colon before any slash so scp never treats them as hosts', () => {
+    expect(normalizeScpLocalPath('Screenshot 2026-12-30 at 12:34:56.png')).toBe('./Screenshot 2026-12-30 at 12:34:56.png');
+    expect(normalizeScpLocalPath('/tmp/Screenshot 12:34.png')).toBe('/tmp/Screenshot 12:34.png');
+    expect(normalizeScpLocalPath('./dir/a:b.png')).toBe('./dir/a:b.png');
+    expect(normalizeScpLocalPath('C:\\Users\\me\\a.txt')).toBe('C:\\Users\\me\\a.txt');
+
+    const colonInv = buildScpInvocation(
+      sampleDevice(),
+      'Screenshot 2026-12-30 at 12:34:56.png',
+      '/tmp/shot.png',
+      'upload',
+      '/tmp/askpass.sh',
+      {},
+      { multiplex: false },
+    );
+    expect(colonInv.args.slice(-3)).toEqual([
+      '--',
+      './Screenshot 2026-12-30 at 12:34:56.png',
+      'muqsit@yosemite-s0.tail.ts.net:/tmp/shot.png',
+    ]);
   });
 
   it('builds scp invocations with key auth or askpass env without leaking secrets into argv', () => {
@@ -199,6 +229,11 @@ describe('agents ssh cp CLI surface', () => {
     expect(help.status).toBe(0);
     expect(help.stdout).toContain('agents ssh cp');
 
+    const cpHelp = runCli(['ssh', 'cp', '--help'], env);
+    expect(cpHelp.status).toBe(0);
+    expect(cpHelp.stdout).toContain('Usage: agents ssh cp <src> <dst> [options]');
+    expect(cpHelp.stdout).toContain('--mkdir');
+
     const usage = runCli(['ssh', 'cp'], env);
     expect(usage.status).toBe(1);
     expect(usage.stderr).toContain('Usage: agents ssh cp <src> <dst>');
@@ -228,6 +263,10 @@ describe('agents ssh cp CLI surface', () => {
     const missing = runCli(['ssh', 'cp', path.join(home, 'nope.txt'), 'peer-box:/tmp/nope.txt'], env);
     expect(missing.status).toBe(1);
     expect(missing.stderr).toContain('Local source does not exist');
+
+    const leadingDash = runCli(['ssh', 'cp', '--', '-leading.txt', 'peer-box:/tmp/out.txt'], env);
+    expect(leadingDash.status).toBe(1);
+    expect(leadingDash.stderr).toContain('Local source does not exist: -leading.txt');
 
     const subDir = path.join(home, 'folder');
     fs.mkdirSync(subDir);
