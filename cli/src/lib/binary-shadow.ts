@@ -40,7 +40,7 @@ export function detectAgentsBinaryShadows(
   function addIfShadow(candidate: string): void {
     if (seen.has(candidate)) return;
     seen.add(candidate);
-    if (sameFile(candidate, currentReal)) return;
+    if (sameFile(candidate, currentReal) || scriptRunsEntry(candidate, currentReal)) return;
     let version: string | undefined;
     try {
       version = execFileSync(candidate, ['--version'], { encoding: 'utf-8', env: process.env })
@@ -72,6 +72,34 @@ export function detectAgentsBinaryShadows(
   }
 
   return shadows;
+}
+
+const MAX_WRAPPER_BYTES = 64 * 1024;
+
+function scriptRunsEntry(candidate: string, entry: string): boolean {
+  let text: string;
+  try {
+    if (fs.statSync(candidate).size > MAX_WRAPPER_BYTES) return false;
+    text = fs.readFileSync(candidate, 'utf-8');
+  } catch {
+    return false;
+  }
+  if (!text.startsWith('#!')) return false;
+  const home = os.homedir();
+  const code = text.split(/\r?\n/).slice(1).filter((line) => !/^\s*(#|$)/.test(line));
+  const runLines = code.filter((line) => /\bexec\b|agents|\$[@*]/.test(line));
+  if (runLines.length !== 1) return false;
+  const words = runLines[0].trim().split(/\s+/);
+  if (words[0] !== 'exec' || words[words.length - 1] !== '"$@"') return false;
+  let args = words.slice(1, -1);
+  if (/^(node|bun)$/.test(path.basename(args[0] ?? ''))) {
+    args = args.slice(1);
+    while (args[0]?.startsWith('-')) args = args.slice(1);
+  }
+  if (args.length !== 1) return false;
+  const entryArg = args[0].replace(/^(["'])(.*)\1$/, '$2')
+    .replace(/^(\$\{HOME\}|\$HOME\b|~(?=\/))/, home);
+  return path.isAbsolute(entryArg) && !/[$`{}*?]/.test(entryArg) && sameFile(entryArg, entry);
 }
 
 function agentBinaryNames(): string[] {

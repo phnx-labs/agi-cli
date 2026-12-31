@@ -65,6 +65,7 @@ import { getCliLaunch } from './lib/cli-entry.js';
 import { emit, emitFriction, redactArgs } from './lib/feed/events.js';
 import { stampProvenance } from './lib/event-provenance.js';
 import { die } from './lib/format.js';
+import { writeStartupStamp } from './lib/startup/stamp.js';
 import { commandTokenIndex, hasHostRoutingFlag, setArgvCommandTree } from './lib/hosts/routing-flag.js';
 
 const program = configureRootCommand(new Command(), 'agents', VERSION);
@@ -146,6 +147,7 @@ program.hook('postAction', (_thisCommand, actionCommand) => {
         });
       }).catch(() => {  });
     }
+    if (startupClear) writeStartupStamp(VERSION, startupAt, startupHealed);
   } catch {
   }
 });
@@ -444,15 +446,15 @@ async function maybeBootstrapShimIntegration(
   isDocumentationRequest: boolean,
   verboseStartup: boolean,
   quietStart: boolean,
-): Promise<void> {
+): Promise<boolean> {
   if (quietStart || (!verboseStartup && (!process.stdin.isTTY || !process.stdout.isTTY))) {
-    return;
+    return false;
   }
   if (isDocumentationRequest) {
-    return;
+    return false;
   }
   if (requestedCommand === 'sync' || requestedCommand === 'refresh-rules') {
-    return;
+    return false;
   }
 
   const { runInteractiveShimHeal } = await import('./lib/shim-heal.js');
@@ -464,6 +466,7 @@ async function maybeBootstrapShimIntegration(
   if (noticeLines) {
     for (const line of noticeLines) console.log(chalk.gray(line));
   }
+  return true;
 }
 
 
@@ -797,6 +800,11 @@ const isReadOnlyUpdatePreview =
    passedArgs.find((arg) => !arg.startsWith('-')) === 'menubar' ||
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 
+const startupAt = Date.now();
+let startupHealed = false;
+let startupClear = !isDocumentationRequest && !isReadOnlyUpdatePreview &&
+  !process.env.AGENTS_CLI_DISABLE_AUTO_UPDATE && process.env.AGENTS_SKIP_MIGRATION !== '1';
+
 const quietStart = launchesAgent(passedArgs)
   && (isPeerHop() || passedArgs.includes('--quiet') || Boolean(process.env[LAUNCH_LOG_ENV]));
 if (quietStart) startQuietLaunch(passedArgs);
@@ -805,6 +813,7 @@ if (!isDocumentationRequest) {
   bootMark('bootstrap:evaluated');
   if (!isReadOnlyUpdatePreview) {
     await checkForUpdates(!quietStart && !launchesAgent(passedArgs));
+    if (shouldPromptUpgrade(readUpdateCache(UPDATE_CHECK_FILE), VERSION)) startupClear = false;
 
     const { spawnDetachedSync } = await import('./lib/auto-pull.js');
     spawnDetachedSync();
@@ -861,6 +870,7 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
       }
     } catch {  }
     if (needRun) {
+      startupClear = false;
       const { runMigration } = await import('./lib/installations/migrate.js');
       await runMigration();
       try {
@@ -870,7 +880,10 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
     } else {
       const { pendingAccountMigrationMessage } = await import('./lib/accounts/migrate.js');
       const pending = pendingAccountMigrationMessage();
-      if (pending) process.stderr.write(pending + '\n');
+      if (pending) {
+        process.stderr.write(pending + '\n');
+        startupClear = false;
+      }
     }
     if (!needRun &&
       fs.existsSync(path.join(getUserAgentsDir(), 'humans.yaml')) &&
@@ -879,7 +892,9 @@ if (process.env.AGENTS_SKIP_MIGRATION !== '1' && !isDocumentationRequest && !isR
       const { migrateHumansToAccount } = await import('./lib/installations/migrate.js');
       await migrateHumansToAccount();
     }
-  } catch {  }
+  } catch {
+    startupClear = false;
+  }
 }
 
 if (
@@ -901,7 +916,7 @@ if (passedArgs.length === 0) {
 
 try {
   if (!isReadOnlyUpdatePreview) {
-    await maybeBootstrapShimIntegration(requestedCommand, isDocumentationRequest, verboseStartup, quietStart);
+    startupHealed = await maybeBootstrapShimIntegration(requestedCommand, isDocumentationRequest, verboseStartup, quietStart);
   }
   bootMark('bootstrap:pre-parse');
   await program.parseAsync();

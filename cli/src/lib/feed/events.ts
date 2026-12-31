@@ -304,7 +304,7 @@ function getTimezoneOffset(): string {
   return `${sign}${hours}:${mins}`;
 }
 
-function getTimezoneName(): string {
+export function getTimezoneName(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   } catch {

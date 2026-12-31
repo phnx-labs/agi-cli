@@ -1,0 +1,183 @@
+namespace record
+
+priv fn stamp_text(at: i64, actor: str) -> str {
+    "{\"version\":\"9.8.7\",\"at\":$at,\"osUser\":\"tester\",\"tz\":null,\"tzName\":\"Etc/UTC\",\"actor\":$actor}"
+}
+
+priv const LOCAL: str = "{\"ssh\":null,\"id\":\"tester@example.test\",\"kind\":\"human\"}"
+
+priv fn prepare(root: str, stamp: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("$root/.agents/.cache")?
+    std.sys.Fs.make_dir_all("$root/.agents/.history/events")?
+    std.sys.write_text("$root/.agents/.cache/startup-stamp.json", stamp)?
+    std.sys.write_text("$root/.agents/.history/events/.last-prune", "")?
+}
+
+priv fn env(root: str, extra: Vec<(str, str)>) -> std.sys.EnvMap fails { std.Malformed } {
+    let pairs: Vec<(str, str)> = [("HOME", root.clone()), ("AGENTS_SYNC_MACHINE_ID", "alder")]
+    for e in extra { pairs.push(e.clone()) }
+    std.sys.EnvMap.from(pairs)?
+}
+
+priv fn keys(line: str) -> str {
+    let names: Vec<str> = []
+    for e in js.entries(js.parse(line) ?? std.json.Value.Null) { names.push(e.0.clone()) }
+    std.text.join(names, ",")
+}
+
+priv fn mode(path: str) -> u64 needs { std.sys.Fs } { ((proc.stat(path) ?? std.sys.Stat { kind: .File, len: 0, modified: std.time.Timestamp { ns: 0 }, inode: 0 }).mode % 512u16).to_u64() }
+
+test "arguments are redacted as the TypeScript CLI redacts them" {
+    provide { std.sys.Host } {
+        let cases = js.parse(std.sys.Fs.read_text("testdata/redact.json")?) ?? std.json.Value.Null
+        for c in js.items(cases) {
+            let pair = js.items(c)
+            let given: Vec<str> = []
+            for a in js.items(pair[0]) { given.push(a.as_str() ?? "") }
+            let want: Vec<str> = []
+            for a in js.items(pair[1]) { want.push(a.as_str() ?? "") }
+            assert std.text.join(redact_args(given), "\n") == std.text.join(want, "\n")
+        }
+    }
+}
+
+test "a stamp is fresh for one hour and only for its own version" {
+    let now: i64 = 1798486994347
+    let s = js.parse(stamp_text(now - 59 * 60000, "null")) ?? std.json.Value.Null
+    assert fresh(s, "9.8.7", now)
+    assert !fresh(s, "9.8.8", now)
+    assert !fresh(js.parse(stamp_text(now - 61 * 60000, "null")) ?? std.json.Value.Null, "9.8.7", now)
+    assert !fresh(js.parse(stamp_text(now + 1000, "null")) ?? std.json.Value.Null, "9.8.7", now)
+}
+
+test "time zones, days, archives and short session ids print as the CLI prints them" {
+    assert zone_text(-28800) == "-08:00"
+    assert zone_text(19800) == "+05:30"
+    assert zone_text(0) == "+00:00"
+    assert local_day(1798486994347, -28800) == "2026-12-28"
+    assert local_day(1798502400000, 3600) == "2026-12-29"
+    assert is_archive("events.12.jsonl.gz") && !is_archive("events.jsonl.gz") && !is_archive("events.x.jsonl.gz")
+    assert short_session("session_abcdefghij") == .Some("abcdefgh") && short_session("abc") == .Some("abc") && short_session("session_") is .None
+}
+
+test "a command run here appends the same start, end and timing lines as TypeScript, privately" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), LOCAL))?
+        provide { std.sys.Env.Fixed(env(root, [("AGENT_LAUNCH_ID", "launch-1"), ("CODEX_THREAD_ID", "thread-12345678")])?) } {
+            let Option.Some(p) = begin("devices list", ["devices", "ls", "--token", "abc"], "9.8.7") else { assert false; return }
+            finish(p, 0)
+            let days = std.sys.Fs.list("$root/.agents/.history/events")?
+            let day = ""
+            for d in days { if d.name.starts_with("20") { day = d.name.clone() } }
+            let log = "$root/.agents/.history/events/$day/events.jsonl"
+            let lines = std.sys.Fs.read_text(log)?.lines()
+            assert lines.len() == 2
+            assert keys(lines[0]) == "osUser,transport,actor,kind,machineId,sessionId,agent,launchId,module,command,args,cwd,ts,tz,tzName,hostname,platform,arch,pid,ppid,event,level,caller,session"
+            assert keys(lines[1]) == "osUser,transport,actor,kind,machineId,sessionId,agent,launchId,module,command,durationMs,ts,tz,tzName,hostname,platform,arch,pid,ppid,event,level,caller,session"
+            assert lines[0].contains("\"args\":[\"devices\",\"ls\",\"--token\",\"[REDACTED]\"]")
+            assert lines[0].contains("\"actor\":\"tester@example.test\",\"kind\":\"human\",\"machineId\":\"alder\",\"sessionId\":\"thread-12345678\",\"agent\":\"codex\"")
+            assert lines[0].contains("\"event\":\"command.start\",\"level\":\"audit\",\"caller\":\"codex\",\"session\":\"thread-1\"")
+            assert lines[1].contains("\"command\":\"devices list\",\"durationMs\":")
+            assert mode(log) == 384 && mode("$root/.agents/.history/events/$day") == 448
+            let spool = "$root/.agents/.cache/perf/spool.jsonl"
+            let perf = std.sys.Fs.read_text(spool)?.lines()
+            assert perf.len() == 1
+            assert keys(perf[0]) == "ts_ms,kind,label,duration_ms,session_id,session_short,agent,machine,hostname,cwd"
+            assert mode(spool) == 384 && mode("$root/.agents/.cache/perf") == 448
+        }
+    }
+}
+
+test "a failed command records its start only, and switched-off logs record nothing" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), LOCAL))?
+        let events = "$root/events.jsonl"
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_EVENTS_PATH", events.clone()), ("AGENTS_DISABLE_PERF", "1")])?) } {
+            std.sys.write_text("$root/.last-prune", "")?
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            finish(p, 1)
+            assert std.sys.Fs.read_text(events)?.lines().len() == 1
+            assert !installs.exists("$events.lock")
+            assert !installs.exists("$root/.agents/.cache/perf/spool.jsonl")
+        }
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "true"), ("AGENTS_DISABLE_PERF", "1")])?) } {
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            finish(p, 0)
+            let day = local_day(wall_ms(), offset_seconds(wall_ms()))
+            assert !installs.exists("$root/.agents/.history/events/$day/events.jsonl")
+            assert !installs.exists("$root/.agents/.history/events/$day/events.jsonl.lock")
+        }
+    }
+}
+
+test "anything Blood cannot record as TypeScript does goes to TypeScript" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), "null"))?
+        provide { std.sys.Env.Fixed(env(root, [])?) } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone"), ("TZ", "Asia/Tokyo")])?) } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone"), ("CODEX_THREAD_ID", "a"), ("CLAUDE_CODE_SESSION_ID", "b")])?) } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone")])?) } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+            std.sys.write_text("$root/.agents/events.jsonl", "")?
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+            std.sys.Fs.remove("$root/.agents/events.jsonl")?
+            std.sys.Fs.remove("$root/.agents/.history/events/.last-prune")?
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+        prepare(root, stamp_text(wall_ms() - 61 * 60000, LOCAL))?
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "1"), ("AGENTS_DISABLE_PERF", "1")])?) } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+    }
+}
+
+test "on a terminal Blood runs only after a stamp whose shim self-heal ran" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        let scripted = stamp_text(wall_ms(), LOCAL)
+        prepare(root, scripted)?
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "1"), ("AGENTS_DISABLE_PERF", "1")])?), std.sys.Stdio.Capture } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+            std.sys.Stdio.Capture.set_tty(true)
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+            std.sys.write_text("$root/.agents/.cache/startup-stamp.json", "${scripted[0..scripted.len() - 1]},\"healed\":true}")?
+            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+        }
+    }
+}
+
+test "a held events lock delays the lines until it goes stale instead of dropping them" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), LOCAL))?
+        let events = "$root/events.jsonl"
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_EVENTS_PATH", events.clone()), ("AGENTS_DISABLE_PERF", "1")])?) } {
+            std.sys.write_text("$root/.last-prune", "")?
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            std.sys.write_text(events, "")?
+            std.sys.Fs.create_dir("$events.lock")?
+            finish(p, 0)
+            assert std.sys.Fs.read_text(events)?.lines().len() == 2
+            assert !installs.exists("$events.lock")
+        }
+    }
+}

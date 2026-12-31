@@ -5,7 +5,8 @@ This package builds one binary, `agents`. It runs the commands below itself and 
 (`dist/index.js` in the same npm package) for everything else, so moving a command never changes the others.
 
 Runs here: `--version`, `projects list`, `devices list` (including `--ignored`), piped `devices config <name>`,
-`devices config <name> <key> <value>`, `--unset` and `--fleet` with a compatible daemon, `config get` for user settings,
+`devices config <name> <key> <value>`, `--unset` and `--fleet` with a compatible daemon, `projects edit <name>` field
+changes and `projects remove` with a compatible daemon, `config get` for user settings,
 limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
@@ -15,8 +16,50 @@ and `view --json`.
 
 The npm package does not include this binary yet.
 
-Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
-check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+## Bookkeeping
+
+Every TypeScript command also does work on the side (`cli/src/bootstrap.ts`): the update check, the
+multiple-installs notice, the system repo sync, migrations, the pending account migration message and, on macOS, the
+menu bar agent. Blood does none of it. For `projects list`, `devices`, `devices list` and `view` it relies on a stamp
+instead and writes the same records TypeScript does; the commands moved after them run without a stamp and record
+nothing yet.
+
+**The stamp.** `~/.agents/.cache/startup-stamp.json`, written by `cli/src/lib/startup/stamp.ts` once a command's
+action has finished, when its startup work ran and left nothing to tell the user: no help or version request, no
+read-only preview, neither `AGENTS_SKIP_MIGRATION=1` nor `AGENTS_CLI_DISABLE_AUTO_UPDATE`, no upgrade waiting to be
+offered, no migration this run, no pending account migration message and no failure in that block. A dev build sets
+both variables, so it never stamps. `at` is when startup began. Blood runs a command only when the stamp names the
+version in its own `package.json` and `at` is under an hour ago; otherwise it hands the command over and TypeScript
+does the work and stamps again. The file is replaced atomically, mode 0600, and costs nothing extra because the
+provenance it copies is already cached by then.
+
+The stamp also carries what Blood cannot get cheaply for the event lines: the OS user name (`getpwuid`), the IANA
+zone name (ICU) for the `TZ` it was written under, and the actor, which TypeScript resolves with `tailscale whois`
+or `tailscale status` (up to 2 s each). The actor is stored only when this process resolved it, with the SSH client
+it was resolved for; `AGENTS_ACTOR` still wins in Blood as it does in TypeScript. A different `TZ` or SSH client hands
+the command over, and the next stamp covers it.
+
+**The records.** For a command it runs, `record.blood` appends the `command.start` and `command.end` event lines and
+the `command.end` timing sample with TypeScript's fields and key order, honouring `AGENTS_DISABLE_EVENT_LOG`,
+`AGENTS_EVENTS_PATH`, `AGENTS_DISABLE_PERF`, `AGENTS_PERF_SPOOL` and `AGENTS_PERF_DIR`, the 0700 directory and 0600
+file modes, and `redactArgs` (checked against TypeScript's own output in `testdata/redact.json`). Both lines are
+written after the command returns, so a command that goes to TypeScript writes nothing here. A command that fails
+writes its start only, as a TypeScript action that throws does. The event lines take the same `<file>.lock`
+directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and wait for it up to 30 s with the same
+50 to 250 ms backoff as `withFileLock`, so a busy log delays the lines rather than losing them; a write that fails
+never fails the command.
+
+Blood hands the command over, before printing, when TypeScript would do more than append: legacy event logs still
+to move, a prune due within ten minutes, an events file within 64 KiB of the 10 MiB rotation, two harness session
+variables at once (finding the nearer one walks the process tree), or a working directory longer than the 500
+characters an event value may hold.
+
+TypeScript runs the interactive shim self-heal only when stdin and stdout are terminals, and the stamp records whether
+it ran (`healed`). On a terminal Blood needs a stamp with `healed: true`, so the first terminal command after a
+scripted one goes to TypeScript, heals and stamps again; a script runs in Blood under either stamp.
+
+The system repo sync TypeScript starts in the background at most every five minutes runs only when TypeScript does,
+so while Blood serves the stamped commands it runs about once an hour, when the stamp expires.
 
 ## Rules for moving a command
 
@@ -63,6 +106,17 @@ and its directory get the caller's umask. A write of any key while the one-time 
 pending goes back the same way, because that migration writes other devices' files. An older daemon refuses
 both request forms and an older binary never sends them.
 
+`projects edit <name>` with `--repo`, `--root`, `--path`, `--description`, `--goal`, `--rm-dir` or `--add-dir`
+with `--slug`, and `projects remove|rm <name> [--json]`, send `action: "project"` with the arguments, the
+resolved working directory and `color`. The worker parses them with the same commander definitions as the CLI,
+moves to that directory so relative paths resolve the same way, and runs the CLI's own edit or removal. Blood
+prints the worker's stdout and stderr and exits with its code. Help, `--json` edits (stdin), a bare edit
+(`$EDITOR`) and `--add-dir` without `--slug` (which reads the directory's Git origin, and a service PATH may
+lack `git`) hand over before connecting. A parse error, an unreadable definition or a pending migration
+hands over from the worker before anything is written. Both CLIs now keep an edited definition's file mode.
+`add`, `link`, `status`, `prs`, `todo`, `probe` and `pull-local` stay in TypeScript: they create files, prompt,
+or use the network, Git or other machines.
+
 The request advertises `typed: true` so the daemon knows the caller can display numbers
 and lists. Older clients can send arbitrary keys but understand only string and boolean
 results. The daemon keeps those clients on the original four keys. A previous daemon
@@ -94,10 +148,14 @@ For budgets and run defaults use `--built --defaults --previous <previous-dist>`
 with the previous Blood binary at `<previous-dist>/bin/agents` to check both upgrade orders.
 For device settings use `--built --devices --previous <previous-dist>`. It also compares the previous
 TypeScript and the current TypeScript with Blood for every valid and invalid form.
+For projects use `--built --projects --previous <previous-dist>`. It compares the current TypeScript with
+Blood, because the previous one rewrote an edited definition with the writer's umask.
 
 ## Where things are
 
-- `main` picks the command; `handover` finds the package and becomes TypeScript.
+- `main` picks the command; `handover` finds the package and becomes TypeScript; `record` checks the stamp and
+  writes the event and timing lines for `projects list`, `devices`, `devices list` and `view`. The commands moved
+  after it run without a stamp and record nothing yet.
   Every command goes to TypeScript when HOME is not a canonical absolute path (a trailing `/`, `//`, `.` or `..`),
   because TypeScript joins it with `path.join`, which normalises it.
 - `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.

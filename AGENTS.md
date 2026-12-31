@@ -355,7 +355,12 @@ Hard rules:
   standalone `secrets` CLI owns, PHNX-3989, and the browser IPC service the
   standalone `browser` CLI owns, PHNX-4101 — this daemon hosts neither.)
 - `agents doctor` reports a `binary-shadow` warning when something has taken the
-  name; `agents upgrade --all` reports a dev-shadowed box as **not upgraded**.
+  name, and the daemon then declines self-update; `agents upgrade --all` reports a
+  dev-shadowed box as **not upgraded**. A `#!` wrapper whose only launch line is
+  `exec [node|bun [options]] <entry> "$@"`, with the running install's entry file as a
+  literal path (e.g. an nvm loader ending in
+  `exec node "$HOME/.local/lib/.../dist/index.js" "$@"`), is that install, not a shadow
+  (`detectAgentsBinaryShadows`).
 
 ## The `.agents/` workspace
 

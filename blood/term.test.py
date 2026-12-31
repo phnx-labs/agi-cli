@@ -25,7 +25,7 @@ for variables in [
     {'CI': '1', 'GITHUB_ACTIONS': '1'}, {'TERM': 'xterm', 'NO_COLOR': '1'},
     {'TERM': 'dumb', 'FORCE_COLOR': '1'}, {'TERM': 'xterm', 'FORCE_COLOR': '0'},
 ]:
-    env = {'HOME': home, 'PATH': os.environ['PATH'], **variables}
+    env = {'HOME': home, 'PATH': os.environ['PATH'], 'AGENTS_DISABLE_EVENT_LOG': '1', 'AGENTS_DISABLE_PERF': '1', **variables}
     expected = capture(['node', '--input-type=module', '-e', chalk], env)
     actual = capture([binary, 'projects', 'list'], env)
     if actual != expected:

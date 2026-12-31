@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.24.5
+
+- **Project definitions keep their permissions (PHNX-4818).** `agents projects edit <name>` now keeps the definition file's existing permissions instead of resetting them from your umask. The experimental Blood binary can also run `projects edit` field changes and `projects remove` through a compatible daemon; it is not yet included in the release.
+
+- **Commands record that their startup work is done (PHNX-4818).** After a command's update check, migrations and
+  notices have run with nothing left to say, it writes `~/.agents/.cache/startup-stamp.json` (version, time, and the
+  actor and time zone its event lines use). It is groundwork for the Blood binary, which the npm package does not include yet: for
+  `projects list`, `devices list` and `view` that binary will run a command itself only while the stamp is under an
+  hour old and names its own version, and will write the same usage event and timing lines TypeScript writes.
+  Source: `cli/src/lib/startup/stamp.ts`, `blood/record.blood`.
+
+- **A wrapper script that runs this install is no longer a shadow copy.** A script such as `/usr/local/bin/agents` that loads nvm and then runs `node ~/.local/lib/node_modules/@phnx-labs/agents-cli/dist/index.js` is a different file from that install. So `agents doctor` listed it as a shadow, and the daemon declined every self-update, staying on an old release until another `agents` process upgraded it. Now a `#!` script of at most 64 KB counts as the same install when exactly one line runs anything (mentions `exec`, `agents`, `$@` or `$*`) and that line is `exec [node|bun [options]] <entry> "$@"`. Here `<entry>` is a literal path to this install's entry file, which may start with `$HOME`, `${HOME}` or `~/`. Any other wrapper is still reported, including one that runs a different install, names the entry only in an `echo` or as an argument, picks the path from a variable, or has a second launch line. Source: `cli/src/lib/binary-shadow.ts`.
+
 ## 1.24.4
 
 - **Config writes (PHNX-4818).** The experimental Blood binary can set and unset 61 more central settings through a compatible daemon and unset `lead.account`. It is not yet shipped. Direct TypeScript device settings edits now preserve an existing device file’s permissions.
