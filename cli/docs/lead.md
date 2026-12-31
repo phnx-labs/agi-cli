@@ -293,10 +293,14 @@ check works sentence by sentence and so removes a mark only with the sentence th
   held, so a restarted host or a second draft turn never sends it twice. `auto.json` keeps 500 records for this;
   `status` shows the newest 20.
 - Switching back to `ask` during the countdown leaves the token held for the owner and marks the action
-  `cancelled` with that reason.
+  `cancelled` with that reason. Such a handed-back record (also a refused edit, and `failed` for an action
+  whose host stopped, or that was overdue when a host started) carries `handedBack: true`; confirming its
+  token by hand still settles it to `done` or `failed`.
+- An answer for an attention key, or a reviewer for a PR, counts as handled once it ran or was undone, so
+  a later review request for the same PR, even after new commits, stays held for the owner.
 - An `answer` or `send` whose text, or the question of the ask it answers (for a send, any open ask of that
-  session), names money (`$`, buy, purchase, spend, pay, price, invoice, billing), publishing (publish, release, deploy,
-  ship to production), deleting (delete, remove, drop, wipe, destroy, erase, rm, force push) or credentials (password, credential, token, API key,
+  session), names money (`$`, buy, purchase, spend, pay, price, invoice, billing), publishing (merge, prod, production, publish,
+  release, deploy, ship to production), deleting (delete, remove, drop, wipe, destroy, erase, rm, force push) or credentials (password, credential, token, API key, secret,
   sign in, log in, 2FA) stays held; the tool tells the Lead why. The list is `OWNER_ONLY_TERMS`.
 - The Lead's tool result says the action goes ahead in 5 s unless the owner undoes it, and the draft turn
   for new asks tells it to answer and to start a reviewer for a review request, holding anything that is the
@@ -318,7 +322,7 @@ check works sentence by sentence and so removes a mark only with the sentence th
   running", and `agents lead review` prints `{"started":false,"reason":"already-running","log":"…"}`.
 
 `<project>/auto.json` holds the last 500 auto actions, newest first (`status` shows 20), each
-`{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?}`,
+`{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?, handedBack?}`,
 where `at` is when the state last changed. Every write takes a file lock. `agents lead status --json` carries it as `auto`.
 
 ## Vocabulary

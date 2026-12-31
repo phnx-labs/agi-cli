@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { findAutoAction, readAutoActions, settleAutoAction } from './auto.js';
+import { findAutoAction, handBackAutoAction, readAutoActions, settleAutoAction } from './auto.js';
 import { ConfirmError, claimConfirm, isEditable, type ConfirmRecord } from './confirm.js';
 import { markLeadDraft, removeLeadDraft } from './drafts.js';
 import { atomicWriteJsonSync } from '../fs-atomic.js';
@@ -148,7 +148,7 @@ function holdForOwner(token: string, why: string): void {
   for (const project of listLeadProjects()) {
     const paths = leadPaths(project);
     if (!readAutoActions(paths).some((a) => a.token === token)) continue;
-    settleAutoAction(paths, token, 'cancelled', why);
+    handBackAutoAction(paths, token, 'cancelled', why);
     if (auto.action === 'answer' && auto.key) markLeadDraft(auto.key, 'owner');
   }
 }

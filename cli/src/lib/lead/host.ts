@@ -17,7 +17,7 @@ import { extractRefs, enrichTickets } from './refs.js';
 import { ConfirmError, isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
 import { runConfirm } from './act.js';
 import {
-  AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
+  AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, handBackAutoAction, handBackOverdue, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
   type AutoAction, type LeadMode,
 } from './auto.js';
 import { markLeadDraft, writeLeadDraft } from './drafts.js';
@@ -49,6 +49,7 @@ const FEED_BACKOFF_MIN_MS = 2_000;
 const FEED_BACKOFF_MAX_MS = 60_000;
 const DRAFT_BATCH_MS = 20_000;
 const STDERR_TAIL_CHARS = 4_000;
+const HOST_GONE = 'The Lead host stopped before it ran; confirm it by hand.';
 const RESUME_MISSING_RE = /No session matching|No conversation found|Native resume is unavailable|Cannot recover session/i;
 const KEYCHAIN_REFUSAL_RE = /cannot open the login keychain/i;
 
@@ -270,6 +271,8 @@ export class LeadHost {
       ...(this.opts.account ? { account: this.opts.account } : {}), startedAtMs: Date.now(),
     };
     fs.writeFileSync(paths.host, JSON.stringify(record));
+    const overdue = handBackOverdue(this.opts.paths, HOST_GONE);
+    if (overdue > 0) this.log(`${overdue} auto actions were due while no host ran; left for the owner`);
     this.startFeed();
     this.armIdle();
     const sweep = setInterval(() => {
@@ -531,7 +534,7 @@ export class LeadHost {
     }
     if (readLeadMode(this.opts.paths) !== 'auto') {
       const record = readAutoActions(this.opts.paths).find((a) => a.token === token);
-      settleAutoAction(this.opts.paths, token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
+      handBackAutoAction(this.opts.paths, token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
       if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'owner');
       this.log(`auto ${token} left for the owner: mode is ask`);
       return;
@@ -991,7 +994,7 @@ export class LeadHost {
     this.feedChild?.kill('SIGTERM');
     for (const [token, timer] of this.autoTimers) {
       clearTimeout(timer);
-      settleAutoAction(this.opts.paths, token, 'failed', 'The Lead host stopped before it ran; confirm it by hand.');
+      handBackAutoAction(this.opts.paths, token, 'failed', HOST_GONE);
     }
     this.autoTimers.clear();
     await this.stopChild();

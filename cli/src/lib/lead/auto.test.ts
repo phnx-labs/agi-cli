@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AUTO_KEEP, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction, writeLeadMode } from './auto.js';
+import { AUTO_KEEP, handBackOverdue, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction, writeLeadMode } from './auto.js';
 import { ensureLeadDir } from './paths.js';
 
 describe('Lead mode', () => {
@@ -35,6 +35,22 @@ describe('auto actions', () => {
   });
 });
 
+describe('auto actions a dead host left behind', () => {
+  it('hands an overdue pending action back to the owner, and a later hand confirm still settles it', () => {
+    const paths = ensureLeadDir('auto-overdue');
+    recordAutoAction(paths, { token: 'c_00000000000000aa', action: 'send', label: 'Send', runAtMs: 1_000 }, 500);
+    recordAutoAction(paths, { token: 'c_00000000000000bb', action: 'send', label: 'Send', runAtMs: 9_000 }, 500);
+    expect(handBackOverdue(paths, 'host gone', 2_000)).toBe(1);
+    expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000aa')).toMatchObject({ state: 'failed', error: 'host gone', handedBack: true });
+    expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000bb')?.state).toBe('pending');
+    expect(settleAutoAction(paths, 'c_00000000000000aa', 'done', undefined, 3_000)).toBe(true);
+    const settled = readAutoActions(paths).find((a) => a.token === 'c_00000000000000aa');
+    expect(settled).toMatchObject({ state: 'done' });
+    expect(settled?.handedBack).toBeUndefined();
+    expect(settled?.error).toBeUndefined();
+  });
+});
+
 describe('owner-only terms', () => {
   it.each([
     ['money', 'Approve the $40 spend on the new GPU box?'],
@@ -48,6 +64,9 @@ describe('owner-only terms', () => {
     ['deleting', 'run rm -rf build'],
     ['deleting', 'git push --force origin main'],
     ['money', 'Buy the upgraded plan?'],
+    ['publishing', 'merge it'],
+    ['publishing', 'run the migration on prod'],
+    ['credentials', 'rotate the secret'],
     ['credentials', 'Which API key should I use?'],
     ['credentials', 'I need you to sign in to Stripe'],
     ['credentials', 'Enter the 2FA code'],
