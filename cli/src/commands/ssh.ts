@@ -1249,6 +1249,10 @@ Examples:
   agents ssh --all uname -a                  # run on every online device, one result row each
   agents ssh box --argv '["agents","feed","post","--title","two words","a & b"]'
                                              # exact tokens: spaces and metacharacters survive
+  agents ssh cp zion:'~/Screenshots/clip.png' /tmp/clip.png
+                                             # copy file from a registered device
+  agents ssh cp ./out.html yosemite-s0:'~/artifacts/out.html' --mkdir --json
+                                             # copy file to a device, creating its parent dir
 
 Devices come from 'agents devices'. Password auth pulls the secret from a
 secrets bundle via an askpass shim — the password never touches argv.
@@ -1305,6 +1309,15 @@ shell parses it — so the two are mutually exclusive rather than interchangeabl
       }
       if (name === '__askpass') {
         await runAskpass();
+        return;
+      }
+      if (name === 'cp' && opts.argv === undefined) {
+        const { looksLikeSshCopyInvocation, runSshCopy } = await import('../lib/ssh-copy.js');
+        if (!looksLikeSshCopyInvocation(cmd) && (await getDevice('cp'))) {
+          console.error(chalk.red("Device 'cp' collides with 'agents ssh cp'. Run commands on it with 'agents ssh cp --argv [...]' or rename the device."));
+          process.exit(1);
+        }
+        await runSshCopy(cmd);
         return;
       }
       let target = name;
