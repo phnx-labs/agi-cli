@@ -5,6 +5,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { QUIET, stamp } from './stamp.mjs';
 
 const TERMINAL = fileURLToPath(new URL('terminal.py', import.meta.url));
 
@@ -16,7 +17,8 @@ export async function compareFeed(ts, blood, mode) {
   fs.copyFileSync(blood, bin);
   fs.writeFileSync(entry, 'process.exit(3)');
   fs.mkdirSync(path.join(home, '.agents/.system/.git'), { recursive: true });
-  const env = { HOME: home, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
+  stamp(home, bin);
+  const env = { HOME: home, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', ...QUIET };
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, env);
   const quick = mode === '--quick';

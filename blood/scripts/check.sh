@@ -33,6 +33,7 @@ HINT="$(HOME="$OUT/home" AGENTS_DISABLE_EVENT_LOG=1 AGENTS_DISABLE_PERF=1 "$OUT/
 [[ "$HINT" == 'No devices.'* ]] && grep -qF "\"$HINT\"" ../cli/src/commands/ssh.ts || { echo "the no-devices hint is not TypeScript's: '$HINT'" >&2; exit 1; }
 env -i PATH="$PATH" HOME="$OUT/home" AGENTS_SYNC_MACHINE_ID=alder AGENTS_DISABLE_EVENT_LOG=1 AGENTS_DISABLE_PERF=1 \
   node contract.mjs --fleet-fixture "$OUT/dist/bin/agents" testdata/fleet-list.json
+env -i PATH="$PATH" node --import "$PWD/../cli/node_modules/tsx/dist/loader.mjs" record.test.mjs "$OUT/dist/bin/agents"
 node repos.test.mjs "$OUT/dist/bin/agents" "$OUT/repos"
 env -i PATH="$PATH" HOME="$OUT/home" bun devices.test.mjs "$OUT/dist/bin/agents" &
 device_check=$!

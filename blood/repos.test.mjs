@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { QUIET, stamp } from './stamp.mjs';
 
 const [binary, home, mode] = process.argv.slice(2);
 const user = join(home, '.agents');
 const system = join(user, '.system');
-const env = { PATH: process.env.PATH, HOME: home, COLUMNS: '80', FORCE_COLOR: '00', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
+const env = { PATH: process.env.PATH, HOME: home, COLUMNS: '80', FORCE_COLOR: '00', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', ...QUIET };
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, env: {
   ...env, GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'Fixture', GIT_COMMITTER_NAME: 'Fixture',
   GIT_AUTHOR_EMAIL: '', GIT_COMMITTER_EMAIL: '',
@@ -33,6 +34,7 @@ mkdirSync(join(user, 'skills', 'one'), { recursive: true });
 writeFileSync(join(user, 'skills', 'one', 'SKILL.md'), 'one');
 writeFileSync(join(user, 'hooks.yaml'), 'changed\n');
 
+if (mode !== 'typescript') stamp(home, binary);
 const expected = JSON.parse(readFileSync(new URL('./testdata/repos-output.json', import.meta.url)));
 function check(state) {
   for (const json of [false, true]) {
