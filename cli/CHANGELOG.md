@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.9
+
+- **The daemon updates itself again on a machine with a wrapper script in `/usr/local/bin`.** Since 1.24.6 the install runs through `dist/bin/agents`, and a wrapper that execs the same install's `dist/index.js` was reported as a shadow copy, so self-update stopped again. Either entry now counts as this install.
+
 ## 1.24.8
 
 - **Lead history no longer shows the host's own turns as yours.** A turn the host wrote when a held action was confirmed, run by auto mode, skipped or undone used to store `ask` as `auto c_…: Answer “…”`, which clients showed as something you said. These turns now have an empty `ask`, a `trigger` (`confirm`, `auto`, `skip` or `undo`, beside the existing `asks`) and the confirm `token`; older history reads back the same way. `agents lead history` labels them. Source: `cli/src/lib/lead/act.ts`, `cli/src/lib/lead/store.ts`, `cli/docs/lead.md`.
