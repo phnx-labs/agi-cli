@@ -5,6 +5,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
+if (process.argv[2] === '--feed') {
+  const { compareFeed } = await import('./feed.test.mjs');
+  await compareFeed(process.argv[3], process.argv[4], process.argv[5]);
+  process.exit(0);
+}
+
 if (process.argv[2] === '--ps') {
   const { comparePs } = await import('./ps.test.mjs');
   await comparePs(process.argv[3], process.argv[4], process.argv[5]);
@@ -21,6 +27,9 @@ const CASES = [
   ['config', 'list'], ['config', 'list', '--json'], ['config', 'get', 'interactive.host'],
   ['config', 'get', 'lead.model', '--json'], ['config', 'get', 'updates.auto'], ['config', 'get', 'unknown'],
   ['repos', 'list'], ['repos', 'list', '--json'], ['repos', 'list', '--bogus'],
+  ['plugins', 'list'], ['plugins', 'list', '--json'], ['plugins', 'ls'], ['plugins', 'list', '--bogus'],
+  ['mcp', 'list'], ['mcp', 'list', '--json'], ['mcp', 'list', 'claude', '--json'], ['mcp', 'ls', '-a', 'codex'],
+  ['inspect', 'claude', '--brief'], ['inspect', 'claude', '--brief', '--json'], ['inspect', 'codex@latest', '--brief', '--json'], ['inspect', 'claude', '--rules', '--json'], ['inspect', 'claude', '--memory', '--json'],
   ['view', '--json'],
 ];
 const NO_DEVICES = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-no-devices-'));

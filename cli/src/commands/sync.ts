@@ -528,18 +528,18 @@ async function runUmbrella(
     });
 
 
+    const repair = opts.cloud || kindSelection
+      ? null
+      : await repairAfterSync({ cwd, pruneClis: !!opts.pruneClis });
+    const repairFailed = repair !== null && repairHadFailures(repair);
+    if (repairFailed) process.exitCode = 1;
+
     const residual = result.reconciled && !kindSelection
       ? verifyReconciled(
           result.reconciledVersions.map((r) => ({ agent: r.agent as AgentId, version: r.version })),
           cwd,
         )
       : [];
-
-    const repair = opts.cloud || kindSelection
-      ? null
-      : await repairAfterSync({ cwd, pruneClis: !!opts.pruneClis });
-    const repairFailed = repair !== null && repairHadFailures(repair);
-    if (repairFailed) process.exitCode = 1;
 
     if (json) {
       emitJson({
@@ -820,11 +820,11 @@ async function runSync(agentSpec: string | undefined, repoArg: string | undefine
       versions.push({ version: v, result });
       if (!quiet && !json) printSyncDetail(result, agentId, v, cwd);
     }
+    const allRepair = await repairAfterSync({ agent: agentId, versions: installed, cwd });
     const residual = repoScope
       ? []
       : verifyReconciled(versions.map(({ version: v }) => ({ agent: agentId, version: v })), cwd);
     if (!quiet && !json) printResidual(residual, errLog);
-    const allRepair = await repairAfterSync({ agent: agentId, versions: installed, cwd });
     if (!quiet && !json) renderRepairAfterSync(allRepair, outLog);
     const allRepairFailed = repairHadFailures(allRepair);
     if (allRepairFailed) process.exitCode = 1;
@@ -1029,9 +1029,8 @@ async function runSync(agentSpec: string | undefined, repoArg: string | undefine
   }
   const result = syncResourcesToVersion(agentId, version, selection, { projectDir, cwd, force, allowExecSurfaces: !!opts.allowExecSurfaces });
 
-  const residual = selection ? [] : verifyReconciled([{ agent: agentId, version }], cwd);
-
   const singleRepair = await repairAfterSync({ agent: agentId, versions: [version], cwd });
+  const residual = selection ? [] : verifyReconciled([{ agent: agentId, version }], cwd);
   const singleRepairFailed = repairHadFailures(singleRepair);
   if (singleRepairFailed) process.exitCode = 1;
 

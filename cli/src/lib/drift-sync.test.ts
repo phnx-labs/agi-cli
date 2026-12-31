@@ -37,7 +37,7 @@ function runYesApply(): { result: string; drifted: string; missingPresent: boole
   const modulePath = path.resolve(process.cwd(), 'src/lib/drift-sync.ts');
   const script = `
     import { promptDriftSync } from ${JSON.stringify(modulePath)};
-    const r = await promptDriftSync({ cwd: ${JSON.stringify(userDir)}, yes: true, quiet: true });
+    const r = await promptDriftSync({ cwd: ${JSON.stringify(userDir)}, yes: true });
     console.error(JSON.stringify({ healedVersions: r.healed.length }));
   `;
   execFileSync('bun', ['-e', script], {
@@ -91,7 +91,7 @@ describe('promptDriftSync --yes — routes through the shared repair pass (BLOCK
       const { promptDriftSync } = await import(${JSON.stringify(modulePath)});
       const hooks = await import(${JSON.stringify(hooksPath)});
       const before = hooks.inspectBrokenManagedHookRuntimeArtifacts({ agent: 'claude', version: '2.0.0' });
-      const r = await promptDriftSync({ cwd: ${JSON.stringify(userDir)}, yes: true, quiet: true });
+      const r = await promptDriftSync({ cwd: ${JSON.stringify(userDir)}, yes: true });
       const after = hooks.inspectBrokenManagedHookRuntimeArtifacts({ agent: 'claude', version: '2.0.0' });
       fs.writeFileSync(${JSON.stringify(probe)}, JSON.stringify({
         healed: r.healed.length,

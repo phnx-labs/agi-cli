@@ -28,7 +28,7 @@ import { sessionIdMarkerLine } from './hosts/session-marker.js';
 import { recordRunName } from './session/run-names.js';
 import { tmuxSocketFromEnv } from './session/provenance.js';
 import { mailboxDir, isValidMailboxId } from './mailbox.js';
-import { composeWin32CommandLine } from './platform/index.js';
+import { childExitCode, composeWin32CommandLine, isAlive, killTree } from './platform/index.js';
 import { isTmuxInstalled } from './tmux/binary.js';
 import { isHeadedDeviceRole, isTmuxEnabled, selfConfiguredDeviceRole } from './device-config.js';
 import { recordRunAuthOutcome } from './auth-health.js';
@@ -57,26 +57,9 @@ import {
 } from './accounting/usage.js';
 import { claudeProjectDirName, realCwd } from './project-key.js';
 import { bootMark, flushBootProfile } from './boot-profile.js';
+import { parseTimeout } from './duration.js';
 
 export type ExecMode = Mode;
-
-export function parseTimeout(timeout: string): number | null {
-  const match = timeout.match(/^(?:(\d+)w)?(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?$/);
-  if (!match) return null;
-
-  const weeks = parseInt(match[1] || '0', 10);
-  const days = parseInt(match[2] || '0', 10);
-  const hours = parseInt(match[3] || '0', 10);
-  const minutes = parseInt(match[4] || '0', 10);
-
-  const ms = ((weeks * 7 + days) * 24 * 60 + hours * 60 + minutes) * 60 * 1000;
-  if (ms <= 0) return null;
-
-  const ONE_WEEK_MS = 7 * 24 * 60 * 60 * 1000;
-  if (ms > ONE_WEEK_MS) return null;
-
-  return ms;
-}
 
 export function normalizeMode(input: string | null | undefined): Mode {
   if (!input) {
@@ -955,6 +938,7 @@ interface SpawnResult {
   exitCode: number;
   stderr: string;
   stdout: string;
+  stopped?: boolean;
 }
 
 export function shouldRecapDeadPane(status: number | undefined, interactive: boolean): boolean {
@@ -1464,6 +1448,12 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     timer.end({ exitCode: 1, status: 'failed', error: 'remote interactive run has no tmux for durability' });
     return { exitCode: 1, stdout: '', stderr: msg };
   }
+  if (tmuxWrap.kind === 'wrap' && timeoutMs) {
+    const msg = `agents: --timeout cannot stop a run inside tmux. Add --raw to run it without tmux, or --headless.\n`;
+    process.stderr.write(`\x1b[31m${msg}\x1b[0m`);
+    timer.end({ exitCode: 1, status: 'failed', error: '--timeout on a tmux-wrapped run' });
+    return { exitCode: 1, stdout: '', stderr: msg };
+  }
 
   await emitRunLaunch({
     agent: options.agent,
@@ -1539,12 +1529,47 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     timer.mark('startup');
 
     let budgetKilled = false;
-    let budgetKillTimer: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    let closed = false;
+    let markClosed = () => {};
+    const closedOrTimeout = (ms: number) => new Promise<void>((resolve) => {
+      markClosed = resolve;
+      setTimeout(resolve, ms);
+    });
+    let stopping: Promise<string[]> | undefined;
+    const harnessRunning = () => child.exitCode === null && child.signalCode === null;
+    const stopChildTree = (reason: 'timeout' | 'budget' | 'exit') => {
+      if (stopping) return;
+      const running = harnessRunning();
+      stopping = (async () => {
+        const notes: string[] = [];
+        if (running && child.pid) {
+          if (process.platform === 'win32') killTree(child.pid);
+          else {
+            const stop = await stopProcessTree(child.pid, harnessRunning, 5000);
+            if (!stop.listed) notes.push(`could not list the processes ${options.agent} started, so they may still be running`);
+            if (stop.alive.length > 0) notes.push(`${stop.alive.length} process(es) ${options.agent} started did not stop (pid ${stop.alive.join(', ')})`);
+          }
+        }
+        if (!closed) await closedOrTimeout(500);
+        if (!closed) {
+          const when = { timeout: ` at --timeout ${options.timeout}`, budget: ' when the budget stopped the run', exit: '' }[reason];
+          notes.push(running
+            ? `something ${options.agent} started is still running and holds its output; closed the output without stopping it`
+            : `${options.agent} had exited, but something it started still held its output${when}; closed the output without stopping it`);
+          child.stdout?.destroy();
+          child.stderr?.destroy();
+        }
+        return notes;
+      })();
+    };
+    let lastOutput = Date.now();
     let stdoutTail = '';
     const STDOUT_TAIL_CAP = 16 * 1024;
     if (!interactive && tapStdout && child.stdout) {
       child.stdout.pipe(process.stdout);
       child.stdout.on('data', (chunk: Buffer) => {
+        lastOutput = Date.now();
         stdoutTail = (stdoutTail + chunk.toString('utf-8')).slice(-STDOUT_TAIL_CAP);
       });
       if (watcherState) {
@@ -1556,8 +1581,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
           if (watcherState.watcher.breached() && !budgetKilled) {
             budgetKilled = true;
             process.stderr.write(`[budget] hard cap exceeded — terminating ${options.agent} run\n`);
-            child.kill('SIGTERM');
-            budgetKillTimer = setTimeout(() => child.kill('SIGKILL'), 5000);
+            stopChildTree('budget');
           }
         });
       }
@@ -1567,6 +1591,7 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     const STDERR_BUFFER_CAP = 64 * 1024;
     if (!interactive && child.stderr) {
       child.stderr.on('data', (chunk: Buffer) => {
+        lastOutput = Date.now();
         process.stderr.write(chunk);
         if (stderrBuffer.length < STDERR_BUFFER_CAP) {
           stderrBuffer += chunk.toString('utf-8');
@@ -1580,9 +1605,28 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
     if (timeoutMs) {
       timeoutTimer = setTimeout(() => {
-        child.kill('SIGTERM');
-        setTimeout(() => child.kill('SIGKILL'), 5000);
+        if (stopping) return;
+        timedOut = harnessRunning();
+        stopChildTree('timeout');
       }, timeoutMs);
+    }
+
+    let exitTimer: ReturnType<typeof setTimeout> | undefined;
+    if (!interactive) {
+      child.on('exit', () => {
+        const exitedAt = Date.now();
+        const settle = () => {
+          if (closed || stopping) return;
+          const idle = Date.now() - lastOutput;
+          const waiting = idle < EXIT_OUTPUT_GRACE_MS && Date.now() - exitedAt < EXIT_OUTPUT_CAP_MS;
+          if (waiting || process.stdout.writableNeedDrain) {
+            exitTimer = setTimeout(settle, Math.max(Math.min(EXIT_OUTPUT_GRACE_MS - idle, EXIT_OUTPUT_CAP_MS - (Date.now() - exitedAt)), 100));
+            return;
+          }
+          stopChildTree('exit');
+        };
+        exitTimer = setTimeout(settle, EXIT_OUTPUT_GRACE_MS);
+      });
     }
 
     child.on('error', (err) => {
@@ -1590,23 +1634,59 @@ async function spawnAgentLeased(options: ExecOptions): Promise<SpawnResult> {
       timer.end({ error: err.message, exitCode: -1, status: 'error' });
       reject(err);
     });
-    child.on('close', (code) => {
-      recordCompletedLaunch(launchBinding);
+    child.on('close', async (code, signal) => {
+      closed = true;
+      markClosed();
       if (timeoutTimer) clearTimeout(timeoutTimer);
-      if (budgetKillTimer) clearTimeout(budgetKillTimer);
+      if (exitTimer) clearTimeout(exitTimer);
+      const stopNotes = (await stopping) ?? [];
+      recordCompletedLaunch(launchBinding);
       if (watcherState) {
         try { watcherState.finalize(); } catch {  }
         try { watcherState.watcher.dispose(); } catch {  }
       }
-      const exitCode = budgetKilled ? BUDGET_KILL_EXIT_CODE : (code ?? 0);
+      const exitCode = budgetKilled ? BUDGET_KILL_EXIT_CODE : timedOut ? TIMEOUT_EXIT_CODE : childExitCode(code, signal);
+      if (timedOut) {
+        process.stderr.write(`[agents] ${options.agent} timed out after ${options.timeout} and was stopped (exit ${TIMEOUT_EXIT_CODE})\n`);
+      }
+      for (const note of stopNotes) process.stderr.write(`[agents] ${note}\n`);
       if (options.emitSessionId) emitResolvedSessionId(options, launchId, child.pid);
-      timer.end({ exitCode, status: budgetKilled ? 'budget_killed' : code === 0 ? 'success' : 'failed' });
-      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail });
+      timer.end({ exitCode, status: budgetKilled ? 'budget_killed' : timedOut ? 'timed_out' : exitCode === 0 ? 'success' : 'failed' });
+      resolve({ exitCode, stderr: stderrBuffer, stdout: stdoutTail, stopped: timedOut || budgetKilled || signal !== null });
     });
   });
 }
 
+const EXIT_OUTPUT_GRACE_MS = 5000;
+const EXIT_OUTPUT_CAP_MS = 30_000;
+
+async function stopProcessTree(
+  rootPid: number,
+  rootRunning: () => boolean,
+  graceMs: number,
+): Promise<{ listed: boolean; alive: number[] }> {
+  const { readAgentProcesses, descendantsOf } = await import('./tmux/orphan-reap.js');
+  const procs = await readAgentProcesses();
+  const targets = descendantsOf(procs, [rootPid]);
+  const running = (pid: number) => (pid === rootPid ? rootRunning() : isAlive(pid));
+  const settle = async (ms: number) => {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline && targets.some(running)) await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  for (const pid of targets) {
+    try { process.kill(pid, 'SIGTERM'); } catch {  }
+  }
+  await settle(graceMs);
+  for (const pid of targets.filter(running)) {
+    try { process.kill(pid, 'SIGKILL'); } catch {  }
+  }
+  await settle(1000);
+  return { listed: procs.length > 0, alive: targets.filter(running) };
+}
+
 export const BUDGET_KILL_EXIT_CODE = 7;
+
+export const TIMEOUT_EXIT_CODE = 124;
 
 export const UNKNOWN_OUTCOME_EXIT_CODE = 1;
 
@@ -1973,6 +2053,7 @@ export async function runWithFallback(options: FallbackOptions): Promise<number>
       }
     }
 
+    if (result.stopped) return result.exitCode;
     const modelLimited = refusal?.action === 'note_model_limit';
     if (result.exitCode === 0 && !sessionLimitReset && !modelLimited) return 0;
 

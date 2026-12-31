@@ -1,0 +1,164 @@
+namespace config
+
+priv fn writable(key: str, set: bool) -> bool {
+    if key == "lead.account" { return !set }
+    let keys = [
+        "lead.model", "summarizer.model", "summarizer.enabled", "auto.pool", "interactive.host",
+        "browser.device", "browser.profile", "browser.viewer", "menubar.enabled", "lead.voice.bundle", "summarizer.baseUrl", "updates.auto", "updates.claude.auto",
+        "updates.codex.auto", "updates.cursor.auto", "updates.opencode.auto", "updates.openclaw.auto",
+        "updates.copilot.auto", "updates.amp.auto", "updates.goose.auto", "updates.antigravity.auto",
+        "updates.grok.auto", "updates.kimi.auto", "updates.droid.auto", "updates.hermes.auto",
+        "updates.muse.auto", "updates.warp.auto", "menubar.autoUpdate", "menubar.menu.defaultProject",
+        "menubar.menu.todoProject", "menubar.menu.workingRowsShown", "menubar.menu.showPreviews",
+        "menubar.menu.projectPriorityFilter", "menubar.menu.hideCompletedMilestones",
+        "menubar.menu.bannerWhenNeedsYou", "menubar.menu.includeOtherDeviceRequests", "menubar.menu.groupBy",
+        "menubar.menu.thenBy", "menubar.menu.projectScope", "menubar.menu.projectSort",
+        "menubar.menu.ticketSort", "menubar.menu.showPullRequests", "menubar.menu.sessionUpdates",
+        "menubar.menu.showBrowserSessions", "menubar.menu.showComputerSessions", "menubar.menu.deviceSort",
+        "menubar.menu.headlessAgent", "menubar.menu.headlessFallbackAgent", "menubar.menu.headlessPlacement",
+        "menubar.menu.pinnedProjects", "menubar.menu.tabOrder", "menubar.menu.hiddenTabs",
+        "menubar.menu.groupTicketsByMilestone", "menubar.menu.ticketGroup", "menubar.menu.prGroupOpen",
+        "menubar.menu.prGroupMerged", "menubar.menu.homeGoals", "menubar.menu.homeSections",
+        "menubar.menu.sessionFilter", "menubar.menu.artifactApps", "menubar.menu.githubHidden",
+        "menubar.menu.githubDrafts", "menubar.menu.githubBots", "menubar.menu.notifyUrgent",
+        "menubar.menu.notifyHigh", "menubar.menu.notifyNormal", "menubar.menu.notifyLow",
+        "menubar.statusbar.goalCountdown",
+    ]
+    for name in keys { if name == key { return true } }
+    false
+}
+
+priv fn unknown() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_err_bytes("Config write outcome unknown. Check with 'agents config get' before retrying.\n")?
+    1
+}
+
+pub fn write(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let set = args[1] == "set"
+    if args.len() != (if set { 4 } else { 3 }) { return 3 }
+    let key = args[2]
+    let defaults = key.starts_with("budget.") || key.starts_with("run.")
+    if (!defaults && !key.starts_with("devices.") && !writable(key, set)) || (set && args[3].starts_with("-")) { return 3 }
+    let params = js.Object.new()
+    if defaults { params.set("cwd", js.text(proc.resolve(".") ?? return 3)) }
+    params.set("typed", js.bool(true))
+    params.set("key", js.text(key))
+    params.set("action", js.text(args[1]))
+    if set { params.set("value", js.text(args[3])) }
+    submit(mut params, key, set)?
+}
+
+pub fn device_write(args: Vec<str>) -> u8
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let parts: Vec<str> = []
+    for arg in args[2..args.len()] {
+        if !arg.starts_with("-") { parts.push(arg.clone()) }
+        else if !js.one_of(arg, ["--fleet", "--json", "--unset"]) { return 3 }
+    }
+    let fleet = args.contains("--fleet")
+    let set = !args.contains("--unset")
+    let index: u64 = if fleet { 0 } else { 1 }
+    let devices: Vec<str> = [
+        "browser.viewer", "browser.profile", "agents.max-concurrent", "daemon.enabled", "tmux.enabled",
+        "browser.remote-control", "browser.task-idle-minutes", "notes", "description", "ssh.user", "ssh.auth",
+        "ssh.bundle", "ssh.bundle-key", "ssh.identity-file", "platform", "role", "auto-launch.enabled",
+        "auto-launch.preferred", "formFactor", "menubar.enabled",
+    ]
+    if parts.len() <= index || !devices.contains(parts[index]) || (!fleet && parts[0] == "") { return 3 }
+    if set && parts.len() == index + 1 { return 3 }
+    let params = js.Object.new()
+    params.set("action", js.text(if set { "device-set" } else { "device-unset" }))
+    params.set("key", js.text(parts[index]))
+    if fleet { params.set("target", .Null) } else { params.set("target", js.text(parts[0])) }
+    params.set("json", js.bool(args.contains("--json")))
+    params.set("color", js.bool(term.Paint.detect().on))
+    if set { params.set("value", js.text(std.text.join(parts[index + 1..parts.len()].to_vec(), " "))) }
+    submit(mut params, parts[index], set)?
+}
+
+pub fn project_write(args: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    let flags: Vec<str> = []
+    for a in args[2..args.len()] {
+        if !a.starts_with("-") { continue }
+        let at = (try a.find("=")).ok() ?? a.len()
+        flags.push(a[0..at].clone())
+    }
+    if flags.contains("-h") || flags.contains("--help") { return 3 }
+    if args[1] == "edit" {
+        let changes = false
+        for f in ["--repo", "--root", "--path", "--description", "--goal", "--add-dir", "--rm-dir", "--slug"] {
+            if flags.contains(f) { changes = true }
+        }
+        if flags.contains("--json") || !changes || (flags.contains("--add-dir") && !flags.contains("--slug")) { return 3 }
+    }
+    let params = js.Object.new()
+    params.set("action", js.text("project"))
+    let argv: Vec<std.json.Value> = []
+    for a in args[1..args.len()] { argv.push(js.text(a)) }
+    params.set("argv", js.list(argv))
+    params.set("cwd", js.text(proc.resolve(".") ?? return 3))
+    params.set("color", js.bool(term.Paint.detect().on))
+    submit(mut params, "", false)?
+}
+
+priv fn submit(mut params: js.Object, key: str, set: bool) -> u8
+    needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+    fails { std.sys.IoError }
+{
+    for entry in std.sys.Env.vars_bytes() {
+        let name = std.text.from_utf8_slice(entry.key.view_of()) ?? return 3
+        if name.starts_with("GIT_") || name.starts_with("AGENTS_") || name == "EMAIL" || name == "XDG_CONFIG_HOME" { return 3 }
+    }
+    let home = std.sys.Env.var("HOME") ?? return 3
+    params.set("home", js.text(home))
+    let request = params.finish()
+    if request.encode().len() > 900 { return 3 }
+    let reply = try { daemon.call("config.write", request)? } catch {
+        daemon.Error.Declined => { return 3 },
+        daemon.Error.Unavailable => { return unknown()? },
+        daemon.Error.TimedOut => { return unknown()? },
+        daemon.Error.Refused { .. } => { return unknown()? },
+    }
+    if js.is_bool(reply, "refused", true) && js.get(reply, "result") is .None { return 3 }
+    let result = js.member(reply, "result")
+    let status = js.get_text(result, "status") ?? return unknown()?
+    if status == "handover" { return 3 }
+    if status == "project" {
+        let code = js.get(result, "code") ?? return unknown()?
+        let errors = js.get_text(result, "errors") ?? return unknown()?
+        let output = js.get_text(result, "output") ?? return unknown()?
+        if output != "" { std.sys.Stdio.write_out("$output\n")? }
+        if errors != "" { std.sys.Stdio.write_err_bytes("$errors\n")? }
+        return if code.encode() == "0" { 0 } else { 1 }
+    }
+    let warnings = js.get_text(reply, "warnings") ?? return unknown()?
+    let p = term.Paint.detect()
+    if warnings != "" { std.sys.Stdio.write_err_bytes(warnings)? }
+    let output = js.get_text(result, "output") ?? ""
+    if output != "" { std.sys.Stdio.write_out("$output\n")? }
+    if status == "device" { return if output == "" { unknown()? } else { 0 } }
+    if status == "error" {
+        let message = js.get_text(result, "message") ?? return unknown()?
+        std.sys.Stdio.write_err_bytes("${p.red(message)}\n")?
+        return 1
+    }
+    let line = if set && status == "set" {
+        let v = js.get(result, "value") ?? return unknown()?
+        let shown = if v is .Bool { value: b } { if b { p.green("true") } else { p.red("false") } }
+            else if v is .Str { .. } || v is .Number { .. } || v is .List { .. } { p.cyan(v.encode()) }
+            else { return unknown()? }
+        "${p.green("Set:")} ${p.cyan(key)} = $shown"
+    } else if !set && status == "unset" { p.green("Unset $key") }
+    else if !set && status == "absent" { p.gray("No value set for $key") }
+    else { return unknown()? }
+    std.sys.Stdio.write_out("$line\n")?
+    0
+}

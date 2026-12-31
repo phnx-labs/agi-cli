@@ -296,7 +296,7 @@ release_diff_is_metadata_only() {
         die "derive refused: packaged session-tracker input changes '$line' -- run the full suite for this tree"
         ;;
       blood/*)
-        die "derive refused: Blood binary input changes '$line' -- run the full suite for this tree"
+        die "derive refused: Blood input changes '$line' -- run the full suite for this tree"
         ;;
       scripts/ci-scope.ts)
         die "derive refused: release policy changes '$line' -- run the full suite for this tree"

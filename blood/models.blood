@@ -4,7 +4,7 @@ pub fn configured(meta: std.json.Value, h: harness.Harness, label: str, home: st
     needs { std.sys.Fs, std.sys.Env }
     fails { store.Fatal }
 {
-    if run_default(meta, h.id, label)? is .Some(model) { return answer(js.text(model), "run-default") }
+    if run_defaults(meta, h.id, label)?.model is .Some(model) { return answer(js.text(model), "run-default") }
     if native(h, home) is .Some(model) { return answer(js.text(model), "config") }
     if h.id == "opencode" { if opencode_recent(installs.home(h.id, label)) is .Some(model) { return answer(js.text(model), "cli-default") } }
     let Option.Some(source) = catalog_source(h, label)? else { return .Null }
@@ -30,7 +30,11 @@ priv fn answer(model: std.json.Value, source: str) -> std.json.Value {
     out.finish()
 }
 
-priv fn run_default(meta: std.json.Value, id: str, label: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub struct RunDefaults { mode: Option<str>, model: Option<str> }
+
+pub fn modes() -> Vec<str> { ["plan", "edit", "auto", "skip"] }
+
+pub fn run_defaults(meta: std.json.Value, id: str, label: str) -> RunDefaults needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let configs: Vec<std.json.Value> = [js.member(meta, "run")]
     let path = ""
     let user = store.agents_path("agents.yaml")
@@ -41,16 +45,29 @@ priv fn run_default(meta: std.json.Value, id: str, label: str) -> Option<str> ne
         let Option.Some(text) = store.read_optional("$path/agents.yaml") ?? .None else { continue }
         configs.push(js.member(store.parse_yaml(text) ?? std.json.Value.Null, "run"))
     }
-    let model: Option<str> = .None
+    let out = RunDefaults { mode: .None, model: .None }
     for run in configs {
         for selector in ["$id:*", "$id:$label"] {
-            let Option.Some(v) = js.get(js.member(js.member(run, "defaults"), selector), "model") else { continue }
-            let text = (v.as_str() ?? "").trim().clone()
-            if text.len() == 0 { fail store.Fatal { message: "Invalid model in run.defaults.$selector: expected a non-empty string." } }
-            model = .Some(text)
+            let entry = js.member(js.member(run, "defaults"), selector)
+            if js.get(entry, "mode") is .Some(v) {
+                let Option.Some(raw) = v.as_str() else { fail store.Fatal { message: "Invalid mode in run.defaults.$selector: expected a string." } }
+                let mode = raw.trim().lower()
+                let named = if mode == "full" { "skip" } else { mode.clone() }
+                if !modes().contains(named) { fail store.Fatal { message: "Invalid mode '$raw'." } }
+                out.mode = .Some(named)
+            }
+            if js.get(entry, "model") is .Some(v) {
+                let text = (v.as_str() ?? "").trim().clone()
+                if text.len() == 0 { fail store.Fatal { message: "Invalid model in run.defaults.$selector: expected a non-empty string." } }
+                out.model = .Some(text)
+            }
+            if js.get(entry, "effort") is .Some(v) {
+                let efforts: Vec<str> = ["low", "medium", "high", "xhigh", "max", "auto"]
+                if !efforts.contains(v.as_str() ?? "") { fail store.Fatal { message: "Invalid effort in run.defaults.$selector." } }
+            }
         }
     }
-    model
+    out
 }
 
 priv fn native(h: harness.Harness, home: str) -> Option<str> needs { std.sys.Fs } {

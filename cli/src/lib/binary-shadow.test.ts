@@ -88,4 +88,63 @@ describe('detectAgentsBinaryShadows', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  describe.skipIf(process.platform === 'win32')('wrapper scripts', () => {
+    const savedHome = process.env.HOME;
+    const fixtures = path.join(__dirname, 'testdata', 'binary-shadow');
+
+    afterEach(() => {
+      process.env.HOME = savedHome;
+    });
+
+    function installUnder(home: string, prefix: string): string {
+      const entry = path.join(home, prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli', 'dist', 'index.js');
+      fs.mkdirSync(path.dirname(entry), { recursive: true });
+      fs.writeFileSync(entry, `#!/usr/bin/env node\nconsole.log('${prefix}');\n`, { mode: 0o755 });
+      const bin = path.join(home, prefix, 'bin', 'agents');
+      fs.mkdirSync(path.dirname(bin), { recursive: true });
+      fs.symlinkSync(path.relative(path.dirname(bin), entry), bin);
+      return bin;
+    }
+
+    function shadowsWith(fixture: string, currentPrefix: string): string[] {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-'));
+      process.env.HOME = home;
+      try {
+        const installs: Record<string, string> = {
+          '.local': installUnder(home, '.local'),
+          '.npm-global': installUnder(home, '.npm-global'),
+        };
+        const current = installs[currentPrefix];
+        const wrapperDir = path.join(home, 'usr-local-bin');
+        fs.mkdirSync(wrapperDir);
+        const wrapper = path.join(wrapperDir, 'agents');
+        fs.copyFileSync(path.join(fixtures, fixture), wrapper);
+        fs.chmodSync(wrapper, 0o755);
+        process.env.PATH = withSystemPath(path.dirname(current));
+        return detectAgentsBinaryShadows(current, [wrapperDir])
+          .map((s) => path.relative(home, s.path));
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    }
+
+    it.each(['nvm-wrapper.sh', 'braced-home-wrapper.sh', 'tilde-wrapper.sh', 'direct-bin-wrapper.sh'])(
+      '%s execs this install, so it is not a shadow',
+      (fixture) => {
+        expect(shadowsWith(fixture, '.local')).toEqual([]);
+      },
+    );
+
+    it('reports the nvm wrapper when this process runs a different install', () => {
+      expect(shadowsWith('nvm-wrapper.sh', '.npm-global')).toEqual([path.join('usr-local-bin', 'agents')]);
+    });
+
+    it.each(['echo-names-entry.sh', 'override-entry.sh', 'guarded-other-install.sh', 'entry-as-argument.sh', 'or-exec-entry.sh', 'earlier-launch.sh'])(
+      '%s can run another install, so it is a shadow',
+      (fixture) => {
+        expect(shadowsWith(fixture, '.local')).toEqual([path.join('usr-local-bin', 'agents')]);
+      },
+    );
+  });
 });

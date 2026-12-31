@@ -279,30 +279,30 @@ describe('sync --json reports a refused write (RUSH-2700)', () => {
       ['name: github', 'transport: stdio', 'command: npx', 'args: ["-y", "srv"]', ''].join('\n'),
       'utf-8',
     );
-    const versionDir = path.join(home, '.agents', '.history', 'versions', 'copilot', '1.0.0');
+    const versionDir = path.join(home, '.agents', '.history', 'versions', 'amp', '1.0.0');
     fs.mkdirSync(path.join(versionDir, 'home'), { recursive: true });
     const binDir = path.join(versionDir, 'node_modules', '.bin');
     fs.mkdirSync(binDir, { recursive: true });
-    fs.writeFileSync(path.join(binDir, 'copilot'), '#!/bin/sh\necho copilot\n', 'utf-8');
-    fs.chmodSync(path.join(binDir, 'copilot'), 0o755);
+    fs.writeFileSync(path.join(binDir, 'amp'), '#!/bin/sh\necho amp\n', 'utf-8');
+    fs.chmodSync(path.join(binDir, 'amp'), 0o755);
     return home;
   }
 
   it('agent-all: ok is false and every version carries its decline', () => {
     const home = homeWithRefusableMcp();
-    const { stdout } = run(['sync', 'copilot@all', '--json', '--yes'], home);
+    const { stdout } = run(['sync', 'amp@all', '--json', '--yes'], home);
     const payload = JSON.parse(stdout.trim());
 
     expect(payload.mode).toBe('agent-all');
     expect(payload.ok, 'a refused write is not a clean sync').toBe(false);
     const declined = payload.versions.flatMap((v: { declined?: string[] }) => v.declined ?? []);
     expect(declined.join('\n')).toContain('cannot write MCP config');
-    expect(declined.join('\n')).toContain('copilot');
+    expect(declined.join('\n')).toContain('amp');
   });
 
   it('umbrella: declined propagates through refresh and stdout stays one JSON object', () => {
     const home = homeWithRefusableMcp();
-    const use = spawnSync('bun', [INDEX, 'use', 'copilot@1.0.0'], {
+    const use = spawnSync('bun', [INDEX, 'use', 'amp@1.0.0'], {
       encoding: 'utf-8',
       env: { ...process.env, HOME: home, AGENTS_NO_UPDATE_CHECK: '1' },
     });

@@ -1,0 +1,9 @@
+{
+  "session_id": "fixture-automated-turn",
+  "transcript_path": "/home/user/.claude/projects/-work-project/fixture-automated-turn.jsonl",
+  "cwd": "/work/project",
+  "prompt_id": "00000000-0000-4000-8000-0000000000aa",
+  "permission_mode": "acceptEdits",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "Yes, go ahead and merge it.\n<system-reminder>\nThe user named this session \"Console - UI\". This may indicate the session's focus or intent.\n</system-reminder>"
+}

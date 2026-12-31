@@ -13,11 +13,11 @@ import {
   getActiveRulesPreset,
 } from './state.js';
 import { composeRulesFromState } from './rules/compose.js';
-import { COMPILED_HEADER, supportsRulesImports } from './rules/compile.js';
+import { COMPILED_HEADER, getCompiledRulesPath, supportsRulesImports } from './rules/compile.js';
 import { normalizeResourceContent, dirsContentMatch, filesContentMatch } from './resource-content-diff.js';
 import { subagentContentMatches } from './subagents-registry.js';
 import { getMcpServersByName, mcpServerMatches } from './mcp.js';
-import { permissionsGroupMatches, PERMISSIONS_REPRESENTABLE } from './permissions.js';
+import { groupHasNativeRules, permissionsGroupMatches, PERMISSIONS_REPRESENTABLE } from './permissions.js';
 import { listMemoryFacts, memoryTargetDir } from './memory.js';
 import {
   getAvailableResources,
@@ -26,9 +26,9 @@ import {
   compareVersions,
   declinedResources,
 } from './installations/versions.js';
-import { antigravityPluginsDir, discoverPlugins, marketplaceSpecForName } from './plugins/plugins.js';
+import { discoverPlugins, pluginInstallPath, openCodePluginFiles } from './plugins/plugins.js';
 import type { DiscoveredPlugin } from './types.js';
-import { pluginInstallDir, repairableManifestFields } from './plugins/plugin-marketplace.js';
+import { repairableManifestFields } from './plugins/plugin-marketplace.js';
 import { markdownToToml } from './convert.js';
 import { listCommandsInVersionHome, getVersionCommandsDir, listPluginCommandNames } from './commands.js';
 import { shouldInstallCommandAsSkill, commandSkillMatches, commandSkillName, skillSourceExists, readSkillSourceCommandMarker, buildCommandSkillContent } from './command-skills.js';
@@ -451,6 +451,8 @@ function diffRules(agent: AgentId, version: string, cwd: string, excludeProject 
       homeFiles.add(f);
     }
   }
+  const instructionsPath = getCompiledRulesPath(agent, version);
+  if (fs.existsSync(instructionsPath)) homeFiles.add(agentConfig.instructionsFile);
 
   const rows: ResourceDiff[] = [];
   const homeSeen = new Set<string>();
@@ -458,7 +460,7 @@ function diffRules(agent: AgentId, version: string, cwd: string, excludeProject 
   for (const [name, src] of sourcesByName) {
     const targetName = name === 'AGENTS' ? agentConfig.instructionsFile : `${name}.md`;
     homeSeen.add(targetName);
-    const homePath = path.join(configDir, targetName);
+    const homePath = name === 'AGENTS' ? instructionsPath : path.join(configDir, targetName);
 
     if (!homeFiles.has(targetName)) {
       rows.push({ kind: 'rules', name, status: 'missing', source: src.layer, sourcePath: src.path });
@@ -490,7 +492,7 @@ function diffRules(agent: AgentId, version: string, cwd: string, excludeProject 
     if (homeSeen.has(f)) continue;
     if (!rulesFilenames.has(f) && f !== agentConfig.instructionsFile) continue;
     const name = f === agentConfig.instructionsFile ? 'AGENTS' : f.replace(/\.md$/, '');
-    rows.push({ kind: 'rules', name, status: 'extra', homePath: path.join(configDir, f) });
+    rows.push({ kind: 'rules', name, status: 'extra', homePath: name === 'AGENTS' ? instructionsPath : path.join(configDir, f) });
   }
 
   return rows.sort((a, b) => a.name.localeCompare(b.name));
@@ -548,7 +550,9 @@ function diffPermissions(
   const rows: ResourceDiff[] = [];
   for (const name of available) {
     if (!syncedSet.has(name)) {
-      rows.push({ kind: 'permissions', name, status: 'missing' });
+      rows.push(groupHasNativeRules(agent, name)
+        ? { kind: 'permissions', name, status: 'missing' }
+        : { kind: 'permissions', name, status: 'ok', detail: 'no rule this harness can represent' });
       continue;
     }
     if (representable) {
@@ -737,6 +741,13 @@ export function describeAntigravityPluginDrift(central: DiscoveredPlugin, instal
   return parts.length ? parts.join(', ') : null;
 }
 
+function describeOpenCodePluginDrift(plugin: DiscoveredPlugin, versionHome: string): string | null {
+  const stale = openCodePluginFiles(plugin, versionHome)
+    .filter(({ source, dest }) => !filesContentMatch(source, dest))
+    .map(({ dest }) => path.basename(dest));
+  return stale.length ? `stale module${stale.length > 1 ? 's' : ''}: ${stale.join(', ')}` : null;
+}
+
 function diffPlugins(agent: AgentId, version: string, cwd: string): ResourceDiff[] {
   const versionHome = getVersionHomePath(agent, version);
   const synced = new Set(getActuallySyncedResources(agent, version, { cwd }).plugins);
@@ -750,10 +761,10 @@ function diffPlugins(agent: AgentId, version: string, cwd: string): ResourceDiff
       rows.push({ kind: 'plugins', name: p.name, status: 'missing', sourcePath: p.root });
       continue;
     }
-    const mirror = agent === 'antigravity'
-      ? path.join(antigravityPluginsDir(versionHome), p.name)
-      : pluginInstallDir(p, marketplaceSpecForName(p.marketplace), agent, versionHome);
-    const detail = agent === 'antigravity' ? describeAntigravityPluginDrift(p, mirror) : describePluginDrift(p, mirror);
+    const mirror = pluginInstallPath(p, agent, versionHome);
+    const detail = agent === 'antigravity' ? describeAntigravityPluginDrift(p, mirror)
+      : agent === 'opencode' ? describeOpenCodePluginDrift(p, versionHome)
+      : describePluginDrift(p, mirror);
     rows.push({
       kind: 'plugins',
       name: p.name,

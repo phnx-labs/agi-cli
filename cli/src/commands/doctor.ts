@@ -53,6 +53,7 @@ import { inspectDuplicateVersionHooks, type DuplicateVersionHook, type HookWirin
 import { inspectReservedAuthBundle } from '../lib/secrets-policy.js';
 import { isVersionIsolated } from '../lib/installations/versions.js';
 import { computeDrift, checkSyncStatus, countOrphans, computeSourceBehind, type SyncStatusRow, type OrphanRow } from '../lib/drift.js';
+import { versionSyncStates } from '../lib/sync-status.js';
 import { authCellColor, isDeadVerdict, readAuthHealthCache, summarizeHostAuth, summarizeVerdicts, writeFleetAuthRows, type AuthCellColor, type AuthProbeRow } from '../lib/auth-health.js';
 import { resolveOwnerCredential } from '../lib/owner-notify.js';
 import { unifiedDiff, colorizeUnifiedDiff } from '../lib/diff-text.js';
@@ -460,18 +461,14 @@ async function runDevicesDoctor(opts: DoctorOptions): Promise<void> {
 
   for (const r of results) {
     if (r.name === localName) {
-      const localReports: VersionResourceReport[] = [];
-      for (const agent of ALL_AGENT_IDS) {
-        for (const version of listInstalledVersions(agent)) {
-          localReports.push(diffVersionResources(agent, version, { cwd, excludeProject: true }));
-        }
-      }
+      const localStates = versionSyncStates({ cwd });
+      const localReports = localStates.map((state) => state.report);
       const localCliMissing = ALL_AGENT_IDS.filter(
         (a) => listInstalledVersions(a).length > 0 && !checkAllClis()[a]?.installed,
       );
       findings.push(...buildLocalFindings({
         device: localName,
-        syncRows: checkSyncStatus(cwd),
+        syncRows: checkSyncStatus(localStates),
         orphanRows: countOrphans(),
         repoBehind: readRepoBehindMarkers(),
         reports: localReports,
@@ -936,7 +933,7 @@ export function computeOverviewHealth(
     if (row.status === 'stale') {
       issues.push({
         severity: 'warning', category: 'stale', subject: label,
-        impact: 'sources changed since last sync',
+        impact: 'version home differs from its sources',
         fix: `agents sync ${row.agent}@${row.version} --yes`,
         text: `${label} stale`, color: 'yellow',
       });
@@ -1412,7 +1409,8 @@ export function registerDoctorCommand(program: Command): void {
           releaseOverviewGate = gate.release;
         }
         const clis = checkAllClis();
-        const syncRows = checkSyncStatus(cwd);
+        const states = versionSyncStates({ cwd });
+        const syncRows = checkSyncStatus(states);
         const orphanRows = countOrphans();
         const hostClis = await listCliStatusAsync(cwd);
         const repoBehindMarkers = readRepoBehindMarkers();
@@ -1438,12 +1436,7 @@ export function registerDoctorCommand(program: Command): void {
             }),
         );
 
-        const reports: VersionResourceReport[] = [];
-        for (const agent of ALL_AGENT_IDS) {
-          for (const version of listInstalledVersions(agent)) {
-            reports.push(diffVersionResources(agent, version, { cwd, excludeProject: true }));
-          }
-        }
+        const reports = states.map((state) => state.report);
         const cliMissing = ALL_AGENT_IDS.filter(
           (a) => listInstalledVersions(a).length > 0 && clis[a] && !clis[a].installed,
         );

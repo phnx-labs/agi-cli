@@ -3,7 +3,7 @@ import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { getMailboxRootDir } from './state.js';
 import { recordMessageReceipt } from './feed/feed.js';
-import { parseDuration } from './hooks/cache.js';
+import { parseDuration } from './duration.js';
 
 export const DEFAULT_TTL_SECONDS = 24 * 60 * 60;
 

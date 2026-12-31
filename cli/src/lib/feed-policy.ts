@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as yaml from 'yaml';
 import { getUserAgentsDir } from './state.js';
 import {
+  blockGeneration, confirmAnswerResolution, readBlock, readResolution, rollbackAnswerClaim,
   deriveBlockState,
   recordAnswer,
   recordDefaulted,
@@ -101,6 +102,59 @@ interface PolicyResult {
   answer?: AnswerRecord;
 }
 
+export function deliverAutomaticAnswer(
+  block: OpenBlock, text: string, source: 'stall-suppression' | 'default-on-no-answer',
+  root?: string, mailboxRoot?: string, now = new Date(),
+): boolean {
+  const { blockId } = block;
+  const previous = readBlock(blockId, root);
+  const generation = blockGeneration(block);
+  if (!previous || blockGeneration(previous) !== generation) return false;
+  const resolution = readResolution(blockId, root);
+  const stall = source === 'stall-suppression';
+  const from = stall ? source : 'policy';
+  const prefix = stall ? 'feed.stall' : 'feed.default';
+  const warn = (step: string) => console.warn(JSON.stringify({ event: `${prefix}.${step}.failed`, blockId }));
+  let claim;
+  try {
+    claim = recordAnswer(blockId, {
+      answeredFrom: 'policy', answeredBy: source, operatorId: 'policy', verified: true,
+    }, root, { pending: 'marker', expectedGeneration: generation });
+  } catch {
+    warn('claim');
+    return false;
+  }
+  if (!claim.ok) return false;
+  const origin = { generation, attempt: claim.record.answeredAt };
+  let msgId: string;
+  try {
+    msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), { to: block.mailboxId, text, from, blockId, ...origin });
+  } catch {
+    warn('enqueue');
+    try {
+      if (!rollbackAnswerClaim(blockId, origin.attempt, previous, resolution, root)) warn('rollback');
+    } catch {
+      warn('rollback');
+    }
+    return false;
+  }
+  try {
+    if (!confirmAnswerResolution(blockId, root, { generation, answeredAt: origin.attempt })) {
+      warn('confirm');
+      return false;
+    }
+  } catch {
+    warn('confirm');
+    return false;
+  }
+  try {
+    recordMessageReceipt(blockId, { msgId, status: 'queued', at: now.toISOString(), from, ...origin }, root);
+  } catch {
+    warn('receipt');
+  }
+  return true;
+}
+
 export function applyPolicyToBlock(
   block: OpenBlock,
   policy: FeedPolicy,
@@ -123,26 +177,9 @@ export function applyPolicyToBlock(
       return { blockId: block.blockId, action: 'none' };
     }
 
-    const claim = recordAnswer(
-      block.blockId,
-      { answeredFrom: 'policy', answeredBy: 'default-on-no-answer', operatorId: 'policy', verified: true },
-      root,
-    );
-    if (!claim.ok) {
+    if (!deliverAutomaticAnswer(block, safeDefault, 'default-on-no-answer', root, mailboxRoot, now)) {
       return { blockId: block.blockId, action: 'none' };
     }
-
-    const msgId = enqueue(mailboxDir(block.mailboxId, mailboxRoot), {
-      to: block.mailboxId,
-      text: safeDefault,
-      from: 'policy',
-      blockId: block.blockId,
-    });
-    recordMessageReceipt(
-      block.blockId,
-      { msgId, status: 'queued', at: now.toISOString(), from: 'policy' },
-      root,
-    );
     recordDefaulted(block.blockId, root);
 
     return {

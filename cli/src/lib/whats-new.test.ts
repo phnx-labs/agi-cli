@@ -47,7 +47,34 @@ const CHANGELOG = `# Changelog
 - Plain sub-bullet.
 `;
 
+const PRERELEASES = `# Changelog
+
+## 1.24.3
+
+- **Stable note.** Detail.
+
+## 1.24.3-pre.2
+
+- **Second pre-release note.** Detail.
+
+## 1.24.3-pre.1
+
+- **First pre-release note.** Detail.
+
+## 1.24.2
+
+- **Earlier note.** Detail.
+`;
+
 describe('renderWhatsNew', () => {
+  it.each([
+    ['1.24.2', '1.24.3-pre.1', ['v1.24.3-pre.1', '  • First pre-release note.']],
+    ['1.24.3-pre.1', '1.24.3-pre.2', ['v1.24.3-pre.2', '  • Second pre-release note.']],
+    ['1.24.3-pre.2', '1.24.3', ['v1.24.3', '  • Stable note.']],
+  ])('shows only what is new from %s to %s', (from, to, expected) => {
+    expect(renderWhatsNew(PRERELEASES, from, to).map(plain).filter(Boolean)).toEqual(expected);
+  });
+
   it('keeps only headings as bullets and drops the verbose sub-bullets', () => {
     const lines = renderWhatsNew(CHANGELOG, '1.20.31', '1.20.34').map(plain);
 

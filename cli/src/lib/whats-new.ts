@@ -9,7 +9,7 @@ export function renderWhatsNew(changelog: string, fromVersion: string, toVersion
   let sectionUsesStandaloneHeadings = false;
 
   for (const line of changelog.split('\n')) {
-    const versionMatch = line.match(/^## (\d+\.\d+\.\d+)/);
+    const versionMatch = line.match(/^## (\d+\.\d+\.\d+\S*)/);
     if (versionMatch) {
       const currentVersion = versionMatch[1];
       inRelevantSection =

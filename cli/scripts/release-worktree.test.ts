@@ -26,6 +26,8 @@ function fixture(stubBody: string): { root: string; remote: string; caller: stri
   fs.mkdirSync(path.join(caller, '.agents/worktrees'), { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(caller, 'cli/scripts/release-worktree.sh'));
   fs.copyFileSync(path.resolve(__dirname, 'release-attested-base.sh'), path.join(caller, 'cli/scripts/release-attested-base.sh'));
+  fs.copyFileSync(path.resolve(__dirname, 'release-attestation.sh'), path.join(caller, 'cli/scripts/release-attestation.sh'));
+  fs.cpSync(path.resolve(__dirname, 'lib'), path.join(caller, 'cli/scripts/lib'), { recursive: true });
   fs.writeFileSync(path.join(caller, 'cli/scripts/release.sh'), `#!/usr/bin/env bash\nset -euo pipefail\n${stubBody}\n`, { mode: 0o755 });
   git(caller, 'add', '.');
   git(caller, 'commit', '-m', 'initial');
@@ -91,8 +93,8 @@ describe('release-worktree.sh', () => {
   it('keeps current main while inheriting proof across release-irrelevant commits', () => {
     const { caller } = fixture('printf "HEAD=%s\\n" "$(git rev-parse HEAD)"');
     const attested = git(caller, 'rev-parse', 'origin/main');
-    fs.writeFileSync(path.join(caller, 'unattested.txt'), 'not release input\n');
-    git(caller, 'add', 'unattested.txt');
+    fs.writeFileSync(path.join(caller, 'README.md'), 'not release input\n');
+    git(caller, 'add', 'README.md');
     git(caller, 'commit', '-m', 'unattested main change');
     git(caller, 'push', 'origin', 'main');
     const tip = git(caller, 'rev-parse', 'origin/main');
@@ -126,6 +128,31 @@ describe('release-worktree.sh', () => {
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toContain(`HEAD=${tip}`);
     expect(result.stderr).toContain('will impact-test');
+  });
+
+  it('refuses a main the release workflow would refuse, but still resumes a release branch already pushed', () => {
+    const { caller } = fixture('echo release-ran');
+    const attested = git(caller, 'rev-parse', 'origin/main');
+    fs.mkdirSync(path.join(caller, 'infra'));
+    fs.writeFileSync(path.join(caller, 'infra/deploy.txt'), 'outside the allowlist\n');
+    git(caller, 'add', 'infra/deploy.txt');
+    git(caller, 'commit', '-m', 'unattested change outside the release inputs');
+    git(caller, 'push', 'origin', 'main');
+    const release = () => spawnSync('bash', [path.join(caller, 'cli/scripts/release-worktree.sh'), caller, '9.8.7'], {
+      cwd: caller,
+      encoding: 'utf-8',
+      env: withAttestation(caller, attested),
+    });
+
+    const refused = release();
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout).not.toContain('release-ran');
+    expect(refused.stderr).toContain("'infra/deploy.txt' is outside the CLI release-input allowlist");
+
+    git(caller, 'push', 'origin', `${attested}:refs/heads/release/9.8.7`);
+    const resumed = release();
+    expect(resumed.status, resumed.stderr).toBe(0);
+    expect(resumed.stdout).toContain('release-ran');
   });
 
   it('fails before release preparation when main history has no attested tree', () => {

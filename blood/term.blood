@@ -50,7 +50,24 @@ priv fn tty_color() -> bool needs { std.sys.Env } {
 }
 
 priv fn wrap(p: Paint, open: str, close: str, s: str) -> str {
-    if p.on && s.len() > 0 { "\x1b[${open}m$s\x1b[${close}m" } else { s.clone() }
+    if !p.on || s.len() == 0 { return s.clone() }
+    let start = "\x1b[${open}m"
+    let end = "\x1b[${close}m"
+    let text = if s.contains("\x1b") { s.replace(end, "$end$start") } else { s.clone() }
+    let out = start.clone()
+    let from: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) != '\n' { continue }
+        let cut = if i > from && text.byte(i - 1) == '\r' { i - 1 } else { i }
+        out.push(text[from..cut].clone())
+        out.push(end)
+        out.push(text[cut..i + 1].clone())
+        out.push(start)
+        from = i + 1
+    }
+    out.push(text[from..text.len()].clone())
+    out.push(end)
+    out
 }
 pub fn Paint.bold(p: Paint, s: str) -> str { wrap(p, "1", "22", s) }
 pub fn Paint.dim(p: Paint, s: str) -> str { wrap(p, "2", "22", s) }
@@ -59,6 +76,7 @@ pub fn Paint.red(p: Paint, s: str) -> str { wrap(p, "31", "39", s) }
 pub fn Paint.green(p: Paint, s: str) -> str { wrap(p, "32", "39", s) }
 pub fn Paint.green_bright(p: Paint, s: str) -> str { wrap(p, "92", "39", s) }
 pub fn Paint.yellow(p: Paint, s: str) -> str { wrap(p, "33", "39", s) }
+pub fn Paint.blue(p: Paint, s: str) -> str { wrap(p, "34", "39", s) }
 pub fn Paint.cyan(p: Paint, s: str) -> str { wrap(p, "36", "39", s) }
 
 pub fn char_width(c: u32) -> u64 {
@@ -163,10 +181,22 @@ pub fn js_truncate(s: str, max: u64) -> str {
     out
 }
 
+pub fn parse_int(raw: str) -> Option<u64> {
+    let i: u64 = 0
+    while i < raw.len() && resources.space_at(raw, i) > 0 { i += resources.space_at(raw, i) }
+    if i < raw.len() && raw.byte(i) == '-' { return .None }
+    if i < raw.len() && raw.byte(i) == '+' { i += 1 }
+    let n: u64 = 0
+    while i < raw.len() && std.text.is_ascii_digit(raw.byte(i)) {
+        n = std.num.min(n * 10 + (raw.byte(i) - '0').to_u64(), 1000000u64)
+        i += 1
+    }
+    if n == 0 { .None } else { .Some(n) }
+}
+
 pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
     let raw: u64 = 100
-    let set = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "") ?? 0
-    if set > 0 { raw = set }
+    if parse_int(std.sys.Env.var("COLUMNS") ?? "") is .Some(set) { raw = set }
     else {
         let out = std.os.from_raw(1)
         if (try std.sys.Tty.winsize(out)) is .Ok(size) { if size.cols > 0 { raw = size.cols.to_u64() } }
@@ -176,10 +206,3 @@ pub fn terminal_width() -> u64 needs { std.sys.Env, std.sys.Tty } {
 }
 pub fn Paint.magenta(p: Paint, s: str) -> str { wrap(p, "35", "39", s) }
 pub fn Paint.white(p: Paint, s: str) -> str { wrap(p, "37", "39", s) }
-
-pub fn Paint.gray_lines(p: Paint, s: str) -> str {
-    if !p.on || s == "" { return s.clone() }
-    let parts: Vec<str> = []
-    for line in s.split("\n") { parts.push("\x1b[90m${line}\x1b[39m") }
-    std.text.join(parts, "\n")
-}

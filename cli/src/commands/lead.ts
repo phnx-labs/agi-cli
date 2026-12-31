@@ -10,6 +10,7 @@ import { LeadSpeaker } from '../lib/lead/speak.js';
 import { statusFromFiles, type LeadStatus } from '../lib/lead/host.js';
 import { leadPaths, listLeadProjects } from '../lib/lead/paths.js';
 import { readHistory } from '../lib/lead/store.js';
+import { readVocab, vocabSources } from '../lib/lead/vocab.js';
 import type { LeadEvent } from '../lib/lead/events.js';
 import {
   LINEAR_STATUSES, LeadToolError, MAX_TASKS_LIMIT, PR_VERBS, leadToolContext, parseEditorContext, toolAnswer, toolAttention, toolOpen,
@@ -340,6 +341,38 @@ export function registerLeadCommand(program: Command): void {
       }
       for (const s of statuses) console.log(renderStatus(s));
     });
+
+  const vocab = lead
+    .command('vocab')
+    .description('List the names a speech-to-text model should know: projects, devices, open ticket ids, skills and MCP servers')
+    .option('--project <name>', 'Only this project\'s open ticket ids')
+    .option('--json', 'Print a JSON array of terms')
+    .action(async (opts: { project?: string; json?: boolean }) => {
+      let sources;
+      try {
+        sources = vocabSources(opts.project);
+      } catch (err) {
+        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+        return;
+      }
+      const { terms, unavailable } = await readVocab(sources);
+      for (const u of unavailable) process.stderr.write(`vocab: ${u.source} unavailable: ${u.error}\n`);
+      await writeStdoutFlushed(opts.json ? `${JSON.stringify(terms, null, 2)}\n` : terms.map((t) => `${t}\n`).join(''));
+    });
+  setHelpSections(vocab, {
+    examples: `
+      # Key terms for transcription, deduped and capped at 1,000 (ElevenLabs Scribe's keyterms limit)
+      agents lead vocab --json
+      agents lead vocab --project rush --json
+    `,
+    notes: `
+      - The list goes to a transcription vendor, so it holds names only: no ticket or session titles,
+        nothing a session said, and no secrets bundle names.
+      - A term over 50 characters or 5 words is left out, as Scribe refuses it.
+      - A source that cannot be read prints one "vocab: <source> unavailable: …" line on stderr; the rest still print.
+    `,
+  });
 
   registerLeadToolCommands(lead);
 

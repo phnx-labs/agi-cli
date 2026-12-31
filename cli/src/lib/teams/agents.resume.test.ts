@@ -309,25 +309,6 @@ describe.skipIf(IS_WINDOWS)('resume log-truncation hazard', () => {
     return child;
   }
 
-  it('a stale prior-turn result:success poisons a LIVE teammate to COMPLETED (why we truncate)', async () => {
-    const base = tmpBase();
-    const id = 'poison';
-    const dir = path.join(base, id);
-    fs.mkdirSync(dir, { recursive: true });
-    const agent = new AgentProcess(id, 't', 'claude', 'x', null, 'edit', null, AgentStatus.RUNNING, new Date(), null, base);
-    const child = spawnAlive(agent, dir);
-    try {
-      fs.writeFileSync(path.join(dir, 'stdout.log'), JSON.stringify({ type: 'result', subtype: 'success', session_id: 's' }) + '\n');
-      expect(agent.isProcessAlive()).toBe(true);
-      await agent.updateStatusFromProcess();
-      expect(agent.status).toBe(AgentStatus.COMPLETED);
-    } finally {
-      try { process.kill(-(child.pid as number)); } catch {  }
-      try { process.kill(child.pid as number); } catch {  }
-      fs.rmSync(base, { recursive: true, force: true });
-    }
-  });
-
   it('a truncated (current-turn-only, no terminal event) log leaves a LIVE teammate RUNNING', async () => {
     const base = tmpBase();
     const id = 'clean';

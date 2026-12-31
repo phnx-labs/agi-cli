@@ -1,5 +1,5 @@
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as net from 'net';
@@ -42,7 +42,8 @@ async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void;
   const endpoint = ipcEndpoint(socketPath);
   const daemonLog = path.join(tmpHome, '.agents', '.cache', 'helpers', 'daemon', 'logs.jsonl');
 
-  const childEnv = { ...process.env, HOME: tmpHome };
+  const childEnv = { ...process.env, HOME: tmpHome, AGENTS_REAL_HOME: tmpHome };
+  delete childEnv.AGENTS_DEVICES_DIR;
   delete childEnv.CLAUDE_CODE_OAUTH_TOKEN;
 
   const { pid } = startDetached({ agentsBin: DIST_ENTRY, logPath, env: childEnv });
@@ -82,6 +83,96 @@ async function expectDetachedDaemonStaysUp(home: { seed?: (dir: string) => void;
 }
 
 describe('startDetached (integration: daemon stays alive)', () => {
+  it('repairs both hooks on a feed read without a daemon', () => {
+    const dir = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'feed-home-'));
+    try {
+      fs.mkdirSync(path.join(dir, '.agents', '.system', '.git'), { recursive: true });
+      const output = execFileSync('bun', [path.join(REPO_ROOT, 'src', 'index.ts'), 'feed', '--filter', 'updates', '--local', '--json'], {
+        cwd: dir, encoding: 'utf8',
+        env: { HOME: dir, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' },
+      });
+      expect(output).toBe('[]\n');
+      for (const script of ['10-feed-publish.py', '11-activity-log.py']) {
+        expect(fs.statSync(path.join(dir, '.agents', 'hooks', script)).size).toBeGreaterThan(0);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('repairs missing hooks before the first feed read and delivers each generation once', async () => {
+    await expectDetachedDaemonStaysUp({
+      async verify(dir) {
+        const root = path.join(dir, '.agents');
+        const history = path.join(root, '.history');
+        const feed = path.join(history, 'feed');
+        const endpoint = ipcEndpoint(path.join(root, '.cache', 'helpers', 'feed', 'feed-stream.sock'));
+        const params = { home: dir, tz: process.env.TZ ?? null, local: true };
+        const list = (extra = {}) => callDaemon('feed.list', { ...params, ...extra }, { endpoint });
+        for (const script of ['10-feed-publish.py', '11-activity-log.py']) {
+          expect(fs.statSync(path.join(root, 'hooks', script)).size).toBeGreaterThan(0);
+          expect(fs.readFileSync(path.join(root, 'agents.yaml'), 'utf8')).toContain(script);
+        }
+        const removed = path.join(root, 'hooks', '10-feed-publish.py');
+        fs.unlinkSync(removed);
+        const block = {
+          blockId: 'fixture', sessionId: 'fixture', mailboxId: 'fixture', runtime: 'terminal', host: 'unit',
+          ts: new Date().toISOString(), questions: [{ text: 'Should I continue?' }],
+        };
+        fs.mkdirSync(feed, { recursive: true });
+        const file = path.join(feed, 'fixture.json');
+        const inbox = path.join(history, 'mailbox', 'fixture', 'inbox');
+        const messages = () => fs.readdirSync(inbox).map(name => JSON.parse(fs.readFileSync(path.join(inbox, name), 'utf8')));
+        fs.writeFileSync(file, JSON.stringify(block));
+        const answers = await Promise.all([list(), list({ json: true })]);
+        expect(answers[0]).toMatchObject({ view: 'text', warnings: [] });
+        expect(answers[1]).toMatchObject({ view: 'json' });
+        expect(messages()).toMatchObject([{ text: 'Yes, continue.', from: 'stall-suppression', blockId: 'fixture' }]);
+        expect(fs.existsSync(file)).toBe(false);
+        const resolution = path.join(feed, 'resolutions', 'fixture.json');
+        expect(JSON.parse(fs.readFileSync(resolution, 'utf8'))).toMatchObject({ generation: block.ts, reason: 'answered' });
+        fs.writeFileSync(file, JSON.stringify({ ...block, generation: 'second' }));
+        const cli = (args: string[], retry = false) => execFileSync(
+          retry ? '/bin/sh' : process.execPath,
+          [...(retry ? ['-c', 'export AGENTS_DAEMON_TIMEOUT_PID=$$; exec "$@"', 'retry', process.execPath] : []),
+            DIST_ENTRY, 'feed', '--local', ...args],
+          { cwd: dir, encoding: 'utf8', timeout: 10_000,
+            env: { HOME: dir, PATH: process.env.PATH, TZ: process.env.TZ, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' } },
+        );
+        const updates = cli(['--filter', 'updates']);
+        for (const flag of ['--pause', '--kill']) {
+          expect(cli(['--filter', 'updates', flag, 'fixture'])).toBe(updates);
+        }
+        expect(fs.existsSync(removed)).toBe(false);
+        const gate = path.join(feed, 'asks', 'gate.json');
+        fs.mkdirSync(path.dirname(gate), { recursive: true });
+        execFileSync('mkfifo', [gate]);
+        const timeout = expect(callDaemon('feed.list', params, { endpoint, timeoutMs: 1500 }))
+          .rejects.toMatchObject({ code: 'DAEMON_UNAVAILABLE' });
+        const writer = await vi.waitFor(() => fs.openSync(gate, fs.constants.O_WRONLY | fs.constants.O_NONBLOCK),
+          { timeout: 1400, interval: 10 });
+        try {
+          fs.unlinkSync(gate);
+          await timeout;
+          expect(cli(['--json'], true)).toBe('[]\n');
+          expect(messages()).toHaveLength(2);
+          expect(fs.existsSync(removed)).toBe(true);
+          fs.unlinkSync(removed);
+        } finally {
+          fs.closeSync(writer);
+        }
+        expect(await list({ json: true })).toMatchObject({ rows: [] });
+        expect(messages()).toHaveLength(2);
+        expect(JSON.parse(fs.readFileSync(resolution, 'utf8'))).toMatchObject({ generation: 'second' });
+        fs.writeFileSync(file, JSON.stringify({ ...block, generation: 'third', questions: [{ text: 'Which repo?' }] }));
+        expect(await list({ json: true })).toMatchObject({ rows: [{ ask: { class: 'clarification' } }] });
+        expect(cli([])).toContain('Which repo?');
+        expect(fs.existsSync(removed)).toBe(false);
+        expect(messages()).toHaveLength(2);
+      },
+    });
+  }, 30_000);
+
   it('keeps serving the merged ps roster over the detached daemon socket and expires stale rows', async () => {
     await expectDetachedDaemonStaysUp({
       async verify(dir) {

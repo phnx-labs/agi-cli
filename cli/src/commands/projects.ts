@@ -3,10 +3,10 @@ import type { Command } from 'commander';
 import chalk from 'chalk';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFileSync, spawnSync } from 'child_process';
+import { spawnSync } from 'child_process';
 
 import { setHelpSections } from '../lib/help.js';
-import { getMainRepoRoot, parseOwnerRepoFromRemote } from '../lib/git.js';
+import { getMainRepoRoot } from '../lib/git.js';
 import { truncate } from '../lib/format.js';
 import { expandLocalHome, getProjectRoot, toHomeRelative } from '../lib/project-root.js';
 import { machineId } from '../lib/machine-id.js';
@@ -26,7 +26,6 @@ import {
   listProjectDefs,
   loadProjectDef,
   writeProjectDef,
-  removeProjectDef,
   projectDefPath,
   isSafeProjectName,
   validateProjectDef,
@@ -35,7 +34,6 @@ import {
   projectRepoTargetsForDef,
   type ProjectDef,
   type ProjectContext,
-  type ProjectGoal,
   type ProjectRepo,
   type ProjectRepoTarget,
 } from '../lib/projects.js';
@@ -92,6 +90,17 @@ import { ghExec, canonicalizeRepo } from '../lib/github/pr-mergeable.js';
 import { buildOpenPrs, type OpenPrsEnvelope } from '../lib/github/open-prs.js';
 import { readCiFailure, rerunFailedJobs } from '../lib/github/ci-failure.js';
 import { registerProjectTodoCommands } from './projects-todo.js';
+import {
+  editProject,
+  originSlug,
+  parseGoalFlag,
+  projectEditChanges,
+  projectEditCommand,
+  projectRemoveCommand,
+  projectRepoFromDir,
+  removeProject,
+  type ProjectEditOptions,
+} from '../lib/project-write.js';
 
 function ciMark(state: CiState | null): string {
   if (state === 'SUCCESS') return chalk.green('✓');
@@ -150,48 +159,6 @@ function parseContextFlag(raw: string): ProjectContext {
   const i = raw.indexOf(':');
   if (i === -1) return { path: raw.trim(), purpose: '' };
   return { path: raw.slice(0, i).trim(), purpose: raw.slice(i + 1).trim() };
-}
-
-function parseGoalFlag(raw: string): ProjectGoal {
-  const i = raw.indexOf(':');
-  if (i === -1) return { objective: raw.trim() };
-  const measure = raw.slice(i + 1).trim();
-  const goal: ProjectGoal = { objective: raw.slice(0, i).trim() };
-  if (measure) goal.measure = measure;
-  return goal;
-}
-
-export function originSlug(cwd: string): string | undefined {
-  try {
-    const url = execFileSync('git', ['remote', 'get-url', 'origin'], {
-      cwd,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    return parseOwnerRepoFromRemote(url) ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export function projectRepoFromDir(
-  dir: string,
-  slugOverride?: string,
-): { ok: true; repo: ProjectRepo } | { ok: false; error: string } {
-  const abs = path.resolve(expandLocalHome(dir));
-  if (!fs.existsSync(abs)) return { ok: false, error: `No such directory: ${abs}` };
-  if (!fs.statSync(abs).isDirectory()) return { ok: false, error: `Not a directory: ${abs}` };
-
-  const slug = slugOverride ?? originSlug(abs);
-  if (!slug) {
-    return {
-      ok: false,
-      error:
-        `${abs} has no origin remote, so its slug cannot be inferred.\n` +
-        `  Name it explicitly: --add-dir ${dir} --slug <owner/repo>`,
-    };
-  }
-  return { ok: true, repo: { slug, path: toHomeRelative(abs) } };
 }
 
 function runLinearImport(existing: Map<string, ProjectDef>, opts: ImportOptions): ImportPlan {
@@ -1384,27 +1351,13 @@ async function runProjectCard(
     console.log(JSON.stringify(saved, null, 2));
   }
 
-  projects
-    .command('edit <name>')
-    .description('Edit the YAML in $EDITOR, change fields, or replace the definition from stdin')
-    .option('--json', 'Read a complete project definition from stdin and print the saved JSON')
-    .option('--repo <owner/repo>', 'Primary GitHub slug')
-    .option('--root <path>', 'Repo / monorepo root')
-    .option('--path <subdir>', 'Default cwd for agents (a monorepo subdir)')
-    .option('--description <text>', 'One-line description shown on the card')
-    .option('--goal <objective:measure...>', 'Replace the goals this project serves; repeatable')
-    .option('--add-dir <path>', 'Bind another directory to this project; repeatable', (val: string, prev: string[]) => [...prev, val], [])
-    .option('--rm-dir <path>', 'Unbind a directory from this project; repeatable', (val: string, prev: string[]) => [...prev, val], [])
-    .option('--slug <owner/repo>', 'Slug for a single --add-dir whose origin cannot be read')
-    .action((name: string, opts: { json?: boolean; repo?: string; root?: string; path?: string; description?: string; goal?: string[]; addDir: string[]; rmDir: string[]; slug?: string }) => {
-      const fields = (['repo', 'root', 'path', 'description'] as const).filter((k) => opts[k] !== undefined);
-      const dirWork = opts.addDir.length > 0 || opts.rmDir.length > 0;
-      const changes = fields.length || opts.goal?.length || dirWork || opts.slug;
+  projectEditCommand(projects)
+    .action((name: string, opts: ProjectEditOptions) => {
       if (opts.json) {
-        if (changes) program.error('--json cannot be combined with field edits');
+        if (projectEditChanges(opts)) program.error('--json cannot be combined with field edits');
         return saveDefinition(name);
       }
-      if (!changes) {
+      if (!projectEditChanges(opts)) {
         const target = projectDefPath(name);
         if (!fs.existsSync(target)) {
           console.error(chalk.red(`No project named "${name}". Create it: agents projects add ${name}`));
@@ -1415,68 +1368,8 @@ async function runProjectCard(
         const res = spawnSync(parts[0], [...parts.slice(1), target], { stdio: 'inherit' });
         process.exit(res.status ?? 0);
       }
-      const def = loadProjectDef(name);
-      if (!def) {
-        console.error(chalk.red(`No project named "${name}". List them: agents projects list`));
-        process.exit(1);
-      }
-      if (opts.slug && opts.addDir.length !== 1) {
-        console.error(chalk.red('--slug names a single --add-dir; pass exactly one --add-dir with it.'));
-        process.exit(1);
-      }
-      if (opts.repo !== undefined) def.repo = opts.repo;
-      if (opts.root !== undefined) def.root = opts.root;
-      if (opts.description !== undefined) def.description = opts.description;
-      if (opts.goal?.length) def.goals = opts.goal.map(parseGoalFlag);
-      if (opts.path !== undefined) {
-        const base = (opts.root ?? def.root ?? '').replace(/\/$/, '');
-        if (!base) {
-          console.error(chalk.red(`"${def.name}" has no root, so --path has nothing to resolve against.`));
-          console.error(chalk.gray(`  Set one first: agents projects edit ${def.name} --root <path> --path ${opts.path}`));
-          process.exit(1);
-        }
-        def.defaultPath = `${base}/${opts.path.replace(/^\//, '')}`;
-      }
-
-      const removed: string[] = [];
-      for (const d of opts.rmDir) {
-        const target = path.resolve(expandLocalHome(d));
-        const before = def.repos?.length ?? 0;
-        def.repos = (def.repos ?? []).filter(
-          (r) => !r.path || path.resolve(expandLocalHome(r.path)) !== target,
-        );
-        if ((def.repos.length ?? 0) === before) {
-          console.error(chalk.red(`"${def.name}" does not bind ${target} — nothing to remove.`));
-          process.exit(1);
-        }
-        removed.push(target);
-      }
-      const added: ProjectRepo[] = [];
-      for (const d of opts.addDir) {
-        const r = projectRepoFromDir(d, opts.slug);
-        if (!r.ok) {
-          console.error(chalk.red(r.error));
-          process.exit(1);
-        }
-        const target = path.resolve(expandLocalHome(r.repo.path!));
-        const dup = (def.repos ?? []).some(
-          (x) => x.path && path.resolve(expandLocalHome(x.path)) === target,
-        );
-        if (dup) {
-          console.error(chalk.red(`"${def.name}" already binds ${target}.`));
-          process.exit(1);
-        }
-        def.repos = [...(def.repos ?? []), r.repo];
-        added.push(r.repo);
-      }
-      if (def.repos?.length === 0) delete def.repos;
-
-      writeProjectDef(def);
-      console.log(chalk.green(`Updated ${def.name}`));
-      for (const f of fields) console.log(chalk.gray(`  ${f}  ${f === 'path' ? def.defaultPath : def[f as 'repo' | 'root' | 'description']}`));
-      if (opts.goal?.length) console.log(chalk.gray(`  goals  ${def.goals?.map((g) => g.objective).join(' · ')}`));
-      for (const r of removed) console.log(chalk.gray(`  - dir  ${toHomeRelative(r)}`));
-      for (const r of added) console.log(chalk.gray(`  + dir  ${r.path}  ·  ${r.slug}`));
+      const code = editProject(name, opts, chalk, console.log, console.error);
+      if (code) process.exit(code);
     });
 
   projects
@@ -1538,32 +1431,10 @@ async function runProjectCard(
       console.log(chalk.green(`${def.name} → Linear project "${p.name}" (${p.id})${p.url ? ` ${p.url}` : ''}`));
     });
 
-  projects
-    .command('remove <name>')
-    .alias('rm')
-    .description('Remove a project definition. Never touches the repo.')
-    .option('--json', 'Machine-readable success / error')
+  projectRemoveCommand(projects)
     .action((name: string, opts: { json?: boolean }) => {
-      if (!isSafeProjectName(name)) {
-        if (opts.json) {
-          console.log(JSON.stringify({ ok: false, name, error: `Invalid project name: "${name}"` }));
-        } else {
-          console.error(chalk.red(`Invalid project name: "${name}"`));
-        }
-        process.exit(1);
-      }
-      const removed = removeProjectDef(name);
-      if (opts.json) {
-        console.log(JSON.stringify(removed
-          ? { ok: true, name, removed: true }
-          : { ok: false, name, error: `No project named "${name}"` }
-        ));
-      } else if (removed) {
-        console.log(chalk.green(`Removed project "${name}"`));
-      } else {
-        console.error(chalk.red(`No project named "${name}".`));
-      }
-      if (!removed) process.exit(1);
+      const code = removeProject(name, !!opts.json, chalk, console.log, console.error);
+      if (code) process.exit(code);
     });
 }
 

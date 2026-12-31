@@ -102,9 +102,9 @@ export function parseBudgetAmount(cap: string, raw: string): number | 'block' | 
   return value;
 }
 
-export function getBudgetValue(cap: string): unknown {
+export function getBudgetValue(cap: string, cwd?: string): unknown {
   validateBudgetCap(cap);
-  const cfg = resolveBudgetConfig();
+  const cfg = resolveBudgetConfig(cwd);
   return cap.startsWith('per_agent.') ? cfg.per_agent?.[cap.slice(10) as AgentId] : cfg[cap as keyof BudgetConfig];
 }
 

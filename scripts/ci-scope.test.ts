@@ -564,6 +564,27 @@ describe('rename-aware changed files (PHNX-3200)', () => {
     }
   });
 
+  test('a pure git mv of Blood source, within or out of blood/, still runs the Blood check', () => {
+    const { repo, base, head } = initRenameHistory(
+      (r) => {
+        writeFixture(r, 'blood/a.blood', 'module a\n');
+        writeFixture(r, 'blood/b.blood', 'module b, moved out\n');
+      },
+      (r) => {
+        mkdirSync(join(r, 'cli/testdata'), { recursive: true });
+        renameSync(join(r, 'blood/a.blood'), join(r, 'blood/renamed.blood'));
+        renameSync(join(r, 'blood/b.blood'), join(r, 'cli/testdata/b.blood'));
+      },
+    );
+    try {
+      const changed = changedFilesBetween(base, head, repo);
+      expect(changed.sort()).toEqual(['blood/a.blood', 'blood/b.blood', 'blood/renamed.blood', 'cli/testdata/b.blood']);
+      expect(selectImpact({ files: ['blood/a.blood', 'blood/renamed.blood'], repoRoot: REPO }).checks).toEqual(['blood']);
+    } finally {
+      rmSync(dirname(repo), { recursive: true, force: true });
+    }
+  });
+
   test('a rename that also flips the executable bit selects the new path (R100 by content, mode changed)', () => {
     const { repo, base, head } = initRenameHistory(
       (r) => writeFixture(r, 'cli/scripts/tool.sh', '#!/usr/bin/env bash\necho hi\n'),

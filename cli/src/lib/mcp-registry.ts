@@ -92,9 +92,7 @@ export const MCP_TARGETS: Partial<Record<AgentId, McpTarget>> = {
   copilot: {
     home: (h) => path.join(h, '.copilot', 'mcp-config.json'),
     project: (cwd) => path.join(cwd, '.copilot', 'mcp-config.json'),
-
-    format: null,
-    unsupportedReason: 'mcp-config.json schema not verified against an installed Copilot CLI',
+    format: 'claude-json',
   },
   amp: {
     home: (h) => path.join(h, '.config', 'amp', 'settings.json'),

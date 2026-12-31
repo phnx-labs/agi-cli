@@ -7,6 +7,7 @@ const LOCK_STALE_MS = 5_000;
 const LOCK_ACQUIRE_TIMEOUT_MS = 30_000;
 const LOCK_RETRY_MIN_MS = 50;
 const LOCK_RETRY_MAX_MS = 250;
+const LOCK_PERMANENT_CODES = process.platform === 'win32' ? new Set<string>() : new Set(['EACCES', 'EPERM', 'EROFS']);
 
 const _sleepBuf = new Int32Array(new SharedArrayBuffer(4));
 
@@ -24,10 +25,11 @@ export function ensureLockTarget(filePath: string, initialContent = '', dirMode?
   }
 }
 
-export function atomicWriteFileSync(filePath: string, content: string, options: fs.WriteFileOptions = 'utf-8'): void {
+export function atomicWriteFileSync(filePath: string, content: string, options: fs.WriteFileOptions = 'utf-8', exactMode?: number): void {
   const tmpPath = `${filePath}.tmp-${process.pid}-${randomBytes(8).toString('hex')}`;
-  fs.writeFileSync(tmpPath, content, options);
   try {
+    fs.writeFileSync(tmpPath, content, options);
+    if (exactMode !== undefined) fs.chmodSync(tmpPath, exactMode);
     fs.renameSync(tmpPath, filePath);
   } catch (err) {
     try { fs.unlinkSync(tmpPath); } catch {  }
@@ -84,6 +86,7 @@ export function withFileLock<T>(filePath: string, fn: (heartbeat: () => void) =>
       release = lockOnce(filePath, staleMs, opts.realpath ?? true, (err) => { compromised = err; });
       break;
     } catch (err) {
+      if (LOCK_PERMANENT_CODES.has((err as NodeJS.ErrnoException)?.code ?? '')) throw err;
       lastError = err;
       if (Date.now() >= deadline) break;
       const backoff = Math.min(LOCK_RETRY_MIN_MS * (attempt + 1), LOCK_RETRY_MAX_MS);
@@ -127,6 +130,7 @@ export async function withFileLockAsync<T>(filePath: string, fn: (heartbeat: () 
       release = lockOnce(filePath, staleMs, opts.realpath ?? true, (err) => { compromised = err; });
       break;
     } catch (err) {
+      if (LOCK_PERMANENT_CODES.has((err as NodeJS.ErrnoException)?.code ?? '')) throw err;
       lastError = err;
       if (Date.now() >= deadline) break;
       const backoff = Math.min(LOCK_RETRY_MIN_MS * (attempt + 1), LOCK_RETRY_MAX_MS);

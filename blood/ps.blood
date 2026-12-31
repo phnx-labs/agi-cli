@@ -94,11 +94,11 @@ priv fn render(data: std.json.Value, local: bool, waiting: bool, width: u64, p: 
         let word = if n == "1" { "machine" } else { "machines" }
         let extra = if js.is_bool(data, "hasCloud", true) { " + cloud" } else { "" }
         let tally = std.text.join(field(data, "tally").split(" · "), ", ")
-        out.push(p.gray_lines("\n${count(data, "total")} active ($tally) across $n $word$extra."))
+        out.push(p.gray("\n${count(data, "total")} active ($tally) across $n $word$extra."))
     }
     out.push("\n")
     if !local && count(data, "remoteDeviceCount") == "0" {
-        out.push(p.gray_lines("\nTip: include sessions from your other machines — register them with 'ag devices sync', then rerun. Use --local to skip."))
+        out.push(p.gray("\nTip: include sessions from your other machines — register them with 'ag devices sync', then rerun. Use --local to skip."))
         out.push("\n")
     }
     out
@@ -151,11 +151,8 @@ pub fn list(args: Vec<str>) -> u8
         if cols != "" { let _ = std.num.parse_u64(cols) ?? return 3 }
     }
     let paint = term.Paint.detect()
-    let environment: Vec<std.json.Value> = []
-    for key in ["HOME", "LANG", "LC_ALL", "LC_COLLATE", "LC_MESSAGES", "LC_CTYPE", "TZ"] {
-        environment.push(js.text_or_null(std.sys.Env.var(key)))
-    }
-    opts.set("environment", js.list(environment))
+    opts.set("home", js.text_or_null(std.sys.Env.var("HOME")))
+    opts.set("tz", js.text_or_null(std.sys.Env.var("TZ")))
     opts.set("projection", js.text("list-v1"))
     opts.set("color", js.bool(paint.on))
     opts.set("json", js.bool(json))
@@ -171,7 +168,7 @@ pub fn list(args: Vec<str>) -> u8
     let err = ""
     for warning in js.items(js.member(data, "warnings")) {
         let text = warning.as_str() ?? return 3
-        err.push(paint.gray_lines(text))
+        err.push(paint.gray(text))
     }
     let body = if json { "${js.stringify_pretty(js.member(data, "sessions"))}\n" }
         else { render(data, local, waiting, term.terminal_width(), paint) }

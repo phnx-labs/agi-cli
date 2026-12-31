@@ -1,5 +1,4 @@
 
-import { simpleGit } from 'simple-git';
 import { AgentId } from './types.js';
 import { ALL_AGENT_IDS } from './agents.js';
 import {
@@ -13,7 +12,7 @@ import { listInstalledVersions, getGlobalDefault } from './installations/version
 import { loadManifest } from './staleness/index.js';
 import { getSystemAgentsDir, getUserAgentsDir } from './state.js';
 import * as fs from 'fs';
-import { isGitRepo, readOriginUrl } from './git.js';
+import { isGitRepo, readOriginUrl, upstreamDistance, headBranch } from './git.js';
 import { detectConfigDrift, type ConfigDrift } from './config-drift.js';
 
 type ResourceSyncStatus = 'synced' | 'drifted' | 'missing' | 'orphan';
@@ -35,6 +34,10 @@ export interface AgentVersionStatus {
   counts: { synced: number; drifted: number; missing: number; orphan: number };
   needsSync: boolean;
   resources: ResourceStatusRow[];
+}
+
+export interface VersionSyncState extends AgentVersionStatus {
+  report: VersionResourceReport;
 }
 
 export interface SystemRepoStatus {
@@ -136,42 +139,26 @@ interface SyncStatusOptions {
   kinds?: DoctorKind[];
 }
 
-async function getSystemRepoStatus(): Promise<SystemRepoStatus> {
+function getSystemRepoStatus(): SystemRepoStatus {
   const dir = getSystemAgentsDir();
-  const base: SystemRepoStatus = { dir, behind: 0, ahead: 0, branch: null, unknown: true };
-  if (!isGitRepo(dir)) return base;
-  try {
-    const status = await simpleGit(dir).status();
-    return {
-      dir,
-      behind: status.behind ?? 0,
-      ahead: status.ahead ?? 0,
-      branch: status.tracking ?? status.current ?? null,
-      unknown: !status.tracking,
-    };
-  } catch {
-    return base;
-  }
+  const upstream = upstreamDistance(dir);
+  if (upstream) return { dir, behind: upstream.behind, ahead: upstream.ahead, branch: upstream.branch, unknown: false };
+  return { dir, behind: 0, ahead: 0, branch: isGitRepo(dir) ? headBranch(dir) : null, unknown: true };
 }
 
-async function getUserRepoStatus(): Promise<UserRepoStatus> {
+function getUserRepoStatus(): UserRepoStatus {
   const dir = getUserAgentsDir();
   if (!fs.existsSync(dir)) return { dir, notGitRepo: false };
   if (!isGitRepo(dir)) return { dir, notGitRepo: true };
   return { dir, notGitRepo: readOriginUrl(dir) === null };
 }
 
-export async function computeSyncStatus(
-  options: SyncStatusOptions = {},
-): Promise<UnifiedSyncStatus> {
+export function versionSyncStates(options: SyncStatusOptions = {}): VersionSyncState[] {
   const cwd = options.cwd ?? process.cwd();
-  const agentIds = options.agents ?? ALL_AGENT_IDS;
-
-  const agents: AgentVersionStatus[] = [];
-  for (const agent of agentIds) {
+  const states: VersionSyncState[] = [];
+  for (const agent of options.agents ?? ALL_AGENT_IDS) {
     const def = getGlobalDefault(agent);
     for (const version of listInstalledVersions(agent)) {
-
       const report = diffVersionResources(agent, version, {
         cwd,
         excludeProject: true,
@@ -180,23 +167,23 @@ export async function computeSyncStatus(
       const resources = rowsFromReport(agent, version, report);
       const counts = { synced: 0, drifted: 0, missing: 0, orphan: 0 };
       for (const r of resources) counts[r.status]++;
-      agents.push({
+      states.push({
         agent,
         version,
         isDefault: version === def,
         everSynced: loadManifest(agent, version) !== null,
         counts,
-
         needsSync: counts.drifted + counts.missing > 0,
         resources,
+        report,
       });
     }
   }
+  return states;
+}
 
-  const system = await getSystemRepoStatus();
-  const user = await getUserRepoStatus();
-  const config = detectConfigDrift();
-
+export function computeSyncStatus(options: SyncStatusOptions = {}): UnifiedSyncStatus {
+  const agents: AgentVersionStatus[] = versionSyncStates(options).map(({ report: _report, ...status }) => status);
   const agentsNeedingSync = new Set<AgentId>();
   let drifted = 0, missing = 0, orphan = 0, versionsNeedingSync = 0, versionsNeverSynced = 0;
   for (const v of agents) {
@@ -211,9 +198,9 @@ export async function computeSyncStatus(
   }
 
   return {
-    system,
-    user,
-    config,
+    system: getSystemRepoStatus(),
+    user: getUserRepoStatus(),
+    config: detectConfigDrift(),
     agents,
     totals: {
       drifted,

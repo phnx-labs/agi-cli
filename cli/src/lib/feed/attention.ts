@@ -368,7 +368,7 @@ function coveredByResolution(candidate: AttentionCandidate, resolution?: Attenti
   return true;
 }
 
-const TICKET_PRIORITY: Record<number, { urgency: AttentionUrgency; name: string }> = {
+export const TICKET_PRIORITY: Record<number, { urgency: AttentionUrgency; name: string }> = {
   1: { urgency: 'urgent', name: 'Urgent' },
   2: { urgency: 'high', name: 'High' },
   3: { urgency: 'normal', name: 'Medium' },

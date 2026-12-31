@@ -1,0 +1,439 @@
+namespace inspect
+
+priv const CAPABILITIES: [str; 8] = ["hooks", "mcp", "skills", "commands", "subagents", "plugins", "rules", "allowlist"]
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+priv fn resolve(target: str) -> Option<(harness.Harness, str, str, std.json.Value)>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    if !store.prepared() { return .None }
+    let at = (try target.find("@")).ok()
+    let id = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
+    let Option.Some(h) = harness.all().find { x => x.id == id } else { return .None }
+    if h.shares_binary() { return .None }
+    let meta = store.read_machine_meta()?
+    let label = version(h, meta, if at is .Some(i) { .Some(target[i + 1..target.len()].clone()) } else { .None })?
+    let home = installs.home(h.id, label)
+    if !installs.exists(home) { return .None }
+    .Some((h, label, home, meta))
+}
+
+pub fn list(target: str, kind: str, json: bool) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let head: Vec<(str, str)> = []
+    let items: Vec<resources.Item> = []
+    let header = ""
+    let at = (try target.find("@")).ok()
+    let key = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
+    if !resources.ascii(target) { return false }
+    if (harness.all().any { x => x.id == std.text.lower(key) }) {
+        if kind != "rules" && kind != "subagents" && kind != "memory" { return false }
+        let Option.Some(t) = resolve(target)? else { return false }
+        let (h, label, _home, meta) = t
+        items = if kind == "memory" { resources.memory()? } else { resources.layered(kind, meta)? }
+        head = [("agent", h.id.clone()), ("version", label.clone())]
+        header = "${h.id}@$label"
+    } else {
+        let Option.Some(r) = repo(target)? else { return false }
+        let dir = "${r.1}/$kind"
+        if kind == "rules" && installs.exists("$dir/subrules") { dir = "$dir/subrules" }
+        for i in resources.repo_dir(dir, kind, r.0)? {
+            if kind != "memory" || (i.path.ends_with(".md") && !memory_index().contains(i.name.lower())) { items.push(i.clone()) }
+        }
+        head = [("repo", r.0.clone()), ("root", r.1.clone())]
+        header = r.0.clone()
+    }
+    if json {
+        let o = js.Object.new()
+        for h in head { o.set(h.0, js.text(h.1)) }
+        o.set("kind", js.text(kind))
+        o.set("count", js.number(items.len().to_f64()))
+        let rows: Vec<std.json.Value> = []
+        for i in items {
+            let row = js.Object.new()
+            row.set("name", js.text(i.name))
+            row.set("source", js.text(i.source))
+            row.set("path", js.text(i.path))
+            row.set("description", js.text(i.description))
+            rows.push(row.finish())
+        }
+        o.set("items", js.list(rows))
+        std.sys.Stdio.write_out("${js.stringify_pretty(o.finish())}\n")?
+        return true
+    }
+    let p = term.Paint.detect()
+    let out = "\n${p.bold(header)}  ${p.gray("$kind (${items.len()})")}\n\n"
+    if items.len() == 0 {
+        std.sys.Stdio.write_out("$out${p.gray("  (none installed)")}\n\n")?
+        return true
+    }
+    if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return false }
+    out.push(table(kind, items, p)?)
+    std.sys.Stdio.write_out(out)?
+    true
+}
+
+priv fn memory_index() -> Vec<str> { ["memory", "agents", "claude", "gemini", "readme"] }
+
+priv fn table(kind: str, items: Vec<resources.Item>, p: term.Paint) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Tty } fails { store.Fatal } {
+    let cols = term.terminal_width()
+    let sourced = items.any { i => i.source != items[0].source }
+    let name_w: u64 = 4
+    let rows: Vec<(str, str, str, str)> = []
+    for i in items {
+        let d = summary_line(i.description)
+        if !plugins.plain(i.name) || !plugins.plain(i.source) || !plugins.plain(d) { fail bad("control characters") }
+        name_w = std.num.max(name_w, term.width(i.name))
+        rows.push((i.name.clone(), size_label(i.path), i.source.clone(), d))
+    }
+    name_w = std.num.min(if cols >= 120 { 40 } else { 22 }, name_w)
+    let fixed = name_w + 13 + if sourced { 17 } else { 0 }
+    let out = ""
+    if cols >= fixed + 24 {
+        let desc_w = cols - fixed
+        let heads: Vec<str> = [plugins.cell("Name", name_w, "bold", p), plugins.cell("Size", 10, "bold", p)]
+        if sourced { heads.push(plugins.cell("Source", 16, "bold", p)) }
+        heads.push(plugins.cell("Description", desc_w, "bold", p))
+        out.push("${std.text.join(heads, " ").trim_end()}\n${p.gray(std.text.repeat("─", cols - 1))}\n")
+        for r in rows {
+            let parts: Vec<str> = [plugins.cell(r.0, name_w, "cyan", p), plugins.cell(r.1, 10, "", p)]
+            if sourced { parts.push(plugins.cell(r.2, 16, "", p)) }
+            parts.push(plugins.cell(r.3, desc_w, "gray", p))
+            out.push("${std.text.join(parts, " ").trim_end()}\n")
+        }
+    } else {
+        for r in rows {
+            let meta: Vec<str> = []
+            for s in [r.1.clone(), if sourced { r.2.clone() } else { "" }] { if s.trim().len() > 0 { meta.push(s.clone()) } }
+            let budget = if cols >= term.width(r.0) + 10 { cols - term.width(r.0) - 2 } else { 8 }
+            out.push(if meta.len() > 0 { "${p.cyan(r.0)}  ${p.gray(term.truncate(std.text.join(meta, " · "), budget))}\n" } else { "${p.cyan(r.0)}\n" })
+            if r.3.len() > 0 { out.push("    ${p.gray(term.truncate(r.3, cols - 4))}\n") }
+        }
+    }
+    let n = items.len()
+    let unit = if n == 1 && kind.ends_with("s") { kind[0..kind.len() - 1].clone() } else { kind.clone() }
+    out.push("\n${p.gray("$n $unit")}\n")
+    out
+}
+
+priv fn repo(target: str) -> Option<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let root = "${store.home()}/.agents"
+    if target == "user" { return .Some(("user", root)) }
+    if target == "system" { return .Some(("system", "$root/.system")) }
+    if target == "project" {
+        let Option.Some(dir) = plugins.project_dir()? else { return .None }
+        return .Some(("project", dir))
+    }
+    if !store.prepared() { return .None }
+    for e in plugins.extra_dirs(store.read_machine_meta()?)? { if e.0 == target { return .Some((e.0.clone(), e.1.clone())) } }
+    let Option.Some(cwd) = proc.resolve(".") else { return .None }
+    let full = if target.starts_with("~/") { "${store.home()}/${target[2..target.len()]}" } else if target.starts_with("/") { target.clone() } else { "$cwd/$target" }
+    let parts: Vec<str> = []
+    for part in full.split("/") {
+        if part == ".." { if parts.len() > 0 { let _ = parts.pop() ?? "" } } else if part.len() > 0 && part != "." { parts.push(part.clone()) }
+    }
+    let abs = "/${std.text.join(parts, "/")}"
+    if !plugins.is_dir(abs) { return .None }
+    let base = if parts.len() > 0 { parts[parts.len() - 1].clone() } else { "" }
+    if base == ".agents" { return .Some((if parts.len() > 1 { parts[parts.len() - 2].clone() } else { "" }, abs)) }
+    let nested = if abs == "/" { "/.agents" } else { "$abs/.agents" }
+    if marked(nested) { return .Some((base, nested)) }
+    if marked(abs) { return .Some((base, abs)) }
+    .None
+}
+
+priv fn marked(dir: str) -> bool needs { std.sys.Fs } {
+    if installs.exists("$dir/agents.yaml") || installs.exists("$dir/hooks.yaml") { return true }
+    for kind in ["commands", "skills", "hooks", "mcp", "rules", "plugins", "subagents", "memory", "permissions", "clis"] {
+        if plugins.is_dir("$dir/$kind") { return true }
+    }
+    false
+}
+
+priv fn size_label(path: str) -> str needs { std.sys.Fs } {
+    let Option.Some(s) = proc.stat(path) else { return "" }
+    let n = if s.kind is .Dir { tree_size(path) } else { s.len }
+    if n < 1024 { return "$n B" }
+    let units = ["KB", "MB", "GB", "TB"]
+    let d: u64 = 1024
+    let u: u64 = 0
+    while n >= d * 1024 && u < 3 { d *= 1024; u += 1 }
+    if n < 10 * d {
+        let t = (n * 10 + d / 2) / d
+        return "${t / 10}.${t % 10} ${units[u]}"
+    }
+    "${(n + d / 2) / d} ${units[u]}"
+}
+
+priv fn tree_size(path: str) -> u64 needs { std.sys.Fs } {
+    let Result.Ok(s) = try std.sys.Fs.lstat(path) else { return 0 }
+    if s.kind is .File { return s.len }
+    if !(s.kind is .Dir) { return 0 }
+    let total: u64 = 0
+    for e in std.sys.Fs.list(path) ?? [] { total += tree_size("$path/${e.name}") }
+    total
+}
+
+priv fn summary_line(description: str) -> str {
+    if description.len() == 0 { return "" }
+    let cut = description.len()
+    for i in 0..description.len() {
+        let hit = false
+        for phrase in ["triggers on", "use this skill when", "invoke when"] {
+            let end = i + phrase.len()
+            if end > description.len() { continue }
+            let same = for k in 0..phrase.len() {
+                let b = description.byte(i + k)
+                if (if b >= 'A' && b <= 'Z' { b + 32u8 } else { b }) != phrase.byte(k) { break false }
+            } else { true }
+            if same && (end == description.len() || !word(description.byte(end))) { hit = true }
+        }
+        if hit { cut = i; break }
+    }
+    let trimmed = resources.js_trim(description[0..cut])
+    if trimmed.len() == 0 { trimmed = resources.js_trim(description) }
+    let candidate = trimmed.clone()
+    for j in 0..trimmed.len() {
+        let b = trimmed.byte(j)
+        if b == '\n' || b == '\r' || (b == 0xe2u8 && j + 2 < trimmed.len() && trimmed.byte(j + 1) == 0x80u8 && (trimmed.byte(j + 2) == 0xa8u8 || trimmed.byte(j + 2) == 0xa9u8)) { break }
+        if b != '.' && b != '!' && b != '?' { continue }
+        let k = j + 1
+        while k < trimmed.len() && resources.space_at(trimmed, k) > 0 { k += resources.space_at(trimmed, k) }
+        if k == j + 1 || k >= trimmed.len() { continue }
+        let c = trimmed.byte(k)
+        if (c >= 'A' && c <= 'Z') || c == '(' || c == '`' {
+            if term.js_len(trimmed[0..j + 1]) >= 40 { candidate = trimmed[0..j + 1].clone() }
+            break
+        }
+    }
+    let out = ""
+    let i: u64 = 0
+    let gap = false
+    while i < candidate.len() {
+        let n = resources.space_at(candidate, i)
+        if n > 0 { gap = true; i += n; continue }
+        if gap && out.len() > 0 { out.push(" ") }
+        gap = false
+        let next = i + 1
+        while next < candidate.len() && candidate.byte(next) >= 0x80u8 && candidate.byte(next) < 0xc0u8 { next += 1 }
+        out.push(candidate[i..next].clone())
+        i = next
+    }
+    out
+}
+
+priv fn word(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' }
+
+pub fn brief(target: str, json: bool) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let Option.Some(t) = resolve(target)? else { return false }
+    let (h, label, home, meta) = t
+    let shim = cli_path(h, meta)?
+    let strategy_value = js.member(js.member(js.member(meta, "run"), h.id), "strategy")
+    let strategy = if strategy_value is .Null { "pinned" } else { strategy_value.as_str() ?? fail bad("a strategy that is not text") }
+    let is_default = default_text(meta, "agents", h.id)? == .Some(label.clone())
+    let isolated = installs.isolated(h.id, label)
+    let isolated_default = isolated && default_text(meta, "isolatedAgents", h.id)? == .Some(label.clone())
+    let config_link = "${store.home()}/.${h.id}"
+    let config_target = (try std.sys.Fs.read_link(config_link)).ok()
+    let shims = store.agents_path(".cache/shims")
+    let path_shim: Option<str> = if installs.exists("$shims/${h.command}") { .Some("$shims/${h.command}") } else { .None }
+    let alias = "$shims/${h.command}@$label"
+    let caps = capabilities(h, label)?
+    let configured = models.run_defaults(meta, h.id, label)?.mode
+    let unsupported: Vec<str> = []
+    for m in models.modes() { if !h.modes.contains(m) { unsupported.push(m.clone()) } }
+    if json {
+        let o = js.Object.new()
+        o.set("agent", js.text(h.id))
+        o.set("version", js.text(label))
+        o.set("default", js.bool(is_default))
+        o.set("isolated", js.bool(isolated))
+        o.set("isolatedDefault", js.bool(isolated_default))
+        o.set("home", js.text(home))
+        if config_target is .Some(to) {
+            let link = js.Object.new()
+            link.set("from", js.text(config_link))
+            link.set("to", js.text(to))
+            o.set("configSymlink", link.finish())
+        } else { o.set("configSymlink", .Null) }
+        o.set("shim", js.text_or_null(path_shim))
+        o.set("alias", js.text(alias))
+        o.set("strategy", js.text(strategy))
+        o.set("installedShim", js.text_or_null(shim))
+        let c = js.Object.new()
+        for cap in caps {
+            let one = js.Object.new()
+            one.set("ok", js.bool(cap.1.len() == 0))
+            if cap.1.len() > 0 { one.set("reason", js.text(cap.1)) }
+            if cap.2.len() > 0 { one.set("need", js.text(cap.2)) }
+            c.set(cap.0, one.finish())
+        }
+        o.set("capabilities", c.finish())
+        let modes = js.Object.new()
+        let supported: Vec<std.json.Value> = []
+        for m in h.modes { supported.push(js.text(m)) }
+        modes.set("supported", js.list(supported))
+        modes.set("defaultMode", js.text(h.modes[0]))
+        modes.set("configuredMode", js.text_or_null(configured))
+        modes.set("headlessPlan", js.bool(h.headless_plan))
+        let missing: Vec<std.json.Value> = []
+        for m in unsupported { missing.push(js.text(m)) }
+        modes.set("unsupported", js.list(missing))
+        o.set("modes", modes.finish())
+        o.set("resources", .Null)
+        o.set("sessions", .Null)
+        std.sys.Stdio.write_out("${js.stringify_pretty(o.finish())}\n")?
+        return true
+    }
+    let p = term.Paint.detect()
+    let model = js.get_text(models.configured(meta, h, label, home, std.sys.Clock.wall().ns / 1000000)?, "model") ?? ""
+    let out = "\n${p.bold(h.id)} ${p.gray("@")} ${p.cyan(label)}"
+    if model.len() > 0 { out.push("  ${p.yellow(model)}") }
+    if is_default { out.push("  ${p.green("[default]")}") }
+    if isolated { out.push("  ${p.gray(if isolated_default { "[isolated default]" } else { "[isolated]" })}") }
+    out.push("\n\n")
+    let width = term.terminal_width()
+    let rows: Vec<(str, str)> = [
+        ("install", home.clone()),
+        ("config", if config_target is .Some(to) { "$config_link  →  $to" } else { "(no symlink)" }),
+        ("shim", path_shim ?? if isolated { "(none — isolated installs stay off PATH)" } else { "(none)" }),
+        ("alias", alias.clone()),
+        ("strategy", strategy.clone()),
+    ]
+    for row in rows {
+        let prefix = "  ${term.pad_end(row.0, 10)} "
+        out.push("$prefix${term.truncate(row.1, std.num.max(1, width - std.num.min(width, term.width(prefix))))}\n")
+    }
+    out.push("\n${p.bold("Capabilities")}\n")
+    for cap in caps {
+        let mark = if cap.1.len() == 0 { p.green("✓") } else { p.red("✗") }
+        let reason = if cap.1.len() == 0 { "" } else { p.gray("(${cap.1}${if cap.2.len() > 0 { " ${cap.2}" } else { "" }})") }
+        out.push("  ${term.pad_end(cap.0, 10)} $mark $reason\n")
+    }
+    let listed: Vec<str> = []
+    for m in h.modes { listed.push(if m == h.modes[0] { "$m*" } else { m.clone() }) }
+    out.push("  ${term.pad_end("modes", 10)} ${p.cyan(std.text.join(listed, "/"))}")
+    if configured is .Some(m) { out.push(p.gray("  run default: $m")) }
+    out.push("\n${p.gray("             agents run --help (modes)  ·  agents models ${h.id}@$label")}\n")
+    out.push("\n${p.gray("Drill in:   agents inspect ${h.id}@$label --skills <query>")}\n")
+    out.push("${p.gray("Diagnose:   agents doctor ${h.id}@$label")}\n\n")
+    std.sys.Stdio.write_out(out)?
+    true
+}
+
+priv fn default_text(meta: std.json.Value, key: str, id: str) -> Option<str> fails { store.Fatal } {
+    let v = js.member(js.member(meta, key), id)
+    if v is .Null { return .None }
+    let Option.Some(t) = v.as_str() else { fail bad("a $key value that is not text") }
+    if t.len() == 0 { .None } else { .Some(t.clone()) }
+}
+
+priv fn pin(id: str) -> Option<str> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let user = store.agents_path("agents.yaml")
+    let dirs: Vec<str> = []
+    let path = ""
+    for part in (proc.resolve(".") ?? "").split("/") {
+        if part.len() == 0 { continue }
+        path = "$path/$part"
+        dirs.push(path.clone())
+    }
+    let i = dirs.len()
+    while i > 0 {
+        i -= 1
+        let file = "${dirs[i]}/agents.yaml"
+        if file == user { continue }
+        let Option.Some(text) = store.read_optional(file)? else { continue }
+        let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("YAML that Blood cannot read in $file") }
+        let Option.Some(v) = js.get_text(js.member(parsed, "agents"), id) else { continue }
+        let t = v.trim().clone()
+        if t.len() == 0 { continue }
+        if !installs.valid_label(t) { fail bad("an invalid pinned version") }
+        return .Some(t)
+    }
+    .None
+}
+
+priv fn version(h: harness.Harness, meta: std.json.Value, qualifier: Option<str>) -> str
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process }
+    fails { store.Fatal }
+{
+    let installed = installs.versions(h, meta, false)?
+    let Option.Some(q) = qualifier else {
+        if pin(h.id)? is .Some(v) { return v }
+        if default_text(meta, "agents", h.id)? is .Some(v) { return v }
+        if default_text(meta, "isolatedAgents", h.id)? is .Some(v) { return v }
+        if installed.len() == 1 { return installed[0].clone() }
+        fail bad("no single version to pick")
+    }
+    let q = q.clone()
+    if q == "pinned" || q == "default" {
+        if default_text(meta, "agents", h.id)? is .Some(v) { return v }
+        if default_text(meta, "isolatedAgents", h.id)? is .Some(v) { return v }
+        fail bad("no default version")
+    }
+    if q == "latest" || q == "oldest" {
+        if installed.len() == 0 { fail bad("nothing installed") }
+        return if q == "oldest" { installed[0].clone() } else { installed[installed.len() - 1].clone() }
+    }
+    if q == "all" || !installs.valid_label(q) || !installs.installed(h, q)? { fail bad("a version TypeScript reports on") }
+    q
+}
+
+priv fn cli_path(h: harness.Harness, meta: std.json.Value) -> Option<str>
+    needs { std.sys.Fs, std.sys.Env }
+    fails { store.Fatal }
+{
+    let root = store.agents_path(".history/versions/${h.id}")
+    let shim = store.agents_path(".cache/shims/${h.command}")
+    if installs.exists(root) {
+        let resolved: Option<str> = pin(h.id)?
+        if resolved is .None { resolved = default_text(meta, "agents", h.id)? }
+        if resolved is .None {
+            if default_text(meta, "isolatedAgents", h.id)? is .Some(v) { if installs.installed(h, v)? && installs.isolated(h.id, v) { resolved = .Some(v) } }
+        }
+        if resolved is .Some(v) {
+            if installs.exists("$root/$v/node_modules/.bin/${h.command}") {
+                return .Some(if installs.exists(shim) { shim.clone() } else { "$root/$v/node_modules/.bin/${h.command}" })
+            }
+        }
+        let found: Vec<str> = []
+        for entry in installs.list(root) {
+            if entry.1 && installs.exists("$root/${entry.0}/node_modules/.bin/${h.command}") { found.push(entry.0.clone()) }
+        }
+        if found.len() > 1 { fail bad("several versions with a binary, taken in directory order") }
+        if found.len() == 1 { return .Some(if installs.exists(shim) { shim.clone() } else { "$root/${found[0]}/node_modules/.bin/${h.command}" }) }
+    }
+    if h.id == "grok" { fail bad("grok's downloaded binaries") }
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        if dir.len() > 0 && dir != store.agents_path(".cache/shims") && proc.executable("$dir/${h.command}") {
+            fail bad("a ${h.command} on PATH, whose --version TypeScript runs")
+        }
+    }
+    .None
+}
+
+pub fn capabilities(h: harness.Harness, label: str) -> Vec<(str, str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, str, str)> = []
+    for cap in CAPABILITIES {
+        let limit = ""
+        for l in h.limits { if l.0 == cap { limit = l.1.clone() } }
+        if limit == "no" { out.push((cap.clone(), "unsupported", "")); continue }
+        if limit.len() == 0 { out.push((cap.clone(), "", "")); continue }
+        let release = installs.release(h.id, label)?
+        if limit.starts_with(">=") && installs.compare(release, limit[2..limit.len()].clone()) is .Less {
+            out.push((cap.clone(), "too_old", ">= ${limit[2..limit.len()]}"))
+        } else if limit.starts_with("<") && !(installs.compare(release, limit[1..limit.len()].clone()) is .Less) {
+            out.push((cap.clone(), "too_new", "< ${limit[1..limit.len()]}"))
+        } else {
+            out.push((cap.clone(), "", ""))
+        }
+    }
+    out
+}

@@ -93,7 +93,7 @@ export function supportsRulesImports(agentId: AgentId): boolean {
   return !!AGENTS[agentId].capabilities.rulesImports;
 }
 
-function getCompiledRulesPath(agentId: AgentId, version: string): string {
+export function getCompiledRulesPath(agentId: AgentId, version: string): string {
   const agentConfig = AGENTS[agentId];
   const versionHome = path.join(getVersionsDir(), agentId, version, 'home');
   return path.join(versionHome, agentResourceDirName(agentId), agentConfig.instructionsFile);

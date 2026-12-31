@@ -1,0 +1,534 @@
+{
+  "inspect claude --rules --json": {
+    "agent": "claude",
+    "version": "2.1.100",
+    "kind": "rules",
+    "count": 31,
+    "items": [
+      {
+        "name": "Mid",
+        "source": "user",
+        "path": "~/.agents/rules/Mid.yaml",
+        "description": "name: mid"
+      },
+      {
+        "name": "README",
+        "source": "user",
+        "path": "~/.agents/rules/README.md",
+        "description": "Readme counts as a rule"
+      },
+      {
+        "name": "alpha",
+        "source": "user",
+        "path": "~/.agents/rules/alpha.md",
+        "description": "Alpha heading"
+      },
+      {
+        "name": "both.md",
+        "source": "user",
+        "path": "~/.agents/rules/both.md.yaml",
+        "description": "after frontmatter"
+      },
+      {
+        "name": "broken",
+        "source": "user",
+        "path": "~/.agents/rules/broken.md",
+        "description": ""
+      },
+      {
+        "name": "dup",
+        "source": "user",
+        "path": "~/.agents/rules/dup.md",
+        "description": "user dup"
+      },
+      {
+        "name": "folder",
+        "source": "user",
+        "path": "~/.agents/rules/folder",
+        "description": "Folder rule"
+      },
+      {
+        "name": "front-limit",
+        "source": "user",
+        "path": "~/.agents/rules/front-limit.md",
+        "description": "found"
+      },
+      {
+        "name": "front-over",
+        "source": "user",
+        "path": "~/.agents/rules/front-over.md",
+        "description": "after"
+      },
+      {
+        "name": "markers",
+        "source": "user",
+        "path": "~/.agents/rules/markers",
+        "description": "the rule file"
+      },
+      {
+        "name": "short",
+        "source": "user",
+        "path": "~/.agents/rules/short.yml",
+        "description": "name: short"
+      },
+      {
+        "name": "size-limit",
+        "source": "user",
+        "path": "~/.agents/rules/size-limit.md",
+        "description": "read"
+      },
+      {
+        "name": "size-over",
+        "source": "user",
+        "path": "~/.agents/rules/size-over.md",
+        "description": ""
+      },
+      {
+        "name": "space-formfeed",
+        "source": "user",
+        "path": "~/.agents/rules/space-formfeed.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-hair",
+        "source": "user",
+        "path": "~/.agents/rules/space-hair.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-ideographic",
+        "source": "user",
+        "path": "~/.agents/rules/space-ideographic.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-line",
+        "source": "user",
+        "path": "~/.agents/rules/space-line.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-math",
+        "source": "user",
+        "path": "~/.agents/rules/space-math.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-narrow",
+        "source": "user",
+        "path": "~/.agents/rules/space-narrow.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-nel",
+        "source": "user",
+        "path": "~/.agents/rules/space-nel.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-ogham",
+        "source": "user",
+        "path": "~/.agents/rules/space-ogham.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-paragraph",
+        "source": "user",
+        "path": "~/.agents/rules/space-paragraph.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-quad",
+        "source": "user",
+        "path": "~/.agents/rules/space-quad.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-tab",
+        "source": "user",
+        "path": "~/.agents/rules/space-tab.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-zero",
+        "source": "user",
+        "path": "~/.agents/rules/space-zero.md",
+        "description": "​spaced​"
+      },
+      {
+        "name": "zeta",
+        "source": "user",
+        "path": "~/.agents/rules/zeta.md",
+        "description": "Zeta rule from frontmatter"
+      },
+      {
+        "name": "éclair",
+        "source": "user",
+        "path": "~/.agents/rules/éclair.md",
+        "description": "accented name"
+      },
+      {
+        "name": "list",
+        "source": "system",
+        "path": "~/.agents/.system/rules/list.md",
+        "description": "list frontmatter"
+      },
+      {
+        "name": "num",
+        "source": "system",
+        "path": "~/.agents/.system/rules/num.md",
+        "description": "number description"
+      },
+      {
+        "name": "sys",
+        "source": "system",
+        "path": "~/.agents/.system/rules/sys.md",
+        "description": "After the frontmatter"
+      },
+      {
+        "name": "ext",
+        "source": "extra",
+        "path": "~/.agents-extra/rules/ext.md",
+        "description": "From the extra repo"
+      }
+    ]
+  },
+  "inspect claude --subagents --json": {
+    "agent": "claude",
+    "version": "2.1.100",
+    "kind": "subagents",
+    "count": 4,
+    "items": [
+      {
+        "name": "agents",
+        "source": "user",
+        "path": "~/.agents/subagents/agents",
+        "description": "A directory named agents is kept"
+      },
+      {
+        "name": "helper",
+        "source": "user",
+        "path": "~/.agents/subagents/helper.md",
+        "description": "Helper with a byte order mark"
+      },
+      {
+        "name": "markers",
+        "source": "user",
+        "path": "~/.agents/subagents/markers",
+        "description": "the skill file"
+      },
+      {
+        "name": "reviewer",
+        "source": "user",
+        "path": "~/.agents/subagents/reviewer",
+        "description": "Reviews code"
+      }
+    ]
+  },
+  "inspect claude --memory --json": {
+    "agent": "claude",
+    "version": "2.1.100",
+    "kind": "memory",
+    "count": 7,
+    "items": [
+      {
+        "name": "A-fact",
+        "source": "user",
+        "path": "~/.agents/memory/A-fact.md",
+        "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+      },
+      {
+        "name": "b-fact",
+        "source": "user",
+        "path": "~/.agents/memory/b-fact.md",
+        "description": "First line here"
+      },
+      {
+        "name": "c-fact",
+        "source": "system",
+        "path": "~/.agents/.system/memory/c-fact.md",
+        "description": "System fact"
+      },
+      {
+        "name": "eighty",
+        "source": "user",
+        "path": "~/.agents/memory/eighty.md",
+        "description": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      },
+      {
+        "name": "eighty-one",
+        "source": "user",
+        "path": "~/.agents/memory/eighty-one.md",
+        "description": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz..."
+      },
+      {
+        "name": "empty",
+        "source": "user",
+        "path": "~/.agents/memory/empty.md",
+        "description": "(empty)"
+      },
+      {
+        "name": "front",
+        "source": "user",
+        "path": "~/.agents/memory/front.md",
+        "description": "---"
+      }
+    ]
+  },
+  "work/app/src: inspect claude --rules --json": {
+    "agent": "claude",
+    "version": "2.1.100",
+    "kind": "rules",
+    "count": 32,
+    "items": [
+      {
+        "name": "dup",
+        "source": "project",
+        "path": "~/work/app/.agents/rules/dup.md",
+        "description": "project dup"
+      },
+      {
+        "name": "proj",
+        "source": "project",
+        "path": "~/work/app/.agents/rules/proj.md",
+        "description": "Project rule"
+      },
+      {
+        "name": "Mid",
+        "source": "user",
+        "path": "~/.agents/rules/Mid.yaml",
+        "description": "name: mid"
+      },
+      {
+        "name": "README",
+        "source": "user",
+        "path": "~/.agents/rules/README.md",
+        "description": "Readme counts as a rule"
+      },
+      {
+        "name": "alpha",
+        "source": "user",
+        "path": "~/.agents/rules/alpha.md",
+        "description": "Alpha heading"
+      },
+      {
+        "name": "both.md",
+        "source": "user",
+        "path": "~/.agents/rules/both.md.yaml",
+        "description": "after frontmatter"
+      },
+      {
+        "name": "broken",
+        "source": "user",
+        "path": "~/.agents/rules/broken.md",
+        "description": ""
+      },
+      {
+        "name": "folder",
+        "source": "user",
+        "path": "~/.agents/rules/folder",
+        "description": "Folder rule"
+      },
+      {
+        "name": "front-limit",
+        "source": "user",
+        "path": "~/.agents/rules/front-limit.md",
+        "description": "found"
+      },
+      {
+        "name": "front-over",
+        "source": "user",
+        "path": "~/.agents/rules/front-over.md",
+        "description": "after"
+      },
+      {
+        "name": "markers",
+        "source": "user",
+        "path": "~/.agents/rules/markers",
+        "description": "the rule file"
+      },
+      {
+        "name": "short",
+        "source": "user",
+        "path": "~/.agents/rules/short.yml",
+        "description": "name: short"
+      },
+      {
+        "name": "size-limit",
+        "source": "user",
+        "path": "~/.agents/rules/size-limit.md",
+        "description": "read"
+      },
+      {
+        "name": "size-over",
+        "source": "user",
+        "path": "~/.agents/rules/size-over.md",
+        "description": ""
+      },
+      {
+        "name": "space-formfeed",
+        "source": "user",
+        "path": "~/.agents/rules/space-formfeed.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-hair",
+        "source": "user",
+        "path": "~/.agents/rules/space-hair.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-ideographic",
+        "source": "user",
+        "path": "~/.agents/rules/space-ideographic.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-line",
+        "source": "user",
+        "path": "~/.agents/rules/space-line.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-math",
+        "source": "user",
+        "path": "~/.agents/rules/space-math.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-narrow",
+        "source": "user",
+        "path": "~/.agents/rules/space-narrow.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-nel",
+        "source": "user",
+        "path": "~/.agents/rules/space-nel.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-ogham",
+        "source": "user",
+        "path": "~/.agents/rules/space-ogham.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-paragraph",
+        "source": "user",
+        "path": "~/.agents/rules/space-paragraph.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-quad",
+        "source": "user",
+        "path": "~/.agents/rules/space-quad.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-tab",
+        "source": "user",
+        "path": "~/.agents/rules/space-tab.md",
+        "description": "spaced"
+      },
+      {
+        "name": "space-zero",
+        "source": "user",
+        "path": "~/.agents/rules/space-zero.md",
+        "description": "​spaced​"
+      },
+      {
+        "name": "zeta",
+        "source": "user",
+        "path": "~/.agents/rules/zeta.md",
+        "description": "Zeta rule from frontmatter"
+      },
+      {
+        "name": "éclair",
+        "source": "user",
+        "path": "~/.agents/rules/éclair.md",
+        "description": "accented name"
+      },
+      {
+        "name": "list",
+        "source": "system",
+        "path": "~/.agents/.system/rules/list.md",
+        "description": "list frontmatter"
+      },
+      {
+        "name": "num",
+        "source": "system",
+        "path": "~/.agents/.system/rules/num.md",
+        "description": "number description"
+      },
+      {
+        "name": "sys",
+        "source": "system",
+        "path": "~/.agents/.system/rules/sys.md",
+        "description": "After the frontmatter"
+      },
+      {
+        "name": "ext",
+        "source": "extra",
+        "path": "~/.agents-extra/rules/ext.md",
+        "description": "From the extra repo"
+      }
+    ]
+  },
+  "work/app/src: inspect claude --memory --json": {
+    "agent": "claude",
+    "version": "2.1.100",
+    "kind": "memory",
+    "count": 8,
+    "items": [
+      {
+        "name": "A-fact",
+        "source": "user",
+        "path": "~/.agents/memory/A-fact.md",
+        "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx..."
+      },
+      {
+        "name": "b-fact",
+        "source": "user",
+        "path": "~/.agents/memory/b-fact.md",
+        "description": "First line here"
+      },
+      {
+        "name": "c-fact",
+        "source": "system",
+        "path": "~/.agents/.system/memory/c-fact.md",
+        "description": "System fact"
+      },
+      {
+        "name": "eighty",
+        "source": "user",
+        "path": "~/.agents/memory/eighty.md",
+        "description": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy"
+      },
+      {
+        "name": "eighty-one",
+        "source": "user",
+        "path": "~/.agents/memory/eighty-one.md",
+        "description": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz..."
+      },
+      {
+        "name": "empty",
+        "source": "user",
+        "path": "~/.agents/memory/empty.md",
+        "description": "(empty)"
+      },
+      {
+        "name": "front",
+        "source": "user",
+        "path": "~/.agents/memory/front.md",
+        "description": "---"
+      },
+      {
+        "name": "proj-fact",
+        "source": "project",
+        "path": "~/work/app/.agents/memory/proj-fact.md",
+        "description": "A project fact"
+      }
+    ]
+  }
+}

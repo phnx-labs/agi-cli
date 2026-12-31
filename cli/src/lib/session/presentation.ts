@@ -46,18 +46,18 @@ import { ticketLabel } from './selection.js';
 import { sessionHeadline } from './title.js';
 import { padToWidth, stringWidth, terminalWidth, truncateToWidth } from '../text/width.js';
 
-export function signalBadges(s: Pick<ActiveSession, 'awaitingReason' | 'pr' | 'worktree' | 'ticket'>, paint = chalk): string {
+export function signalBadges(s: Pick<ActiveSession, 'awaitingReason' | 'pr' | 'worktree' | 'ticket'>, paint = chalk, link = linkUrl): string {
   const parts: string[] = [];
   if (s.awaitingReason === 'plan_review') parts.push(paint.yellow('plan'));
   else if (s.awaitingReason === 'question') parts.push(paint.yellow('ask'));
   else if (s.awaitingReason === 'permission') parts.push(paint.yellow('perm'));
   if (s.ticket) {
     const url = linearIssueUrl(s.ticket.id);
-    parts.push(paint.cyan(url ? linkUrl(url, s.ticket.id) : s.ticket.id));
+    parts.push(paint.cyan(url ? link(url, s.ticket.id) : s.ticket.id));
   }
   if (s.pr) {
     const label = `PR#${s.pr.number ?? '?'}`;
-    parts.push(paint.blue(s.pr.url ? linkUrl(s.pr.url, label) : label));
+    parts.push(paint.blue(s.pr.url ? link(s.pr.url, label) : label));
   }
   if (s.worktree) parts.push(paint.magenta(`wt:${s.worktree.slug}`));
   return parts.join(' ');

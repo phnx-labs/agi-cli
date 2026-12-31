@@ -1,5 +1,95 @@
 # Changelog
 
+## 1.24.5
+
+- **Project definitions keep their permissions (PHNX-4818).** `agents projects edit <name>` now keeps the definition file's existing permissions instead of resetting them from your umask. The experimental Blood binary can also run `projects edit` field changes and `projects remove` through a compatible daemon; it is not yet included in the release.
+
+- **Commands record that their startup work is done (PHNX-4818).** After a command's update check, migrations and
+  notices have run with nothing left to say, it writes `~/.agents/.cache/startup-stamp.json` (version, time, and the
+  actor and time zone its event lines use). It is groundwork for the Blood binary, which the npm package does not include yet: for
+  `projects list`, `devices list` and `view` that binary will run a command itself only while the stamp is under an
+  hour old and names its own version, and will write the same usage event and timing lines TypeScript writes.
+  Source: `cli/src/lib/startup/stamp.ts`, `blood/record.blood`.
+
+- **A wrapper script that runs this install is no longer a shadow copy.** A script such as `/usr/local/bin/agents` that loads nvm and then runs `node ~/.local/lib/node_modules/@phnx-labs/agents-cli/dist/index.js` is a different file from that install. So `agents doctor` listed it as a shadow, and the daemon declined every self-update, staying on an old release until another `agents` process upgraded it. Now a `#!` script of at most 64 KB counts as the same install when exactly one line runs anything (mentions `exec`, `agents`, `$@` or `$*`) and that line is `exec [node|bun [options]] <entry> "$@"`. Here `<entry>` is a literal path to this install's entry file, which may start with `$HOME`, `${HOME}` or `~/`. Any other wrapper is still reported, including one that runs a different install, names the entry only in an `echo` or as an argument, picks the path from a variable, or has a second launch line. Source: `cli/src/lib/binary-shadow.ts`.
+
+## 1.24.4
+
+- **Config writes (PHNX-4818).** The experimental Blood binary can set and unset 61 more central settings through a compatible daemon and unset `lead.account`. It is not yet shipped. Direct TypeScript device settings edits now preserve an existing device file’s permissions.
+
+- **Budget and run settings (PHNX-4818).** The experimental Blood CLI can now set and unset budget caps, run defaults and model tier overrides through a compatible daemon. Unsetting a budget checks project settings from the directory where you ran the command. Both CLIs now use English sorting when saving run and model tier keys, so their order may change under other locales. The Blood binary is not yet included in the release.
+
+- **`agents config unset run.<agent>.model` removes only the model (PHNX-4818).** Before, unsetting one of a selector's run defaults (`model`, `mode` or `effort`) silently deleted all three, leaving `run: {}`. Now only the named property goes. The selector goes once it has no defaults left, and `run.defaults` goes once it is empty. Unsetting a property that is not set still prints "No value set for …" and leaves the others alone. This applies both in TypeScript and in Blood, which sends the write to the daemon. Source: `cli/src/lib/run-defaults.ts`.
+
+- **Device settings (PHNX-4818).** The experimental Blood CLI can now set and unset device settings through a compatible daemon: `agents devices config <name> <key> <value>`, `--unset`, `--fleet`, `agents config set devices.<name>.<property>`, and this machine's `browser.profile`, `browser.viewer` and `menubar.enabled`. Output, files and commits match the TypeScript CLI. The Blood binary is not yet included in the release.
+
+- **Model lists are no longer lost when two commands run at once (PHNX-4818).** Two `agents` commands that read a harness's model list at the same time used to overwrite each other's entry in the model cache, and a reader could see a half-written file. Each new entry is now added under a lock and the file is replaced in one step, so every command's entry is kept; a cached entry still takes no lock. Outside Windows, a lock that fails with a permission or read-only error (`EACCES`, `EPERM`, `EROFS`) now fails at once instead of waiting out its timeout, and the command still runs; every other lock error is retried as before. Source: `cli/src/lib/models.ts`, `cli/src/lib/fs-atomic.ts`.
+
+- **`doctor`, `doctor --check` and `devices list --health` agree with `sync --status` (PHNX-4818).** All four now read one per-version state: the version home compared with its sources. A file edited by hand in a version home now makes the version stale, and `doctor --check` exits 1 for it; before, only `sync --status` noticed. Running doctor from a project with its own `.agents/` no longer marks versions stale, because sync never writes project resources into a version home. A leftover from a removed source is reported as an orphan for `agents doctor --fix`, as `sync --status` already did, and no longer also as stale. The `stale` health issue in `doctor --json` now reads "version home differs from its sources". Source: `cli/src/lib/sync-status.ts`.
+- **One reading of "behind upstream" (PHNX-4818).** `sync --status`, `doctor --check` and the auto-pull markers count the commits on each side of the checkout's upstream the same way, with `git rev-list` and no `git status`. A `.system` repo whose upstream branch no longer exists now reads "freshness unknown (no upstream)" instead of "up to date". The auto-pull worker deletes a repo's marker once its branch has no upstream (unset or gone), so `doctor` stops showing its old count. It keeps the marker while HEAD is detached, as in a rebase stopped on a conflict. Source: `cli/src/lib/git.ts`.
+- **`doctor --check` exits 0 after a successful `agents sync` (PHNX-4818).** Before, sync could finish cleanly and leave doctor at exit 1 on four harnesses. OpenCode plugins showed "mirror missing" because doctor looked for them in the Claude marketplace directory instead of `~/.config/opencode/plugins/`, where sync writes them and OpenCode loads them. A stale OpenCode plugin module is now named. OpenClaw showed its `workspace/AGENTS.md` rules and its commands as missing, and a permission group with no rule OpenClaw can represent as missing too. Copilot MCP servers are now written to `~/.copilot/mcp-config.json`, in a format checked against Copilot CLI 1.0.129, where sync used to refuse them. `agents sync` now checks for leftover drift after its repair pass, so it no longer prints "did not fully reconcile" for rows that pass then fixed. Source: `cli/src/lib/doctor-diff.ts`.
+
+- **Upgrading from a pre-release (PHNX-4818).** `agents upgrade` and the background self-update now move a pre-release install to its stable version. Before, 1.24.3-pre.1 counted as newer than 1.24.3, so the install stayed on the pre-release. An affected install can run `agents upgrade <version>` once. Source: `cli/src/lib/agent-spec/primitives.ts`.
+
+- **`--timeout` stops the run and says so (PHNX-4818).** `agents run --timeout` now takes seconds (`80s`), combined units (`2h30m`) and a bare number of seconds. A zero, unreadable or over-a-week value is refused before anything starts; before, `80s` was dropped and the run had no limit. When the limit passes, the harness and the processes under it get SIGTERM, then SIGKILL 5 s later, and the run exits 124 with `timed out after <duration>` on stderr. The run ends on time even when something the harness started has left its process tree and still holds the output; that process is left running, and the run says so. A harness ended by any other signal exits 128 + the signal number instead of 0, so teams, `--device` dispatch and scripts no longer read it as a success. A session that `agents ps detach`, `agents ps focus` or `agents feed --kill` stops with SIGTERM now exits 143 instead of 0. A run ended by its timeout or a signal is not rerun by `--fallback`. The custom-harness connection test's 60 s limit now applies for the first time. `agents cloud run --timeout` is refused for providers that do not apply it, and `--timeout` is refused for a tmux-wrapped interactive run rather than ignored. Source: `cli/src/lib/duration.ts`, `cli/src/lib/exec.ts`.
+
+- **The Lead ranks by Linear priority and keeps your reply rules (#4351).** The Lead's brief lists open tickets Urgent first, and each session and ask line names its ticket's priority and the ask's urgency with its reason. Asks are named in that order. A reply rule, banned phrase or tool choice you give the Lead is saved at once, only from your own turns, and survives context rotation; "you can say X again" lifts a ban and "forget the … rule" drops one. A banned phrase ("let me check", "I'll add that" or one you saved) is removed before the reply is shown, spoken or recorded, except inside quotes, and a reply left empty says "Okay.". Replies default to the result in about 15 words. Source: `cli/src/lib/lead/`.
+- **`agents lead vocab [--project <name>] [--json]` (#4351).** Lists the names a speech-to-text model should know: projects, devices, open ticket ids, skills and MCP servers. It holds no titles, session text or secrets bundle names, since it goes to a transcription vendor. Up to 1,000 terms, deduped, each one ElevenLabs Scribe accepts as a key term. Source: `cli/src/lib/lead/vocab.ts`.
+
+- **An open question stays open until a person answers it.** A question posted with `agents feed post --blocked` no longer disappears from the feed, marked answered, when Claude receives a background-task or subagent completion notice, which arrives as a prompt nobody typed. A prompt with anything a person typed still answers it, as before.
+
+- **A run ends when its harness exits.** When a headless `agents run` harness exits but leaves behind a process that still holds its output, the run used to wait for that process for as long as it lived. It now prints everything the harness wrote, then closes the output once it has been quiet for 5 seconds or 30 seconds after the exit (whichever comes first, still waiting for a slow reader), says on stderr that something it started still held the output and was not stopped, and exits with the harness's own exit code. Normal runs end as before, with no added wait.
+
+- **Teammates stay running until their process ends.** `agents teams status` no longer reports a teammate COMPLETED while its process is still working, for example after Claude prints a `result` and is then woken by its own background task, or prints an empty `result` when a session resumes. The exit code now decides, so `agents teams message` steers such a teammate instead of resuming it into a second process on the same session. Cloud teammates still complete on the harness's final event.
+
+## 1.24.3
+
+- **`agents inspect <harness> --rules --json`, `--subagents --json` and `--memory --json` can run in the native Blood binary (PHNX-4818).** They print the same JSON as TypeScript; the text lists and the other resource kinds still run in TypeScript. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/resources.blood`.
+
+- **Settings changed at the same time are all kept (PHNX-4818).** Two commands that changed `agents.yaml` at the same moment could both report success while one change was lost. This affected `config set`, default versions, resource patterns, repo aliases, rules presets and device notes. Each command now applies its change to the settings as they are once it holds the lock. Source: `cli/src/lib/state.ts`, `cli/src/commands/repo.ts`, `cli/src/lib/device-config.ts`.
+
+- **`agents.yaml` keeps its file permissions (PHNX-4818).** Changing a setting could turn a private 0600 file into one other users on the machine can read. Source: `cli/src/lib/fs-atomic.ts`.
+
+- **A `fleet:` section with no `devices:` no longer prints `device config migration failed` (PHNX-4818).** The migration failed again on almost every command and never finished. Source: `cli/src/lib/devices/config-migration.ts`.
+
+## 1.24.3-pre.1
+
+- **Device reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary can show dismissed devices and print a named device's settings in text or JSON. Interactive menus and health probes still run in TypeScript. The Blood binary is not yet shipped.
+
+- **Feed reads in the experimental Blood CLI (PHNX-4818).** With a compatible daemon, the development binary renders inbox blocks and local updates in text or JSON. Views that need peer status posts still run through TypeScript. The Blood binary is not yet shipped. Source: `blood/feed.blood`, `blood/feed.test.mjs`.
+
+- **`agents inspect <harness>[@version] --brief [--json]` can run in the native Blood binary (PHNX-4818).** It prints the same header, paths, capabilities and modes as TypeScript, and hands any other form of `inspect` to TypeScript unchanged. The binary is not in the npm package yet, so installed CLIs behave as before. Source: `blood/inspect.blood`.
+
+- **Concurrent settings edits (PHNX-4818).** Registering, removing or toggling a repo keeps simultaneous changes to other aliases. Appending device notes preserves concurrent entries and inherited fleet notes.
+
+- Updating version resource patterns, extra repo aliases, rules presets or default versions now preserves settings another process changed while the update waited for the metadata lock.
+
+- **Config edits in the experimental Blood CLI (PHNX-4818).** With a compatible local daemon, the development binary can set and unset `lead.model`, `summarizer.model`, `summarizer.enabled` and `auto.pool` in Git-managed homes. It warns if the reply is lost so you can check the setting before retrying. Concurrent config edits now reread the file under lock even if its timestamp stayed the same. Both the TypeScript CLI and the daemon preserve existing file permissions on metadata replacements. New files still follow the process umask. The Blood binary is not yet shipped.
+
+- **A `fleet:` section with a missing or empty `devices:` key no longer breaks the device config migration (PHNX-4818).** The migration threw `Object.values requires that input parameter not be null or undefined` on every read that runs it, so it never finished; a missing or empty `devices:` key now means no devices. Source: `cli/src/lib/devices/config-migration.ts`.
+
+## 1.24.2
+
+- **Automatic feed answers are no longer lost or misreported (PHNX-4818).** When the mailbox rejects an automatic answer, the question stays in `agents feed` until it is answered. If the CLI stopped after sending one, a different reply from you now says which text the agent has, instead of reporting yours as delivered. If the agent never read the earlier answer and it expired, your reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
+
+- **`agents feed` and `agents ps` lists can come from the daemon (PHNX-4818).** Two reads at the same time share one gather and one automatic answer. The daemon installs missing feed hooks when it starts. Without a compatible daemon the CLI gathers the lists itself. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
+
+## 1.24.2-pre.2
+
+- **Recover automatic feed answers after a crash (PHNX-4818).** If the mailbox rejects an automatic answer, the block stays open. If the CLI stops after enqueueing it, retrying the same answer reuses the original message. A different reply shows the earlier text and reports that the new reply was not sent. If the earlier message expired unread, the new reply is sent. Source: `cli/src/lib/feed-policy.ts`, `cli/src/lib/feed/answer.ts`.
+
+- **`agents mcp list` no longer draws a "Loading..." spinner (PHNX-4818).** The list reads local files in milliseconds, so the spinner only flashed on stderr in a terminal. The printed table, picker and JSON are unchanged. Source: `cli/src/commands/mcp.ts`.
+
+## 1.24.2-pre.1
+
+- **Preview of Blood session lists (PHNX-4818).** The experimental Blood build can display text and JSON rosters from a compatible daemon. This binary is not yet shipped in the npm package. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
+
+- **`agents feed` reads the inbox through the daemon (PHNX-4818).** The daemon repairs missing feed and activity hooks on startup. Setup and fallback reads with an absent or outdated daemon also repair hooks. Daemon-served reads leave hooks alone. Without a compatible daemon, the CLI still gathers the feed and resolves stalls locally. Source: `cli/src/lib/feed/list.ts`, `cli/src/lib/feed/hooks.ts`, `cli/src/lib/daemon/daemon.ts`.
+
+- **`agents ps` can read the complete roster from the daemon (PHNX-4818).** The list uses the existing 15-second freshness limit. Named devices, `--max-age 0` and installations without a compatible daemon still gather in the CLI. Source: `cli/src/lib/session/roster.ts`, `cli/src/lib/daemon/warm-reads.ts`.
+
+- **Consistent session lists (PHNX-4818).** `agents ps` breaks equal-count machine and workspace ties in US English order and keeps dates in local time. The experimental Blood build can use a daemon with a different locale when home and time zone settings match. Source: `blood/ps.blood`, `cli/src/lib/session/roster.ts`.
+
 ## 1.24.1
 
 - **The daemon's history backfill keeps its limits and finishes every session (PHNX-4818).** In 1.24.0 a large Claude or Codex transcript read in slices could keep more than the 5 MiB / 10,000-call tool evidence cap, a tick could read past its 20 MiB budget, a later append could drop the limit marker, and sessions sharing one transcript stayed queued forever. Now every append keeps the cap and its marker, a tick never reads past its budget, each session records its own scan (schema v57), archived and path-less sessions are skipped, and the backfill keeps the tool calls of a transcript that disappears. A broken `services.yaml` now runs the daemon at the info log level, and the warning names the fix: correct the file's permissions when it cannot be read, edit it to keep its settings, or start a new file with `agents config unset daemon.logLevel`, which keeps the old one as `services.yaml.broken-<time>`. Source: `cli/src/lib/session/tool-store.ts`, `cli/src/lib/session/tool-index.ts`, `cli/src/lib/session/db.ts`, `cli/src/lib/daemon-services.ts`.
