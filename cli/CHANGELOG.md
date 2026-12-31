@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.8
+
+- **Lead history no longer shows the host's own turns as yours.** A turn the host wrote when a held action was confirmed, run by auto mode, skipped or undone used to store `ask` as `auto c_…: Answer “…”`, which clients showed as something you said. These turns now have an empty `ask`, a `trigger` (`confirm`, `auto`, `skip` or `undo`, beside the existing `asks`) and the confirm `token`; older history reads back the same way. `agents lead history` labels them. Source: `cli/src/lib/lead/act.ts`, `cli/src/lib/lead/store.ts`, `cli/docs/lead.md`.
+
 ## 1.24.7
 
 - **Fleet file transfers (`agents ssh cp`) and bounded PR check waits (`agents projects prs list --wait`) inside the 23 locked command groups (#4360).** `agents ssh cp <src> <dst> [--mkdir] [-r] [--timeout <sec>] [--json]` copies files and directories to or from any registered device using its SSH config, askpass secrets bundle, trailing-slash `--mkdir` quoting (POSIX and PowerShell), and colon-safe local paths, without stealing flags like `--json`/`-r` from `agents ssh <host> <cmd...>`. `agents projects prs list --repo <owner/repo> --number <n> --wait [--fail-fast] [--timeout <sec>] [--json]` polls GitHub checks over pure REST (`skipReview: true` on intermediate ticks) until green, failed (attaching `readCiFailure` excerpts and rerun IDs), or timed out, keeping non-`--wait` `--json` output unchanged for `blood/projects.blood` parity. Source: `cli/src/lib/ssh-copy.ts`, `cli/src/commands/ssh.ts`, `cli/src/lib/github/ci-failure.ts`, `cli/src/commands/projects.ts`, `skills/browser/SKILL.md`.
