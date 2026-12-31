@@ -3999,7 +3999,6 @@ function getCodexTokenCount(totalTokenUsage: any): number | null {
   return sumKnownNumbers([totalTokenUsage.input_tokens, totalTokenUsage.output_tokens]);
 }
 
-// Codex nests cached_input_tokens inside input_tokens and reasoning_output_tokens inside output_tokens.
 function normalizeCodexUsage(snap: any, model?: string, baseline?: CodexTokenTuple): {
   tokenCount?: number;
   inputTokens?: number;
@@ -4097,7 +4096,6 @@ async function applyCodexForkBaselines(entries: ScanEntry[], forkedById: Map<str
       continue;
     }
 
-    // Only subtract an exact cumulative prefix shared with the parent; reset forks keep k=0.
     let prefix = 0;
     const limit = Math.min(forkSeq.length, parentSeq.length);
     while (

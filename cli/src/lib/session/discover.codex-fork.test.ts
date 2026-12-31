@@ -128,7 +128,6 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
   ];
   fs.writeFileSync(path.join(dir, `rollout-${parentId}.jsonl`), parentEvents.join('\n') + '\n');
 
-  // Replayed prefix (Codex 0.144.1): shares first event (1000/800/100/40), adds fork-only delta (500 raw / 400 cached / 50 out).
   const replayPath = path.join(dir, `rollout-${replayForkId}.jsonl`);
   fs.writeFileSync(replayPath, [
     meta(replayForkId, '2026-07-14T10:01:30.000Z', 'gpt-5', parentId),
@@ -136,25 +135,21 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     tc('2026-07-14T10:01:40.000Z', 1500, 1200, 150, 60),
   ].join('\n') + '\n');
 
-  // Reset counter (Codex 0.160.1): diverges at event 0, so 100% is fork-only.
   fs.writeFileSync(path.join(dir, `rollout-${resetForkId}.jsonl`), [
     meta(resetForkId, '2026-07-14T10:05:00.000Z', 'gpt-5', parentId),
     tc('2026-07-14T10:05:10.000Z', 400, 300, 40, 10),
   ].join('\n') + '\n');
 
-  // Zero new turns after forking: matches parent prefix with nothing added -> 0 delta.
   fs.writeFileSync(path.join(dir, `rollout-${emptyForkId}.jsonl`), [
     meta(emptyForkId, '2026-07-14T10:02:10.000Z', 'gpt-5', parentId),
     tc('2026-07-14T10:02:11.000Z', 1000, 800, 100, 40),
   ].join('\n') + '\n');
 
-  // Missing parent: preserve normalized usage rather than dropping blindly.
   fs.writeFileSync(path.join(dir, `rollout-${orphanForkId}.jsonl`), [
     meta(orphanForkId, '2026-07-14T10:06:00.000Z', 'gpt-5', missingParentId),
     tc('2026-07-14T10:06:10.000Z', 700, 500, 70, 20),
   ].join('\n') + '\n');
 
-  // Self-referential forked_from_id === id: never subtract itself.
   fs.writeFileSync(path.join(dir, `rollout-${selfForkId}.jsonl`), [
     meta(selfForkId, '2026-07-14T10:07:00.000Z', 'gpt-5', selfForkId),
     tc('2026-07-14T10:07:10.000Z', 600, 400, 60, 15),
@@ -199,7 +194,6 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     tokenCount: 660,
   });
 
-  // Cost must price uncached input + cached reads without double-billing cache reads as full input.
   const { costOfUsage, costOfUsageNoCache } = await import('../pricing/index.js');
   expect(db.getSessionById(replayForkId)?.costUsd).toBeCloseTo(
     costOfUsage({ model: 'gpt-5', inputTokens: 100, cacheReadTokens: 400, outputTokens: 50 }),
@@ -210,7 +204,6 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     10,
   );
 
-  // Appending another fork-only turn re-scans incrementally and still subtracts the exact inherited baseline.
   fs.appendFileSync(replayPath, tc('2026-07-14T10:01:55.000Z', 1900, 1500, 190, 70) + '\n');
   const bumped = new Date(Date.now() + 5000);
   fs.utimesSync(replayPath, bumped, bumped);

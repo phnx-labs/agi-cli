@@ -33,7 +33,6 @@ export function computeTokPerSec(
         if (!last) continue;
         const out = typeof last.output_tokens === 'number' ? last.output_tokens : 0;
         const reasoning = typeof last.reasoning_output_tokens === 'number' ? last.reasoning_output_tokens : 0;
-        // Codex output_tokens already includes reasoning_output_tokens unless explicitly flagged false.
         total += payload?.info?.last_usage_includes_reasoning === false ? out + reasoning : out;
       }
     } catch {  }
