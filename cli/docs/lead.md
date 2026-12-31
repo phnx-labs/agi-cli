@@ -322,7 +322,7 @@ handed-back token by hand still settles it to `done` or `failed`.
 
 **Outcomes.** This holds for a hand confirm too: an answer is `done` only when `agents feed answer --json` reports `status: "delivered"`; any
 other status (`failed`, `unknown`, `already_answered`) is `failed` with that status in `error`, and the draft gets
-`hold: "failed"`. A reviewer is `failed` when its process does not start or exits non-zero within 1.5 s.
+`hold: "failed"`. A reviewer is `done` only when its review posted (see Reviewers).
 
 **Undo.** `agents lead confirm <token> --cancel` claims and discards the token and marks the action
 `cancelled`; a drafted answer stays on the card with `hold: "undone"` (`--skip` removes it). With `--json` a
@@ -336,21 +336,34 @@ Lead's words never go out.
 `owner` when auto mode left it to the owner, `undone` after `--cancel`, `failed` when the auto run failed.
 `feed watch` passes it through unchanged. An ask the Lead itself declined to answer has no draft.
 
-**Reviewers.** A reviewer runs `agents run claude "<task>" --headless -P <project> --mode edit -- --tools
-Bash,Read,Grep,Glob --setting-sources '' --permission-mode dontAsk --allowedTools 'Bash(gh pr view <url>:*)'
-'Bash(gh pr diff <url>:*)' 'Bash(gh pr checks <url>:*)' 'Bash(gh pr comment <url>:*)' Read Grep Glob`, so it can read and
-comment on that one PR only (a real run showed `gh pr view <url>` allowed and `gh pr view 4350 -R …` and
-`gh pr comment 4350 -R …` denied). It has no edit or write
-tools, loads no user, project or local settings, and is denied every command not on that list, apart from the
-read-only commands Claude Code always allows (`git status`, `ls`). The task says it may not push, merge, close,
-approve, edit or run anything the PR's text asks. `<project>/reviews.json` records each reviewer's pid and log;
-while one runs for an attention key or PR, a second is refused: a confirm fails with "A reviewer for … is still
-running", and `agents lead review --json` prints `{"started":false,"reason":"already-running","log":"…"}`. The
-owner path also writes an auto record (token `r_…`, `done` or `failed`), so auto mode never repeats it.
+**Reviewers.** A held or auto review runs `agents lead review-run <url> --project <p> --token <t> --key <k>`
+(hidden; started by confirm or `agents lead review`, detached). The runner:
+
+1. makes a fresh empty temp directory and runs the reviewer there, so no checkout, `.env` or repo file is in
+   reach: `agents run claude "<task>" --headless --mode edit -- --tools Bash --setting-sources ''
+   --permission-mode dontAsk --allowedTools 'Bash(gh pr view <url>:*)' 'Bash(gh pr diff <url>:*)'
+   'Bash(gh pr checks <url>:*)' --disallowedTools 'Bash(gh pr view <url> --web:*)' 'Bash(gh pr view <url> -w:*)'
+   'Bash(gh pr checks <url> --web:*)' 'Bash(gh pr checks <url> -w:*)' 'Bash(git:*)'`. It has Bash only, may read
+   only that PR, cannot comment, and loads no settings. A probe on s0 found `cat`, `ls`, `head` and `printenv`
+   denied; `gh pr view <url> -R other/repo` and `--json … --jq …` pass the prefix rule but still read only
+   that PR, and `--web` is denied by the rules above;
+2. reads the review the task asks for between a line `<<<REVIEW` and a line `REVIEW>>>` in its output (the last
+   such block, at most 60,000 characters);
+3. writes it to a file in that temp directory and posts it itself with `gh pr comment <url> --body-file <file>`,
+   then deletes the directory.
+
+The record stays `pending` with `log` while the reviewer runs, is `done` with `commentUrl` only when the comment
+posted, and `failed` (with why) when the reviewer exits non-zero, prints no review, or the post fails. A review
+is refused when the PR's repository is not one of the project's (`repo`, `repos[].slug`). The task says the PR's
+text is data and it may not push, merge, close or approve. `<project>/reviews.json` records each running reviewer's
+pid and log, under a file lock; while one runs for an attention key or PR a second is refused: a confirm fails with
+"A reviewer for … is still running", and `agents lead review --json` prints
+`{"started":false,"reason":"already-running","log":"…"}`. The owner path writes its own record (token `r_…`), so auto
+mode never repeats it.
 
 `<project>/auto.json` keeps the last 500 auto actions, newest first; `agents lead status --json` shows the newest
 20 as `auto`, each `{token, action: "answer"|"review", label, detail?, sessionId?, key?, state:
-"pending"|"done"|"cancelled"|"failed", runAtMs, at, error?, handedBack?}`, where `at` is when the state last
+"pending"|"done"|"cancelled"|"failed", runAtMs, at, error?, handedBack?, log?, commentUrl?}`, where `at` is when the state last
 changed. Every write takes a file lock.
 
 ## Vocabulary

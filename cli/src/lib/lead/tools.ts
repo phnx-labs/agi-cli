@@ -1,7 +1,7 @@
 import { loadProjectDef, type ProjectDef } from '../projects.js';
 import { connectHost, ensureHost, sendRequest } from './client.js';
 import { runAgents, runLinear, spawnReviewer, type ReviewerStart } from './act.js';
-import { AUTO_DELAY_MS, recordAutoAction, settleAutoAction } from './auto.js';
+import { AUTO_DELAY_MS, noteAutoRunning, recordAutoAction, settleAutoAction } from './auto.js';
 import { randomBytes } from 'node:crypto';
 import { agentsCliLaunch, type Launch } from './harness.js';
 import type { HeldAction } from './confirm.js';
@@ -9,7 +9,7 @@ import { ago, type LeadAttention } from './roster.js';
 import {
   LeadToolError, answerArgv, assertAgent, assertAttentionKey, assertPrNumber, assertRepo, assertSessionId, assertTask, assertTicketId,
   dispatchPrompt, linearCreateArgv, linearPickupArgv, linearTasksArgv, linearViewArgv, prArgv, prFailureArgv, prReadArgv,
-  prsListArgv, reviewArgv, runArgv, sendArgv, type AnswerValue, type PrVerb,
+  prUrlRepo, prsListArgv, reviewArgv, runArgv, sendArgv, type AnswerValue, type PrVerb,
 } from './shapes.js';
 import { ensureLeadDir, type LeadPaths } from './paths.js';
 import { execFile } from 'node:child_process';
@@ -145,13 +145,21 @@ export async function toolAnswer(ctx: LeadToolContext, key: string, value: Answe
 
 interface ReviewTarget { pr: string; ask: LeadAttention }
 
-async function reviewTarget(project: string, key: string): Promise<ReviewTarget> {
+function projectRepos(def: ProjectDef): string[] {
+  return [def.repo, ...(def.repos ?? []).map((r) => r.slug)].filter((r): r is string => typeof r === 'string').map((r) => r.toLowerCase());
+}
+
+async function reviewTarget(project: string, def: ProjectDef, key: string): Promise<ReviewTarget> {
   assertAttentionKey(key);
   const reply = await hostRequest(project, { op: 'attention-item', key });
   const ask = reply.ask as LeadAttention;
   if (ask.kind !== 'review') throw new LeadToolError(`The ask ${key} is a ${ask.kind}, not a review request; answer it instead.`);
   if (reply.ours !== true) throw new LeadToolError(`The ask ${key} belongs to another project, not ${project}; its own Lead reviews it.`);
   if (typeof reply.pr !== 'string') throw new LeadToolError(`The session behind ${key} names no pull request URL in the live feed, so there is nothing to review.`);
+  const repo = prUrlRepo(reply.pr);
+  if (!projectRepos(def).includes(repo.toLowerCase())) {
+    throw new LeadToolError(`${reply.pr} is in ${repo}, which is not a repository of ${project}; nothing was started.`);
+  }
   return { pr: reply.pr, ask };
 }
 
@@ -161,7 +169,7 @@ function reviewLabel(pr: string): string {
 }
 
 export async function toolReview(ctx: LeadToolContext, key: string): Promise<string> {
-  const { pr, ask } = await reviewTarget(ctx.project, key);
+  const { pr, ask } = await reviewTarget(ctx.project, ctx.def, key);
   return hold(ctx, {
     action: 'review', argv: reviewArgv(pr, ctx.project), key, sessionId: ask.sessionId, label: reviewLabel(pr),
     ...(ask.question ? { detail: ask.question } : {}),
@@ -169,19 +177,20 @@ export async function toolReview(ctx: LeadToolContext, key: string): Promise<str
 }
 
 export async function startReview(project: string, key: string): Promise<ReviewerStart> {
+  const def = loadProjectDef(project);
+  if (!def) throw new LeadToolError(`Unknown project '${project}'.`);
   (await ensureHost(project)).destroy();
-  return reviewNow(project, key, agentsCliLaunch);
+  return reviewNow(project, def, key, agentsCliLaunch);
 }
 
-export async function reviewNow(project: string, key: string, launch: (args: string[]) => Launch): Promise<ReviewerStart> {
-  const { pr, ask } = await reviewTarget(project, key);
+export async function reviewNow(project: string, def: ProjectDef, key: string, launch: (args: string[]) => Launch): Promise<ReviewerStart> {
+  const { pr, ask } = await reviewTarget(project, def, key);
   const paths = ensureLeadDir(project);
-  const r = await spawnReviewer(paths, key, reviewArgv(pr, project), launch);
-  if (r.started || r.reason === 'failed') {
-    const token = `r_${randomBytes(8).toString('hex')}`;
-    recordAutoAction(paths, { token, action: 'review', label: reviewLabel(pr), key, sessionId: ask.sessionId, runAtMs: Date.now(), ...(ask.question ? { detail: ask.question } : {}) });
-    settleAutoAction(paths, token, r.started ? 'done' : 'failed', r.started ? undefined : r.error);
-  }
+  const token = `r_${randomBytes(8).toString('hex')}`;
+  recordAutoAction(paths, { token, action: 'review', label: reviewLabel(pr), key, sessionId: ask.sessionId, runAtMs: Date.now(), ...(ask.question ? { detail: ask.question } : {}) });
+  const r = await spawnReviewer(paths, project, key, pr, token, launch);
+  if (r.started) noteAutoRunning(paths, token, r.log);
+  else settleAutoAction(paths, token, r.reason === 'failed' ? 'failed' : 'cancelled', r.reason === 'failed' ? r.error : 'A reviewer for this ask is still running.');
   return r;
 }
 

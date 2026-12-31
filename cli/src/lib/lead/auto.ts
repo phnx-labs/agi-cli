@@ -25,6 +25,8 @@ export interface AutoAction {
   at: string;
   error?: string;
   handedBack?: true;
+  log?: string;
+  commentUrl?: string;
 }
 
 export function isLeadMode(value: string): value is LeadMode {
@@ -71,13 +73,13 @@ export function recordAutoAction(paths: LeadPaths, action: Omit<AutoAction, 'sta
   return record;
 }
 
-export function settleAutoAction(paths: LeadPaths, token: string, state: Exclude<AutoState, 'pending'>, error?: string, nowMs = Date.now()): boolean {
+export function settleAutoAction(paths: LeadPaths, token: string, state: Exclude<AutoState, 'pending'>, error?: string, nowMs = Date.now(), commentUrl?: string): boolean {
   let moved = false;
   updateAutoActions(paths, (list) => list.map((a) => {
     if (a.token !== token || (a.state !== 'pending' && !a.handedBack)) return a;
     moved = true;
     const { handedBack: _back, error: _error, ...rest } = a;
-    return { ...rest, state, at: new Date(nowMs).toISOString(), ...(error !== undefined ? { error } : {}) };
+    return { ...rest, state, at: new Date(nowMs).toISOString(), ...(error !== undefined ? { error } : {}), ...(commentUrl !== undefined ? { commentUrl } : {}) };
   }));
   return moved;
 }
@@ -92,8 +94,12 @@ export function handBackAutoAction(paths: LeadPaths, token: string, state: 'canc
   return handed;
 }
 
+export function noteAutoRunning(paths: LeadPaths, token: string, log: string): void {
+  updateAutoActions(paths, (list) => list.map((a) => (a.token === token && a.state === 'pending' ? { ...a, log } : a)));
+}
+
 export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now()): AutoAction[] {
-  const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.runAtMs < nowMs);
+  const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.runAtMs < nowMs && a.log === undefined);
   for (const a of overdue) {
     handBackAutoAction(paths, a.token, 'failed', why, nowMs);
     if (a.action === 'answer' && a.key) markLeadDraft(a.key, 'failed');
@@ -116,7 +122,7 @@ export function findAutoAction(token: string): AutoAction | undefined {
 export const OWNER_ONLY_TERMS: Record<string, RegExp> = {
   money: /[$€£¥₹]|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b|\b(?:money|costs?|costing|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|billed|refunds?|charges?|subscri(?:be|bed|ption|ptions)|upgrad(?:e|es|ed|ing)|downgrad(?:e|es|ed|ing)|plans?|cancel(?:s|led|ling|lation)?)\b/i,
   publishing: /\b(?:ship(?:s|ped|ping)?|merg(?:e|es|ed|ing)|prod(?:uction)?|go(?:es|ing)?[\s-]live|launch(?:es|ed|ing)?|publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|push(?:es|ed|ing)?\s+(?:it\s+)?(?:to\s+)?(?:origin\s+)?(?:main|master))\b/i,
-  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|truncat(?:e|es|ed|ing)|purg(?:e|es|ed|ing)|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|reset\s+--hard|git\s+reset|force[\s-]?push(?:es|ed|ing)?)\b|--force\b|--hard\b/i,
+  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|truncat(?:e|es|ed|ing)|purg(?:e|es|ed|ing)|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|reset\s+--hard|git\s+reset|force[\s-]?push(?:es|ed|ing)?)\b|--force\b|--hard\b|\bpush\b[^\n]*\s-f\b|\s-f\s+origin\b/i,
   credentials: /\b(?:passwords?|credentials?|tokens?|secrets?|api[\s_-]?keys?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
   'someone outside': /\b(?:send|sends|sending|sent|email|emails|emailed|e-mail|mail|message|reply|post|dm)\b.{0,40}\b(?:customers?|clients?|users?|externals?|partners?|investors?|vendors?|press|public|everyone)\b/i,
 };

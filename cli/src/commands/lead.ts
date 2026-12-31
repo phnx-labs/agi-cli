@@ -3,7 +3,7 @@ import chalk from 'chalk';
 import { setHelpSections } from '../lib/help.js';
 import { writeStdoutFlushed } from '../lib/stdout.js';
 import { connectHost, ensureHost, requireProjectDef, sendRequest } from '../lib/lead/client.js';
-import { runConfirm } from '../lib/lead/act.js';
+import { runConfirm, runReview } from '../lib/lead/act.js';
 import { ConfirmError } from '../lib/lead/confirm.js';
 import { AUTO_DELAY_MS, LEAD_MODES, isLeadMode, readLeadMode, writeLeadMode } from '../lib/lead/auto.js';
 import { leadAccount, leadModel } from '../lib/lead/harness.js';
@@ -412,6 +412,21 @@ export function registerLeadCommand(program: Command): void {
         await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : 'A reviewer for this ask is still running'}. Log: ${out.log}\n`);
       } catch (err) {
         await jsonOrStderrError(err, opts.json);
+      }
+    });
+
+  lead
+    .command('review-run', { hidden: true })
+    .description('Run one reviewer for a PR in an empty temp directory and post its review as a comment (started by confirm or lead review, not by hand)')
+    .argument('<url>', 'The pull request URL')
+    .requiredOption('--project <name>', 'Project name')
+    .requiredOption('--token <token>', 'The auto record this run settles')
+    .requiredOption('--key <key>', 'The attention key it reviews')
+    .action(async (url: string, opts: { project: string; token: string; key: string }) => {
+      try {
+        if (!(await runReview({ project: opts.project, prUrl: url, token: opts.token }))) process.exitCode = 1;
+      } catch (err) {
+        await jsonOrStderrError(err, false);
       }
     });
 
