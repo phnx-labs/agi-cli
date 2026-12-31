@@ -33,6 +33,7 @@ const BODY_MAX = 1500;
 const QUOTE_MAX = 200;
 const SHARE_HOST = 'share.getrush.ai';
 const RUSH_AUTHOR = 'rush';
+const HANDED_MAX_AGE_MS = 24 * 60 * 60_000;
 const RUN_LINK = /https:\/\/cloud\.getrush\.ai\/console\/runs\/[\w-]+/;
 
 export interface ArtifactsLogin {
@@ -150,19 +151,17 @@ export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs:
 
 const isRush = (c: CollabComment): boolean => c.author.kind === 'agent' && c.author.id === RUSH_AUTHOR;
 
-/** The owner's mentions of this session that Rush answered instead, each with the run answering it: Rush
- * spoke after the mention and the session's agent never did. Rush links the run when it starts one; a later
- * mention in the thread goes to that same run, so it carries the thread's earlier link. */
 export function handedToRush(thread: CollabThread, ownerId: string, sinceMs: number, sessionId: string): HandedToRush[] {
   if (thread.status === 'resolved') return [];
-  const linkIn = (cs: CollabComment[]) => cs.filter(isRush).map((c) => RUN_LINK.exec(c.body ?? '')?.[0]).filter((l): l is string => !!l);
   const handed: HandedToRush[] = [];
   thread.comments.forEach((c, i) => {
     if (c.deleted || c.author.kind !== 'human' || c.author.id !== ownerId || !mentionsSession(c, sessionId)) return;
     if (!(Date.parse(c.created_at) >= sinceMs)) return;
     const after = thread.comments.slice(i + 1);
-    if (!after.some(isRush) || after.some((a) => a.author.kind === 'agent' && !isRush(a))) return;
-    const run = linkIn(after)[0] ?? linkIn(thread.comments.slice(0, i)).at(-1);
+    const own = (a: CollabComment) => a.author.kind === 'agent' && !isRush(a);
+    const rush = after.findIndex(isRush);
+    if (rush < 0 || after.slice(0, rush).some(own) || after.some((a) => own(a) && !isClaim(a))) return;
+    const run = RUN_LINK.exec(after[rush]!.body ?? '')?.[0];
     if (run) handed.push({ mention: c, run });
   });
   return handed;
@@ -532,7 +531,7 @@ export class PageCommentsService extends BasePeriodicService {
   }
 
   private trackHanded(follow: Follow, thread: CollabThread, cursor: number, ownerId: string): void {
-    const handed = handedToRush(thread, ownerId, follow.state.sinceMs, follow.sessionId)
+    const handed = handedToRush(thread, ownerId, Math.max(follow.state.sinceMs, this.now() - HANDED_MAX_AGE_MS), follow.sessionId)
       .filter((h) => !follow.state.delivered.includes(handedKey(h)));
     const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id && p.handed);
     if (queued) {
