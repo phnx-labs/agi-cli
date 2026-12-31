@@ -97,32 +97,35 @@ describe('detectAgentsBinaryShadows', () => {
       process.env.HOME = savedHome;
     });
 
-    function installUnder(home: string, prefix: string): string {
+    function installUnder(home: string, prefix: string, viaLauncher = false): [string, string] {
       const entry = path.join(home, prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli', 'dist', 'index.js');
       fs.mkdirSync(path.dirname(entry), { recursive: true });
       fs.writeFileSync(entry, `#!/usr/bin/env node\nconsole.log('${prefix}');\n`, { mode: 0o755 });
+      const launcher = path.join(path.dirname(entry), 'bin', 'agents');
+      fs.mkdirSync(path.dirname(launcher), { recursive: true });
+      fs.writeFileSync(launcher, `#!/bin/sh\nexec node "${entry}" "$@"\n`, { mode: 0o755 });
       const bin = path.join(home, prefix, 'bin', 'agents');
       fs.mkdirSync(path.dirname(bin), { recursive: true });
-      fs.symlinkSync(path.relative(path.dirname(bin), entry), bin);
-      return bin;
+      fs.symlinkSync(path.relative(path.dirname(bin), viaLauncher ? launcher : entry), bin);
+      return [bin, entry];
     }
 
-    function shadowsWith(fixture: string, currentPrefix: string): string[] {
+    function shadowsWith(fixture: string, currentPrefix: string, viaLauncher = false): string[] {
       const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-'));
       process.env.HOME = home;
       try {
-        const installs: Record<string, string> = {
-          '.local': installUnder(home, '.local'),
-          '.npm-global': installUnder(home, '.npm-global'),
+        const installs: Record<string, [string, string]> = {
+          '.local': installUnder(home, '.local', viaLauncher),
+          '.npm-global': installUnder(home, '.npm-global', viaLauncher),
         };
-        const current = installs[currentPrefix];
+        const [current, entry] = installs[currentPrefix];
         const wrapperDir = path.join(home, 'usr-local-bin');
         fs.mkdirSync(wrapperDir);
         const wrapper = path.join(wrapperDir, 'agents');
         fs.copyFileSync(path.join(fixtures, fixture), wrapper);
         fs.chmodSync(wrapper, 0o755);
         process.env.PATH = withSystemPath(path.dirname(current));
-        return detectAgentsBinaryShadows(current, [wrapperDir])
+        return detectAgentsBinaryShadows(viaLauncher ? entry : current, [wrapperDir])
           .map((s) => path.relative(home, s.path));
       } finally {
         fs.rmSync(home, { recursive: true, force: true });
@@ -135,6 +138,10 @@ describe('detectAgentsBinaryShadows', () => {
         expect(shadowsWith(fixture, '.local')).toEqual([]);
       },
     );
+
+    it.each(['direct-bin-wrapper.sh', 'nvm-wrapper.sh'])('%s execs this install through its dist/bin/agents link, so it is not a shadow', (fixture) => {
+      expect(shadowsWith(fixture, '.local', true)).toEqual([]);
+    });
 
     it('reports the nvm wrapper when this process runs a different install', () => {
       expect(shadowsWith('nvm-wrapper.sh', '.npm-global')).toEqual([path.join('usr-local-bin', 'agents')]);

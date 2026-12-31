@@ -42,7 +42,7 @@ export function detectAgentsBinaryShadows(
   function addIfShadow(candidate: string): void {
     if (seen.has(candidate)) return;
     seen.add(candidate);
-    if (isOurs(candidate) || scriptRunsEntry(candidate, currentReal)) return;
+    if (isOurs(candidate) || ours.some((own) => scriptRunsEntry(candidate, own))) return;
     let version: string | undefined;
     try {
       version = execFileSync(candidate, ['--version'], { encoding: 'utf-8', env: process.env })
