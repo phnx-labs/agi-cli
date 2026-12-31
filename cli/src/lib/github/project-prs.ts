@@ -109,6 +109,7 @@ export interface ProjectPrsContext {
 export interface ProjectPrsOptions {
   repo?: string;
   number?: number;
+  skipReview?: boolean;
 }
 
 const PR_JQ =
@@ -279,17 +280,18 @@ export async function fetchReviewAndHead(
 }
 
 export async function enrichPr(
-  repo: string, pr: ProjectPr, gh: GhExec = ghExec,
+  repo: string, pr: ProjectPr, gh: GhExec = ghExec, opts: { skipReview?: boolean } = {},
 ): Promise<{ pr: ProjectPr; reviewError: string | null }> {
-  let review: { reviewDecision: string | null; headRefOid: string | null };
+  let review: { reviewDecision: string | null; headRefOid: string | null } = { reviewDecision: null, headRefOid: null };
   let reviewError: string | null = null;
-  try {
-    review = await fetchReviewAndHead(repo, pr.number, gh);
-  } catch (err) {
-    const message = ghFailure(err);
-    if (!isRateLimited(message)) throw err;
-    review = { reviewDecision: null, headRefOid: null };
-    reviewError = `review status unavailable: ${message}`;
+  if (!opts.skipReview) {
+    try {
+      review = await fetchReviewAndHead(repo, pr.number, gh);
+    } catch (err) {
+      const message = ghFailure(err);
+      if (!isRateLimited(message)) throw err;
+      reviewError = `review status unavailable: ${message}`;
+    }
   }
   const head = review.headRefOid || pr.headSha;
   const checks = await rollupForSha(repo, head, gh);
@@ -674,7 +676,7 @@ export async function buildProjectPrs(
         );
         if (opts.number !== undefined) {
           const pr = await fetchOnePr(slug, opts.number, gh);
-          const { pr: enriched, reviewError } = await enrichPr(slug, pr, gh);
+          const { pr: enriched, reviewError } = await enrichPr(slug, pr, gh, { skipReview: opts.skipReview });
           const { merge, error: mergeError } = await mergeRead;
           return {
             slug, sharedWith, pullRequests: [enriched], merge,

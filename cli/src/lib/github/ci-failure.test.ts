@@ -1,7 +1,18 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
-import { actionsIds, excerptFromLog, EXCERPT_LIMIT, readCiFailure, rerunFailedJobs } from './ci-failure.js';
+import {
+  actionsIds,
+  excerptFromLog,
+  EXCERPT_LIMIT,
+  parsePrWaitTimeoutSec,
+  pendingCheckNames,
+  readCiFailure,
+  rerunFailedJobs,
+  waitForPrChecks,
+  type CiFailureReport,
+} from './ci-failure.js';
+import { enrichPr, type ProjectPr } from './project-prs.js';
 
 const testdata = (name: string) => fs.readFileSync(path.join(__dirname, 'testdata', name), 'utf-8');
 
@@ -138,5 +149,179 @@ describe('rerunFailedJobs', () => {
     const result = await rerunFailedJobs(REPO, 37243157132, gh);
     expect(result.requested).toBe(false);
     expect(result.message).toBe('This workflow is already running (HTTP 403)');
+  });
+});
+
+function fakePr(overrides: Partial<ProjectPr> = {}): ProjectPr {
+  return {
+    number: 4355,
+    title: 'Test PR',
+    url: `https://github.com/${REPO}/pull/4355`,
+    isDraft: false,
+    state: 'OPEN',
+    createdAt: '2026-12-30T00:00:00Z',
+    updatedAt: '2026-12-30T00:00:00Z',
+    author: { login: 'muqsitnawaz', avatarUrl: '' },
+    headRefName: 'feat/test',
+    baseRefName: 'main',
+    headSha: SHA,
+    body: '',
+    scope: null,
+    mergeable: true,
+    mergeableState: 'clean',
+    checks: [],
+    reviewDecision: null,
+    ciState: 'SUCCESS',
+    failingChecks: [],
+    autoMerge: null,
+    ...overrides,
+  };
+}
+
+describe('waitForPrChecks', () => {
+  it('validates --timeout bounds and lists pending checks accurately', () => {
+    expect(parsePrWaitTimeoutSec('15')).toBe(15);
+    expect(parsePrWaitTimeoutSec('3600')).toBe(3600);
+    expect(() => parsePrWaitTimeoutSec('0')).toThrow();
+    expect(() => parsePrWaitTimeoutSec('3601')).toThrow();
+    expect(() => parsePrWaitTimeoutSec('abc')).toThrow();
+    expect(pendingCheckNames([
+      { name: 'test', status: 'IN_PROGRESS', conclusion: null, link: '' },
+      { name: 'lint', status: 'COMPLETED', conclusion: 'SUCCESS', link: '' },
+      { name: 'deploy', state: 'PENDING', link: '' },
+      { name: 'gate', state: 'EXPECTED', link: '' },
+    ])).toEqual(['test', 'deploy', 'gate']);
+  });
+
+  it('enrichPr with skipReview uses pure REST and skips GraphQL gh pr view', async () => {
+    const { gh, asked } = recordedGh({
+      [`repos/${REPO}/commits/${SHA}/check-runs`]: JSON.stringify({ check_runs: [] }),
+      [`repos/${REPO}/commits/${SHA}/status`]: JSON.stringify({ statuses: [] }),
+    });
+    const { pr, reviewError } = await enrichPr(REPO, fakePr({ checks: null, ciState: null }), gh, { skipReview: true });
+    expect(reviewError).toBeNull();
+    expect(pr.reviewDecision).toBeNull();
+    expect(asked.some((args) => args[0] === 'pr' && args[1] === 'view')).toBe(false);
+  });
+
+  it('polls REST-only and invokes finalize exactly once when checks settle', async () => {
+    const states = [
+      fakePr({ ciState: 'PENDING', checks: [{ name: 'test', status: 'IN_PROGRESS', conclusion: null, link: '' }] }),
+      fakePr({ ciState: 'SUCCESS', checks: [{ name: 'test', status: 'COMPLETED', conclusion: 'SUCCESS', link: '' }] }),
+    ];
+    let idx = 0;
+    let clock = 0;
+    let finalized = 0;
+    const sleeps: number[] = [];
+    const res = await waitForPrChecks(
+      async () => ({ pr: states[idx++]!, review: null as string | null }),
+      (e) => ({ repo: REPO, pr: e.pr }),
+      { timeoutSec: 60, intervalMs: 5000 },
+      {
+        finalize: async (env) => {
+          finalized++;
+          return { ...env, review: 'APPROVED' };
+        },
+        now: () => clock,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          clock += ms;
+        },
+      },
+    );
+    expect(res.failed).toBe(false);
+    expect(res.timedOut).toBe(false);
+    expect(res.failure).toBeNull();
+    expect(res.pendingChecks).toEqual([]);
+    expect(res.envelope.review).toBe('APPROVED');
+    expect(finalized).toBe(1);
+    expect(sleeps).toEqual([5000]);
+  });
+
+  it('with failFast stops on the first failing check while others are still pending and attaches excerpts', async () => {
+    const report: CiFailureReport = {
+      repo: REPO,
+      sha: SHA,
+      checks: [{ name: 'test', url: null, runId: 123, jobId: 456, conclusion: 'FAILURE', excerpt: ['FAIL boom'], excerptError: null }],
+      error: null,
+    };
+    let fetches = 0;
+    const res = await waitForPrChecks(
+      async () => {
+        fetches++;
+        return fakePr({
+          ciState: 'FAILURE',
+          failingChecks: ['test'],
+          checks: [
+            { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE', link: '' },
+            { name: 'codeql', status: 'IN_PROGRESS', conclusion: null, link: '' },
+          ],
+        });
+      },
+      (pr) => ({ repo: REPO, pr }),
+      { failFast: true, timeoutSec: 60, intervalMs: 5000 },
+      { readFailure: async () => report, sleep: async () => {} },
+    );
+    expect(fetches).toBe(1);
+    expect(res.failed).toBe(true);
+    expect(res.timedOut).toBe(false);
+    expect(res.pendingChecks).toEqual(['codeql']);
+    expect(res.failure).toEqual(report);
+  });
+
+  it('without failFast waits for remaining pending checks before attaching failure excerpts', async () => {
+    const states = [
+      fakePr({
+        ciState: 'FAILURE',
+        failingChecks: ['test'],
+        checks: [
+          { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE', link: '' },
+          { name: 'codeql', status: 'IN_PROGRESS', conclusion: null, link: '' },
+        ],
+      }),
+      fakePr({
+        ciState: 'FAILURE',
+        failingChecks: ['test'],
+        checks: [
+          { name: 'test', status: 'COMPLETED', conclusion: 'FAILURE', link: '' },
+          { name: 'codeql', status: 'COMPLETED', conclusion: 'SUCCESS', link: '' },
+        ],
+      }),
+    ];
+    let idx = 0;
+    let clock = 0;
+    const report: CiFailureReport = { repo: REPO, sha: SHA, checks: [], error: null };
+    const res = await waitForPrChecks(
+      async () => states[idx++]!,
+      (pr) => ({ repo: REPO, pr }),
+      { failFast: false, timeoutSec: 60, intervalMs: 5000 },
+      {
+        readFailure: async () => report,
+        now: () => clock,
+        sleep: async (ms) => { clock += ms; },
+      },
+    );
+    expect(idx).toBe(2);
+    expect(res.failed).toBe(true);
+    expect(res.timedOut).toBe(false);
+    expect(res.pendingChecks).toEqual([]);
+    expect(res.failure).toEqual(report);
+  });
+
+  it('returns timedOut with pendingChecks when the timeout expires', async () => {
+    let clock = 0;
+    const res = await waitForPrChecks(
+      async () => fakePr({ ciState: 'PENDING', checks: [{ name: 'test', status: 'IN_PROGRESS', conclusion: null, link: '' }] }),
+      (pr) => ({ repo: REPO, pr }),
+      { timeoutSec: 10, intervalMs: 6000 },
+      {
+        now: () => clock,
+        sleep: async (ms) => { clock += ms; },
+      },
+    );
+    expect(res.timedOut).toBe(true);
+    expect(res.failed).toBe(false);
+    expect(res.pendingChecks).toEqual(['test']);
+    expect(clock).toBe(10_000);
   });
 });

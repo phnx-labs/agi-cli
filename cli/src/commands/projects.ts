@@ -88,7 +88,13 @@ import {
 } from '../lib/github/project-prs.js';
 import { ghExec, canonicalizeRepo } from '../lib/github/pr-mergeable.js';
 import { buildOpenPrs, type OpenPrsEnvelope } from '../lib/github/open-prs.js';
-import { readCiFailure, rerunFailedJobs } from '../lib/github/ci-failure.js';
+import {
+  parsePrWaitTimeoutSec,
+  readCiFailure,
+  rerunFailedJobs,
+  waitForPrChecks,
+  type CiFailureReport,
+} from '../lib/github/ci-failure.js';
 import { registerProjectTodoCommands } from './projects-todo.js';
 import {
   editProject,
@@ -847,6 +853,19 @@ async function runProjectCard(
     });
 
 
+  const printFailureChecks = (report: CiFailureReport, repo: string, projectName?: string): void => {
+    if (report.error) {
+      console.error(chalk.red(`Could not read the checks of ${repo}@${report.sha.slice(0, 7)}: ${report.error}`));
+      return;
+    }
+    for (const check of report.checks) {
+      console.log(`${chalk.red('✗')} ${chalk.bold(check.name)}  ${chalk.gray(check.conclusion.toLowerCase())}${check.url ? `  ${chalk.gray(check.url)}` : ''}`);
+      for (const line of check.excerpt) console.log(`    ${line}`);
+      if (check.excerptError) console.log(chalk.yellow(`    ${check.excerptError}`));
+      if (check.runId !== null) console.log(chalk.gray(`    re-run: agents projects prs rerun ${projectName ? `${projectName} ` : ''}--repo ${repo} --run-id ${check.runId}`));
+    }
+  };
+
   const prsCmd = projects
     .command('prs')
     .description('Open pull requests: every one across your GitHub account and orgs, or one project\'s (list, the default); act on one (ready, review, comment, merge, close), or read and re-run failed CI (failure, rerun).');
@@ -856,16 +875,74 @@ async function runProjectCard(
     .option('--json', 'Machine-readable output (the AGI Menu contract shape)')
     .option('--repo <owner/repo>', 'With a project: restrict to one of its attached repos. Without: the repo of the one PR --number names')
     .option('--number <n>', 'Lazy detail: enrich exactly this PR with checks + reviewDecision (requires --repo)')
+    .option('--wait', 'Poll until checks finish (requires --repo and --number); exits 1 on failure or timeout')
+    .option('--fail-fast', 'With --wait: stop on the first failing check and attach failure excerpts')
+    .option('--timeout <sec>', 'With --wait: max wait seconds before exiting 1 with pending checks (default 600, max 3600)')
     .option('--org <login...>', 'Without a project: read only these GitHub orgs or accounts (default: you and every org you belong to)')
-    .action(async (name: string | undefined, opts: { json?: boolean; repo?: string; number?: string; org?: string[] }) => {
+    .action(async (name: string | undefined, opts: {
+      json?: boolean;
+      repo?: string;
+      number?: string;
+      wait?: boolean;
+      failFast?: boolean;
+      timeout?: string;
+      org?: string[];
+    }) => {
       let number: number | undefined;
       if (opts.number !== undefined) {
         if (!opts.repo) prFail('--number names one PR in one repo; pass --repo <owner/repo> with it.');
         number = prNumberOrExit(opts.number);
       }
+      if ((opts.failFast || opts.timeout !== undefined) && !opts.wait) {
+        prFail('--fail-fast and --timeout require --wait.');
+      }
+      let timeoutSec: number | undefined;
+      if (opts.wait) {
+        if (number === undefined || !opts.repo) {
+          prFail('--wait polls one PR; pass --repo <owner/repo> and --number <n> with it.');
+        }
+        if (opts.timeout !== undefined) {
+          try {
+            timeoutSec = parsePrWaitTimeoutSec(opts.timeout);
+          } catch (e) {
+            prFail(e instanceof Error ? e.message : String(e));
+          }
+        }
+      }
       if (name === undefined) {
         if (opts.repo !== undefined && number === undefined) prFail('Without a project, --repo names the repo of one PR; pass --number with it, or --org to scope the list.');
         if (opts.repo !== undefined && opts.org !== undefined) prFail('--org scopes the list; --repo with --number reads one PR. Pass one or the other.');
+        if (opts.wait) {
+          let waited;
+          try {
+            waited = await waitForPrChecks(
+              () => buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number, skipReview: true }),
+              (env) => {
+                const repoRow = env.repositories[0];
+                const pr = repoRow?.pullRequests[0];
+                return repoRow && pr ? { repo: repoRow.slug, pr } : null;
+              },
+              { failFast: opts.failFast, timeoutSec },
+              { finalize: () => buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number }) },
+            );
+          } catch (e) {
+            prFail(e instanceof Error ? e.message : String(e));
+          }
+          if (opts.json) {
+            console.log(JSON.stringify({
+              ...waited.envelope,
+              timedOut: waited.timedOut,
+              pendingChecks: waited.pendingChecks,
+              ...(waited.failure ? { failure: waited.failure } : {}),
+            }, null, 2));
+          } else {
+            printOpenPrs(waited.envelope);
+            if (waited.failure) printFailureChecks(waited.failure, waited.failure.repo);
+            if (waited.timedOut) console.log(chalk.yellow(`Timed out waiting on checks: ${waited.pendingChecks.join(', ')}`));
+          }
+          if (waited.failed || waited.timedOut || waited.envelope.partial) process.exit(1);
+          return;
+        }
         let open: OpenPrsEnvelope;
         try {
           open = await buildOpenPrs(listProjectDefs(), { owners: opts.org, repo: opts.repo, number });
@@ -880,14 +957,44 @@ async function runProjectCard(
       if (opts.org !== undefined) prFail('--org reads across orgs; drop the project name to use it.');
       const def = prProjectOrExit(name)!;
       let envelope;
+      let waitSummary: { timedOut: boolean; pendingChecks: string[]; failed: boolean; failure: CiFailureReport | null } | null = null;
       try {
-        envelope = await buildProjectPrs(def, { repo: opts.repo, number }, undefined, listProjectDefs());
+        if (opts.wait) {
+          const waited = await waitForPrChecks(
+            () => buildProjectPrs(def, { repo: opts.repo, number, skipReview: true }, undefined, listProjectDefs()),
+            (env) => {
+              const repoRow = env.repositories[0];
+              const pr = repoRow?.pullRequests[0];
+              return repoRow && pr ? { repo: repoRow.slug, pr } : null;
+            },
+            { failFast: opts.failFast, timeoutSec },
+            { finalize: () => buildProjectPrs(def, { repo: opts.repo, number }, undefined, listProjectDefs()) },
+          );
+          envelope = waited.envelope;
+          waitSummary = {
+            timedOut: waited.timedOut,
+            pendingChecks: waited.pendingChecks,
+            failed: waited.failed,
+            failure: waited.failure,
+          };
+        } else {
+          envelope = await buildProjectPrs(def, { repo: opts.repo, number }, undefined, listProjectDefs());
+        }
       } catch (e) {
         console.error(chalk.red(e instanceof Error ? e.message : String(e)));
         process.exit(1);
       }
       if (opts.json) {
-        console.log(JSON.stringify(envelope, null, 2));
+        const out = waitSummary
+          ? {
+            ...envelope,
+            timedOut: waitSummary.timedOut,
+            pendingChecks: waitSummary.pendingChecks,
+            ...(waitSummary.failure ? { failure: waitSummary.failure } : {}),
+          }
+          : envelope;
+        console.log(JSON.stringify(out, null, 2));
+        if (waitSummary && (waitSummary.failed || waitSummary.timedOut || envelope.partial)) process.exit(1);
         return;
       } else {
         for (const r of envelope.repositories) {
@@ -917,11 +1024,13 @@ async function runProjectCard(
             }
           }
         }
+        if (waitSummary?.failure) printFailureChecks(waitSummary.failure, waitSummary.failure.repo, name);
+        if (waitSummary?.timedOut) console.log(chalk.yellow(`Timed out waiting on checks: ${waitSummary.pendingChecks.join(', ')}`));
         if (envelope.partial) {
           console.log(chalk.yellow('\nSome repositories could not be fetched — the list above is incomplete.'));
         }
       }
-      if (envelope.partial) process.exit(1);
+      if (envelope.partial || waitSummary?.failed || waitSummary?.timedOut) process.exit(1);
     });
 
   const mergeCmd = prsCmd
@@ -1161,12 +1270,7 @@ async function runProjectCard(
       } else if (report.checks.length === 0) {
         console.log(`No failing checks on ${repo}@${sha.slice(0, 7)}.`);
       } else {
-        for (const check of report.checks) {
-          console.log(`${chalk.red('✗')} ${chalk.bold(check.name)}  ${chalk.gray(check.conclusion.toLowerCase())}${check.url ? `  ${chalk.gray(check.url)}` : ''}`);
-          for (const line of check.excerpt) console.log(`    ${line}`);
-          if (check.excerptError) console.log(chalk.yellow(`    ${check.excerptError}`));
-          if (check.runId !== null) console.log(chalk.gray(`    re-run: agents projects prs rerun ${name ? `${name} ` : ''}--repo ${repo} --run-id ${check.runId}`));
-        }
+        printFailureChecks(report, repo, name);
       }
       if (report.error) process.exit(1);
     });
@@ -1239,6 +1343,7 @@ async function runProjectCard(
       agents projects prs --json                            # every open PR across your account and every org you belong to
       agents projects prs --json --org phnx-labs --org muqsitnawaz
       agents projects prs --json --repo phnx-labs/agi-cli --number 3646  # one PR in any repo, with checks + review + mergeability
+      agents projects prs --repo phnx-labs/agi-cli --number 3646 --wait --fail-fast --json  # wait for checks; attach failure excerpts on red
       agents projects prs rush --json                       # every open PR across rush's repos
       agents projects prs rush --json --repo phnx-labs/agi-cli
       agents projects prs rush --json --repo phnx-labs/agi-cli --number 3646  # one PR, with checks + review + mergeability

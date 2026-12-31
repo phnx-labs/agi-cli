@@ -175,7 +175,7 @@ On a remote interactive host, run the same commands over `agents ssh <host>` (co
 file there first) so the user's own browser shows it:
 
 ```bash
-scp review.html <host>:/tmp/review.html
+agents ssh cp review.html <host>:/tmp/review.html
 agents ssh <host> "browser navigate --url file:///tmp/review.html"
 ```
 

@@ -181,8 +181,10 @@ function formatHelpCommandsFirst(cmd: Command, helper: Help): string {
 }
 
 function applyHelpConventionsRecursive(cmd: Command): void {
+  if ((cmd as unknown as { _helpOption?: unknown })._helpOption !== null) {
+    cmd.helpOption('-h, --help', 'Show help');
+  }
   cmd
-    .helpOption('-h, --help', 'Show help')
     .addHelpCommand(false)
     .configureHelp({
       formatHelp: formatHelpCommandsFirst,

@@ -50,6 +50,7 @@ export interface OpenPrsOptions {
   owners?: string[];
   repo?: string;
   number?: number;
+  skipReview?: boolean;
 }
 
 export const SEARCH_RESULT_CAP = 1000;
@@ -129,7 +130,7 @@ export async function buildOpenPrs(
   if (opts.repo !== undefined && opts.number !== undefined) {
     const slug = await canonicalizeRepo(opts.repo, gh);
     const [{ pr, reviewError }, merge, requested] = await Promise.all([
-      fetchOnePr(slug, opts.number, gh).then((pr) => enrichPr(slug, pr, gh)),
+      fetchOnePr(slug, opts.number, gh).then((pr) => enrichPr(slug, pr, gh, { skipReview: opts.skipReview })),
       readRepoMergeAbility(slug, gh).then((m) => ({ merge: m, error: null }), (err: unknown) => ({ merge: null, error: ghFailure(err) })),
       gh(['api', `repos/${slug}/pulls/${opts.number}/requested_reviewers`, '--jq', '.users[].login'])
         .then((out) => ({ logins: out.split('\n').map((l) => l.trim().toLowerCase()).filter(Boolean), error: null }),

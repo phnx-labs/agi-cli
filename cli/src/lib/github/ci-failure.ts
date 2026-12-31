@@ -1,9 +1,12 @@
 
 import { ghExec, type GhExec } from './pr-mergeable.js';
-import { FAILING_CONCLUSIONS, FAILING_STATES, ghFailure } from './project-prs.js';
+import { FAILING_CONCLUSIONS, FAILING_STATES, ghFailure, type ProjectPr } from './project-prs.js';
 import { rollupForSha, type RollupItem } from './rest.js';
 
 export const EXCERPT_LIMIT = 12;
+export const DEFAULT_PR_WAIT_TIMEOUT_SEC = 600;
+export const MAX_PR_WAIT_TIMEOUT_SEC = 3600;
+export const DEFAULT_PR_WAIT_INTERVAL_MS = 15_000;
 
 export interface FailingCheck {
   name: string;
@@ -115,4 +118,95 @@ export async function rerunFailedJobs(repo: string, runId: number, gh: GhExec = 
     return { repo, runId, requested: false, message: ghFailure(err) };
   }
   return { repo, runId, requested: true, message: 'Re-run of the failed jobs requested' };
+}
+
+export interface PrWaitOptions {
+  failFast?: boolean;
+  timeoutSec?: number;
+  intervalMs?: number;
+}
+
+export interface PrWaitResult<T> {
+  envelope: T;
+  timedOut: boolean;
+  pendingChecks: string[];
+  failed: boolean;
+  failure: CiFailureReport | null;
+}
+
+export function parsePrWaitTimeoutSec(raw: string): number {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) {
+    throw new Error(`--timeout expects a positive integer in seconds (1-${MAX_PR_WAIT_TIMEOUT_SEC}), got ${JSON.stringify(raw)}.`);
+  }
+  const value = Number(trimmed);
+  if (!Number.isSafeInteger(value) || value < 1 || value > MAX_PR_WAIT_TIMEOUT_SEC) {
+    throw new Error(`--timeout must be between 1 and ${MAX_PR_WAIT_TIMEOUT_SEC} seconds, got ${raw}.`);
+  }
+  return value;
+}
+
+export function pendingCheckNames(items: readonly RollupItem[]): string[] {
+  const names: string[] = [];
+  for (const item of items) {
+    const isPending = item.state === undefined
+      ? item.status !== 'COMPLETED'
+      : item.state === 'PENDING' || item.state === 'EXPECTED';
+    if (isPending) names.push(item.name);
+  }
+  return names;
+}
+
+export async function waitForPrChecks<T>(
+  fetch: () => Promise<T>,
+  extractPr: (envelope: T) => { repo: string; pr: ProjectPr } | null,
+  opts: PrWaitOptions = {},
+  deps: {
+    finalize?: (envelope: T) => Promise<T>;
+    readFailure?: (repo: string, sha: string) => Promise<CiFailureReport>;
+    sleep?: (ms: number) => Promise<void>;
+    now?: () => number;
+  } = {},
+): Promise<PrWaitResult<T>> {
+  const timeoutSec = opts.timeoutSec ?? DEFAULT_PR_WAIT_TIMEOUT_SEC;
+  const intervalMs = opts.intervalMs ?? DEFAULT_PR_WAIT_INTERVAL_MS;
+  const now = deps.now ?? Date.now;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const readFailure = deps.readFailure ?? ((repo: string, sha: string) => readCiFailure(repo, sha));
+  const finish = async (env: T): Promise<T> => (deps.finalize ? deps.finalize(env) : env);
+  const deadline = now() + timeoutSec * 1000;
+
+  while (true) {
+    const envelope = await fetch();
+    const target = extractPr(envelope);
+    if (!target) {
+      return { envelope, timedOut: false, pendingChecks: [], failed: false, failure: null };
+    }
+    if (target.pr.state !== 'OPEN') {
+      return { envelope: await finish(envelope), timedOut: false, pendingChecks: [], failed: false, failure: null };
+    }
+    const pendingChecks = pendingCheckNames(target.pr.checks ?? []);
+    const stillPending = pendingChecks.length > 0 || (target.pr.checks === null && target.pr.ciState === 'PENDING');
+    const hasFailure =
+      target.pr.ciState === 'FAILURE' ||
+      target.pr.ciState === 'ERROR' ||
+      target.pr.failingChecks.length > 0;
+
+    if (hasFailure && (opts.failFast || !stillPending)) {
+      const [finalEnvelope, failure] = await Promise.all([finish(envelope), readFailure(target.repo, target.pr.headSha)]);
+      return { envelope: finalEnvelope, timedOut: false, pendingChecks, failed: true, failure };
+    }
+    if (!stillPending) {
+      return { envelope: await finish(envelope), timedOut: false, pendingChecks: [], failed: false, failure: null };
+    }
+    const remainingMs = deadline - now();
+    if (remainingMs <= 0) {
+      const [finalEnvelope, failure] = await Promise.all([
+        finish(envelope),
+        hasFailure ? readFailure(target.repo, target.pr.headSha) : Promise.resolve(null),
+      ]);
+      return { envelope: finalEnvelope, timedOut: true, pendingChecks, failed: hasFailure, failure };
+    }
+    await sleep(Math.min(intervalMs, remainingMs));
+  }
 }
