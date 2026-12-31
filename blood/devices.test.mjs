@@ -7,7 +7,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const home = fs.mkdtempSync('/tmp/dv-');
-const env = { HOME: home, PATH: process.env.PATH, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
+const env = { HOME: home, PATH: process.env.PATH, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1' };
 for (const key of Object.keys(process.env)) delete process.env[key];
 Object.assign(process.env, env);
 const binary = process.argv[2];
@@ -17,6 +17,9 @@ fs.cpSync(new URL('./testdata/home', import.meta.url), home, { recursive: true }
 fs.mkdirSync(path.join(home, '.agents/.system/.git'), { recursive: true });
 const { ensureAgentsDir } = await import('../cli/src/lib/state.js');
 ensureAgentsDir();
+fs.writeFileSync(path.join(home, 'package.json'), '{"version":"9.8.7"}');
+const { writeStartupStamp } = await import('../cli/src/lib/startup/stamp.js');
+writeStartupStamp('9.8.7', Date.now(), true);
 const { FeedStreamService } = await import('../cli/src/lib/daemon/feed-stream-service.js');
 const service = new FeedStreamService();
 const meta = path.join(home, '.agents/agents.yaml');
