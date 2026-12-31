@@ -14,7 +14,12 @@ import {
   type LeadEngine, type LeadEvent, type LeadRef, type LeadTiming, type TurnResult,
 } from './events.js';
 import { extractRefs, enrichTickets } from './refs.js';
-import { isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
+import { ConfirmError, isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
+import { runConfirm } from './act.js';
+import {
+  AUTO_DELAY_MS, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
+  type AutoAction, type LeadMode,
+} from './auto.js';
 import { writeLeadDraft } from './drafts.js';
 import {
   FeedRoster, filterProject, formatAttention, formatRosterRow, rankAsks, rosterDelta, type LeadAttention, type RosterRow, type RosterSnapshot,
@@ -32,7 +37,7 @@ import {
 import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
 import { appendNote, assertHeldArgv, assertTicketId, editorContextLines, type EditorContext } from './shapes.js';
 import {
-  LEAD_ALLOWED_TOOLS, leadChildEnv, leadRunArgs, writeAgentsShim, writeLeadSettings,
+  LEAD_ALLOWED_TOOLS, agentsCliLaunch, leadChildEnv, leadRunArgs, writeAgentsShim, writeLeadSettings,
   type Launch, type LeadSessionStart,
 } from './harness.js';
 
@@ -72,6 +77,8 @@ export interface LeadStatus {
   turns: number;
   contextPct: number | null;
   lastTurnAt: string | null;
+  mode: LeadMode;
+  auto: AutoAction[];
 }
 
 export type LeadRequest =
@@ -110,6 +117,8 @@ export interface LeadHostOptions {
   fetchPrs?: (def: ProjectDef) => Promise<BriefPr[]>;
   teamKey?: string;
   idleExitMs?: number;
+  launch?: (args: string[]) => Launch;
+  autoDelayMs?: number;
   log?: (line: string) => void;
 }
 
@@ -195,6 +204,8 @@ export function statusFromFiles(project: string, paths: LeadPaths, model: string
       ? Math.round((state.contextTokens / state.contextWindow) * 1000) / 10
       : null,
     lastTurnAt: state?.lastTurnAtMs ? new Date(state.lastTurnAtMs).toISOString() : null,
+    mode: readLeadMode(paths),
+    auto: readAutoActions(paths),
   };
 }
 
@@ -225,6 +236,7 @@ export class LeadHost {
   private readonly draftedAsks = new Set<string>();
   private draftBatch: LeadAttention[] = [];
   private draftTimer: NodeJS.Timeout | null = null;
+  private readonly autoTimers = new Map<string, NodeJS.Timeout>();
   readonly closed = new Promise<void>((resolve) => { this.resolveClosed = resolve; });
 
   constructor(private readonly opts: LeadHostOptions) {
@@ -385,7 +397,9 @@ export class LeadHost {
         else if (req.op === 'hold-stop') reply(this.holdStop(req.session));
         else if (req.op === 'hold') reply(this.hold({ ...req.held, project: this.opts.project }));
         else if (req.op === 'attention') reply(this.attentionReply());
-        else if (req.op === 'attention-item') reply(this.attentionItem(req.key));
+        else if (req.op === 'attention-item') {
+          void this.attentionItem(req.key).then(reply, (err: unknown) => reply({ type: 'error', message: err instanceof Error ? err.message : String(err) }));
+        }
         else if (req.op === 'open') reply(this.open(req));
         else if (req.op === 'remember') reply(this.remember(req.note));
         else reply({ type: 'error', message: `unknown op ${(req as { op?: string }).op}` });
@@ -454,12 +468,32 @@ export class LeadHost {
     });
   }
 
-  private hold(held: HeldAction): { type: 'held'; token: string; label: string } {
+  private hold(held: HeldAction): { type: 'held'; token: string; label: string; runAtMs?: number; ownerOnly?: string } {
     assertHeldArgv(held);
-    if (held.action === 'answer' && !this.openAsk(held.argv[2])) {
+    const ask = held.action === 'answer' ? this.openAsk(held.argv[2]) : undefined;
+    if (held.action === 'answer' && !ask) {
       throw new Error(`The ask ${held.argv[2]} is no longer open; check the attention tool.`);
     }
+    const autoKind = held.action === 'answer' || held.action === 'send' || held.action === 'review' ? held.action : undefined;
+    const auto = autoKind !== undefined && readLeadMode(this.opts.paths) === 'auto';
+    const questions = held.action === 'send'
+      ? this.roster.openAttention().filter((a) => a.sessionId === held.sessionId).map((a) => a.question)
+      : [ask?.question];
+    const said = held.action === 'send' ? held.argv[6]
+      : held.argv[3] === '--text' ? held.argv[4] : ask?.choices.find((c) => c.id === held.argv[4])?.label ?? held.argv[4];
+    const ownerOnly = auto && autoKind !== 'review' ? ownerOnlyReason(said, held.detail, ...questions) : undefined;
     const record = mintConfirm(held);
+    const runAtMs = auto && !ownerOnly ? Date.now() + (this.opts.autoDelayMs ?? AUTO_DELAY_MS) : undefined;
+    if (runAtMs !== undefined) {
+      recordAutoAction(this.opts.paths, {
+        token: record.token, action: autoKind!, label: record.label, runAtMs,
+        ...(record.detail !== undefined ? { detail: record.detail } : {}),
+        ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
+        ...(held.action === 'answer' ? { key: held.argv[2] } : held.key !== undefined ? { key: held.key } : {}),
+      });
+      const timer = setTimeout(() => void this.runAuto(record.token), runAtMs - Date.now());
+      this.autoTimers.set(record.token, timer);
+    }
     if (held.action === 'answer') {
       const [, , key, flag, value] = held.argv;
       writeLeadDraft({
@@ -475,9 +509,24 @@ export class LeadHost {
       ...(record.detail !== undefined ? { detail: record.detail } : {}),
       ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
       ...(isEditable(record) ? { editable: true } : {}),
+      ...(runAtMs !== undefined ? { runAtMs } : {}),
     });
-    this.log(`held ${record.action} (${record.label}) as ${record.token}`);
-    return { type: 'held', token: record.token, label: record.label };
+    this.log(runAtMs !== undefined
+      ? `auto ${record.action} (${record.label}) as ${record.token}, runs at ${new Date(runAtMs).toISOString()}`
+      : `held ${record.action} (${record.label}) as ${record.token}${ownerOnly ? `; auto mode leaves it to the owner (${ownerOnly})` : ''}`);
+    return { type: 'held', token: record.token, label: record.label, ...(runAtMs !== undefined ? { runAtMs } : {}), ...(ownerOnly ? { ownerOnly } : {}) };
+  }
+
+  private async runAuto(token: string): Promise<void> {
+    this.autoTimers.delete(token);
+    try {
+      const ok = await runConfirm(token, (e) => { if (e.type === 'error') this.log(`auto ${token}: ${e.message}`); }, this.opts.launch ?? agentsCliLaunch, { auto: true });
+      this.log(`auto ${token} ${ok ? 'ran' : 'failed'}`);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (err instanceof ConfirmError && err.reason === 'expired') settleAutoAction(this.opts.paths, token, 'failed', message);
+      this.log(`auto ${token} did not run: ${message}`);
+    }
   }
 
   private noteNewAsks(): void {
@@ -495,7 +544,8 @@ export class LeadHost {
       this.draftBatch = [];
       if (open.length === 0) return;
       const rows = this.rows();
-      void this.enqueue(draftTurnText(rankAsks(open, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]))), undefined, (e) => {
+      const asks = rankAsks(open, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]));
+      void this.enqueue(draftTurnText(asks, readLeadMode(this.opts.paths)), undefined, (e) => {
         if (e.type !== 'error') return;
         this.log(`draft turn did not finish: ${e.message}`);
         if (this.ownerWaiting > 0 || this.draftCancelled) for (const a of open) this.draftedAsks.delete(a.key);
@@ -527,11 +577,14 @@ export class LeadHost {
     return { type: 'attention', text: [`Open asks across the fleet (${asks.length}):`, ...rankAsks(asks, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]))].join('\n') };
   }
 
-  private attentionItem(key: string): { type: 'attention-item'; ask: LeadAttention; title: string } {
-    if (!this.roster.ready) throw new Error('The live feed is not connected yet; try again in a few seconds.');
+  private async attentionItem(key: string): Promise<{ type: 'attention-item'; ask: LeadAttention; title: string; pr?: string }> {
+    if (!(await this.roster.whenReady(this.opts.feed ? ROSTER_WAIT_MS : 0))) throw new Error('The live feed is not connected yet; try again in a few seconds.');
     const ask = this.openAsk(key);
     if (!ask) throw new Error(`No open ask '${key}' in the live feed; check the attention tool.`);
-    return { type: 'attention-item', ask, title: this.roster.snapshot()[ask.sessionId]?.title ?? ask.sessionId.slice(0, 8) };
+    const row = this.roster.snapshot()[ask.sessionId];
+    const number = /^pr(\d+):/.exec(key.split('/')[2] ?? '')?.[1];
+    const pr = ask.kind === 'review' && number && row?.prUrl?.endsWith(`/pull/${number}`) ? row.prUrl : undefined;
+    return { type: 'attention-item', ask, title: row?.title ?? ask.sessionId.slice(0, 8), ...(pr ? { pr } : {}) };
   }
 
   status(): LeadStatus {
@@ -915,6 +968,11 @@ export class LeadHost {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     for (const t of this.timers) clearTimeout(t);
     this.feedChild?.kill('SIGTERM');
+    for (const [token, timer] of this.autoTimers) {
+      clearTimeout(timer);
+      settleAutoAction(this.opts.paths, token, 'failed', 'The Lead host stopped before it ran; confirm it by hand.');
+    }
+    this.autoTimers.clear();
     await this.stopChild();
     await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
     fs.rmSync(this.opts.paths.host, { force: true });
@@ -925,14 +983,23 @@ export class LeadHost {
   }
 }
 
-export function draftTurnText(asks: string[]): string {
-  return [
-    DRAFT_TURN_PREFIX + ' These agents in this project stopped and are waiting on the owner. For each one, draft the reply the owner would most likely send, from the goals, the project rules, your memory and what the agent said (`agents lead tool roster --session <id>` shows its last turns when you need more).',
-    '- Draft with `agents lead tool answer --key <key> --text "<one line>"` (or `--choice <id>`). It is shown on that agent\'s card for the owner to send; nothing is delivered until they do.',
-    '- An agent that stopped before finishing ("Not done") gets the specific next step, never a bare "continue".',
-    '- Draft nothing when the decision is the owner\'s: spending or cancelling money, publishing or releasing, deleting, credentials, or a taste call you cannot infer. Say why in one line instead.',
-    '- Do not use send, start, dispatch or stop for these.',
-    '',
-    ...asks,
-  ].join('\n');
+export function draftTurnText(asks: string[], mode: LeadMode = 'ask'): string {
+  const secs = AUTO_DELAY_MS / 1000;
+  const rules = mode === 'auto'
+    ? [
+      DRAFT_TURN_PREFIX + ` Auto mode is on: the owner is away. These agents in this project stopped and are waiting on the owner. For each one, answer as the owner most likely would, from the goals, the project rules, your memory and what the agent said (\`agents lead tool roster --session <id>\` shows its last turns when you need more).`,
+      `- Answer with \`agents lead tool answer --key <key> --text "<one line>"\` (or \`--choice <id>\`). It is sent automatically ${secs} s later unless the owner undoes it.`,
+      `- A review request ("Review PR #N") gets a reviewer: \`agents lead tool review --key <key>\`. It starts automatically ${secs} s later unless the owner undoes it.`,
+      '- An agent that stopped before finishing ("Not done") gets the specific next step, never a bare "continue".',
+      '- Hold anything that is the owner\'s: spending or cancelling money, publishing or releasing, deleting, credentials or sign-ins, or a taste call you cannot infer. Draft nothing for it and say why in one line.',
+      '- Do not use send, start, dispatch or stop for these.',
+    ]
+    : [
+      DRAFT_TURN_PREFIX + ' These agents in this project stopped and are waiting on the owner. For each one, draft the reply the owner would most likely send, from the goals, the project rules, your memory and what the agent said (`agents lead tool roster --session <id>` shows its last turns when you need more).',
+      '- Draft with `agents lead tool answer --key <key> --text "<one line>"` (or `--choice <id>`). It is shown on that agent\'s card for the owner to send; nothing is delivered until they do.',
+      '- An agent that stopped before finishing ("Not done") gets the specific next step, never a bare "continue".',
+      '- Draft nothing when the decision is the owner\'s: spending or cancelling money, publishing or releasing, deleting, credentials, or a taste call you cannot infer. Say why in one line instead.',
+      '- Do not use send, start, dispatch or stop for these.',
+    ];
+  return [...rules, '', ...asks].join('\n');
 }

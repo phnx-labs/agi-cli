@@ -23,6 +23,22 @@ describe('sentence splitting', () => {
     expect(s.push(' Next')).toEqual(['Done.']);
   });
 
+  it('keeps a highlight mark in one sentence, and speaks its words without the marks', () => {
+    const text = 'CI is !!failing on main!! since noon. The fix is ==PR #12, merge it==. Done!! Next one.';
+    const want = ['CI is !!failing on main!! since noon.', 'The fix is ==PR #12, merge it==.', 'Done!!', 'Next one.'];
+    expect(split([text])).toEqual(want);
+    expect(split(text.match(/.{1,3}/gs)!)).toEqual(want);
+    expect(split(['==Merged. Released== at 3pm.'])).toEqual(['==Merged. Released== at 3pm.']);
+    expect(split(['It is !!broken!!. Fix it.'])).toEqual(['It is !!broken!!.', 'Fix it.']);
+    expect(speakable(want[0])).toBe('CI is failing on main since noon.');
+    expect(speakable(want[1])).toBe('The fix is PR #12, merge it.');
+  });
+
+  it('removes a banned phrase without breaking the marks around the rest', () => {
+    expect(stripBanned('Let me check: ==PR #12 is merged==. !!CI is red!!.', [])).toBe('Let me check: ==PR #12 is merged==. !!CI is red!!.');
+    expect(stripBanned('Let me check: ==PR #12 is merged==. !!CI is red!!.', ['let me check'])).toBe('==PR #12 is merged==. !!CI is red!!.');
+  });
+
   it('splits on line breaks but not after a list number', () => {
     expect(split(['Queued:\n1. Send to “Docs”\n2. Stop it'])).toEqual(['Queued:', '1. Send to “Docs”', '2. Stop it']);
   });

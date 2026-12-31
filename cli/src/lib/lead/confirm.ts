@@ -8,7 +8,7 @@ export const CONFIRM_TTL_MS = 10 * 60 * 1000;
 
 const TOKEN_RE = /^c_[0-9a-f]{16}$/;
 
-export const CONFIRM_ACTIONS = ['stop', 'answer', 'send', 'start', 'dispatch', 'pr'] as const;
+export const CONFIRM_ACTIONS = ['stop', 'answer', 'send', 'start', 'dispatch', 'pr', 'review'] as const;
 export type ConfirmAction = typeof CONFIRM_ACTIONS[number];
 
 export interface HeldAction {
@@ -18,6 +18,7 @@ export interface HeldAction {
   label: string;
   detail?: string;
   sessionId?: string;
+  key?: string;
   linearArgv?: string[];
 }
 

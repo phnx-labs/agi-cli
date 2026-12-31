@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawn } from 'node:child_process';
 import { configKeySpec, getConfigValue } from '../device-config.js';
-import type { LeadEvent } from './events.js';
+import { stripMarks, type LeadEvent } from './events.js';
 
 export const VOICE_MODEL = 'eleven_turbo_v2_5';
 export const VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
@@ -15,6 +15,16 @@ const PLAY_TIMEOUT_MS = 60_000;
 const BOUNDARY = /[.!?…]+["”’')\]]*(?=\s)|\n+/g;
 const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|etc|vs|approx|Mr|Mrs|Ms|Dr|St|No)\.$/i;
 const LIST_MARKER = /^\W*(?:\d+|[a-z])[.)]$/i;
+
+function count(text: string, mark: string): number {
+  return text.split(mark).length - 1;
+}
+
+function insideMark(before: string, boundary: string): boolean {
+  if (count(before, '==') % 2 === 1) return true;
+  if (count(before, '!!') % 2 === 0) return false;
+  return !boundary.startsWith('!!') || !/[.!?…]/.test(boundary.slice(2));
+}
 
 export class SentenceSplitter {
   private buf = '';
@@ -35,7 +45,7 @@ export class SentenceSplitter {
     for (let m = BOUNDARY.exec(this.buf); m; m = BOUNDARY.exec(this.buf)) {
       const end = m.index + m[0].length;
       const candidate = this.buf.slice(from, end).trim();
-      if (!m[0].startsWith('\n') && (ABBREVIATION.test(candidate) || LIST_MARKER.test(candidate))) continue;
+      if (!m[0].startsWith('\n') && (ABBREVIATION.test(candidate) || LIST_MARKER.test(candidate) || insideMark(this.buf.slice(from, m.index), m[0]))) continue;
       out.push(this.buf.slice(from, end));
       from = end;
     }
@@ -155,7 +165,8 @@ export class BannedPhraseFilter {
 }
 
 export function speakable(sentence: string): string | null {
-  const text = sentence
+  const text = stripMarks(sentence)
+    .replace(/==|!!/g, ' ')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/[*_>|~]+|#+(?!\d)/g, ' ')

@@ -1,0 +1,68 @@
+import * as fs from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { AUTO_KEEP, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction, writeLeadMode } from './auto.js';
+import { ensureLeadDir } from './paths.js';
+
+describe('Lead mode', () => {
+  it('reads ask until set, and keeps what was set', () => {
+    const paths = ensureLeadDir('mode-demo');
+    expect(readLeadMode(paths)).toBe('ask');
+    writeLeadMode(paths, 'auto');
+    expect(readLeadMode(paths)).toBe('auto');
+    expect(JSON.parse(fs.readFileSync(paths.mode, 'utf-8'))).toEqual({ mode: 'auto' });
+  });
+
+  it('refuses a mode file it does not understand instead of guessing', () => {
+    const paths = ensureLeadDir('mode-bad');
+    fs.writeFileSync(paths.mode, JSON.stringify({ mode: 'yolo' }));
+    expect(() => readLeadMode(paths)).toThrow(/not one of ask, auto/);
+  });
+});
+
+describe('auto actions', () => {
+  it('lists newest first, keeps the last 20, and settles only a pending one', () => {
+    const paths = ensureLeadDir('auto-demo');
+    for (let i = 0; i < AUTO_KEEP + 3; i++) recordAutoAction(paths, { token: `c_${String(i).padStart(16, '0')}`, action: 'answer', label: `Answer ${i}`, runAtMs: i }, 1_000 + i);
+    const list = readAutoActions(paths);
+    expect(list).toHaveLength(AUTO_KEEP);
+    expect(list[0]).toEqual({ token: `c_${String(AUTO_KEEP + 2).padStart(16, '0')}`, action: 'answer', label: `Answer ${AUTO_KEEP + 2}`, runAtMs: AUTO_KEEP + 2, state: 'pending', at: new Date(1_000 + AUTO_KEEP + 2).toISOString() });
+    const token = list[0].token;
+    expect(settleAutoAction(paths, token, 'cancelled', undefined, 5_000)).toBe(true);
+    expect(settleAutoAction(paths, token, 'done', undefined, 6_000)).toBe(false);
+    expect(readAutoActions(paths)[0]).toMatchObject({ state: 'cancelled', at: new Date(5_000).toISOString() });
+    expect(settleAutoAction(paths, list[1].token, 'failed', 'feed answer exited 1')).toBe(true);
+    expect(readAutoActions(paths)[1]).toMatchObject({ state: 'failed', error: 'feed answer exited 1' });
+  });
+});
+
+describe('owner-only terms', () => {
+  it.each([
+    ['money', 'Approve the $40 spend on the new GPU box?'],
+    ['money', 'Should I pay the Vercel invoice?'],
+    ['publishing', 'Publish 1.2.0 to npm?'],
+    ['publishing', 'Deploy the API to production now?'],
+    ['publishing', 'ok, ship it to production'],
+    ['deleting', 'Delete the stale branches?'],
+    ['deleting', 'drop the users table'],
+    ['credentials', 'Which API key should I use?'],
+    ['credentials', 'I need you to sign in to Stripe'],
+    ['credentials', 'Enter the 2FA code'],
+    ['credentials', 'paste the password here'],
+  ])('holds %s: %s', (why, text) => {
+    expect(ownerOnlyReason(text)).toBe(why);
+  });
+
+  it('checks the ask as well as the answer', () => {
+    expect(ownerOnlyReason('yes', 'Should I release this?')).toBe('publishing');
+  });
+
+  it.each([
+    'Which database should the migration run against? Staging',
+    'Yes, run the tests again',
+    'Rebase on main and push the fix to your branch',
+    'Use the second option',
+    'Add a test for the empty case',
+  ])('lets an ordinary answer through: %s', (text) => {
+    expect(ownerOnlyReason(text)).toBeUndefined();
+  });
+});
