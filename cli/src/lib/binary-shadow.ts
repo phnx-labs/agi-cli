@@ -33,7 +33,8 @@ export function detectAgentsBinaryShadows(
   extraDirs: readonly string[] = defaultWellKnownDirs(),
 ): AgentsBinaryShadow[] {
   const currentReal = safeRealpath(currentBin);
-  const runsThroughLauncher = path.basename(path.dirname(currentReal)) === 'bin';
+  const runsThroughLauncher = path.basename(path.dirname(currentReal)) === 'bin'
+    && path.basename(path.dirname(path.dirname(currentReal))) === 'dist';
   const dist = runsThroughLauncher ? path.dirname(path.dirname(currentReal)) : path.dirname(currentReal);
   const ours = [currentReal, path.join(dist, 'index.js'), path.join(dist, 'bin', 'agents')];
   const isOurs = (candidate: string) => ours.some((own) => sameFile(candidate, own));
