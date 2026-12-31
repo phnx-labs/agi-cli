@@ -80,14 +80,14 @@ function seedDevices(): string {
   return h;
 }
 
-function callEach(list: Array<Record<string, unknown>>): unknown[] {
+function callEach(list: Array<Record<string, unknown>>, env: Record<string, string> = {}): unknown[] {
   const script = `
     const { configMethods } = await import(${JSON.stringify(METHODS)});
     const out = [];
     for (const params of JSON.parse(process.argv[1])) out.push(await configMethods()['config.write'](params, () => true));
     console.log(JSON.stringify(out));
   `;
-  const r = spawnSync('bun', ['-e', script, JSON.stringify(list)], { cwd: home, env: { HOME: home, PATH: process.env.PATH }, encoding: 'utf-8' });
+  const r = spawnSync('bun', ['-e', script, JSON.stringify(list)], { cwd: home, env: { HOME: home, PATH: process.env.PATH, ...env }, encoding: 'utf-8' });
   expect(r.status, r.stderr).toBe(0);
   return JSON.parse(r.stdout.trim().split('\n').pop()!);
 }
@@ -161,6 +161,71 @@ describe('config.write refuses a device write it cannot check', () => {
       { ...typed, key: 'devices.birch.role', action: 'unset' },
       { ...typed, key: 'devices.birch.role', value: undefined },
     ]);
+    expect(replies).toEqual(replies.map(() => ({ refused: true })));
+    expect(snapshot(h)).toEqual(before);
+  });
+});
+
+describe('config.write runs a project edit or removal it can check', () => {
+  function seedProjects(): string {
+    const h = seed();
+    fs.mkdirSync(path.join(h, '.agents', 'projects'));
+    fs.writeFileSync(path.join(h, '.agents', 'projects', 'rush.yaml'), 'name: rush\nroot: ~/src/rush\n', { mode: 0o640 });
+    fs.writeFileSync(path.join(h, '.agents', 'projects', 'bad.yaml'), 'name: [');
+    return h;
+  }
+  const project = (h: string, argv: unknown, extra: Record<string, unknown> = {}) => ({ home: h, action: 'project', argv, cwd: h, color: false, ...extra });
+
+  it('edits keeping the file mode and removes, printing what TypeScript prints', () => {
+    const h = seedProjects();
+    const file = path.join(h, '.agents', 'projects', 'rush.yaml');
+    expect(callEach([project(h, ['edit', 'rush', '--repo', 'org/rush']), project(h, ['rm', 'nosuch', '--json'])])).toEqual([
+      { result: { status: 'project', output: 'Updated rush\n  repo  org/rush', errors: '', code: 0 }, warnings: '' },
+      { result: { status: 'project', output: '{"ok":false,"name":"nosuch","error":"No project named \\"nosuch\\""}', errors: '', code: 1 }, warnings: '' },
+    ]);
+    expect(fs.readFileSync(file, 'utf-8')).toBe('name: rush\nroot: ~/src/rush\nrepo: org/rush\n');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    fs.mkdirSync(path.join(h, 'work', 'x'), { recursive: true });
+    fs.mkdirSync(path.join(h, 'work', 'infra2'));
+    expect(callEach([project(h, ['edit', 'rush', '--add-dir', '../infra2', '--slug', 'org/i'], { cwd: path.join(h, 'work', 'x') })])).toEqual([
+      { result: { status: 'project', output: 'Updated rush\n  + dir  ~/work/infra2  ·  org/i', errors: '', code: 0 }, warnings: '' },
+    ]);
+  });
+
+  it('hands over a form TypeScript must run and changes no file', () => {
+    const h = seedProjects();
+    const before = snapshot(h);
+    const replies = callEach([
+      project(h, ['edit', 'rush']),
+      project(h, ['edit', 'rush', '--json']),
+      project(h, ['edit', 'rush', '--json', '--repo', 'a']),
+      project(h, ['edit', 'rush', '--add-dir', 'src']),
+      project(h, ['edit', 'rush', '--repo', 'a', '--bogus']),
+      project(h, ['edit', 'bad', '--repo', 'a']),
+      project(h, ['edit', 'rush', '--add-dir', 'missing', '--slug', 'org/m']),
+    ]);
+    expect(replies).toEqual(replies.map(() => ({ result: { status: 'handover' }, warnings: '' })));
+    fs.mkdirSync(path.join(h, '.agents', '.history', 'devices'), { recursive: true });
+    fs.writeFileSync(path.join(h, '.agents', '.history', 'devices', 'auto-launch.json'), '{"devices":{"cedar":{"enabled":false}}}');
+    expect(callEach([project(h, ['remove', 'rush'])])).toEqual([{ result: { status: 'handover' }, warnings: '' }]);
+    fs.rmSync(path.join(h, '.agents', '.history'), { recursive: true });
+    expect(snapshot(h)).toEqual(before);
+  });
+
+  it('refuses every unchecked project request and changes no file', () => {
+    const h = seedProjects();
+    const before = snapshot(h);
+    const replies = [
+      ...callEach([
+        project(h, 'remove rush'),
+        project(h, ['remove', 5]),
+        project(h, ['add', 'rush']),
+        project(h, ['remove', 'rush'], { color: 'no' }),
+        project(h, ['remove', 'rush'], { cwd: 'src' }),
+        project(h, ['remove', 'rush'], { cwd: `${h}\0x` }),
+      ]),
+      ...callEach([project(h, ['remove', 'rush'])], { AGENTS_PROJECTS_DIR: path.join(h, 'elsewhere') }),
+    ];
     expect(replies).toEqual(replies.map(() => ({ refused: true })));
     expect(snapshot(h)).toEqual(before);
   });

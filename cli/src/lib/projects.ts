@@ -245,7 +245,8 @@ export function writeProjectDef(def: ProjectDef): string {
   );
   const target = projectDefPath(def.name);
   fs.mkdirSync(getProjectsDir(), { recursive: true });
-  atomicWriteFileSync(target, yaml.stringify(clean), 'utf8');
+  const existing = fs.statSync(target, { throwIfNoEntry: false });
+  atomicWriteFileSync(target, yaml.stringify(clean), 'utf8', existing && existing.mode & 0o777);
   return target;
 }
 

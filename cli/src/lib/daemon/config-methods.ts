@@ -8,7 +8,7 @@ function compatible(params: Record<string, unknown>): boolean {
   return !!process.env.HOME && params.home === process.env.HOME &&
     (!process.env.AGENTS_REAL_HOME || process.env.AGENTS_REAL_HOME === process.env.HOME) &&
     !Object.keys(process.env).some(k => k.startsWith('GIT_') ||
-      ['EMAIL', 'XDG_CONFIG_HOME', 'AGENTS_DEVICES_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SKIP_MIGRATION', 'AGENTS_NO_AUTOPULL'].includes(k));
+      ['EMAIL', 'XDG_CONFIG_HOME', 'AGENTS_DEVICES_DIR', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SKIP_MIGRATION', 'AGENTS_NO_AUTOPULL'].includes(k));
 }
 
 function runWriter(params: Record<string, unknown>): Promise<unknown> {
@@ -44,8 +44,8 @@ function runWriter(params: Record<string, unknown>): Promise<unknown> {
       if (!expired && code === 0 && result) resolve({ result, warnings });
       else reject(new Error('Config write outcome unknown'));
     });
-    const { key, value, cwd, target, json, color } = params;
-    child.send({ key, value, cwd, target, json, color });
+    const { key, value, cwd, target, json, color, argv } = params;
+    child.send({ key, value, cwd, target, json, color, argv });
   });
 }
 
@@ -71,15 +71,22 @@ function acceptsDeviceInput(params: Record<string, unknown>): boolean {
   }
 }
 
+function acceptsProject(params: Record<string, unknown>): boolean {
+  const { argv, cwd } = params;
+  return Array.isArray(argv) && argv.every(a => typeof a === 'string') && ['edit', 'remove', 'rm'].includes(argv[0]) &&
+    typeof params.color === 'boolean' && typeof cwd === 'string' && cwd.startsWith('/') && !cwd.includes('\0');
+}
+
 export function configMethods(): DaemonMethods {
   let pending = Promise.resolve();
   let outstanding = 0;
   const busy = { result: { status: 'error', message: 'Config write queue busy. No change made. Try again later.' }, warnings: '' };
   return {
     'config.write': async (params, connected) => {
-      if (process.platform === 'win32' || !compatible(params) || typeof params.key !== 'string' ||
-          !(params.value === undefined || typeof params.value === 'string')) return { refused: true };
-      if (!(params.target === undefined ? acceptsSetting(params) : acceptsDeviceInput(params))) return { refused: true };
+      if (process.platform === 'win32' || !compatible(params)) return { refused: true };
+      if (params.action === 'project' ? !acceptsProject(params) : typeof params.key !== 'string' ||
+          !(params.value === undefined || typeof params.value === 'string') ||
+          !(params.target === undefined ? acceptsSetting(params) : acceptsDeviceInput(params))) return { refused: true };
       if (outstanding >= 5) return busy;
       outstanding++;
       const queued = performance.now();
