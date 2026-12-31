@@ -327,6 +327,7 @@ describe('PageCommentsService against a share Worker stand-in', () => {
   });
 
   it('tells the session once, with the run link, when Rush answers a mention it left late', async () => {
+    clock = Date.parse('2026-12-24T08:05:00.000Z');
     const [mention, takeover, answer] = TAKEOVER.comments;
     standin.emit(SHARE, { ...TAKEOVER, comments: [mention!] });
     await settle();
@@ -347,6 +348,7 @@ describe('PageCommentsService against a share Worker stand-in', () => {
   });
 
   it('tells a session that missed the whole exchange while its daemon was down, at its next prompt', async () => {
+    clock = Date.parse('2026-12-24T09:00:00.000Z');
     await service.stop();
     await until(() => standin.streams() === 0);
     standin.emit(SHARE, TAKEOVER);
@@ -363,6 +365,14 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     await tick();
     expect(sent).toHaveLength(1);
     expect(sent[0]!.text).toContain(RUN);
+  });
+
+  it('says nothing about a mention Rush answered more than a day ago', async () => {
+    standin.emit(SHARE, TAKEOVER);
+    await settle();
+    sessions = [session(PUBLISHER, 'idle')];
+    await tick();
+    expect(sent).toEqual([]);
   });
 
   it('types a mention whose claim got no answer, since the claim may have landed', async () => {
@@ -422,7 +432,8 @@ describe('commentsForAgent', () => {
     expect(ids({ id: 't', comments: [mention!, takeover!, { ...claim, body: 'I saw the run.' }] })).toEqual([]);
     const again = { ...mention!, id: 'c2' };
     expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again] })).toEqual([['c1', RUN]]);
-    expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again, { ...answer!, id: 'r3' }] })).toEqual([['c1', RUN], ['c2', RUN]]);
+    expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again, claim] })).toEqual([['c1', RUN]]);
+    expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again, { ...takeover!, id: 'r3', body: 'I couldn\'t start a run. Try again in a minute.' }] })).toEqual([['c1', RUN]]);
     expect(ids({ id: 't', comments: [mention!, { ...takeover!, body: 'I couldn\'t start a run. Try again in a minute.' }] })).toEqual([]);
     expect(ids({ id: 't', status: 'resolved', comments: [mention!, takeover!] })).toEqual([]);
   });
