@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.11
+
+- **The daemon no longer types the same message twice when an editor types it late.** A tab delivery waits 15 seconds for the session's transcript to show the words, but the editor can still type it up to a minute later, so page comment notices arrived two or three times. A retry now re-offers the same delivery, and words that landed late count as delivered. A daemon restart between attempts can still repeat one.
+
 ## 1.24.10
 
 - **The first run after upgrading from 1.24.5 or earlier switches `agents` to the Blood binary (PHNX-4818).** The
