@@ -4,6 +4,7 @@ import path from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
+import { QUIET, stamp } from './stamp.mjs';
 
 export async function comparePs(ts, blood, mode) {
   const home = fs.mkdtempSync(path.join(process.platform === 'win32' ? os.tmpdir() : '/tmp', 'ps-'));
@@ -14,7 +15,8 @@ export async function comparePs(ts, blood, mode) {
   if (mode === '--timeout') fs.symlinkSync(ts.split(' ').at(-1), entry);
   else fs.writeFileSync(entry, 'process.exit(3)');
   fs.mkdirSync(path.join(home, '.agents/.system/.git'), { recursive: true });
-  const env = { HOME: home, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1' };
+  stamp(home, bin);
+  const env = { HOME: home, PATH: process.env.PATH, AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', ...QUIET };
   for (const key of Object.keys(process.env)) delete process.env[key];
   Object.assign(process.env, env);
   const lib = mode === '--quick' ? '../cli/src/lib' : '../cli/dist/lib';

@@ -111,10 +111,15 @@ priv fn parse(args: Vec<str>, from: u64, known: Vec<str>) -> Option<Set<str>> {
 }
 
 priv fn label(args: Vec<str>) -> Option<str> {
-    if args.len() >= 2 && args[0] == "projects" && args[1] == "list" { return .Some("projects list") }
-    if args.len() == 1 && args[0] == "devices" { return .Some("devices") }
-    if args.len() >= 2 && args[0] == "devices" && (args[1] == "list" || args[1] == "ls") { return .Some("devices list") }
-    if args.len() >= 1 && args[0] == "view" { return .Some("view") }
+    if args.len() == 0 { return .None }
+    let first = args[0]
+    if first == "ps" || first == "feed" || first == "inspect" || first == "view" { return .Some(first.clone()) }
+    if args.len() == 1 { return if first == "devices" { .Some("devices") } else { .None } }
+    let second = if args[1] == "ls" { "list" } else if args[1] == "rm" { "remove" } else { args[1] }
+    if first == "config" && js.one_of(second, ["set", "unset", "get", "list"]) { return .Some("config $second") }
+    if first == "projects" && js.one_of(second, ["list", "edit", "remove"]) { return .Some("projects $second") }
+    if first == "devices" && js.one_of(second, ["list", "config"]) { return .Some("devices $second") }
+    if (first == "repos" || first == "plugins" || first == "mcp") && second == "list" { return .Some("$first list") }
     .None
 }
 
@@ -127,8 +132,6 @@ pub fn main() -> u8 {
             if label(args) is .Some(l) {
                 pending = record.begin(l, args, handover.version() ?? "")
                 ready = pending is .Some(_)
-            } else {
-                ready = true
             }
         }
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {

@@ -20,9 +20,9 @@ The npm package does not include this binary yet.
 
 Every TypeScript command also does work on the side (`cli/src/bootstrap.ts`): the update check, the
 multiple-installs notice, the system repo sync, migrations, the pending account migration message and, on macOS, the
-menu bar agent. Blood does none of it. For `projects list`, `devices`, `devices list` and `view` it relies on a stamp
-instead and writes the same records TypeScript does; the commands moved after them run without a stamp and record
-nothing yet.
+menu bar agent. Blood does none of it. It relies on a stamp instead, and writes the same records TypeScript does. Every
+command Blood runs but `--version` has a `label()` entry, TypeScript's command path for it; a command without one
+goes to TypeScript.
 
 **The stamp.** `~/.agents/.cache/startup-stamp.json`, written by `cli/src/lib/startup/stamp.ts` once a command's
 action has finished, when its startup work ran and left nothing to tell the user: no help or version request, no
@@ -59,7 +59,7 @@ it ran (`healed`). On a terminal Blood needs a stamp with `healed: true`, so the
 scripted one goes to TypeScript, heals and stamps again; a script runs in Blood under either stamp.
 
 The system repo sync TypeScript starts in the background at most every five minutes runs only when TypeScript does,
-so while Blood serves the stamped commands it runs about once an hour, when the stamp expires.
+so while Blood serves every command it runs about once an hour, when the stamp expires.
 
 ## Rules for moving a command
 
@@ -154,8 +154,7 @@ Blood, because the previous one rewrote an edited definition with the writer's u
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript; `record` checks the stamp and
-  writes the event and timing lines for `projects list`, `devices`, `devices list` and `view`. The commands moved
-  after it run without a stamp and record nothing yet.
+  writes the event and timing lines. `record.test.mjs` runs the built binary with both logs on.
   Every command goes to TypeScript when HOME is not a canonical absolute path (a trailing `/`, `//`, `.` or `..`),
   because TypeScript joins it with `path.join`, which normalises it.
 - `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.
