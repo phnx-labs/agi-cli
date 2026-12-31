@@ -16,8 +16,50 @@ and `view --json`.
 
 The npm package does not include this binary yet.
 
-Before it does, something has to do what every TypeScript command does on the side and Blood skips: the update
-check, the system repo sync, the multiple-installs notice, usage events and the performance log.
+## Bookkeeping
+
+Every TypeScript command also does work on the side (`cli/src/bootstrap.ts`): the update check, the
+multiple-installs notice, the system repo sync, migrations, the pending account migration message and, on macOS, the
+menu bar agent. Blood does none of it. For `projects list`, `devices`, `devices list` and `view` it relies on a stamp
+instead and writes the same records TypeScript does; the commands moved after them run without a stamp and record
+nothing yet.
+
+**The stamp.** `~/.agents/.cache/startup-stamp.json`, written by `cli/src/lib/startup/stamp.ts` once a command's
+action has finished, when its startup work ran and left nothing to tell the user: no help or version request, no
+read-only preview, neither `AGENTS_SKIP_MIGRATION=1` nor `AGENTS_CLI_DISABLE_AUTO_UPDATE`, no upgrade waiting to be
+offered, no migration this run, no pending account migration message and no failure in that block. A dev build sets
+both variables, so it never stamps. `at` is when startup began. Blood runs a command only when the stamp names the
+version in its own `package.json` and `at` is under an hour ago; otherwise it hands the command over and TypeScript
+does the work and stamps again. The file is replaced atomically, mode 0600, and costs nothing extra because the
+provenance it copies is already cached by then.
+
+The stamp also carries what Blood cannot get cheaply for the event lines: the OS user name (`getpwuid`), the IANA
+zone name (ICU) for the `TZ` it was written under, and the actor, which TypeScript resolves with `tailscale whois`
+or `tailscale status` (up to 2 s each). The actor is stored only when this process resolved it, with the SSH client
+it was resolved for; `AGENTS_ACTOR` still wins in Blood as it does in TypeScript. A different `TZ` or SSH client hands
+the command over, and the next stamp covers it.
+
+**The records.** For a command it runs, `record.blood` appends the `command.start` and `command.end` event lines and
+the `command.end` timing sample with TypeScript's fields and key order, honouring `AGENTS_DISABLE_EVENT_LOG`,
+`AGENTS_EVENTS_PATH`, `AGENTS_DISABLE_PERF`, `AGENTS_PERF_SPOOL` and `AGENTS_PERF_DIR`, the 0700 directory and 0600
+file modes, and `redactArgs` (checked against TypeScript's own output in `testdata/redact.json`). Both lines are
+written after the command returns, so a command that goes to TypeScript writes nothing here. A command that fails
+writes its start only, as a TypeScript action that throws does. The event lines take the same `<file>.lock`
+directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and wait for it up to 30 s with the same
+50 to 250 ms backoff as `withFileLock`, so a busy log delays the lines rather than losing them; a write that fails
+never fails the command.
+
+Blood hands the command over, before printing, when TypeScript would do more than append: legacy event logs still
+to move, a prune due within ten minutes, an events file within 64 KiB of the 10 MiB rotation, two harness session
+variables at once (finding the nearer one walks the process tree), or a working directory longer than the 500
+characters an event value may hold.
+
+TypeScript runs the interactive shim self-heal only when stdin and stdout are terminals, and the stamp records whether
+it ran (`healed`). On a terminal Blood needs a stamp with `healed: true`, so the first terminal command after a
+scripted one goes to TypeScript, heals and stamps again; a script runs in Blood under either stamp.
+
+The system repo sync TypeScript starts in the background at most every five minutes runs only when TypeScript does,
+so while Blood serves the stamped commands it runs about once an hour, when the stamp expires.
 
 ## Rules for moving a command
 
@@ -111,7 +153,9 @@ Blood, because the previous one rewrote an edited definition with the writer's u
 
 ## Where things are
 
-- `main` picks the command; `handover` finds the package and becomes TypeScript.
+- `main` picks the command; `handover` finds the package and becomes TypeScript; `record` checks the stamp and
+  writes the event and timing lines for `projects list`, `devices`, `devices list` and `view`. The commands moved
+  after it run without a stamp and record nothing yet.
   Every command goes to TypeScript when HOME is not a canonical absolute path (a trailing `/`, `//`, `.` or `..`),
   because TypeScript joins it with `path.join`, which normalises it.
 - `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.

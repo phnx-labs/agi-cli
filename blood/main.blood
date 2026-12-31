@@ -110,10 +110,27 @@ priv fn parse(args: Vec<str>, from: u64, known: Vec<str>) -> Option<Set<str>> {
     .Some(flags)
 }
 
+priv fn label(args: Vec<str>) -> Option<str> {
+    if args.len() >= 2 && args[0] == "projects" && args[1] == "list" { return .Some("projects list") }
+    if args.len() == 1 && args[0] == "devices" { return .Some("devices") }
+    if args.len() >= 2 && args[0] == "devices" && (args[1] == "list" || args[1] == "ls") { return .Some("devices list") }
+    if args.len() >= 1 && args[0] == "view" { return .Some("view") }
+    .None
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.Host, handover.Exec } {
+    provide { std.sys.Host, handover.Exec, record.Os } {
         let args = std.os.args()
-        let ready = (args.len() > 0 && args[0].starts_with("-")) || (store.canonical(store.home()) && installs.exists(store.agents_path(".system/.git")))
+        let pending: Option<record.Pending> = .None
+        let ready = args.len() > 0 && args[0].starts_with("-")
+        if !ready && store.canonical(store.home()) && installs.exists(store.agents_path(".system/.git")) {
+            if label(args) is .Some(l) {
+                pending = record.begin(l, args, handover.version() ?? "")
+                ready = pending is .Some(_)
+            } else {
+                ready = true
+            }
+        }
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
             daemon.Error.TimedOut => return handover.typescript(args, true),
@@ -122,6 +139,8 @@ pub fn main() -> u8 {
             daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,
         }
-        if code == UNPORTED { handover.typescript(args, false) } else { code }
+        if code == UNPORTED { return handover.typescript(args, false) }
+        if pending is .Some(p) { record.finish(p, code) }
+        code
     }
 }

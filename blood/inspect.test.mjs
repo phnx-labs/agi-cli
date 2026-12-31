@@ -183,6 +183,11 @@ function build() {
   put('work/lone/skills/x.md', 'x\n');
 }
 
+if (binary !== 'typescript') {
+  const { version } = JSON.parse(readFileSync(join(dirname(binary), '../../package.json'), 'utf8'));
+  put('.agents/.cache/startup-stamp.json', { version, at: Date.now(), healed: true });
+}
+
 const bin = mkdtempSync(join(tmpdir(), 'inspect-path-'));
 for (const tool of ['node', 'bun', 'git']) {
   const found = execFileSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).trim();
