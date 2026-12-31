@@ -3,14 +3,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { findAutoAction, handBackAutoAction, readAutoActions, settleAutoAction } from './auto.js';
+import { findAutoAction, handBackAutoAction, noteAutoRunning, readAutoActions, recordAutoAction, settleAutoAction } from './auto.js';
 import { ConfirmError, claimConfirm, isEditable, type ConfirmRecord } from './confirm.js';
 import { markLeadDraft, removeLeadDraft } from './drafts.js';
 import { atomicWriteJsonSync, ensureLockTarget, withFileLock } from '../fs-atomic.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
 import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
 import { ensureLeadDir, leadPaths, leadRoot, listLeadProjects, type LeadPaths } from './paths.js';
-import { LeadToolError, answerArgv, assertHeldArgv, sendArgv, sendDevice } from './shapes.js';
+import { LeadToolError, REVIEW_BEGIN, REVIEW_END, answerArgv, assertHeldArgv, reviewArgv, reviewerArgv, sendArgv, sendDevice } from './shapes.js';
 import { appendHistory } from './store.js';
 
 const LINEAR_TIMEOUT_MS = 20_000;
@@ -81,18 +81,20 @@ function readReviews(paths: LeadPaths): Record<string, RunningReview> {
 }
 
 export const REVIEWER_START_CHECK_MS = 1_500;
+const MAX_REVIEW_CHARS = 60_000;
 
 export type ReviewerStart = { started: true; log: string; pid: number } | { started: false; reason: 'already-running' | 'failed'; log: string; error?: string };
 
-export async function spawnReviewer(paths: LeadPaths, key: string, argv: string[], launch: (args: string[]) => Launch): Promise<ReviewerStart> {
+export async function spawnReviewer(paths: LeadPaths, project: string, key: string, prUrl: string, token: string, launch: (args: string[]) => Launch): Promise<ReviewerStart> {
+  const argv = [...reviewArgv(prUrl, project), '--token', token, '--key', key];
   ensureLockTarget(paths.reviews, '{}');
   const claim = withFileLock(paths.reviews, (): ReviewerStart | { log: string; pid: number; exit: Promise<number | null> } => {
     const reviews = Object.fromEntries(Object.entries(readReviews(paths)).filter(([, r]) => pidAlive(r.pid)));
-    const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === argv[2]);
+    const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === prUrl);
     if (running) return { started: false, reason: 'already-running', log: running.log };
     const spawned = spawnLeadWorker(paths, argv, launch);
     if (spawned.pid === undefined) return { started: false, reason: 'failed', log: spawned.log, error: 'the reviewer process did not start' };
-    atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid: spawned.pid, log: spawned.log, at: new Date().toISOString(), argv: argv[2] } });
+    atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid: spawned.pid, log: spawned.log, at: new Date().toISOString(), argv: prUrl } });
     return { log: spawned.log, pid: spawned.pid, exit: spawned.exit };
   });
   if ('started' in claim) return claim;
@@ -104,9 +106,59 @@ export async function spawnReviewer(paths: LeadPaths, key: string, argv: string[
   return { started: true, log, pid };
 }
 
+export function extractReview(output: string): string | undefined {
+  const lines = output.split('\n');
+  const end = lines.map((l) => l.trim()).lastIndexOf(REVIEW_END);
+  if (end === -1) return undefined;
+  const begin = lines.slice(0, end).map((l) => l.trim()).lastIndexOf(REVIEW_BEGIN);
+  if (begin === -1) return undefined;
+  const review = lines.slice(begin + 1, end).join('\n').trim();
+  return review ? review.slice(0, MAX_REVIEW_CHARS) : undefined;
+}
+
+function runCaptured(l: Launch, cwd: string): Promise<{ code: number; output: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(l.command, l.args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: workerEnv(process.env, leadRoot()) });
+    let output = '';
+    child.stdout!.on('data', (d: Buffer) => { output += d.toString(); process.stdout.write(d); });
+    child.stderr!.on('data', (d: Buffer) => { output += d.toString(); process.stderr.write(d); });
+    child.on('error', (err) => resolve({ code: -1, output: err.message }));
+    child.on('exit', (c) => resolve({ code: c ?? -1, output }));
+  });
+}
+
+export interface ReviewRun { project: string; prUrl: string; token: string; launch?: (args: string[]) => Launch; gh?: string }
+
+export async function runReview(o: ReviewRun): Promise<boolean> {
+  const paths = ensureLeadDir(o.project);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-review-'));
+  const settle = (state: 'done' | 'failed', fields: { error?: string; commentUrl?: string }) => {
+    settleAutoAction(paths, o.token, state, fields.error, Date.now(), fields.commentUrl);
+    return state === 'done';
+  };
+  try {
+    const { code, output } = await runCaptured((o.launch ?? agentsCliLaunch)(reviewerArgv(o.prUrl)), dir);
+    if (code !== 0) return settle('failed', { error: `the reviewer exited ${code}: ${lastLine(output, 'no output')}` });
+    const review = extractReview(output);
+    if (!review) return settle('failed', { error: `the reviewer printed no review between ${REVIEW_BEGIN} and ${REVIEW_END}` });
+    const body = path.join(dir, 'review.md');
+    fs.writeFileSync(body, `${review}\n`, { mode: 0o600 });
+    const posted = await new Promise<{ ok: boolean; out: string }>((resolve) => {
+      execFile(o.gh ?? 'gh', ['pr', 'comment', o.prUrl, '--body-file', body], { timeout: AGENTS_TIMEOUT_MS, env: workerEnv(process.env, leadRoot()) },
+        (err, stdout, stderr) => resolve({ ok: !err, out: String(err ? stderr || err.message : stdout) }));
+    });
+    const commentUrl = /https:\/\/github\.com\/\S+#issuecomment-\d+/.exec(posted.out)?.[0];
+    if (!posted.ok || !commentUrl) return settle('failed', { error: `gh pr comment did not post: ${lastLine(posted.out, 'no output')}` });
+    process.stdout.write(`posted ${commentUrl}\n`);
+    return settle('done', { commentUrl });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const CONFIRM_LABEL_WORDS: Record<ConfirmRecord['action'], number> = { stop: 2, answer: 2, send: 1, start: 1, dispatch: 1, pr: 3, review: 1 };
 
-interface Outcome { ok: boolean; text: string }
+interface Outcome { ok: boolean; text: string; deferred?: true }
 
 async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: string[]) => Launch): Promise<Outcome> {
   const failed = (err: unknown) => ({ ok: false, text: `Could not ${record.label.charAt(0).toLowerCase()}${record.label.slice(1)}: ${err instanceof Error ? err.message : String(err)}` });
@@ -114,13 +166,18 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
     try {
       if (record.action === 'review') {
         const target = record.label.replace(/^Review\s+/, '');
-        const r = await spawnReviewer(paths, record.key ?? record.argv[2], record.argv, launch);
+        const key = record.key ?? record.argv[2];
+        if (!readAutoActions(paths).some((a) => a.token === record.token)) {
+          recordAutoAction(paths, { token: record.token, action: 'review', label: record.label, key, runAtMs: Date.now(), ...(record.sessionId ? { sessionId: record.sessionId } : {}), ...(record.detail ? { detail: record.detail } : {}) });
+        }
+        const r = await spawnReviewer(paths, record.project, key, record.argv[2], record.token, launch);
         if (!r.started) {
           return { ok: false, text: r.reason === 'already-running'
             ? `A reviewer for ${target} is still running; nothing new was started. Log: ${r.log}`
             : `Could not start a reviewer on ${target}: ${r.error}. Log: ${r.log}` };
         }
-        return { ok: true, text: `Started a reviewer (${record.argv[1]}) on ${target}. Log: ${r.log}` };
+        noteAutoRunning(paths, record.token, r.log);
+        return { ok: true, deferred: true, text: `Started a reviewer on ${target}; the Lead posts its review on the PR when it finishes. Log: ${r.log}` };
       }
       if (record.linearArgv) await runLinear(record.linearArgv);
       const { log } = spawnLeadWorker(paths, record.argv, launch);
@@ -238,7 +295,7 @@ export async function runConfirm(
     emit({ type: 'tool', id: toolId, label, state: outcome.ok ? 'ok' : 'fail', secs });
     if (outcome.ok && choice.text !== undefined) outcome = { ok: true, text: `${outcome.text.replace(/\.$/, '')}, with your edit.` };
   }
-  settle(dropped ? 'cancelled' : outcome.ok ? 'done' : 'failed', outcome.ok ? undefined : outcome.text);
+  if (!outcome.deferred) settle(dropped ? 'cancelled' : outcome.ok ? 'done' : 'failed', outcome.ok ? undefined : outcome.text);
   if (!outcome.ok) {
     if (choice.auto && record.action === 'answer') markLeadDraft(record.argv[2], 'failed');
     emit({ type: 'error', message: outcome.text, reason: 'failed' });

@@ -29,8 +29,10 @@ const gate = { ...row, sessionId: 'aaaa0000-0000-4000-8000-000000000006', title:
 const plain = (session, generation, text) => ask(session, generation, { question: { text }, choices: [] });
 if (process.argv.includes('--review')) {
   row.pr = { url: 'https://github.com/acme/demo/pull/12', number: 12 };
+  releaser.pr = { url: 'https://github.com/acme/demo/pull/13', number: 13 };
   attention.push(
     ask(row.sessionId, 'pr12:REVIEW_REQUIRED', { kind: 'review', source: 'system', question: { text: 'Review PR #12: Lead CLI', header: 'Review' }, choices: [] }),
+    ask(releaser.sessionId, 'pr13:REVIEW_REQUIRED', { kind: 'review', source: 'system', question: { text: 'Review PR #13: Release notes', header: 'Review' }, choices: [] }),
     ask(releaser.sessionId, '5', { question: { text: 'Should I publish 1.2.0 to npm now?' }, choices: [] }),
     plain(row.sessionId, '6', 'Should the greeting be shorter?'),
     plain(row.sessionId, '8', 'Rerun the tests?'),
