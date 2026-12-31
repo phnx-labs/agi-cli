@@ -36,6 +36,8 @@ export interface LeadPaths {
   settings: string;
   bin: string;
   runs: string;
+  mode: string;
+  auto: string;
   socket: string;
   endpoint: string;
 }
@@ -59,6 +61,8 @@ export function leadPaths(project: string): LeadPaths {
     settings: path.join(dir, 'lead-settings.json'),
     bin: path.join(dir, 'bin'),
     runs: path.join(dir, 'runs'),
+    mode: path.join(dir, 'mode.json'),
+    auto: path.join(dir, 'auto.json'),
     socket,
     endpoint: ipcEndpoint(socket),
   };

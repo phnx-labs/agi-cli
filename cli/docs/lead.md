@@ -1,8 +1,9 @@
 # Lead
 
 The Lead is one long-lived headless Claude per project. You talk or type to it and it
-dispatches and manages agents through the CLIs. It never edits files, and it never acts on its own:
-every action it takes is held for your Confirm. A client may read its reply aloud (`ask --speak`).
+dispatches and manages agents through the CLIs. It never edits files, and by default it never acts on
+its own: every action it takes is held for your Confirm. In [auto mode](#auto-mode) the host sends its
+answers and messages and starts reviewers itself, 5 seconds after it queues them, unless you undo. A client may read its reply aloud (`ask --speak`).
 agents-cli owns the process; every UI (AGI EXT, the FastWispr bubble) is a thin client
 that shells out to `agents lead … --json`.
 
@@ -10,7 +11,9 @@ that shells out to `agents lead … --json`.
 
 ```
 agents lead ask --project <name> [--voice <secs>] [--context <json>] [--speak] [--json] -- <text…>
-agents lead confirm <token> [--json]
+agents lead confirm <token> [--text <reply> | --skip | --cancel] [--json]
+agents lead mode [ask|auto] --project <name> [--json]
+agents lead review --key <attention key> --project <name> [--json]
 agents lead history --project <name> [--limit N] --json
 agents lead status [--project <name>] --json
 agents lead stop --project <name>
@@ -21,6 +24,8 @@ agents lead vocab [--project <name>] [--json]
 |---|---|---|
 | `ask` | Starts the project host if needed, sends one message, streams the turn. `--voice` marks the text as a transcript of that many seconds. `--context` and `--speak` are below. | 1 on an `error` event or a stream that closed before `done` (never because of `--speak`) |
 | `confirm` | Re-checks the held argv against its fixed shape and runs it once (see [Confirm](#confirm)), streams `tool` and `done`. | 1 on an unknown, used, expired, malformed or failed token |
+| `mode` | With no argument prints the project's mode; `ask` or `auto` sets it (see [Auto mode](#auto-mode)). `--json` prints `{"project":"rush","mode":"auto"}`. | 1 on an unknown project or mode |
+| `review` | Starts a reviewer now for an open review request (an attention item of kind `review`), the same run the `review` tool holds, and prints `{started: true, log, pid?}`. Starts the project host if needed, to read the live feed. | 1 when the key is not an open review request or its session names no PR URL |
 | `history` | Prints finished turns, oldest first. `--json` is a JSON array. A turn the Lead ran on its own to draft replies for new asks has `trigger: "asks"` and an empty `ask`. | 0 |
 | `status` | `--json` prints one status object with `--project`, else an array over every project that has a Lead directory. | 0 |
 | `stop` | Stops the host and its Claude process. The session stays resumable. | 0 (prints whether it was running) |
@@ -68,7 +73,7 @@ last clip has played.
 {"type":"tool","id":"…","label":"agents ps","cmd":"agents ps --json","state":"run"}
 {"type":"tool","id":"…","label":"agents ps","state":"ok"|"fail","secs":1.24}
 {"type":"text","delta":"…"}
-{"type":"confirm","token":"c_…","action":"stop"|"answer"|"send"|"start"|"dispatch"|"pr","label":"Stop “Rush MCP token security”","detail":"…","sessionId":"…"}
+{"type":"confirm","token":"c_…","action":"stop"|"answer"|"send"|"start"|"dispatch"|"pr"|"review","label":"Stop “Rush MCP token security”","detail":"…","sessionId":"…","runAtMs":1767139200000}
 {"type":"done","turn":"t_…","text":"<full reply>","summary":"<first sentence, ≤80 chars>","refs":[…],"timing":{"boot":0,"model":1.45,"tools":1.24}}
 {"type":"error","message":"…"}
 ```
@@ -88,7 +93,8 @@ last clip has played.
   own session is never a ref.
 - `confirm` is emitted when the Lead queues an action. `label` says what it does; `detail` (when
   present) is the message, answer text, task, or PR title or comment; `sessionId` names the session it
-  acts on, when there is one. Nothing has run until `agents lead confirm <token>`.
+  acts on, when there is one. Nothing has run until `agents lead confirm <token>`, except when
+  `runAtMs` is present: auto mode runs it at that time unless `agents lead confirm <token> --cancel` comes first.
 - `timing` is seconds: `boot` (from the first spawn of the turn to Claude's init, cold turns
   only, including a failed resume before a fresh start), `tools` (union of tool run time),
   `model` (the rest).
@@ -100,7 +106,8 @@ A history turn is `{turn, at, ask, voice?, text, summary, refs, tools, session, 
 A confirm run appends a turn whose `ask` names the token.
 
 A status object is `{project, state, session, engine, model, host, brief, memory, tools,
-pid, busy, queued, turns, contextPct, lastTurnAt}`. `state` is `warm` (host and Claude
+pid, busy, queued, turns, contextPct, lastTurnAt, mode, auto}`. `mode` is `ask` or `auto`; `auto` is the
+last 20 auto actions, newest first (see [Auto mode](#auto-mode)). `state` is `warm` (host and Claude
 running), `cold` (host up, Claude not started or exited) or `stopped` (no host). `brief` is
 a short list describing the last brief, `memory` the lines of `memory.md`, `tools` the
 allow-list.
@@ -202,14 +209,15 @@ other program is denied. Each tool has one fixed shape:
 | `start --agent <a> -- <task>` | **Held.** A task that starts with `-` is refused (it would be read as a flag). Confirm starts `agents run <a> "<task>" --headless -P <project> --mode edit`, detached. |
 | `dispatch --ticket <ID> [--agent <a>]` | **Held.** Reads the ticket's title now; confirm runs `linear update <ID> --pickup --delegate <a>`, then starts `agents run <a> "Work on <ID>: <title>" --headless -P <project> --mode edit`, detached. |
 | `stop --session <id>` | **Held.** Confirm runs `agents ps stop <id>`. |
+| `review --key <key>` | **Held** (auto in auto mode). The key must be an open attention item of kind `review` whose session names the PR in the live feed. Confirm starts `agents run claude "Review pull request <url> as an independent reviewer: you did not write it. … post your review as one comment on the pull request (gh pr comment). Do not merge it, close it or push to it." --headless -P <project> --mode edit`, detached. |
 | `prs merge\|comment\|ready\|rerun\|close --repo <r> --number <n> [--body <text>] [--sha <head>] [--run-id <id>]` | **Held.** Reads the PR first (it must be an open PR of the project). Confirm runs `agents projects prs <verb> <project> --repo <r> …--json`: merge is pinned to `--sha` or the head read now and never passes `--admin`; comment needs `--body`; rerun takes the PR's one failing Actions run, or `--run-id` when it has several. |
 | `remember -- <note>` | The host appends one note (at most 500 characters) to `memory.md`, keeping the newest 60; a note already there answers `Already noted.` and is not added twice. A note starting `Reply rule:`, `Banned phrase:` or `Tool choice:` is one of the owner's rules: it is saved only during a turn the owner started, never dropped by the cap, and `Allowed phrase: <phrase>` removes a saved ban (see [Reply rules](#reply-rules)). |
 
 A held tool mints a confirm token on the host and emits the `confirm` event on the turn; its output
 tells the model that nothing has happened yet, and the Lead says what it queued and asks once.
 
-Workers are spawned by `agents lead confirm`, not by the Lead's shell or the host, with a curated copy of the confirming
-process's environment (`PATH`, `HOME`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`,
+Workers are spawned by `agents lead confirm` (or, in auto mode, by the host running that same confirm), never by the
+Lead's shell, with a curated copy of the confirming process's environment (`PATH`, `HOME`, `SSH_AUTH_SOCK`, `GH_TOKEN`, `GITHUB_TOKEN`,
 `LINEAR_API_KEY`, `DISPLAY`, the Anthropic auth variables and similar). `AGENTS_LEAD_PROJECT`
 and the Lead's `agents` shim never reach a worker, so a worker cannot call the Lead tools or
 write its memory. The roster and the per-turn delta leave out Lead sessions (title `lead-*` or
@@ -259,6 +267,40 @@ left with nothing says "Okay.", one of the owner's own words that claims nothing
 always hears something. The host holds `text` deltas until a sentence ends so the stream, `done.text`,
 history and `ask --speak` all get the same reply.
 
+Replies may carry highlight marks: `==phrase==` for what the owner should know (a decision, a number,
+a recommendation) and `!!phrase!!` for what is broken or waiting on the owner, at most one or two per
+line. Clients draw them as highlights. `done.text` and history `text` keep them; `summary` and speech
+drop the marks and keep the words (`stripMarks` in `src/lib/lead/events.ts`). A mark never spans a line,
+so the sentence splitter does not end a sentence inside one, nor at the `!!` that closes one; the banned-phrase
+check works sentence by sentence and so removes a mark only with the sentence that holds it.
+
+## Auto mode
+
+`agents lead mode auto --project <p>` writes `{"mode":"auto"}` to `<project>/mode.json` (no file means
+`ask`). The host reads it each time the Lead queues an action and each time it drafts new asks.
+
+- `answer`, `send` and `review` are minted as confirm tokens as always, then recorded as a `pending` auto
+  action with `runAtMs` = now + 5 s (`AUTO_DELAY_MS` in `src/lib/lead/auto.ts`). At that time the host runs
+  `runConfirm` on the token itself, the path `agents lead confirm` takes, so the claim (an atomic rename) is
+  the only race guard and whichever of the host, a hand confirm or an undo claims first wins. It runs with no
+  editor open, as long as the host is up; a host that stops first marks its pending actions `failed`, and
+  their tokens can still be confirmed by hand.
+- `stop`, `dispatch`, `start` and every PR action stay held exactly as in ask mode.
+- An `answer` or `send` whose text, or the question of the ask it answers (for a send, any open ask of that
+  session), names money (`$`, spend, pay, price, invoice, billing), publishing (publish, release, deploy,
+  ship to production), deleting (delete, remove, drop) or credentials (password, credential, token, API key,
+  sign in, log in, 2FA) stays held; the tool tells the Lead why. The list is `OWNER_ONLY_TERMS`.
+- The Lead's tool result says the action goes ahead in 5 s unless the owner undoes it, and the draft turn
+  for new asks tells it to answer and to start a reviewer for a review request, holding anything that is the
+  owner's (money, publishing, deleting, credentials or sign-ins, taste calls it cannot infer).
+- `agents lead confirm <token> --cancel` claims and discards the token and marks the action `cancelled`; a
+  drafted answer stays on the card to send by hand (`--skip` removes it). Cancelling an action that already
+  ran fails with `Too late to undo: <label>: it already ran at <time>.`
+
+`<project>/auto.json` holds the last 20 auto actions, newest first, each
+`{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?}`,
+where `at` is when the state last changed. Every write takes a file lock. `agents lead status --json` carries it as `auto`.
+
 ## Vocabulary
 
 `agents lead vocab` lists the proper nouns a speech-to-text model needs, for AGI EXT to pass to its
@@ -303,6 +345,8 @@ expired ones.
 | `<project>/host.json`, `host.lock`, `host.sock`, `host.log`, `host.out` | the running host (`host.log` rotates at 2 MB) |
 | `<project>/lead-settings.json`, `bin/agents` | the Lead's isolated permissions and its `agents` shim |
 | `<project>/runs/*.log` | output of agents the Lead dispatched |
+| `<project>/mode.json` | `{"mode": "ask" \| "auto"}`; missing means `ask` |
+| `<project>/auto.json` | the last 20 auto actions (see [Auto mode](#auto-mode)) |
 | `confirms/<token>.json` | pending confirms |
 | `drafts/<hash>.json` | the Lead's drafted answer per attention key, shown on the card; removed after a day |
 | `surface.json` | client-owned `{ "surface": "bubble" \| "docked" }`; the CLI never writes it, and clients treat a missing file as `docked` |

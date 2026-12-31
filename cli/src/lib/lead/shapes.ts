@@ -66,6 +66,20 @@ export function runArgv(agent: string, prompt: string, project: string): string[
   return ['run', assertAgent(agent), task, '--headless', '-P', project, '--mode', 'edit'];
 }
 
+const PR_URL_RE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/\d+$/;
+const REVIEW_TASK_RE = /^Review pull request (\S+) /;
+
+export function reviewTask(prUrl: string): string {
+  if (!PR_URL_RE.test(prUrl)) throw new LeadToolError(`'${prUrl}' is not a GitHub pull request URL.`);
+  return `Review pull request ${prUrl} as an independent reviewer: you did not write it. Read the diff and the code it touches, `
+    + 'check it for bugs, missing tests and broken repository rules, and post your review as one comment on the pull request '
+    + '(gh pr comment). Do not merge it, close it or push to it.';
+}
+
+export function reviewArgv(prUrl: string, project: string): string[] {
+  return runArgv('claude', reviewTask(prUrl), project);
+}
+
 export function linearPickupArgv(id: string, agent: string): string[] {
   return ['update', assertTicketId(id), '--pickup', '--delegate', assertAgent(agent)];
 }
@@ -216,6 +230,9 @@ export function assertHeldArgv(held: { action: ConfirmAction; project: string; a
     case 'start':
     case 'dispatch':
       rebuilt = runArgv(argv[1] ?? '', argv[2] ?? '', project);
+      break;
+    case 'review':
+      rebuilt = reviewArgv(REVIEW_TASK_RE.exec(argv[2] ?? '')?.[1] ?? '', project);
       break;
     case 'pr': {
       const verb = argv[2] as PrVerb;

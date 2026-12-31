@@ -5,17 +5,18 @@ import { writeStdoutFlushed } from '../lib/stdout.js';
 import { connectHost, ensureHost, requireProjectDef, sendRequest } from '../lib/lead/client.js';
 import { runConfirm } from '../lib/lead/act.js';
 import { ConfirmError } from '../lib/lead/confirm.js';
+import { AUTO_DELAY_MS, LEAD_MODES, isLeadMode, readLeadMode, writeLeadMode } from '../lib/lead/auto.js';
 import { leadAccount, leadModel } from '../lib/lead/harness.js';
 import { LeadSpeaker } from '../lib/lead/speak.js';
 import { statusFromFiles, type LeadStatus } from '../lib/lead/host.js';
-import { leadPaths, listLeadProjects } from '../lib/lead/paths.js';
+import { ensureLeadDir, leadPaths, listLeadProjects } from '../lib/lead/paths.js';
 import { readHistory } from '../lib/lead/store.js';
 import { readVocab, vocabSources } from '../lib/lead/vocab.js';
 import type { LeadEvent } from '../lib/lead/events.js';
 import {
   LINEAR_STATUSES, LeadToolError, MAX_TASKS_LIMIT, PR_VERBS, leadToolContext, parseEditorContext, toolAnswer, toolAttention, toolOpen,
-  toolDispatch, toolLinearCreate, toolLinearTasks, toolLinearView, toolPrAct, toolPrsList, toolRemember, toolRoster, toolRosterSession, toolSend,
-  toolStart, toolStop, type EditorContext,
+  startReview, toolDispatch, toolLinearCreate, toolLinearTasks, toolLinearView, toolPrAct, toolPrsList, toolRemember, toolReview, toolRoster,
+  toolRosterSession, toolSend, toolStart, toolStop, type EditorContext,
 } from '../lib/lead/tools.js';
 
 function toolAction<A extends unknown[]>(fn: (...args: A) => Promise<string> | string): (...args: A) => Promise<void> {
@@ -38,8 +39,9 @@ export function registerLeadToolCommands(lead: Command): void {
     notes: `
       - These run inside the Lead's Claude process, which sets AGENTS_LEAD_PROJECT. Each has one fixed shape:
         no --mode, --secrets, --device, --lease, --cloud or pass-through arguments exist on any of them.
-      - answer, send, start, dispatch, stop and prs merge|comment|ready|rerun|close never act: each mints a
-        confirm token (10 minutes) the owner runs with agents lead confirm <token>.
+      - answer, send, start, dispatch, stop, review and prs merge|comment|ready|rerun|close never act: each mints a
+        confirm token (10 minutes) the owner runs with agents lead confirm <token>. In auto mode the host runs
+        answer, send and review itself ${AUTO_DELAY_MS / 1000} s later unless the owner undoes it (agents lead mode).
       - roster, attention and prs list read the Lead host's live feed or GitHub; linear reads or creates tickets.
     `,
   });
@@ -90,6 +92,11 @@ export function registerLeadToolCommands(lead: Command): void {
     .requiredOption('--session <id>', 'Session id or 8+ character prefix')
     .argument('<text...>', 'The message (after --)')
     .action(toolAction(async (text: string[], opts: { session: string }) => toolSend(leadToolContext(), opts.session, text.join(' '))));
+
+  strict(tool.command('review'))
+    .description('Queue a reviewer for an open review request: an independent claude run that comments on the PR and never merges')
+    .requiredOption('--key <key>', 'The attention key of a review request, from the attention tool')
+    .action(toolAction(async (opts: { key: string }) => toolReview(leadToolContext(), opts.key)));
 
   strict(tool.command('stop'))
     .description('Queue for Confirm: stop a session; mints a confirm token, never stops anything')
@@ -160,7 +167,9 @@ function humanRenderer(): (e: LeadEvent) => void {
         process.stdout.write(chalk.gray(`  opened ${e.ref.kind === 'session' ? e.ref.title : e.ref.kind === 'pr' ? e.ref.url : e.ref.url ?? e.ref.id}\n`));
         return;
       case 'confirm':
-        process.stdout.write(`\n${chalk.yellow(`Confirm: ${e.label}`)} → agents lead confirm ${e.token}\n`);
+        process.stdout.write(e.runAtMs !== undefined
+          ? `\n${chalk.yellow(`Auto in ${Math.max(0, Math.round((e.runAtMs - Date.now()) / 1000))} s: ${e.label}`)} → undo: agents lead confirm ${e.token} --cancel\n`
+          : `\n${chalk.yellow(`Confirm: ${e.label}`)} → agents lead confirm ${e.token}\n`);
         if (e.detail) process.stdout.write(chalk.gray(`  ${e.detail.split('\n').join('\n  ')}\n`));
         return;
       case 'done':
@@ -195,7 +204,7 @@ async function liveStatus(project: string): Promise<LeadStatus> {
 function renderStatus(s: LeadStatus): string {
   const ctx = s.contextPct === null ? '' : ` · context ${s.contextPct}%`;
   const session = s.session ? s.session.slice(0, 8) : 'none';
-  return `${chalk.bold(s.project)}  ${s.state}  session ${session}  ${s.turns} turns  model ${s.model}${s.account ? `  account ${s.account}` : ''}${ctx}${s.busy ? '  (busy)' : ''}`;
+  return `${chalk.bold(s.project)}  ${s.state}  ${s.mode}  session ${session}  ${s.turns} turns  model ${s.model}${s.account ? `  account ${s.account}` : ''}${ctx}${s.busy ? '  (busy)' : ''}`;
 }
 
 export function registerLeadCommand(program: Command): void {
@@ -220,6 +229,14 @@ export function registerLeadCommand(program: Command): void {
       agents lead confirm c_0123456789abcdef --text "rebase on main first"
       agents lead confirm c_0123456789abcdef --skip
 
+      # Away from the desk: answers, messages and reviews go out 5 s after the Lead queues them
+      agents lead mode auto --project rush
+      agents lead status --project rush --json          # .auto lists what ran, or is about to
+      agents lead confirm c_0123456789abcdef --cancel   # undo one before it runs; the draft stays on the card
+
+      # Start a reviewer for a review request yourself
+      agents lead review --key box-a/4b2f1a9c-…/pr12:REVIEW_REQUIRED --project rush --json
+
       # What it said before, its state, and shutting it down
       agents lead history --project rush --limit 20 --json
       agents lead status --json
@@ -231,6 +248,9 @@ export function registerLeadCommand(program: Command): void {
       - The Lead runs with isolated settings and may only run the fixed-shape agents lead tool commands.
       - Every action goes through a confirm token, which expires after 10 minutes; confirm runs the exact
         agents argv the Lead queued (agents feed answer, agents send, agents run, agents ps stop, agents projects prs …).
+      - lead mode ask (the default) holds every action for you. lead mode auto lets the host run answer, send and
+        review ${AUTO_DELAY_MS / 1000} s after the Lead queues them, unless you undo with confirm --cancel. An answer or message
+        about money, publishing, deleting or credentials stays held; stop, dispatch, start and PR actions always do.
       - The model is the lead.model setting (default sonnet): agents config set lead.model <model>.
       - The account is the lead.account setting: agents config set lead.account <name> runs the Lead on
         claude#<name>; unset, each session takes the account rotation picks.
@@ -285,13 +305,14 @@ export function registerLeadCommand(program: Command): void {
     .description('Run an action the Lead held for confirmation (answer, send, start, dispatch, stop or a PR action), by its token')
     .argument('<token>', 'The c_… token from the confirm event')
     .option('--text <reply>', 'Send a held message or free-text answer with these words instead of the Lead\'s')
-    .option('--skip', 'Drop the held action without running it')
+    .option('--skip', 'Drop the held action without running it (a drafted answer leaves the card)')
+    .option('--cancel', 'Undo an action auto mode is about to run; a drafted answer stays on the card to send by hand')
     .option('--json', 'Stream NDJSON events (tool, done, error)')
-    .action(async (token: string, opts: { json?: boolean; text?: string; skip?: boolean }) => {
+    .action(async (token: string, opts: { json?: boolean; text?: string; skip?: boolean; cancel?: boolean }) => {
       const emit = opts.json ? (e: LeadEvent) => printJsonLine(e) : humanRenderer();
       let ok = false;
       try {
-        ok = await runConfirm(token, emit, undefined, { text: opts.text, skip: opts.skip });
+        ok = await runConfirm(token, emit, undefined, { text: opts.text, skip: opts.skip, cancel: opts.cancel });
       } catch (err) {
         emit({ type: 'error', message: err instanceof ConfirmError || err instanceof Error ? err.message : String(err) });
       }
@@ -340,6 +361,47 @@ export function registerLeadCommand(program: Command): void {
         return;
       }
       for (const s of statuses) console.log(renderStatus(s));
+    });
+
+  lead
+    .command('mode')
+    .description('Read or set whether the project Lead holds every action for you (ask) or runs answers, messages and reviews itself (auto)')
+    .argument('[mode]', LEAD_MODES.join('|'))
+    .requiredOption('--project <name>', 'Project name')
+    .option('--json', 'Print {project, mode}')
+    .action(async (mode: string | undefined, opts: { project: string; json?: boolean }) => {
+      try {
+        requireProjectDef(opts.project);
+        const paths = ensureLeadDir(opts.project);
+        if (mode !== undefined) {
+          if (!isLeadMode(mode)) throw new Error(`Mode must be one of ${LEAD_MODES.join(', ')}, got '${mode}'.`);
+          writeLeadMode(paths, mode);
+        }
+        const now = readLeadMode(paths);
+        await writeStdoutFlushed(opts.json
+          ? `${JSON.stringify({ project: opts.project, mode: now })}\n`
+          : `${opts.project}: ${now === 'auto' ? `auto (answers, messages and reviews go out ${AUTO_DELAY_MS / 1000} s after the Lead queues them unless you undo)` : 'ask (every action waits for your Confirm)'}\n`);
+      } catch (err) {
+        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
+    });
+
+  lead
+    .command('review')
+    .description('Start a reviewer now for an open review request: claude reviews the PR as a non-author and comments on it, never merging')
+    .requiredOption('--key <key>', 'The attention key of the review request')
+    .requiredOption('--project <name>', 'Project name')
+    .option('--json', 'Print {started, log, pid}')
+    .action(async (opts: { key: string; project: string; json?: boolean }) => {
+      try {
+        requireProjectDef(opts.project);
+        const out = await startReview(opts.project, opts.key);
+        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `Started a reviewer. Log: ${out.log}\n`);
+      } catch (err) {
+        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
+        process.exitCode = 1;
+      }
     });
 
   const vocab = lead

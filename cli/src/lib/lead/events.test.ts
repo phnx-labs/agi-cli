@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LeadTurnParser, contextUsageFromResult, isHeldCommand, shouldRotate, summarize, toolLabel, type ParsedItem } from './events.js';
+import { LeadTurnParser, contextUsageFromResult, isHeldCommand, shouldRotate, stripMarks, summarize, toolLabel, type ParsedItem } from './events.js';
 
 const events = (items: ParsedItem[]) => items.filter((i) => i.kind === 'event').map((i) => (i as { event: unknown }).event);
 
@@ -98,6 +98,8 @@ describe('labels and summaries', () => {
 
   it('keeps the first sentence within 80 characters, without markdown', () => {
     expect(summarize('**Two agents** are running. More detail follows.')).toBe('Two agents are running.');
+    expect(summarize('==Merge #12== now. !!CI is red!! on main.')).toBe('Merge #12 now.');
+    expect(stripMarks('a ==b== c !!d!! e == f')).toBe('a b c d e == f');
     expect(summarize('- `agents ps`: three rows\n- more')).toBe('agents ps: three rows more');
     const long = summarize('Claude is working on PHNX-4365 in the rush repo and Codex is reviewing the follow-up PR for the MCP server today.');
     expect(long.length).toBeLessThanOrEqual(80);

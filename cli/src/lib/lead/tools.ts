@@ -1,12 +1,14 @@
 import { loadProjectDef, type ProjectDef } from '../projects.js';
-import { connectHost, sendRequest } from './client.js';
-import { runAgents, runLinear } from './act.js';
+import { connectHost, ensureHost, sendRequest } from './client.js';
+import { runAgents, runLinear, spawnLeadWorker } from './act.js';
+import { AUTO_DELAY_MS } from './auto.js';
+import { agentsCliLaunch } from './harness.js';
 import type { HeldAction } from './confirm.js';
 import { ago, type LeadAttention } from './roster.js';
 import {
-  LeadToolError, answerArgv, assertAgent, assertPrNumber, assertRepo, assertSessionId, assertTask, assertTicketId,
+  LeadToolError, answerArgv, assertAgent, assertAttentionKey, assertPrNumber, assertRepo, assertSessionId, assertTask, assertTicketId,
   dispatchPrompt, linearCreateArgv, linearPickupArgv, linearTasksArgv, linearViewArgv, prArgv, prFailureArgv, prReadArgv,
-  prsListArgv, runArgv, sendArgv, type AnswerValue, type PrVerb,
+  prsListArgv, reviewArgv, runArgv, sendArgv, type AnswerValue, type PrVerb,
 } from './shapes.js';
 import { ensureLeadDir, type LeadPaths } from './paths.js';
 import { execFile } from 'node:child_process';
@@ -42,7 +44,14 @@ async function hostRequest(project: string, req: Record<string, unknown>): Promi
 
 async function hold(ctx: LeadToolContext, held: Omit<HeldAction, 'project'>): Promise<string> {
   const reply = await hostRequest(ctx.project, { op: 'hold', held });
-  return `Queued for the owner's Confirm: ${String(reply.label)}. Nothing has happened yet. Say what you queued and ask once; do not queue it again.`;
+  const label = String(reply.label);
+  if (typeof reply.runAtMs === 'number') {
+    return `Auto mode: ${label} goes ahead automatically in ${AUTO_DELAY_MS / 1000} s unless the owner undoes it. Say in one short sentence what goes out and that the owner can undo it; do not queue it again.`;
+  }
+  if (typeof reply.ownerOnly === 'string') {
+    return `Held for the owner's Confirm: ${label}. Auto mode does not send it because it touches ${reply.ownerOnly}, which is the owner's call. Nothing has happened yet. Say so in one line; do not queue it again.`;
+  }
+  return `Queued for the owner's Confirm: ${label}. Nothing has happened yet. Say what you queued and ask once; do not queue it again.`;
 }
 
 export async function toolRoster(ctx: LeadToolContext, project?: string): Promise<string> {
@@ -131,6 +140,37 @@ export async function toolAnswer(ctx: LeadToolContext, key: string, value: Answe
     detail = choice.label;
   } else detail = argv[4];
   return hold(ctx, { action: 'answer', argv, sessionId: ask.sessionId, label: `Answer “${String(reply.title)}”`, detail });
+}
+
+interface ReviewTarget { pr: string; ask: LeadAttention }
+
+async function reviewTarget(project: string, key: string): Promise<ReviewTarget> {
+  assertAttentionKey(key);
+  const reply = await hostRequest(project, { op: 'attention-item', key });
+  const ask = reply.ask as LeadAttention;
+  if (ask.kind !== 'review') throw new LeadToolError(`The ask ${key} is a ${ask.kind}, not a review request; answer it instead.`);
+  if (typeof reply.pr !== 'string') throw new LeadToolError(`The session behind ${key} names no pull request URL in the live feed, so there is nothing to review.`);
+  return { pr: reply.pr, ask };
+}
+
+function reviewLabel(pr: string): string {
+  const m = /github\.com\/([^/]+\/[^/]+)\/pull\/(\d+)$/.exec(pr);
+  return `Review ${m ? `${m[1]}#${m[2]}` : pr}`;
+}
+
+export async function toolReview(ctx: LeadToolContext, key: string): Promise<string> {
+  const { pr, ask } = await reviewTarget(ctx.project, key);
+  return hold(ctx, {
+    action: 'review', argv: reviewArgv(pr, ctx.project), key, sessionId: ask.sessionId, label: reviewLabel(pr),
+    ...(ask.question ? { detail: ask.question } : {}),
+  });
+}
+
+export async function startReview(project: string, key: string): Promise<{ started: true; log: string; pid?: number }> {
+  (await ensureHost(project)).destroy();
+  const { pr } = await reviewTarget(project, key);
+  const { log, pid } = spawnLeadWorker(ensureLeadDir(project), reviewArgv(pr, project), agentsCliLaunch);
+  return { started: true, log, ...(pid !== undefined ? { pid } : {}) };
 }
 
 export async function toolStop(ctx: LeadToolContext, session: string): Promise<string> {

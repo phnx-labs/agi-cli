@@ -9,6 +9,7 @@ export interface RosterRow {
   project?: string;
   cwd?: string;
   ticket?: string;
+  prUrl?: string;
   priority?: number;
   startedAtMs?: number;
   lastActivityMs?: number;
@@ -53,6 +54,7 @@ export function rosterRowFromFeed(scope: string, agent: Row): RosterRow | null {
     project: str(agent.confirmedProject),
     cwd: str(agent.cwd),
     ticket: str(agent.ticketId),
+    prUrl: str(((agent.pr ?? {}) as Row).url),
     startedAtMs: num(agent.startedAtMs),
     lastActivityMs: num(agent.lastActivityMs),
     latest: latestFromFeed(agent.importantMessage),

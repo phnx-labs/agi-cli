@@ -17,7 +17,7 @@ export type LeadEvent =
   | { type: 'tool'; id: string; label: string; state: 'ok' | 'fail'; secs: number }
   | { type: 'text'; delta: string }
   | { type: 'open'; ref: LeadRef }
-  | { type: 'confirm'; token: string; action: ConfirmAction; label: string; detail?: string; sessionId?: string; editable?: boolean }
+  | { type: 'confirm'; token: string; action: ConfirmAction; label: string; detail?: string; sessionId?: string; editable?: boolean; runAtMs?: number }
   | { type: 'done'; turn: string; text: string; summary: string; refs: LeadRef[]; timing: LeadTiming }
   | { type: 'error'; message: string };
 
@@ -38,7 +38,7 @@ export type ParsedItem =
 export const ROTATE_AT_FRACTION = 0.6;
 
 const LEAD_TOOL_RE = /^\s*agents\s+lead\s+tool\s+([a-z]+)(?:\s+([a-z]+))?/;
-const HELD_TOOLS = new Set(['stop', 'answer', 'send', 'start', 'dispatch']);
+const HELD_TOOLS = new Set(['stop', 'answer', 'send', 'start', 'dispatch', 'review']);
 
 export function toolLabel(command: string): string {
   const lead = LEAD_TOOL_RE.exec(command);
@@ -98,8 +98,14 @@ export function shouldRotate(usage: ContextUsage | null, threshold = ROTATE_AT_F
   return usage.tokens / usage.window >= threshold;
 }
 
+const MARK_RE = /==([^=\n]+?)==|!!([^!\n]+?)!!/g;
+
+export function stripMarks(text: string): string {
+  return text.replace(MARK_RE, (_m, know?: string, broken?: string) => know ?? broken ?? '');
+}
+
 export function summarize(text: string, max = 80): string {
-  const plain = text
+  const plain = stripMarks(text)
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/\*\*([^*]*)\*\*/g, '$1')
