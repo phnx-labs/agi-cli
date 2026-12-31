@@ -309,6 +309,16 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(ran).toEqual([held.argv]);
   });
 
+  it('reports a hand-confirmed answer feed answer did not deliver as failed, never done', async () => {
+    const ctx = { project: PROJECT, def: DEF, paths };
+    await toolAnswer(ctx, `box-a/${OTHER_ID}/9`, { text: 'yes, ship it' });
+    const held = heldOf('answer');
+    const events: LeadEvent[] = [];
+    const notDelivered = () => ({ command: process.execPath, args: ['-e', 'process.stdout.write(\'{"status":"already_answered","delivery":"failed","resolved":true}\')'] });
+    expect(await runConfirm(held.token, (e) => events.push(e), notDelivered)).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'failed', message: expect.stringMatching(/feed answer says already_answered/) });
+  });
+
   it('refuses a held record whose argv was tampered with, running nothing', async () => {
     const ctx = { project: PROJECT, def: DEF, paths };
     await toolAnswer(ctx, `box-a/${OTHER_ID}/9`, { text: 'yes, ship it' });

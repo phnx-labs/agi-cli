@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { findAutoAction, handBackAutoAction, readAutoActions, settleAutoAction } from './auto.js';
 import { ConfirmError, claimConfirm, isEditable, type ConfirmRecord } from './confirm.js';
 import { markLeadDraft, removeLeadDraft } from './drafts.js';
-import { atomicWriteJsonSync } from '../fs-atomic.js';
+import { atomicWriteJsonSync, ensureLockTarget, withFileLock } from '../fs-atomic.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
 import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
 import { ensureLeadDir, leadPaths, leadRoot, listLeadProjects, type LeadPaths } from './paths.js';
@@ -72,7 +72,8 @@ function pidAlive(pid: number): boolean {
 
 function readReviews(paths: LeadPaths): Record<string, RunningReview> {
   try {
-    return JSON.parse(fs.readFileSync(paths.reviews, 'utf-8')) as Record<string, RunningReview>;
+    const raw = fs.readFileSync(paths.reviews, 'utf-8');
+    return raw.trim() ? JSON.parse(raw) as Record<string, RunningReview> : {};
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
     throw err;
@@ -84,12 +85,18 @@ export const REVIEWER_START_CHECK_MS = 1_500;
 export type ReviewerStart = { started: true; log: string; pid: number } | { started: false; reason: 'already-running' | 'failed'; log: string; error?: string };
 
 export async function spawnReviewer(paths: LeadPaths, key: string, argv: string[], launch: (args: string[]) => Launch): Promise<ReviewerStart> {
-  const reviews = Object.fromEntries(Object.entries(readReviews(paths)).filter(([, r]) => pidAlive(r.pid)));
-  const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === argv[2]);
-  if (running) return { started: false, reason: 'already-running', log: running.log };
-  const { log, pid, exit } = spawnLeadWorker(paths, argv, launch);
-  if (pid === undefined) return { started: false, reason: 'failed', log, error: 'the reviewer process did not start' };
-  atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid, log, at: new Date().toISOString(), argv: argv[2] } });
+  ensureLockTarget(paths.reviews, '{}');
+  const claim = withFileLock(paths.reviews, (): ReviewerStart | { log: string; pid: number; exit: Promise<number | null> } => {
+    const reviews = Object.fromEntries(Object.entries(readReviews(paths)).filter(([, r]) => pidAlive(r.pid)));
+    const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === argv[2]);
+    if (running) return { started: false, reason: 'already-running', log: running.log };
+    const spawned = spawnLeadWorker(paths, argv, launch);
+    if (spawned.pid === undefined) return { started: false, reason: 'failed', log: spawned.log, error: 'the reviewer process did not start' };
+    atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid: spawned.pid, log: spawned.log, at: new Date().toISOString(), argv: argv[2] } });
+    return { log: spawned.log, pid: spawned.pid, exit: spawned.exit };
+  });
+  if ('started' in claim) return claim;
+  const { log, pid, exit } = claim;
   const early = await Promise.race([exit, new Promise<'running'>((r) => setTimeout(() => r('running'), REVIEWER_START_CHECK_MS).unref())]);
   if (early !== 'running' && early !== 0) {
     return { started: false, reason: 'failed', log, error: `the reviewer exited ${early} at once: ${lastLine(fs.readFileSync(log, 'utf-8'), 'no output')}` };

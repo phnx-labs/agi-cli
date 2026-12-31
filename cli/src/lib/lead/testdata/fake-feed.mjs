@@ -37,6 +37,7 @@ if (process.argv.includes('--review')) {
     plain(row.sessionId, '10', 'Use the short name?'),
     plain(row.sessionId, '12', 'Keep the old flag?'),
     plain(row.sessionId, '16', 'Squash the commits?'),
+    plain(row.sessionId, '22', 'Keep the changelog line?'),
     ask(row.sessionId, '18', { question: { text: 'Which branch name?' }, choices: [{ id: '1', label: 'fix/greeting' }, { id: '2', label: 'greeting-fix' }] }),
     ask(row.sessionId, '14', { question: { text: 'Which option?', context: 'Option B wipes the staging bucket.' }, choices: [{ id: 'a', label: 'Option A' }, { id: 'b', label: 'Option B', description: 'Faster, but drops the cache table' }] }),
     plain(helper.sessionId, '20', 'Rename the helper?'),
