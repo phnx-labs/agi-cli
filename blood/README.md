@@ -10,7 +10,8 @@ changes and `projects remove` with a compatible daemon, `config get` for user se
 limited `config set` and `config unset` with a compatible daemon,
 `config list` for this machine, `repos list` for local repos, noninteractive `ps` lists and `feed` reads with a compatible daemon,
 `plugins list` when piped or with `--json`, `mcp list [agent]` unless it would open the picker,
-`inspect <harness>[@version] --brief [--json]` and `--rules`, `--subagents` or `--memory` with `--json`,
+`inspect <harness>[@version] --brief [--json]`, its `--rules`, `--subagents` and `--memory` lists,
+`inspect <repo> --commands|--skills|--rules|--subagents|--memory` lists unless they would open the picker,
 and `view --json`.
 
 The npm package does not include this binary yet.
@@ -111,6 +112,8 @@ Blood, because the previous one rewrote an edited definition with the writer's u
 ## Where things are
 
 - `main` picks the command; `handover` finds the package and becomes TypeScript.
+  Every command goes to TypeScript when HOME is not a canonical absolute path (a trailing `/`, `//`, `.` or `..`),
+  because TypeScript joins it with `path.join`, which normalises it.
 - `projects`, `devices`, `config`, `repos`, `ps`, `feed`, `plugins`, `mcp`, `inspect` and `view` are the commands.
   `accounts`, `identity`, `usage`, `installs`, `models` and
   `harness` are the parts of `view`: saved logins, who a home is signed in to, cached usage, installed versions,
@@ -211,8 +214,8 @@ Blood, because the previous one rewrote an edited definition with the writer's u
   - Droid, Muse, Warp and Grok, whose binaries live outside the version directory.
   - Any target that is not an exact lowercase harness id with `latest`, `oldest`, `default`, `pinned` or an
     installed version. Those go through fuzzy names, repo aliases and paths.
-  Every other form of `inspect` (the full view, `--json` without `--brief`, and the resource lists and details)
-  still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
+  Every other form of `inspect` (the full view, `--json` without `--brief`, the other resource lists, and
+  details) still runs in TypeScript. TypeScript also refreshes the models cache when it prints the text view; Blood
   reads the cache as `view` does and writes nothing.
 - Node, which runs the published CLI, lists a directory sorted by bytes: libuv sorts what `scandir` returns.
   Bun does not, so under `bun cli/src/index.ts` the same TypeScript lists in file-system order.
@@ -225,6 +228,14 @@ Blood, because the previous one rewrote an edited definition with the writer's u
   block does not parse in Blood's YAML reader, for a memory name outside ASCII (TypeScript sorts those by
   locale) and for a memory line outside ASCII longer than 80 bytes (TypeScript cuts it by UTF-16 unit).
   Descriptions trim the way JavaScript's `trim` does, including no-break spaces and a byte order mark.
+- `inspect <repo>` lists read one directory, as TypeScript's `readResourceDir` does, for `user`, `system`,
+  `project`, an enabled extra repo, or a path to a `.agents` directory or a DotAgents root. Repo rules read
+  `rules/subrules` when it exists. A repo list goes to TypeScript for a name outside ASCII and for two entries
+  with the same name, which TypeScript keeps in directory order. Without `--json`, a list goes to TypeScript
+  when both stdin and stdout are terminals and it has items, because TypeScript opens a picker there.
+  `check.sh` compares one case per behaviour, because each case starts TypeScript. Add `--full` to
+  `node inspect.test.mjs <binary> <home> <typescript>` to compare every repo target with every kind, in JSON
+  and text, at 60, 70 and 200 columns and under a terminal.
 - `plugins` sends a project `.agents` that has its own `.git` to TypeScript, which runs Git to see whether it is
   a checkout of the user or system repo.
 

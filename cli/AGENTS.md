@@ -169,6 +169,11 @@ confirm token holding one fixed-shape `agents` argv, re-checked and run only by 
 cross-repo contract with AGI EXT and the FastWispr bubble: change them only with both.
 Lead sessions carry `lead: true` and are hidden from `ps`, `ps watch` and `feed watch`
 unless `--include-lead` (`src/lib/lead/visibility.ts`); `sessions` still indexes them.
+The owner's reply rules live in `memory.md` as `Reply rule:` / `Banned phrase:` / `Tool choice:` notes
+(`src/lib/lead/store.ts`), saved by the host only during an owner-started turn; the host strips banned
+phrases before a reply is shown, spoken or recorded (`BannedPhraseFilter` in `src/lib/lead/speak.ts`).
+`agents lead vocab` (`src/lib/lead/vocab.ts`) lists names only (projects, devices, ticket ids, skills,
+MCP servers) because it goes to a transcription vendor.
 Reference: [`docs/lead.md`](docs/lead.md).
 
 The fleet fan-out has its own budget: both `watchFleetFeed` and

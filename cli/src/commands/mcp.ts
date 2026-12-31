@@ -653,7 +653,7 @@ function iterMcpCapableVersions(filter?: { agent?: AgentId; version?: string }):
 
 type McpSource = 'central' | 'manifest' | 'unmanaged';
 
-function buildMcpRows(opts: {
+export function buildMcpRows(opts: {
   filterAgent?: AgentId;
   filterVersion?: string;
 }): ResourceRow[] {

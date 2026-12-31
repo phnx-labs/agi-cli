@@ -1,16 +1,14 @@
 import { loadProjectDef, type ProjectDef } from '../projects.js';
-import { atomicWriteFileSync } from '../fs-atomic.js';
 import { connectHost, sendRequest } from './client.js';
 import { runAgents, runLinear } from './act.js';
 import type { HeldAction } from './confirm.js';
 import { ago, type LeadAttention } from './roster.js';
 import {
-  LeadToolError, answerArgv, appendNote, assertAgent, assertPrNumber, assertRepo, assertSessionId, assertTask, assertTicketId,
+  LeadToolError, answerArgv, assertAgent, assertPrNumber, assertRepo, assertSessionId, assertTask, assertTicketId,
   dispatchPrompt, linearCreateArgv, linearPickupArgv, linearTasksArgv, linearViewArgv, prArgv, prFailureArgv, prReadArgv,
   prsListArgv, runArgv, sendArgv, type AnswerValue, type PrVerb,
 } from './shapes.js';
 import { ensureLeadDir, type LeadPaths } from './paths.js';
-import { readMemory } from './store.js';
 import { execFile } from 'node:child_process';
 import { invocation, resolveSessionsBin } from '../sessions-client.js';
 import { machineId, normalizeHost } from '../machine-id.js';
@@ -227,7 +225,7 @@ export async function toolLinearCreate(ctx: LeadToolContext, title: string, desc
   return out.trim().split('\n').slice(-3).join('\n');
 }
 
-export function toolRemember(ctx: LeadToolContext, note: string): string {
-  atomicWriteFileSync(ctx.paths.memory, appendNote(readMemory(ctx.paths), note));
-  return 'Noted.';
+export async function toolRemember(ctx: LeadToolContext, note: string): Promise<string> {
+  const reply = await hostRequest(ctx.project, { op: 'remember', note });
+  return String(reply.text);
 }

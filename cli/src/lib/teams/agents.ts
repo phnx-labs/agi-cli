@@ -800,8 +800,10 @@ export class AgentProcess {
 
             if (event.type === 'result' || event.type === 'turn.completed' || event.type === 'thread.completed') {
               if (event.status === 'success' || event.type === 'turn.completed') {
-                this.status = AgentStatus.COMPLETED;
-                this.completedAt = event.timestamp ? new Date(event.timestamp) : new Date();
+                if (!this.pid && !(this.hostTarget && this.remotePid && this.remoteExit)) {
+                  this.status = AgentStatus.COMPLETED;
+                  this.completedAt = event.timestamp ? new Date(event.timestamp) : new Date();
+                }
               } else if (event.status === 'error') {
                 this.status = AgentStatus.FAILED;
                 this.failure = {

@@ -34,11 +34,11 @@ priv fn dispatch(args: Vec<str>) -> u8
         let target: Vec<str> = []
         let flags: Vec<str> = []
         for a in args[1..args.len()] { if a.starts_with("-") { flags.push(a.clone()) } else { target.push(a.clone()) } }
-        let Option.Some(known) = parse(flags, 0, ["--brief", "--json", "--rules", "--subagents", "--memory"]) else { return UNPORTED }
+        let Option.Some(known) = parse(flags, 0, ["--brief", "--json", "--commands", "--skills", "--rules", "--subagents", "--memory"]) else { return UNPORTED }
         let kinds: Vec<str> = []
-        for k in ["rules", "subagents", "memory"] { if known.contains("--$k") { kinds.push(k.clone()) } }
-        if kinds.len() == 1 && target.len() == 1 && args[1] == target[0] && known.contains("--json") {
-            return if inspect.list(target[0], kinds[0])? { 0 } else { UNPORTED }
+        for k in ["commands", "skills", "rules", "subagents", "memory"] { if known.contains("--$k") { kinds.push(k.clone()) } }
+        if kinds.len() == 1 && target.len() == 1 && args[1] == target[0] {
+            return if inspect.list(target[0], kinds[0], known.contains("--json"))? { 0 } else { UNPORTED }
         }
         if target.len() != 1 || kinds.len() > 0 || !known.contains("--brief") { return UNPORTED }
         return if inspect.brief(target[0], known.contains("--json"))? { 0 } else { UNPORTED }
@@ -113,7 +113,7 @@ priv fn parse(args: Vec<str>, from: u64, known: Vec<str>) -> Option<Set<str>> {
 pub fn main() -> u8 {
     provide { std.sys.Host, handover.Exec } {
         let args = std.os.args()
-        let ready = (args.len() > 0 && args[0].starts_with("-")) || installs.exists(store.agents_path(".system/.git"))
+        let ready = (args.len() > 0 && args[0].starts_with("-")) || (store.canonical(store.home()) && installs.exists(store.agents_path(".system/.git")))
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
             daemon.Error.TimedOut => return handover.typescript(args, true),

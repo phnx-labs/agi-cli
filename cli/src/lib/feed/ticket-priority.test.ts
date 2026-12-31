@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { TICKET_PRIORITY_TTL_MS, cachedTicketPriority } from './ticket-priority.js';
+import { TICKET_PRIORITY_TTL_MS, cachedTicketPriority, refreshTicketPriority, writeTicketPriority } from './ticket-priority.js';
 import type { LinearExec } from '../quick-todo.js';
 
 describe('cachedTicketPriority', () => {
@@ -43,5 +43,16 @@ describe('cachedTicketPriority', () => {
     expect(cachedTicketPriority('PHNX-2', 1_000, failing)).toBeUndefined();
     await settle();
     expect(calls).toHaveLength(1);
+  });
+
+  it('never lets a lookup overwrite a priority written after it started', async () => {
+    const failsAfterBrief: LinearExec = async (args) => {
+      calls.push(args);
+      writeTicketPriority('PHNX-3', 1, 5_000);
+      throw new Error('linear: timeout');
+    };
+    expect(await refreshTicketPriority('PHNX-3', 1_000, failsAfterBrief)).toBe(1);
+    expect(cachedTicketPriority('PHNX-3', 6_000, linear(4))).toBe(1);
+    expect(await refreshTicketPriority('PHNX-4', 1_000, async () => { throw new Error('x'); })).toBeNull();
   });
 });
