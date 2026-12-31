@@ -263,20 +263,26 @@ export async function refuseFallback(s: ActiveSession, remote: string | undefine
 
 export const EDITOR_TAB_SELECTOR_MIN = 8;
 
-function isFocusableEditorTab(t: ActiveSession, nowMs: number): boolean {
+// `own` is the tab this command runs in (AGI EXT sets AGENT_TERMINAL_ID): AGI EXT files that tab under the
+// session it opened it to recover, so "focus the tab that shows it" would focus itself and recover nothing.
+function isFocusableEditorTab(t: ActiveSession, nowMs: number, own: string | undefined): boolean {
   const windowLive = t.windowHeartbeatMs !== undefined && nowMs - t.windowHeartbeatMs < HOST_HEARTBEAT_STALE_MS;
-  return !!(editorVariantForHost(t.host) && t.terminalId && t.workspaceDir && t.pidAlive && windowLive);
+  return !!(editorVariantForHost(t.host) && t.terminalId && t.terminalId !== own && t.workspaceDir && t.pidAlive && windowLive);
 }
 
-export function matchEditorTab(s: ActiveSession, self: string, tabs: ActiveSession[], nowMs = Date.now()): ActiveSession | undefined {
+function ownTerminalId(): string | undefined {
+  return process.env.AGENT_TERMINAL_ID?.trim() || undefined;
+}
+
+export function matchEditorTab(s: ActiveSession, self: string, tabs: ActiveSession[], nowMs = Date.now(), own = ownTerminalId()): ActiveSession | undefined {
   const originTab = s.originTerminal?.device === self ? s.originTerminal.terminalId : undefined;
-  return tabs.find((t) => isFocusableEditorTab(t, nowMs) &&
+  return tabs.find((t) => isFocusableEditorTab(t, nowMs, own) &&
     ((s.sessionId && t.sessionId === s.sessionId) || (originTab && t.terminalId === originTab)));
 }
 
-export function editorTabsForSelector(selector: string, tabs: ActiveSession[], nowMs = Date.now()): ActiveSession[] {
+export function editorTabsForSelector(selector: string, tabs: ActiveSession[], nowMs = Date.now(), own = ownTerminalId()): ActiveSession[] {
   if (selector.length < EDITOR_TAB_SELECTOR_MIN) return [];
-  return tabs.filter((t) => isFocusableEditorTab(t, nowMs) && t.sessionId?.startsWith(selector));
+  return tabs.filter((t) => isFocusableEditorTab(t, nowMs, own) && t.sessionId?.startsWith(selector));
 }
 
 async function focusEditorTab(tab: ActiveSession): Promise<boolean> {
