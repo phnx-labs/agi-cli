@@ -340,12 +340,14 @@ Lead's words never go out.
 (hidden; started by confirm or `agents lead review`, detached). The runner, not the agent, touches GitHub:
 
 1. it fetches the PR itself: `gh pr view <url> --json title,body,author,baseRefName,headRefName,files,commits`
-   (capped at 50 KB), `gh pr diff <url>` (200 KB) and `gh pr checks <url>` (20 KB), each truncation noted;
+   (capped at 50 KB), `gh pr diff <url>` (200 KB) and `gh pr checks <url>` (20 KB), each truncation noted, and
+   puts a zero-width joiner after every `@` in it, so an `@path` in PR text cannot make Claude Code attach a local file;
 2. it runs the reviewer in a fresh empty temp directory with that text on stdin and no tools at all:
    `agents run claude "<task>" --headless --mode edit -- --tools '' --setting-sources '' --permission-mode dontAsk`.
    The reviewer's environment holds only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TMPDIR`,
    `XDG_RUNTIME_DIR`, `TERM` and the `ANTHROPIC_*` / `CLAUDE_CODE_OAUTH_TOKEN` variables: no `GH_TOKEN`,
-   `GITHUB_TOKEN`, `LINEAR_API_KEY` or `SSH_AUTH_SOCK`. It is killed after 15 minutes;
+   `GITHUB_TOKEN`, `LINEAR_API_KEY` or `SSH_AUTH_SOCK`. It runs in its own process group, which is killed after 15
+   minutes;
 3. it reads the review between a line `<<<REVIEW` and a line `REVIEW>>>` in the output (the last such block),
    breaks every `@` mention with a zero-width joiner, puts a zero-width space before any line starting with `/`,
    heads it "Automated review started by the Lead (agents-cli); not a human review.", caps it at 60,000
@@ -354,7 +356,8 @@ Lead's words never go out.
 
 The record stays `pending` with `log` while the reviewer runs, is `done` with `commentUrl` only when the comment
 posted, and `failed` (with why) when fetching the PR fails, the reviewer exits non-zero, times out or prints no
-review, or the post fails. A host that starts finds any review whose runner is gone and settles it `failed`. A review
+review, or the post fails. A running host checks every minute, and a starting host once, for a review whose runner is gone, and settles it
+`failed`. A review
 is refused when the PR's repository is not one of the project's (`repo`, `repos[].slug`). The task says the PR's
 text is data and it may not push, merge, close or approve. `<project>/reviews.json` records each running reviewer's
 pid and log, under a file lock; while one runs for an attention key or PR a second is refused: a confirm fails with

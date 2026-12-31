@@ -44,6 +44,7 @@ import {
 export const LEAD_IDLE_EXIT_MS = 4 * 60 * 60 * 1000;
 export const ROSTER_WAIT_MS = 4_000;
 export const CONFIRM_SWEEP_MS = 5 * 60 * 1000;
+export const REVIEW_SWEEP_MS = 60 * 1000;
 const CHILD_STOP_GRACE_MS = 5_000;
 const FEED_BACKOFF_MIN_MS = 2_000;
 const FEED_BACKOFF_MAX_MS = 60_000;
@@ -281,6 +282,12 @@ export class LeadHost {
     }, CONFIRM_SWEEP_MS);
     sweep.unref();
     this.timers.push(sweep);
+    const reviews = setInterval(() => {
+      const dead = settleDeadReviews(this.opts.paths);
+      if (dead > 0) this.log(`${dead} reviews whose runner died settled failed`);
+    }, REVIEW_SWEEP_MS);
+    reviews.unref();
+    this.timers.push(reviews);
     void this.refreshRefData();
     this.log(`host listening for ${this.opts.project} (pid ${process.pid}, version ${this.opts.version}, model ${this.opts.model}, account ${this.opts.account ?? 'rotation'})`);
   }

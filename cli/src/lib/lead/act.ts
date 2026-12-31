@@ -122,10 +122,17 @@ const PR_FETCH_CAPS = { view: 50_000, diff: 200_000, checks: 20_000 } as const;
 
 function runCaptured(l: Launch, cwd: string, input: string, timeoutMs: number): Promise<{ code: number; output: string; timedOut: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn(l.command, l.args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: reviewerEnv(process.env) });
+    const child = spawn(l.command, l.args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: reviewerEnv(process.env), detached: true });
     let output = '';
     let timedOut = false;
-    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        child.kill('SIGKILL');
+      }
+    }, timeoutMs);
     child.stdin!.on('error', () => undefined);
     child.stdin!.end(input);
     child.stdout!.on('data', (d: Buffer) => { output += d.toString(); process.stdout.write(d); });
@@ -159,6 +166,10 @@ export async function fetchPrForReview(prUrl: string, gh = 'gh'): Promise<string
   ].join('\n');
 }
 
+export function neutralizeInput(text: string): string {
+  return text.replace(/@/g, '@\u200d');
+}
+
 export function neutralizeReview(review: string): string {
   const body = review
     .replace(/@(?=[\w-])/g, '@\u200d')
@@ -179,7 +190,7 @@ export async function runReview(o: ReviewRun): Promise<boolean> {
   const gh = o.gh ?? 'gh';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-review-'));
   try {
-    const input = await fetchPrForReview(o.prUrl, gh);
+    const input = neutralizeInput(await fetchPrForReview(o.prUrl, gh));
     const timeoutMs = o.timeoutMs ?? REVIEW_TIMEOUT_MS;
     const { code, output, timedOut } = await runCaptured((o.launch ?? agentsCliLaunch)(reviewerArgv(o.prUrl)), dir, input, timeoutMs);
     if (timedOut) return settle('failed', { error: `the reviewer did not finish within ${Math.round(timeoutMs / 1000)} s` });
