@@ -147,6 +147,8 @@ describe('Lead auto mode', () => {
     const events: Array<{ type: string; text?: string }> = [];
     expect(await runConfirm(pending.token, (e) => events.push(e), (args) => { ran.push(args); return { command: process.execPath, args: ['-e', ''] }; })).toBe(true);
     expect(ran.slice(before)).toEqual([pending.argv]);
+    expect(auto(pending.token)).toMatchObject({ state: 'done' });
+    expect(auto(pending.token)?.error).toBeUndefined();
   });
 
   it('sends a message itself, but holds one about an owner-only subject or to a session waiting on one', async () => {

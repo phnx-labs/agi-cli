@@ -23,6 +23,7 @@ export interface AutoAction {
   runAtMs: number;
   at: string;
   error?: string;
+  handedBack?: true;
 }
 
 export function isLeadMode(value: string): value is LeadMode {
@@ -72,11 +73,28 @@ export function recordAutoAction(paths: LeadPaths, action: Omit<AutoAction, 'sta
 export function settleAutoAction(paths: LeadPaths, token: string, state: Exclude<AutoState, 'pending'>, error?: string, nowMs = Date.now()): boolean {
   let moved = false;
   updateAutoActions(paths, (list) => list.map((a) => {
-    if (a.token !== token || a.state !== 'pending') return a;
+    if (a.token !== token || (a.state !== 'pending' && !a.handedBack)) return a;
     moved = true;
-    return { ...a, state, at: new Date(nowMs).toISOString(), ...(error !== undefined ? { error } : {}) };
+    const { handedBack: _back, error: _error, ...rest } = a;
+    return { ...rest, state, at: new Date(nowMs).toISOString(), ...(error !== undefined ? { error } : {}) };
   }));
   return moved;
+}
+
+export function handBackAutoAction(paths: LeadPaths, token: string, state: 'cancelled' | 'failed', why: string, nowMs = Date.now()): AutoAction | undefined {
+  let handed: AutoAction | undefined;
+  updateAutoActions(paths, (list) => list.map((a) => {
+    if (a.token !== token || a.state !== 'pending') return a;
+    handed = { ...a, state, at: new Date(nowMs).toISOString(), error: why, handedBack: true };
+    return handed;
+  }));
+  return handed;
+}
+
+export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now()): number {
+  const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.runAtMs < nowMs);
+  for (const a of overdue) handBackAutoAction(paths, a.token, 'failed', why, nowMs);
+  return overdue.length;
 }
 
 export function alreadyHandled(paths: LeadPaths, key: string | undefined, label: string, action: AutoActionKind): AutoAction | undefined {
@@ -93,9 +111,9 @@ export function findAutoAction(token: string): AutoAction | undefined {
 
 export const OWNER_ONLY_TERMS: Record<string, RegExp> = {
   money: /\$|\b(?:money|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|refunds?|charges?)\b/i,
-  publishing: /\b(?:publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|ship(?:ping)?\s+(?:it\s+)?to\s+prod(?:uction)?)\b/i,
+  publishing: /\b(?:merg(?:e|es|ed|ing)|prod(?:uction)?|publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|ship(?:ping)?\s+(?:it\s+)?to\s+prod(?:uction)?)\b/i,
   deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|force[\s-]?push(?:ed|ing)?)\b|--force\b/i,
-  credentials: /\b(?:passwords?|credentials?|tokens?|api[\s_-]?keys?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
+  credentials: /\b(?:passwords?|credentials?|tokens?|api[\s_-]?keys?|secrets?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
 };
 
 export function ownerOnlyReason(...texts: Array<string | undefined>): string | undefined {
