@@ -71,13 +71,17 @@ export type TabDeliveryResult =
   | { delivered: true; id: string }
   | { delivered: false; id: string; reason: string; touched: boolean };
 
-const unconfirmed = new Map<string, { id: string; text: string; transcript: string; from: number }>();
+const EDITOR_TAKES_MS = TAB_DELIVERY_TTL_MS + 60_000;
+const UNCONFIRMED_KEEP_MS = 10 * 60_000;
+const unconfirmed = new Map<string, { id: string; at: number; transcript: string; from: number }>();
 
-function landedLate(sessionId: string, text: string, transcript: string): string | undefined {
-  const prior = unconfirmed.get(sessionId);
-  unconfirmed.delete(sessionId);
-  if (!prior || prior.text !== text || prior.transcript !== transcript || Array.from(text.trim()).length <= 1) return undefined;
-  return received(appendedSince(transcript, prior.from), text) ? prior.id : undefined;
+function priorAttempt(sessionId: string, text: string, transcript: string, nowMs: number) {
+  for (const [key, p] of unconfirmed) if (nowMs - p.at > UNCONFIRMED_KEEP_MS) unconfirmed.delete(key);
+  const key = `${sessionId}\0${text}`;
+  const prior = unconfirmed.get(key);
+  if (!prior || prior.transcript !== transcript || Array.from(text.trim()).length <= 1) return { key };
+  const landed = appendedSince(transcript, prior.from).includes(JSON.stringify(text.trim()).slice(1, -1));
+  return { key, prior, landed };
 }
 
 export async function deliverToTab(input: {
@@ -92,14 +96,16 @@ export async function deliverToTab(input: {
     emit('tab.delivery', { phase: 'refused', toSession: input.sessionId, reason: 'no_transcript' });
     return { delivered: false, id: '', touched: false, reason: 'This session has no transcript to confirm a delivery, so nothing was sent.' };
   }
-  const late = landedLate(input.sessionId, input.text, input.transcript);
-  if (late) {
-    emit('tab.delivery', { phase: 'received_late', toSession: input.sessionId, deliveryId: late, chars: input.text.length });
-    return { delivered: true, id: late };
-  }
   const at = new Date();
+  const { key, prior, landed } = priorAttempt(input.sessionId, input.text, input.transcript, at.getTime());
+  unconfirmed.delete(key);
+  if (prior && landed) {
+    emit('tab.delivery', { phase: 'received_late', toSession: input.sessionId, deliveryId: prior.id, chars: input.text.length });
+    return { delivered: true, id: prior.id };
+  }
+  const reoffer = prior && at.getTime() - prior.at <= EDITOR_TAKES_MS ? prior : undefined;
   const delivery: TabDelivery = {
-    id: `tab-${input.sessionId.slice(0, 8)}-${at.getTime()}`,
+    id: reoffer?.id ?? `tab-${input.sessionId.slice(0, 8)}-${at.getTime()}`,
     sessionId: input.sessionId,
     text: input.text,
     enter: input.enter !== false,
@@ -122,7 +128,7 @@ export async function deliverToTab(input: {
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
     const touched = sizeOf(input.transcript) > from;
-    unconfirmed.set(input.sessionId, { id: delivery.id, text: input.text, transcript: input.transcript, from });
+    if (!touched) unconfirmed.set(key, { id: delivery.id, at: at.getTime(), transcript: input.transcript, from: reoffer?.from ?? from });
     emit('tab.delivery', { phase: 'no_receipt', ...line, ms: Date.now() - at.getTime(), touched });
     return {
       delivered: false,
