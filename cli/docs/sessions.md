@@ -455,7 +455,13 @@ touches the endpoint.
   as the session's agent, "Queued for your session on <host>.", so Rush starts no cloud run for it
   (Rush waits 20 s for that reply), and then types it the same way. A mention more than 8 s old,
   or whose claim is refused, is left to Rush and not typed; a claim with no answer (a timeout or a
-  5xx) is typed, since it may have landed. The claim is told apart from an answer by its text. The
+  5xx) is typed, since it may have landed. When Rush answers a mention of the session instead
+  (a comment by Rush, author `rush`, after the mention and no reply from the session's agent),
+  the session is told once at its next prompt, through the same delivery, with the page, the
+  mention and the run link from Rush's reply (or the thread's earlier link, when Rush sent the
+  mention to the run it already has there), so it neither redoes nor contradicts that answer. This
+  covers a daemon that was down when the mention and Rush's reply both arrived. Rush's reply has
+  no link when it could not start a run, and then nothing is sent. The claim is told apart from an answer by its text. The
   events stream sends `x-share-session` and `x-share-agent`, so the page shows the session as open
   ("On <host>" with a green dot). A comment by anyone else, a comment that mentions someone else (an
   `@Rush` mention starts a Rush Cloud run instead), a comment the agent answered while busy,

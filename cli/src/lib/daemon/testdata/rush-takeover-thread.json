@@ -1,0 +1,25 @@
+{
+  "id": "t1",
+  "anchor": { "quote": "retries three times" },
+  "comments": [
+    {
+      "id": "c1",
+      "body": "@Codex rerun with jitter",
+      "author": { "id": "owner-0001", "name": "Muqsit", "kind": "human" },
+      "created_at": "2026-12-24T08:00:00.000Z",
+      "mentions": ["codex+11111111-1111-4111-8111-111111111111"]
+    },
+    {
+      "id": "r1",
+      "body": "Codex on yosemite-s0 didn't pick this up within 20 seconds, so a Rush run is answering instead. Its answer will be posted here when it finishes: https://cloud.getrush.ai/console/runs/0b9e6a3c-5d2f-4e7a-9c1b-2f8d4e6a7b10",
+      "author": { "id": "rush", "name": "Muqsit", "kind": "agent" },
+      "created_at": "2026-12-24T08:00:20.500Z"
+    },
+    {
+      "id": "r2",
+      "body": "Jitter is now full jitter on each retry; the plan is updated.",
+      "author": { "id": "rush", "name": "Muqsit", "kind": "agent" },
+      "created_at": "2026-12-24T08:04:11.000Z"
+    }
+  ]
+}
