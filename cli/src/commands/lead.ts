@@ -144,9 +144,9 @@ export function registerLeadToolCommands(lead: Command): void {
     .action(toolAction(async (note: string[]) => toolRemember(leadToolContext(), note.join(' '))));
 }
 
-async function jsonOrStderrError(err: unknown, json: boolean | undefined): Promise<void> {
+async function jsonOrStderrError(err: unknown, json: boolean | undefined, reason = 'refused', extra: Record<string, unknown> = {}): Promise<void> {
   const message = err instanceof Error ? err.message : String(err);
-  if (json) await writeStdoutFlushed(`${JSON.stringify({ type: 'error', message })}\n`);
+  if (json) await writeStdoutFlushed(`${JSON.stringify({ type: 'error', message, reason, ...extra })}\n`);
   else process.stderr.write(`error: ${message}\n`);
   process.exitCode = 1;
 }
@@ -405,8 +405,11 @@ export function registerLeadCommand(program: Command): void {
       try {
         requireProjectDef(opts.project);
         const out = await startReview(opts.project, opts.key);
-        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : out.reason === 'already-running' ? 'A reviewer for this ask is still running' : `Could not start a reviewer: ${out.error}`}. Log: ${out.log}\n`);
-        if (!out.started && out.reason === 'failed') process.exitCode = 1;
+        if (!out.started && out.reason === 'failed') {
+          await jsonOrStderrError(new Error(`Could not start a reviewer: ${out.error}. Log: ${out.log}`), opts.json, 'failed', { log: out.log });
+          return;
+        }
+        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : 'A reviewer for this ask is still running'}. Log: ${out.log}\n`);
       } catch (err) {
         await jsonOrStderrError(err, opts.json);
       }

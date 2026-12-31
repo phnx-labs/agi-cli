@@ -40,7 +40,7 @@ describe('auto actions a dead host left behind', () => {
     const paths = ensureLeadDir('auto-overdue');
     recordAutoAction(paths, { token: 'c_00000000000000aa', action: 'send', label: 'Send', runAtMs: 1_000 }, 500);
     recordAutoAction(paths, { token: 'c_00000000000000bb', action: 'send', label: 'Send', runAtMs: 9_000 }, 500);
-    expect(handBackOverdue(paths, 'host gone', 2_000)).toBe(1);
+    expect(handBackOverdue(paths, 'host gone', 2_000)).toHaveLength(1);
     expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000aa')).toMatchObject({ state: 'failed', error: 'host gone', handedBack: true });
     expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000bb')?.state).toBe('pending');
     expect(settleAutoAction(paths, 'c_00000000000000aa', 'done', undefined, 3_000)).toBe(true);

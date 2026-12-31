@@ -271,7 +271,7 @@ export class LeadHost {
       ...(this.opts.account ? { account: this.opts.account } : {}), startedAtMs: Date.now(),
     };
     fs.writeFileSync(paths.host, JSON.stringify(record));
-    const overdue = handBackOverdue(this.opts.paths, HOST_GONE);
+    const overdue = handBackOverdue(this.opts.paths, HOST_GONE).length;
     if (overdue > 0) this.log(`${overdue} auto actions were due while no host ran; left for the owner`);
     this.startFeed();
     this.armIdle();
@@ -537,7 +537,7 @@ export class LeadHost {
 
   private handBack(token: string, state: 'cancelled' | 'failed', why: string): void {
     const record = handBackAutoAction(this.opts.paths, token, state, why);
-    if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'owner');
+    if (record?.action === 'answer' && record.key) markLeadDraft(record.key, state === 'failed' ? 'failed' : 'owner');
     this.log(`auto ${token} left for the owner: ${why}`);
   }
 
@@ -1013,7 +1013,7 @@ export class LeadHost {
     this.feedChild?.kill('SIGTERM');
     for (const [token, timer] of this.autoTimers) {
       clearTimeout(timer);
-      handBackAutoAction(this.opts.paths, token, 'failed', HOST_GONE);
+      this.handBack(token, 'failed', HOST_GONE);
     }
     this.autoTimers.clear();
     await this.stopChild();
@@ -1024,10 +1024,6 @@ export class LeadHost {
     this.log('host stopped');
     this.resolveClosed();
   }
-}
-
-function ownerReason(why: string | undefined): string | undefined {
-  return why && `it touches ${why}`;
 }
 
 export function draftTurnText(asks: string[], mode: LeadMode = 'ask'): string {

@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import { atomicWriteJsonSync, ensureLockTarget, withFileLock } from '../fs-atomic.js';
+import { markLeadDraft } from './drafts.js';
 import { listLeadProjects, leadPaths, type LeadPaths } from './paths.js';
 
 export const LEAD_MODES = ['ask', 'auto'] as const;
@@ -91,10 +92,13 @@ export function handBackAutoAction(paths: LeadPaths, token: string, state: 'canc
   return handed;
 }
 
-export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now()): number {
+export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now()): AutoAction[] {
   const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.runAtMs < nowMs);
-  for (const a of overdue) handBackAutoAction(paths, a.token, 'failed', why, nowMs);
-  return overdue.length;
+  for (const a of overdue) {
+    handBackAutoAction(paths, a.token, 'failed', why, nowMs);
+    if (a.action === 'answer' && a.key) markLeadDraft(a.key, 'failed');
+  }
+  return overdue;
 }
 
 export function alreadyHandled(paths: LeadPaths, key: string | undefined, label: string, action: AutoActionKind): AutoAction | undefined {

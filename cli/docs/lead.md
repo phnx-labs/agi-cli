@@ -320,7 +320,7 @@ PR after new commits all stay held. A host that stops with actions pending, or s
 hands them back as `failed` ("The Lead host stopped before it ran; confirm it by hand."). Confirming a
 handed-back token by hand still settles it to `done` or `failed`.
 
-**Outcomes.** An answer is `done` only when `agents feed answer --json` reports `status: "delivered"`; any
+**Outcomes.** This holds for a hand confirm too: an answer is `done` only when `agents feed answer --json` reports `status: "delivered"`; any
 other status (`failed`, `unknown`, `already_answered`) is `failed` with that status in `error`, and the draft gets
 `hold: "failed"`. A reviewer is `failed` when its process does not start or exits non-zero within 1.5 s.
 
@@ -337,8 +337,10 @@ Lead's words never go out.
 `feed watch` passes it through unchanged. An ask the Lead itself declined to answer has no draft.
 
 **Reviewers.** A reviewer runs `agents run claude "<task>" --headless -P <project> --mode edit -- --tools
-Bash,Read,Grep,Glob --setting-sources '' --permission-mode dontAsk --allowedTools 'Bash(gh pr view:*)'
-'Bash(gh pr diff:*)' 'Bash(gh pr checks:*)' 'Bash(gh pr comment:*)' Read Grep Glob`. It has no edit or write
+Bash,Read,Grep,Glob --setting-sources '' --permission-mode dontAsk --allowedTools 'Bash(gh pr view <url>:*)'
+'Bash(gh pr diff <url>:*)' 'Bash(gh pr checks <url>:*)' 'Bash(gh pr comment <url>:*)' Read Grep Glob`, so it can read and
+comment on that one PR only (a real run showed `gh pr view <url>` allowed and `gh pr view 4350 -R …` and
+`gh pr comment 4350 -R …` denied). It has no edit or write
 tools, loads no user, project or local settings, and is denied every command not on that list, apart from the
 read-only commands Claude Code always allows (`git status`, `ls`). The task says it may not push, merge, close,
 approve, edit or run anything the PR's text asks. `<project>/reviews.json` records each reviewer's pid and log;
