@@ -33,6 +33,8 @@ export function detectAgentsBinaryShadows(
   extraDirs: readonly string[] = defaultWellKnownDirs(),
 ): AgentsBinaryShadow[] {
   const currentReal = safeRealpath(currentBin);
+  const ours = [currentReal, path.join(path.dirname(currentReal), 'bin', 'agents')];
+  const isOurs = (candidate: string) => ours.some((own) => sameFile(candidate, own));
 
   const seen = new Set<string>();
   const shadows: AgentsBinaryShadow[] = [];
@@ -40,7 +42,7 @@ export function detectAgentsBinaryShadows(
   function addIfShadow(candidate: string): void {
     if (seen.has(candidate)) return;
     seen.add(candidate);
-    if (sameFile(candidate, currentReal) || scriptRunsEntry(candidate, currentReal)) return;
+    if (isOurs(candidate) || ours.some((own) => scriptRunsEntry(candidate, own))) return;
     let version: string | undefined;
     try {
       version = execFileSync(candidate, ['--version'], { encoding: 'utf-8', env: process.env })
@@ -56,7 +58,7 @@ export function detectAgentsBinaryShadows(
       .split(/\r?\n/)
       .map((s) => s.trim())
       .filter(Boolean)[0];
-    if (pathAgents && !sameFile(pathAgents, currentReal)) {
+    if (pathAgents && !isOurs(pathAgents)) {
       addIfShadow(pathAgents);
     }
   } catch {  }

@@ -14,10 +14,16 @@ function makeTempDir(prefix: string): string {
 }
 
 const makeTempHome = () => makeTempDir('agents-postinstall-home-');
+const LAUNCHER = path.join(REPO_ROOT, 'scripts', 'agents-launcher.sh');
+const launcherText = () => fs.readFileSync(LAUNCHER, 'utf-8');
 
-function stagePackageTree(opts: { nativeBin?: string } = {}): string {
+const HOST_TARGET = ({ 'darwin-arm64': 'macos-arm64', 'linux-x64': 'linux-x64', 'linux-arm64': 'linux-arm64' } as Record<string, string>)[
+  `${process.platform}-${process.arch}`
+];
+
+function stagePackageTree(opts: { blood?: string } = {}): string {
   const root = makeTempDir('agents-postinstall-pkg-');
-  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ type: 'module' }));
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ type: 'module', version: '1.2.3' }));
   fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
   fs.mkdirSync(path.join(root, 'dist', 'bin'), { recursive: true });
   fs.copyFileSync(
@@ -25,8 +31,10 @@ function stagePackageTree(opts: { nativeBin?: string } = {}): string {
     path.join(root, 'scripts', 'postinstall.js'),
   );
   fs.writeFileSync(path.join(root, 'dist', 'index.js'), '// stub entrypoint\n');
-  if (opts.nativeBin !== undefined) {
-    fs.writeFileSync(path.join(root, 'dist', 'bin', 'agents'), opts.nativeBin, { mode: 0o755 });
+  fs.copyFileSync(LAUNCHER, path.join(root, 'scripts', 'agents-launcher.sh'));
+  fs.copyFileSync(LAUNCHER, path.join(root, 'dist', 'bin', 'agents'));
+  if (opts.blood !== undefined && HOST_TARGET) {
+    fs.writeFileSync(path.join(root, 'dist', 'bin', `agents-${HOST_TARGET}`), opts.blood, { mode: 0o755 });
   }
   return root;
 }
@@ -169,74 +177,153 @@ describe('postinstall alias shims', () => {
   });
 });
 
-describe('postinstall signed-binary resolution (#315)', () => {
-  it.runIf(process.platform === 'darwin')(
-    'darwin: a runnable dist/bin/agents becomes the shim entrypoint',
-    () => {
-      const home = makeTempHome();
-      const root = stagePackageTree({ nativeBin: '#!/bin/sh\necho 0.0.0-test\n' });
-      const result = runPostinstall(root, home);
+function shimTarget(home: string): string {
+  const match = readShim(home, 'teams').match(/^AGENTS_BIN='([^']+)'$/m);
+  expect(match).not.toBeNull();
+  return match![1];
+}
 
-      expect(result.status, result.stderr).toBe(0);
-      const script = readShim(home, 'teams');
-      const match = script.match(/^AGENTS_BIN='([^']+)'$/m);
-      expect(match).not.toBeNull();
-      expect(match![1]).toBe(path.join(root, 'dist', 'bin', 'agents'));
-    },
-  );
+describe('postinstall Blood binary', () => {
+  it.runIf(Boolean(HOST_TARGET))('promotes a binary that reports the package version to dist/bin/agents', () => {
+    const home = makeTempHome();
+    const root = stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' });
+    const result = runPostinstall(root, home);
 
-  it.runIf(process.platform === 'darwin')(
-    'darwin: a present-but-broken dist/bin/agents falls back to the JS entrypoint with a warning',
-    () => {
+    expect(result.status, result.stderr).toBe(0);
+    const native = path.join(root, 'dist', 'bin', 'agents');
+    expect(fs.readFileSync(native, 'utf-8')).toBe('#!/bin/sh\necho 1.2.3\n');
+    expect(fs.statSync(native).mode & 0o111).not.toBe(0);
+    expect(shimTarget(home)).toBe(path.join(root, 'dist', 'index.js'));
+  });
+
+  it.runIf(Boolean(HOST_TARGET))('keeps the TypeScript launcher when the binary fails or reports another version', () => {
+    for (const blood of ['#!/bin/sh\nexit 7\n', '#!/bin/sh\necho 9.9.9\n', 'not a program']) {
       const home = makeTempHome();
-      const root = stagePackageTree({ nativeBin: '#!/bin/sh\nexit 7\n' });
+      const root = stagePackageTree({ blood });
       const result = runPostinstall(root, home);
 
       expect(result.status, result.stderr).toBe(0);
       expect(result.stderr).toContain('failed to run');
-      const script = readShim(home, 'teams');
-      const match = script.match(/^AGENTS_BIN='([^']+)'$/m);
-      expect(match).not.toBeNull();
-      expect(match![1]).toBe(path.join(root, 'dist', 'index.js'));
+      expect(fs.readFileSync(path.join(root, 'dist', 'bin', 'agents'), 'utf-8')).toBe(launcherText());
+    }
+  });
+
+  it('puts the launcher back under ~/.agents/.cache/typescript-only', () => {
+    const home = makeTempHome();
+    const root = stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' });
+    fs.writeFileSync(path.join(root, 'dist', 'bin', 'agents'), 'old', { mode: 0o755 });
+    fs.mkdirSync(path.join(home, '.agents', '.cache'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.agents', '.cache', 'typescript-only'), '');
+    const result = runPostinstall(root, home);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'dist', 'bin', 'agents'), 'utf-8')).toBe(launcherText());
+  });
+
+  it.runIf(process.platform !== 'win32')('the shipped launcher runs dist/index.js through any chain of links', () => {
+    const root = stagePackageTree();
+    fs.writeFileSync(path.join(root, 'dist', 'index.js'), 'console.log(["ts", ...process.argv.slice(2)].join("|"))\n');
+    const bin = makeTempDir('agents-postinstall-links-');
+    fs.symlinkSync(path.join(root, 'dist', 'bin', 'agents'), path.join(bin, 'one'));
+    fs.symlinkSync('one', path.join(bin, 'two'));
+    const run = spawnSync(path.join(bin, 'two'), ['run', 'two words'], { encoding: 'utf-8' });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toBe('ts|run|two words\n');
+  });
+
+  it.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
+    'exits 0 with TypeScript intact when dist/bin or HOME cannot be written',
+    () => {
+      const root = stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' });
+      fs.chmodSync(path.join(root, 'dist', 'bin'), 0o555);
+      const readOnlyBin = runPostinstall(root, makeTempHome());
+      fs.chmodSync(path.join(root, 'dist', 'bin'), 0o755);
+      expect(readOnlyBin.status, readOnlyBin.stderr).toBe(0);
+      expect(readOnlyBin.stderr).toContain('could not install');
+      expect(fs.readFileSync(path.join(root, 'dist', 'bin', 'agents'), 'utf-8')).toBe(launcherText());
+      expect(fs.readdirSync(path.join(root, 'dist', 'bin')).filter((f) => f.startsWith('agents.'))).toEqual([]);
+
+      const home = makeTempHome();
+      fs.chmodSync(home, 0o555);
+      const readOnlyHome = runPostinstall(stagePackageTree(), home);
+      fs.chmodSync(home, 0o755);
+      expect(readOnlyHome.status, readOnlyHome.stderr).toBe(0);
+      expect(readOnlyHome.stderr).toContain("'agents' still runs the TypeScript CLI");
     },
   );
 
-  it.runIf(process.platform !== 'darwin')(
-    'non-darwin: dist/bin/agents is ignored even when present',
+  it.runIf(Boolean(HOST_TARGET))(
+    'points the package manager links at dist/bin/agents and everything else at the package manager link',
     () => {
       const home = makeTempHome();
-      const root = stagePackageTree({ nativeBin: '#!/bin/sh\necho 0.0.0-test\n' });
-      const result = runPostinstall(root, home);
+      const prefix = makeTempDir('agents-postinstall-prefix-');
+      const root = path.join(prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli');
+      fs.mkdirSync(path.dirname(root), { recursive: true });
+      fs.renameSync(stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' }), root);
+      const localBin = path.join(home, '.local', 'bin');
+      const prefixBin = path.join(prefix, 'bin');
+      for (const dir of [localBin, prefixBin]) fs.mkdirSync(dir, { recursive: true });
+      fs.symlinkSync(path.join(root, 'dist', 'bin', 'agents'), path.join(localBin, 'agents'));
+      fs.symlinkSync('../lib/node_modules/@phnx-labs/agents-cli/dist/index.js', path.join(prefixBin, 'agents'));
+      fs.symlinkSync('../lib/node_modules/@phnx-labs/agents-cli/dist/index.js', path.join(prefixBin, 'ag'));
+      const devTarget = path.join(prefix, 'somewhere-else', 'agents-dev');
+      fs.symlinkSync(devTarget, path.join(localBin, 'ag'));
 
+      const agentsBin = path.join(root, 'dist', 'bin', 'agents');
+      const env = { CI: undefined, AGENTS_NO_HEAL: '1' };
+      const result = runPostinstall(root, home, env);
       expect(result.status, result.stderr).toBe(0);
-      const script = readShim(home, 'teams');
-      const match = script.match(/^AGENTS_BIN='([^']+)'$/m);
-      expect(match).not.toBeNull();
-      expect(match![1]).toBe(path.join(root, 'dist', 'index.js'));
+      expect(fs.readlinkSync(path.join(prefixBin, 'agents'))).toBe(agentsBin);
+      expect(fs.readlinkSync(path.join(prefixBin, 'ag'))).toBe(agentsBin);
+      expect(fs.readlinkSync(path.join(localBin, 'agents'))).toBe(path.join(prefixBin, 'agents'));
+      expect(fs.readlinkSync(path.join(localBin, 'ag'))).toBe(devTarget);
+      expect(shimTarget(home)).toBe(path.join(prefixBin, 'agents'));
+
+      fs.writeFileSync(path.join(root, 'dist', 'bin', `agents-${HOST_TARGET}`), '#!/bin/sh\nexit 1\n');
+      const upgrade = runPostinstall(root, home, { ...env, AGENTS_POSTINSTALL_SHIMS_ONLY: '1' });
+      expect(upgrade.status, upgrade.stderr).toBe(0);
+      expect(fs.readFileSync(agentsBin, 'utf-8')).toBe(launcherText());
+      expect(fs.readlinkSync(path.join(prefixBin, 'agents'))).toBe(agentsBin);
+      expect(fs.readlinkSync(path.join(localBin, 'agents'))).toBe(path.join(prefixBin, 'agents'));
     },
   );
 
-  it.runIf(process.platform === 'darwin')(
-    'darwin: repoints a ~/.local/bin link left at OUR dist/index.js, never a foreign link',
-    () => {
-      const home = makeTempHome();
-      const root = stagePackageTree({ nativeBin: '#!/bin/sh\necho 0.0.0-test\n' });
-      const binDir = path.join(home, '.local', 'bin');
-      fs.mkdirSync(binDir, { recursive: true });
-      fs.symlinkSync(path.join(root, 'dist', 'index.js'), path.join(binDir, 'agents'));
-      const devTarget = path.join(root, 'somewhere-else', 'agents-dev');
-      fs.symlinkSync(devTarget, path.join(binDir, 'ag'));
+  it.runIf(Boolean(HOST_TARGET)).each([
+    ['is ~/.local', false],
+    ['is reached through a symlinked ~/.local', true],
+  ])('never links agents or ag to itself when the npm prefix %s', (_name, symlinked) => {
+    const home = makeTempHome();
+    const prefix = path.join(home, '.local');
+    if (symlinked) {
+      const realPrefix = makeTempDir('agents-postinstall-real-prefix-');
+      fs.symlinkSync(realPrefix, prefix);
+    }
+    const root = path.join(prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli');
+    fs.mkdirSync(path.dirname(root), { recursive: true });
+    fs.renameSync(stagePackageTree({ blood: '#!/bin/sh\necho 1.2.3\n' }), root);
+    const bin = path.join(prefix, 'bin');
+    const agentsBin = fs.realpathSync(path.join(root, 'dist', 'bin', 'agents'));
+    const npmLinks = () => {
+      fs.mkdirSync(bin, { recursive: true });
+      for (const name of ['agents', 'ag']) {
+        fs.rmSync(path.join(bin, name), { force: true });
+        fs.symlinkSync('../lib/node_modules/@phnx-labs/agents-cli/dist/index.js', path.join(bin, name));
+      }
+    };
+    const env = { CI: undefined, AGENTS_NO_HEAL: '1' };
 
-      const result = runPostinstall(root, home, { CI: undefined, AGENTS_NO_HEAL: undefined });
-
-      expect(result.status, result.stderr).toBe(0);
-      expect(fs.readlinkSync(path.join(binDir, 'agents'))).toBe(
-        path.join(root, 'dist', 'bin', 'agents'),
-      );
-      expect(fs.readlinkSync(path.join(binDir, 'ag'))).toBe(devTarget);
-      expect(result.stdout).toContain('Repointed');
-    },
-  );
+    for (const step of ['first install', 'reinstall']) {
+      npmLinks();
+      const result = runPostinstall(root, home, env);
+      expect(result.status, `${step}: ${result.stderr}`).toBe(0);
+      for (const name of ['agents', 'ag']) {
+        expect(fs.realpathSync(path.join(bin, name)), `${step}: ${name}`).toBe(agentsBin);
+      }
+      const shim = shimTarget(home);
+      expect(fs.realpathSync(shim), `${step}: teams shim`).toBe(agentsBin);
+      fs.accessSync(shim, fs.constants.X_OK);
+    }
+  });
 });
 
 function stageDaemonHealStubs(

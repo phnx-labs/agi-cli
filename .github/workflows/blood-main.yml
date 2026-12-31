@@ -1,0 +1,122 @@
+name: Blood binaries
+
+on:
+  push:
+    branches: ['main']
+    paths:
+      - 'blood/**'
+      - 'cli/scripts/release-blood.sh'
+      - 'cli/scripts/lib/common.sh'
+      - '.github/workflows/blood-main.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: blood-main
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: find the blood/ tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      tree: ${{ steps.plan.outputs.tree }}
+      build: ${{ steps.plan.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Skip a tree that already has its binaries
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tree="$(cli/scripts/release-blood.sh tree . HEAD)"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          published="$(cli/scripts/release-blood.sh published "${{ github.repository }}" "$tree")"
+          if [[ "$published" == yes ]]; then
+            echo "build=false" >> "$GITHUB_OUTPUT"
+            echo "blood/ tree $tree already has its binaries on main-attestations"
+          else
+            echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    name: build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: macos-arm64
+            runner: macos-15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+
+      - name: Build and check the binary on its own platform
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/blood/agents-${{ matrix.target }}"
+          blood/scripts/build.sh "$out"
+          blood/scripts/verify.sh "$out"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: blood-${{ matrix.target }}
+          path: ${{ runner.temp }}/blood/agents-${{ matrix.target }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: publish to main-attestations
+    needs: [plan, build]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: blood-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/blood
+
+      - name: Upload the binaries, then the manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cli/scripts/release-blood.sh publish "${{ github.repository }}" \
+            "${{ needs.plan.outputs.tree }}" "${{ github.sha }}" "$RUNNER_TEMP/blood"
+
+      - name: Prune trees that neither main nor a release uses
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cli/scripts/release-blood.sh prune "${{ github.repository }}" . "${{ needs.plan.outputs.tree }}"

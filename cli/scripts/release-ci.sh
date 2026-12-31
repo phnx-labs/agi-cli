@@ -125,6 +125,10 @@ if [[ "$RELEASE_STATE" == "present" ]]; then
     || die "v$VERSION release assets are invalid but npm already exposes the immutable version; refusing to replace canonical evidence"
 fi
 
+BLOOD_TREE="$(scripts/release-blood.sh tree "$REPO_ROOT" "$HEAD_SHA")"
+export AGENTS_BLOOD_DIR="$WORK/blood"
+scripts/release-blood.sh fetch "$REPO" "$BLOOD_TREE" "$AGENTS_BLOOD_DIR"
+
 PROOF_MODE="--inherit"
 if ! PROOF_SHA="$(scripts/release-attested-base.sh "$REPO_ROOT" "$PARENT_SHA")"; then
   PROOF_MODE="--impact"

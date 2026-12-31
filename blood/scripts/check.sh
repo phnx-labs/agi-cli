@@ -15,16 +15,14 @@ parity=$!
 "$BLOOD" test &
 tests=$!
 status=0
-"$BLOOD" build --release -o "$OUT/dist/bin/agents" || status=$?
+scripts/build.sh "$OUT/dist/bin/agents" || status=$?
 wait "$parity" || status=$?
 wait "$tests" || status=$?
 if ((status)); then exit "$status"; fi
 echo '{"version":"9.8.7"}' > "$OUT/package.json"
 echo 'console.log(process.argv.slice(2).join("|")); process.exit(7)' > "$OUT/dist/index.js"
-[[ "$("$OUT/dist/bin/agents" --version)" == 9.8.7 ]] || { echo "--version does not read package.json" >&2; exit 1; }
+scripts/verify.sh "$OUT/dist/bin/agents"
 CODE=0
-GOT="$("$OUT/dist/bin/agents" run 'two words' '')" || CODE=$?
-[[ "$GOT" == 'run|two words|' && "$CODE" == 7 ]] || { echo "an unported command did not reach TypeScript: '$GOT', exit $CODE" >&2; exit 1; }
 mkdir -p "$OUT/home/.agents/.system/.git" "$OUT/home/.agents/.cache"
 GOT="$(HOME="$OUT/home" "$OUT/dist/bin/agents" devices list)" || CODE=$?
 [[ "$GOT" == 'devices|list' ]] || { echo "devices list ran in Blood without a startup stamp: '$GOT'" >&2; exit 1; }

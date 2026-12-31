@@ -23,3 +23,5 @@ str_sha256() {
     printf '%s' "$1" | shasum -a 256 | awk '{print $1}'
   fi
 }
+
+BLOOD_TARGETS=(macos-arm64 linux-x64 linux-arm64)
