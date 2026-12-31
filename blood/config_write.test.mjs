@@ -66,8 +66,17 @@ function snapshot(dir) {
     git(dir, 'log', '--format=%s %T %an %ae')];
 }
 
+async function stampHome(dir) {
+  assert.equal(dir, process.env.HOME);
+  const { writeStartupStamp } = await import(`${lib}/startup/stamp.js`);
+  writeStartupStamp('', Date.now(), true);
+  fs.mkdirSync(dir + '/.agents/.history/events', { recursive: true });
+  fs.writeFileSync(dir + '/.agents/.history/events/.last-prune', '');
+}
+
 async function run(cmd, dir, form, extra = {}, cwd = dir) {
   const mask = process.umask() === 0o022 ? '077' : '022';
+  if (cmd[0] === bin) await stampHome(dir);
   const args = Array.isArray(form) ? form : ['config', ...form.split(' ')];
   const result = await promisify(execFile)('sh', ['-c', 'umask "$1"; shift; exec "$@"', 'caller', mask, ...cmd, ...args], {
     env: { HOME: dir, PATH: process.env.PATH, FORCE_COLOR: '0', ...(cmd[0] !== bin ? { AGENTS_CLI_DISABLE_AUTO_UPDATE: '1', AGENTS_SKIP_MIGRATION: '0' } : {}), ...extra },

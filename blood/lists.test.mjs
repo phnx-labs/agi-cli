@@ -3,6 +3,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { stamp } from './stamp.mjs';
 
 const [mode, binary] = process.argv.slice(2);
 const home = process.argv[mode === '--build' ? 3 : 4];
@@ -134,6 +135,8 @@ function build() {
   put('work/app/.agents/mcp/local.yaml', 'name: local\ntransport: stdio\ncommand: ./bin/local-server\n');
   mkdirSync(join(home, 'work/app/src'), { recursive: true });
 }
+
+if (mode === '--check') stamp(home, binary);
 
 const env = (extra = {}) => ({
   PATH: process.env.PATH, HOME: home, AGENTS_SYNC_MACHINE_ID: 'alder', AGENTS_CLI_DISABLE_AUTO_UPDATE: '1',
