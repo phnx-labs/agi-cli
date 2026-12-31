@@ -70,4 +70,60 @@ describe('detectAgentsBinaryShadows', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  describe.skipIf(process.platform === 'win32')('wrapper scripts', () => {
+    const savedHome = process.env.HOME;
+    const wrapperFixture = path.join(__dirname, 'testdata', 'binary-shadow', 'nvm-wrapper.sh');
+
+    afterEach(() => {
+      process.env.HOME = savedHome;
+    });
+
+    function installUnder(home: string, prefix: string): string {
+      const entry = path.join(home, prefix, 'lib', 'node_modules', '@phnx-labs', 'agents-cli', 'dist', 'index.js');
+      fs.mkdirSync(path.dirname(entry), { recursive: true });
+      writeBinary(entry, '1.24.4');
+      const bin = path.join(home, prefix, 'bin', 'agents');
+      fs.mkdirSync(path.dirname(bin), { recursive: true });
+      fs.symlinkSync(path.relative(path.dirname(bin), entry), bin);
+      return bin;
+    }
+
+    function copyWrapper(home: string): string {
+      const dir = path.join(home, 'usr-local-bin');
+      fs.mkdirSync(dir, { recursive: true });
+      const wrapper = path.join(dir, 'agents');
+      fs.copyFileSync(wrapperFixture, wrapper);
+      fs.chmodSync(wrapper, 0o755);
+      return dir;
+    }
+
+    it('does not report a wrapper that execs this install as a shadow', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-'));
+      process.env.HOME = home;
+      const current = installUnder(home, '.local');
+      const wrapperDir = copyWrapper(home);
+      process.env.PATH = withSystemPath(path.dirname(current));
+      try {
+        expect(detectAgentsBinaryShadows(current, [wrapperDir])).toEqual([]);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    });
+
+    it('still reports a wrapper that execs a different install', () => {
+      const home = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-shadow-wrapper-other-'));
+      process.env.HOME = home;
+      installUnder(home, '.local');
+      const current = installUnder(home, '.npm-global');
+      const wrapperDir = copyWrapper(home);
+      process.env.PATH = withSystemPath(path.dirname(current));
+      try {
+        const shadows = detectAgentsBinaryShadows(current, [wrapperDir]);
+        expect(shadows.map((s) => s.path)).toEqual([path.join(wrapperDir, 'agents')]);
+      } finally {
+        fs.rmSync(home, { recursive: true, force: true });
+      }
+    });
+  });
 });
