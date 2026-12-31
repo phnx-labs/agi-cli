@@ -314,7 +314,7 @@ export function registerLeadCommand(program: Command): void {
       try {
         ok = await runConfirm(token, emit, undefined, { text: opts.text, skip: opts.skip, cancel: opts.cancel });
       } catch (err) {
-        emit({ type: 'error', message: err instanceof ConfirmError || err instanceof Error ? err.message : String(err) });
+        emit({ type: 'error', message: err instanceof Error ? err.message : String(err), ...(err instanceof ConfirmError ? { reason: err.reason } : {}) });
       }
       await writeStdoutFlushed('');
       if (!ok) process.exitCode = 1;
@@ -397,7 +397,7 @@ export function registerLeadCommand(program: Command): void {
       try {
         requireProjectDef(opts.project);
         const out = await startReview(opts.project, opts.key);
-        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `Started a reviewer. Log: ${out.log}\n`);
+        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : 'A reviewer for this ask is still running'}. Log: ${out.log}\n`);
       } catch (err) {
         process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
         process.exitCode = 1;

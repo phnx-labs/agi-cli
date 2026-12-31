@@ -5,10 +5,11 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { findAutoAction, readAutoActions, settleAutoAction } from './auto.js';
 import { ConfirmError, claimConfirm, isEditable, type ConfirmRecord } from './confirm.js';
-import { removeLeadDraft } from './drafts.js';
+import { markLeadDraft, removeLeadDraft } from './drafts.js';
+import { atomicWriteJsonSync } from '../fs-atomic.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
 import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
-import { ensureLeadDir, leadRoot, type LeadPaths } from './paths.js';
+import { ensureLeadDir, leadPaths, leadRoot, listLeadProjects, type LeadPaths } from './paths.js';
 import { LeadToolError, answerArgv, assertHeldArgv, sendArgv, sendDevice } from './shapes.js';
 import { appendHistory } from './store.js';
 
@@ -54,6 +55,35 @@ export function spawnLeadWorker(paths: LeadPaths, argv: string[], launch: (args:
   return { log, pid: child.pid };
 }
 
+interface RunningReview { pid: number; log: string; at: string; argv: string }
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+function readReviews(paths: LeadPaths): Record<string, RunningReview> {
+  try {
+    return JSON.parse(fs.readFileSync(paths.reviews, 'utf-8')) as Record<string, RunningReview>;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return {};
+    throw err;
+  }
+}
+
+export function spawnReviewer(paths: LeadPaths, key: string, argv: string[], launch: (args: string[]) => Launch): { started: boolean; log: string; pid?: number } {
+  const reviews = Object.fromEntries(Object.entries(readReviews(paths)).filter(([, r]) => pidAlive(r.pid)));
+  const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === argv[2]);
+  if (running) return { started: false, log: running.log, pid: running.pid };
+  const { log, pid } = spawnLeadWorker(paths, argv, launch);
+  if (pid !== undefined) atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid, log, at: new Date().toISOString(), argv: argv[2] } });
+  return { started: true, log, ...(pid !== undefined ? { pid } : {}) };
+}
+
 const CONFIRM_LABEL_WORDS: Record<ConfirmRecord['action'], number> = { stop: 2, answer: 2, send: 1, start: 1, dispatch: 1, pr: 3, review: 1 };
 
 interface Outcome { ok: boolean; text: string }
@@ -62,9 +92,14 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
   const failed = (err: unknown) => ({ ok: false, text: `Could not ${record.label.charAt(0).toLowerCase()}${record.label.slice(1)}: ${err instanceof Error ? err.message : String(err)}` });
   if (record.action === 'start' || record.action === 'dispatch' || record.action === 'review') {
     try {
+      if (record.action === 'review') {
+        const target = record.label.replace(/^Review\s+/, '');
+        const r = spawnReviewer(paths, record.key ?? record.argv[2], record.argv, launch);
+        if (!r.started) return { ok: false, text: `A reviewer for ${target} is still running; nothing new was started. Log: ${r.log}` };
+        return { ok: true, text: `Started a reviewer (${record.argv[1]}) on ${target}. Log: ${r.log}` };
+      }
       if (record.linearArgv) await runLinear(record.linearArgv);
       const { log } = spawnLeadWorker(paths, record.argv, launch);
-      if (record.action === 'review') return { ok: true, text: `Started a reviewer (${record.argv[1]}) on ${record.label.replace(/^Review\s+/, '')}. Log: ${log}` };
       const ticket = record.linearArgv ? ` ${record.linearArgv[1]} is In Progress, delegated to ${record.argv[1]}.` : '';
       return { ok: true, text: `Started ${record.argv[1]} on: ${record.argv[2].slice(0, 120)}.${ticket} Log: ${log}` };
     } catch (err) {
@@ -98,10 +133,23 @@ function claimOrExplain(token: string, choice: ConfirmChoice): ConfirmRecord {
     return claimConfirm(token, Date.now(), choice.text === undefined ? undefined : (r) => edited(r, choice.text!));
   } catch (err) {
     const auto = err instanceof ConfirmError && err.reason === 'unknown' ? findAutoAction(token) : undefined;
-    if (!auto || auto.state === 'pending') throw err;
-    if (auto.state === 'cancelled') throw new LeadToolError(`Already undone: ${auto.label}, at ${auto.at}.`);
-    const ran = auto.state === 'done' ? `it already ran at ${auto.at}` : `it already ran and failed at ${auto.at}`;
-    throw new LeadToolError(`${choice.cancel ? 'Too late to undo' : 'Already run'}: ${auto.label}: ${ran}.`);
+    if (!auto) throw err;
+    const lead = choice.cancel ? 'Too late to undo' : 'Already run';
+    if (auto.state === 'pending') throw new ConfirmError(`${lead}: ${auto.label}: it is running now.`, 'running');
+    if (auto.state === 'cancelled') throw new ConfirmError(`Already undone: ${auto.label}, at ${auto.at}.`, 'already-undone');
+    if (auto.state === 'done') throw new ConfirmError(`${lead}: ${auto.label}: it already ran at ${auto.at}.`, 'already-ran');
+    throw new ConfirmError(`${lead}: ${auto.label}: it already ran and failed at ${auto.at}.`, 'already-failed');
+  }
+}
+
+function holdForOwner(token: string, why: string): void {
+  const auto = findAutoAction(token);
+  if (auto?.state !== 'pending') return;
+  for (const project of listLeadProjects()) {
+    const paths = leadPaths(project);
+    if (!readAutoActions(paths).some((a) => a.token === token)) continue;
+    settleAutoAction(paths, token, 'cancelled', why);
+    if (auto.action === 'answer' && auto.key) markLeadDraft(auto.key, 'owner');
   }
 }
 
@@ -112,7 +160,13 @@ export async function runConfirm(
   choice: ConfirmChoice = {},
 ): Promise<boolean> {
   if ([choice.skip, choice.cancel, choice.text !== undefined].filter(Boolean).length > 1) throw new LeadToolError('Choose one of --text, --skip or --cancel.');
-  const record = claimOrExplain(token, choice);
+  let record: ConfirmRecord;
+  try {
+    record = claimOrExplain(token, choice);
+  } catch (err) {
+    if (choice.text !== undefined && !(err instanceof ConfirmError)) holdForOwner(token, `Your edit was refused (${err instanceof Error ? err.message : String(err)}); it waits for your Confirm.`);
+    throw err;
+  }
   const paths = ensureLeadDir(record.project);
   const settle = (state: 'done' | 'cancelled' | 'failed', error?: string) => {
     if (readAutoActions(paths).some((a) => a.token === record.token)) settleAutoAction(paths, record.token, state, error);
@@ -136,6 +190,7 @@ export async function runConfirm(
     if (record.action === 'answer') removeLeadDraft(record.argv[2]);
     outcome = { ok: true, text: `Skipped: ${record.label}. Nothing was sent.` };
   } else if (choice.cancel) {
+    if (record.action === 'answer') markLeadDraft(record.argv[2], 'undone');
     outcome = { ok: true, text: `Undone: ${record.label}. Nothing was sent${record.action === 'answer' ? '; the draft stays on the card' : ''}.` };
   } else {
     emit({ type: 'tool', id: toolId, label, cmd, state: 'run' });
@@ -146,7 +201,8 @@ export async function runConfirm(
   }
   settle(dropped ? 'cancelled' : outcome.ok ? 'done' : 'failed', outcome.ok ? undefined : outcome.text);
   if (!outcome.ok) {
-    emit({ type: 'error', message: outcome.text });
+    if (choice.auto && record.action === 'answer') markLeadDraft(record.argv[2], 'failed');
+    emit({ type: 'error', message: outcome.text, reason: 'failed' });
     return false;
   }
   const quoted = /“([^”]+)”/.exec(record.label)?.[1];

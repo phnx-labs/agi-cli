@@ -38,6 +38,7 @@ export interface LeadPaths {
   runs: string;
   mode: string;
   auto: string;
+  reviews: string;
   socket: string;
   endpoint: string;
 }
@@ -63,6 +64,7 @@ export function leadPaths(project: string): LeadPaths {
     runs: path.join(dir, 'runs'),
     mode: path.join(dir, 'mode.json'),
     auto: path.join(dir, 'auto.json'),
+    reviews: path.join(dir, 'reviews.json'),
     socket,
     endpoint: ipcEndpoint(socket),
   };

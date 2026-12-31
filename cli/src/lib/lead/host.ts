@@ -20,7 +20,7 @@ import {
   AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
   type AutoAction, type LeadMode,
 } from './auto.js';
-import { writeLeadDraft } from './drafts.js';
+import { markLeadDraft, writeLeadDraft } from './drafts.js';
 import {
   FeedRoster, filterProject, formatAttention, formatRosterRow, rankAsks, rosterDelta, type LeadAttention, type RosterRow, type RosterSnapshot,
 } from './roster.js';
@@ -504,6 +504,7 @@ export class LeadHost {
       writeLeadDraft({
         key, label: held.detail ?? value, project: this.opts.project, at: new Date().toISOString(),
         ...(flag === '--choice' ? { choiceId: value } : { text: value }),
+        ...(ownerOnly ? { hold: 'owner' as const } : {}),
       });
     }
     this.active?.emit({
@@ -524,8 +525,14 @@ export class LeadHost {
 
   private async runAuto(token: string): Promise<void> {
     this.autoTimers.delete(token);
+    if (readAutoActions(this.opts.paths).find((a) => a.token === token)?.state !== 'pending') {
+      this.log(`auto ${token} left for the owner: it was settled before its time`);
+      return;
+    }
     if (readLeadMode(this.opts.paths) !== 'auto') {
+      const record = readAutoActions(this.opts.paths).find((a) => a.token === token);
       settleAutoAction(this.opts.paths, token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
+      if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'owner');
       this.log(`auto ${token} left for the owner: mode is ask`);
       return;
     }
@@ -534,7 +541,11 @@ export class LeadHost {
       this.log(`auto ${token} ${ok ? 'ran' : 'failed'}`);
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (err instanceof ConfirmError && err.reason === 'expired') settleAutoAction(this.opts.paths, token, 'failed', message);
+      if (err instanceof ConfirmError && err.reason === 'expired') {
+        const record = readAutoActions(this.opts.paths).find((a) => a.token === token);
+        settleAutoAction(this.opts.paths, token, 'failed', message);
+        if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'failed');
+      }
       this.log(`auto ${token} did not run: ${message}`);
     }
   }

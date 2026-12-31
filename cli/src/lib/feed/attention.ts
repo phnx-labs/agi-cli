@@ -1,3 +1,4 @@
+import type { LeadDraftHold } from '../lead/drafts.js';
 import { createHash } from 'node:crypto';
 import { lastUserTurnMs, type ActiveSession } from '../session/active.js';
 import type { TurnVerdict } from '../session/hook-sessions.js';
@@ -54,7 +55,7 @@ export interface AttentionItem {
   sourceCursor?: SourceCursor;
   urgency: AttentionUrgency;
   urgencyReason?: string;
-  draft?: { text?: string; choiceId?: string; label: string; at: string };
+  draft?: { text?: string; choiceId?: string; label: string; at: string; hold?: LeadDraftHold };
 }
 
 export interface PullRequestAttentionSignal {

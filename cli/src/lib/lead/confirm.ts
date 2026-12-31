@@ -33,7 +33,7 @@ export function isEditable(held: Pick<HeldAction, 'action' | 'argv'>): boolean {
 }
 
 export class ConfirmError extends Error {
-  constructor(message: string, readonly reason: 'invalid' | 'unknown' | 'expired') {
+  constructor(message: string, readonly reason: 'invalid' | 'unknown' | 'expired' | 'already-ran' | 'already-failed' | 'already-undone' | 'running') {
     super(message);
   }
 }

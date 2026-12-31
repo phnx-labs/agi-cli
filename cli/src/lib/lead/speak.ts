@@ -17,7 +17,7 @@ const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|etc|vs|approx|Mr|Mrs|Ms|Dr|St|No)\.$/
 const LIST_MARKER = /^\W*(?:\d+|[a-z])[.)]$/i;
 
 function count(text: string, mark: string): number {
-  return text.split(mark).length - 1;
+  return text.replace(/`[^`\n]*`/g, '').split(mark).length - 1;
 }
 
 function insideMark(before: string, boundary: string): boolean {
@@ -165,8 +165,7 @@ export class BannedPhraseFilter {
 }
 
 export function speakable(sentence: string): string | null {
-  const text = stripMarks(sentence)
-    .replace(/==|!!/g, ' ')
+  const text = stripMarks(sentence).split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(/==|!!/g, ' '))).join('')
     .replace(/https?:\/\/\S+/g, '')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/[*_>|~]+|#+(?!\d)/g, ' ')
