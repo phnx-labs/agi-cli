@@ -66,7 +66,6 @@ function snapshot(dir) {
     git(dir, 'log', '--format=%s %T %an %ae')];
 }
 
-// Config writes hand over for any AGENTS_* caller, so the binary runs with logging on: a real stamp and a fresh prune marker.
 async function stampHome(dir) {
   assert.equal(dir, process.env.HOME);
   const { writeStartupStamp } = await import(`${lib}/startup/stamp.js`);

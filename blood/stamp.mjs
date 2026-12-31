@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-// Blood runs a command only after a fresh startup stamp naming its package version; parity tests run it as TypeScript left it.
 export const QUIET = { AGENTS_DISABLE_EVENT_LOG: '1', AGENTS_DISABLE_PERF: '1' };
 
 export function stamp(home, binary) {

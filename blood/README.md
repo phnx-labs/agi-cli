@@ -21,7 +21,8 @@ The npm package does not include this binary yet.
 Every TypeScript command also does work on the side (`cli/src/bootstrap.ts`): the update check, the
 multiple-installs notice, the system repo sync, migrations, the pending account migration message and, on macOS, the
 menu bar agent. Blood does none of it. It relies on a stamp instead, and writes the same records TypeScript does. Every
-command Blood runs has a `label()` entry, TypeScript's command path for it; a command without one goes to TypeScript.
+command Blood runs but `--version` has a `label()` entry, TypeScript's command path for it; a command without one
+goes to TypeScript.
 
 **The stamp.** `~/.agents/.cache/startup-stamp.json`, written by `cli/src/lib/startup/stamp.ts` once a command's
 action has finished, when its startup work ran and left nothing to tell the user: no help or version request, no
