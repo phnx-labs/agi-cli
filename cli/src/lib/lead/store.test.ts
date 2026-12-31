@@ -35,6 +35,17 @@ describe('Lead store', () => {
     expect(readHistory(p).map((t) => [t.ask, t.trigger])).toEqual([['', 'asks'], ['', 'asks'], ['q', undefined]]);
   });
 
+  it('reads a confirm, auto, skip or undo turn written before its trigger existed as the host\'s, never the owner\'s words', () => {
+    const p = ensureLeadDir('store-confirm');
+    for (const kind of ['confirm', 'auto', 'skip', 'undo']) appendHistory(p, { ...turn(1), ask: `${kind} c_0123456789abcdef: Answer “Greeting”` });
+    appendHistory(p, { ...turn(2), ask: 'confirm c_0123456789abcdef: please' });
+    appendHistory(p, { ...turn(3), ask: 'confirm the deploy' });
+    expect(readHistory(p).map((t) => [t.ask, t.trigger, t.token])).toEqual([
+      ['', 'confirm', 'c_0123456789abcdef'], ['', 'auto', 'c_0123456789abcdef'], ['', 'skip', 'c_0123456789abcdef'], ['', 'undo', 'c_0123456789abcdef'],
+      ['', 'confirm', 'c_0123456789abcdef'], ['confirm the deploy', undefined, undefined],
+    ]);
+  });
+
   it('rotates history and the host log past their size caps', () => {
     const p = ensureLeadDir('store-cap');
     appendHistory(p, turn(1), 10);

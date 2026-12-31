@@ -30,11 +30,17 @@ export interface LeadHistoryTool {
 
 export const DRAFT_TURN_PREFIX = '[New asks]';
 
+export const HISTORY_TRIGGERS = ['asks', 'confirm', 'auto', 'skip', 'undo'] as const;
+export type LeadHistoryTrigger = typeof HISTORY_TRIGGERS[number];
+export type ConfirmTrigger = Exclude<LeadHistoryTrigger, 'asks'>;
+const CONFIRM_ASK_RE = /^(confirm|auto|skip|undo) ([cr]_[0-9a-f]{16}): /;
+
 export interface LeadHistoryTurn {
   turn: string;
   at: string;
   ask: string;
-  trigger?: 'asks';
+  trigger?: LeadHistoryTrigger;
+  token?: string;
   voice?: number;
   text: string;
   summary: string;
@@ -154,6 +160,13 @@ export function appendLog(paths: LeadPaths, line: string, maxBytes = LOG_MAX_BYT
   fs.appendFileSync(paths.log, `${line}\n`);
 }
 
+function withTrigger(turn: LeadHistoryTurn): LeadHistoryTurn {
+  if (turn.trigger) return turn;
+  if (turn.ask.startsWith(DRAFT_TURN_PREFIX)) return { ...turn, ask: '', trigger: 'asks' };
+  const confirm = CONFIRM_ASK_RE.exec(turn.ask);
+  return confirm ? { ...turn, ask: '', trigger: confirm[1] as ConfirmTrigger, token: confirm[2] } : turn;
+}
+
 export function readHistory(paths: LeadPaths, limit?: number): LeadHistoryTurn[] {
   let raw: string;
   try {
@@ -167,7 +180,7 @@ export function readHistory(paths: LeadPaths, limit?: number): LeadHistoryTurn[]
     if (!line.trim()) continue;
     try {
       const turn = JSON.parse(line) as LeadHistoryTurn;
-      turns.push(!turn.trigger && turn.ask.startsWith(DRAFT_TURN_PREFIX) ? { ...turn, ask: '', trigger: 'asks' } : turn);
+      turns.push(withTrigger(turn));
     } catch {
       continue;
     }
