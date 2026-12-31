@@ -8,7 +8,7 @@ import { ConfirmError, claimConfirm, isEditable, type ConfirmRecord } from './co
 import { markLeadDraft, removeLeadDraft } from './drafts.js';
 import { atomicWriteJsonSync, ensureLockTarget, withFileLock } from '../fs-atomic.js';
 import { summarize, type LeadEvent, type LeadRef } from './events.js';
-import { agentsCliLaunch, workerEnv, type Launch } from './harness.js';
+import { agentsCliLaunch, reviewerEnv, workerEnv, type Launch } from './harness.js';
 import { ensureLeadDir, leadPaths, leadRoot, listLeadProjects, type LeadPaths } from './paths.js';
 import { LeadToolError, REVIEW_BEGIN, REVIEW_END, answerArgv, assertHeldArgv, reviewArgv, reviewerArgv, sendArgv, sendDevice } from './shapes.js';
 import { appendHistory } from './store.js';
@@ -116,44 +116,100 @@ export function extractReview(output: string): string | undefined {
   return review ? review.slice(0, MAX_REVIEW_CHARS) : undefined;
 }
 
-function runCaptured(l: Launch, cwd: string): Promise<{ code: number; output: string }> {
+export const REVIEW_TIMEOUT_MS = 15 * 60 * 1000;
+export const REVIEW_HEADER = 'Automated review started by the Lead (agents-cli); not a human review.';
+const PR_FETCH_CAPS = { view: 50_000, diff: 200_000, checks: 20_000 } as const;
+
+function runCaptured(l: Launch, cwd: string, input: string, timeoutMs: number): Promise<{ code: number; output: string; timedOut: boolean }> {
   return new Promise((resolve) => {
-    const child = spawn(l.command, l.args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], env: workerEnv(process.env, leadRoot()) });
+    const child = spawn(l.command, l.args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: reviewerEnv(process.env) });
     let output = '';
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeoutMs);
+    child.stdin!.on('error', () => undefined);
+    child.stdin!.end(input);
     child.stdout!.on('data', (d: Buffer) => { output += d.toString(); process.stdout.write(d); });
     child.stderr!.on('data', (d: Buffer) => { output += d.toString(); process.stderr.write(d); });
-    child.on('error', (err) => resolve({ code: -1, output: err.message }));
-    child.on('exit', (c) => resolve({ code: c ?? -1, output }));
+    child.on('error', (err) => { clearTimeout(timer); resolve({ code: -1, output: err.message, timedOut }); });
+    child.on('exit', (c) => { clearTimeout(timer); resolve({ code: c ?? -1, output, timedOut }); });
   });
 }
 
-export interface ReviewRun { project: string; prUrl: string; token: string; launch?: (args: string[]) => Launch; gh?: string }
+function ghRun(gh: string, args: string[]): Promise<{ ok: boolean; out: string }> {
+  return new Promise((resolve) => {
+    execFile(gh, args, { timeout: AGENTS_TIMEOUT_MS, maxBuffer: 32 * 1024 * 1024, env: workerEnv(process.env, leadRoot()) },
+      (err, stdout, stderr) => resolve({ ok: !err, out: String(err ? stderr || err.message : stdout) }));
+  });
+}
+
+function capped(label: string, text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max)}\n[${label} truncated by the Lead: ${text.length - max} more characters not shown]`;
+}
+
+export async function fetchPrForReview(prUrl: string, gh = 'gh'): Promise<string> {
+  const view = await ghRun(gh, ['pr', 'view', prUrl, '--json', 'title,body,author,baseRefName,headRefName,files,commits']);
+  if (!view.ok) throw new LeadToolError(`gh pr view failed: ${lastLine(view.out, 'no output')}`);
+  const diff = await ghRun(gh, ['pr', 'diff', prUrl]);
+  if (!diff.ok) throw new LeadToolError(`gh pr diff failed: ${lastLine(diff.out, 'no output')}`);
+  const checks = await ghRun(gh, ['pr', 'checks', prUrl]);
+  return [
+    '## Pull request (gh pr view --json)', capped('details', view.out.trim(), PR_FETCH_CAPS.view), '',
+    '## Diff (gh pr diff)', capped('diff', diff.out.trim(), PR_FETCH_CAPS.diff), '',
+    '## Checks (gh pr checks)', capped('checks', checks.out.trim() || '(none)', PR_FETCH_CAPS.checks),
+  ].join('\n');
+}
+
+export function neutralizeReview(review: string): string {
+  const body = review
+    .replace(/@(?=[\w-])/g, '@\u200d')
+    .split('\n')
+    .map((line) => (/^\s*\//.test(line) ? `\u200b${line}` : line))
+    .join('\n');
+  return `${REVIEW_HEADER}\n\n${body}`.slice(0, MAX_REVIEW_CHARS);
+}
+
+export interface ReviewRun { project: string; prUrl: string; token: string; launch?: (args: string[]) => Launch; gh?: string; timeoutMs?: number }
 
 export async function runReview(o: ReviewRun): Promise<boolean> {
   const paths = ensureLeadDir(o.project);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-review-'));
   const settle = (state: 'done' | 'failed', fields: { error?: string; commentUrl?: string }) => {
     settleAutoAction(paths, o.token, state, fields.error, Date.now(), fields.commentUrl);
     return state === 'done';
   };
+  const gh = o.gh ?? 'gh';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-review-'));
   try {
-    const { code, output } = await runCaptured((o.launch ?? agentsCliLaunch)(reviewerArgv(o.prUrl)), dir);
+    const input = await fetchPrForReview(o.prUrl, gh);
+    const timeoutMs = o.timeoutMs ?? REVIEW_TIMEOUT_MS;
+    const { code, output, timedOut } = await runCaptured((o.launch ?? agentsCliLaunch)(reviewerArgv(o.prUrl)), dir, input, timeoutMs);
+    if (timedOut) return settle('failed', { error: `the reviewer did not finish within ${Math.round(timeoutMs / 1000)} s` });
     if (code !== 0) return settle('failed', { error: `the reviewer exited ${code}: ${lastLine(output, 'no output')}` });
     const review = extractReview(output);
     if (!review) return settle('failed', { error: `the reviewer printed no review between ${REVIEW_BEGIN} and ${REVIEW_END}` });
     const body = path.join(dir, 'review.md');
-    fs.writeFileSync(body, `${review}\n`, { mode: 0o600 });
-    const posted = await new Promise<{ ok: boolean; out: string }>((resolve) => {
-      execFile(o.gh ?? 'gh', ['pr', 'comment', o.prUrl, '--body-file', body], { timeout: AGENTS_TIMEOUT_MS, env: workerEnv(process.env, leadRoot()) },
-        (err, stdout, stderr) => resolve({ ok: !err, out: String(err ? stderr || err.message : stdout) }));
-    });
+    fs.writeFileSync(body, `${neutralizeReview(review)}\n`, { mode: 0o600 });
+    const posted = await ghRun(gh, ['pr', 'comment', o.prUrl, '--body-file', body]);
     const commentUrl = /https:\/\/github\.com\/\S+#issuecomment-\d+/.exec(posted.out)?.[0];
     if (!posted.ok || !commentUrl) return settle('failed', { error: `gh pr comment did not post: ${lastLine(posted.out, 'no output')}` });
     process.stdout.write(`posted ${commentUrl}\n`);
     return settle('done', { commentUrl });
+  } catch (err) {
+    return settle('failed', { error: err instanceof Error ? err.message : String(err) });
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+export function settleDeadReviews(paths: LeadPaths): number {
+  const reviews = readReviews(paths);
+  let settled = 0;
+  for (const a of readAutoActions(paths)) {
+    if (a.state !== 'pending' || a.log === undefined) continue;
+    const runner = a.key !== undefined ? reviews[a.key] : undefined;
+    if (runner && pidAlive(runner.pid)) continue;
+    if (settleAutoAction(paths, a.token, 'failed', `The reviewer stopped before it posted; see ${a.log}`)) settled++;
+  }
+  return settled;
 }
 
 const CONFIRM_LABEL_WORDS: Record<ConfirmRecord['action'], number> = { stop: 2, answer: 2, send: 1, start: 1, dispatch: 1, pr: 3, review: 1 };
