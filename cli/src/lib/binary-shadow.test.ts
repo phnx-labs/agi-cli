@@ -111,7 +111,7 @@ describe('detectAgentsBinaryShadows', () => {
       }
     }
 
-    it.each(['nvm-wrapper.sh', 'braced-home-wrapper.sh', 'tilde-wrapper.sh'])(
+    it.each(['nvm-wrapper.sh', 'braced-home-wrapper.sh', 'tilde-wrapper.sh', 'direct-bin-wrapper.sh'])(
       '%s execs this install, so it is not a shadow',
       (fixture) => {
         expect(shadowsWith(fixture, '.local')).toEqual([]);
@@ -122,7 +122,7 @@ describe('detectAgentsBinaryShadows', () => {
       expect(shadowsWith('nvm-wrapper.sh', '.npm-global')).toEqual([path.join('usr-local-bin', 'agents')]);
     });
 
-    it.each(['comment-names-entry.sh', 'echo-names-entry.sh', 'override-entry.sh', 'guarded-other-install.sh'])(
+    it.each(['echo-names-entry.sh', 'override-entry.sh', 'guarded-other-install.sh', 'entry-as-argument.sh', 'or-exec-entry.sh', 'earlier-launch.sh'])(
       '%s can run another install, so it is a shadow',
       (fixture) => {
         expect(shadowsWith(fixture, '.local')).toEqual([path.join('usr-local-bin', 'agents')]);
