@@ -17,7 +17,7 @@ import { extractRefs, enrichTickets } from './refs.js';
 import { ConfirmError, isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
 import { runConfirm } from './act.js';
 import {
-  AUTO_DELAY_MS, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
+  AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
   type AutoAction, type LeadMode,
 } from './auto.js';
 import { writeLeadDraft } from './drafts.js';
@@ -205,7 +205,7 @@ export function statusFromFiles(project: string, paths: LeadPaths, model: string
       : null,
     lastTurnAt: state?.lastTurnAtMs ? new Date(state.lastTurnAtMs).toISOString() : null,
     mode: readLeadMode(paths),
-    auto: readAutoActions(paths),
+    auto: readAutoActions(paths).slice(0, AUTO_SHOWN),
   };
 }
 
@@ -481,7 +481,12 @@ export class LeadHost {
       : [ask?.question];
     const said = held.action === 'send' ? held.argv[6]
       : held.argv[3] === '--text' ? held.argv[4] : ask?.choices.find((c) => c.id === held.argv[4])?.label ?? held.argv[4];
-    const ownerOnly = auto && autoKind !== 'review' ? ownerOnlyReason(said, held.detail, ...questions) : undefined;
+    const prompts = held.action === 'send' ? this.roster.openAttention().filter((a) => a.sessionId === held.sessionId) : ask ? [ask] : [];
+    const key = held.action === 'answer' ? held.argv[2] : held.key;
+    const ownerOnly = !auto ? undefined
+      : prompts.some((a) => a.kind !== 'question' && a.kind !== 'review') ? 'the session waits on an approval or plan prompt'
+        : alreadyHandled(this.opts.paths, key, held.label, autoKind!) ? 'auto mode already ran or the owner undid one for this ask'
+          : autoKind !== 'review' ? ownerReason(ownerOnlyReason(said, held.detail, ...questions)) : undefined;
     const record = mintConfirm(held);
     const runAtMs = auto && !ownerOnly ? Date.now() + (this.opts.autoDelayMs ?? AUTO_DELAY_MS) : undefined;
     if (runAtMs !== undefined) {
@@ -489,7 +494,7 @@ export class LeadHost {
         token: record.token, action: autoKind!, label: record.label, runAtMs,
         ...(record.detail !== undefined ? { detail: record.detail } : {}),
         ...(record.sessionId !== undefined ? { sessionId: record.sessionId } : {}),
-        ...(held.action === 'answer' ? { key: held.argv[2] } : held.key !== undefined ? { key: held.key } : {}),
+        ...(key !== undefined ? { key } : {}),
       });
       const timer = setTimeout(() => void this.runAuto(record.token), runAtMs - Date.now());
       this.autoTimers.set(record.token, timer);
@@ -519,6 +524,11 @@ export class LeadHost {
 
   private async runAuto(token: string): Promise<void> {
     this.autoTimers.delete(token);
+    if (readLeadMode(this.opts.paths) !== 'auto') {
+      settleAutoAction(this.opts.paths, token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
+      this.log(`auto ${token} left for the owner: mode is ask`);
+      return;
+    }
     try {
       const ok = await runConfirm(token, (e) => { if (e.type === 'error') this.log(`auto ${token}: ${e.message}`); }, this.opts.launch ?? agentsCliLaunch, { auto: true });
       this.log(`auto ${token} ${ok ? 'ran' : 'failed'}`);
@@ -981,6 +991,10 @@ export class LeadHost {
     this.log('host stopped');
     this.resolveClosed();
   }
+}
+
+function ownerReason(why: string | undefined): string | undefined {
+  return why && `it touches ${why}`;
 }
 
 export function draftTurnText(asks: string[], mode: LeadMode = 'ask'): string {

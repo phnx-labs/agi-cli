@@ -6,7 +6,8 @@ export const LEAD_MODES = ['ask', 'auto'] as const;
 export type LeadMode = typeof LEAD_MODES[number];
 
 export const AUTO_DELAY_MS = 5_000;
-export const AUTO_KEEP = 20;
+export const AUTO_SHOWN = 20;
+export const AUTO_KEEP = 500;
 
 export type AutoActionKind = 'answer' | 'send' | 'review';
 export type AutoState = 'pending' | 'done' | 'cancelled' | 'failed';
@@ -78,6 +79,10 @@ export function settleAutoAction(paths: LeadPaths, token: string, state: Exclude
   return moved;
 }
 
+export function alreadyHandled(paths: LeadPaths, key: string | undefined, label: string, action: AutoActionKind): AutoAction | undefined {
+  return readAutoActions(paths).find((a) => a.state !== 'failed' && a.action === action && (key !== undefined && a.key === key || (action === 'review' && a.label === label)));
+}
+
 export function findAutoAction(token: string): AutoAction | undefined {
   for (const project of listLeadProjects()) {
     const hit = readAutoActions(leadPaths(project)).find((a) => a.token === token);
@@ -87,9 +92,9 @@ export function findAutoAction(token: string): AutoAction | undefined {
 }
 
 export const OWNER_ONLY_TERMS: Record<string, RegExp> = {
-  money: /\$|\b(?:money|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|refunds?|charges?)\b/i,
+  money: /\$|\b(?:money|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|refunds?|charges?)\b/i,
   publishing: /\b(?:publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|ship(?:ping)?\s+(?:it\s+)?to\s+prod(?:uction)?)\b/i,
-  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?)\b/i,
+  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|force[\s-]?push(?:ed|ing)?)\b|--force\b/i,
   credentials: /\b(?:passwords?|credentials?|tokens?|api[\s_-]?keys?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
 };
 

@@ -49,7 +49,7 @@ async function hold(ctx: LeadToolContext, held: Omit<HeldAction, 'project'>): Pr
     return `Auto mode: ${label} goes ahead automatically in ${AUTO_DELAY_MS / 1000} s unless the owner undoes it. Say in one short sentence what goes out and that the owner can undo it; do not queue it again.`;
   }
   if (typeof reply.ownerOnly === 'string') {
-    return `Held for the owner's Confirm: ${label}. Auto mode does not send it because it touches ${reply.ownerOnly}, which is the owner's call. Nothing has happened yet. Say so in one line; do not queue it again.`;
+    return `Held for the owner's Confirm: ${label}. Auto mode leaves it to the owner: ${reply.ownerOnly}. Nothing has happened yet. Say so in one line; do not queue it again.`;
   }
   return `Queued for the owner's Confirm: ${label}. Nothing has happened yet. Say what you queued and ask once; do not queue it again.`;
 }

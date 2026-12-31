@@ -28,6 +28,8 @@ if (process.argv.includes('--review')) {
   attention.push(
     ask(row.sessionId, 'pr12:REVIEW_REQUIRED', { kind: 'review', source: 'system', question: { text: 'Review PR #12: Lead CLI', header: 'Review' }, choices: [] }),
     ask(releaser.sessionId, '5', { question: { text: 'Should I publish 1.2.0 to npm now?' }, choices: [] }),
+    ask(row.sessionId, '6', { question: { text: 'Should the greeting be shorter?' }, choices: [] }),
+    ask(other.sessionId, '7', { kind: 'permission', project: 'elsewhere', question: { text: 'Claude needs approval to run Bash: git status' }, choices: [{ id: 'approve', label: 'Approve' }] }),
   );
 }
 const agents = process.argv.includes('--review') ? [row, other, self, releaser] : [row, other, self];
