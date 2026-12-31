@@ -356,9 +356,10 @@ Hard rules:
   standalone `browser` CLI owns, PHNX-4101 — this daemon hosts neither.)
 - `agents doctor` reports a `binary-shadow` warning when something has taken the
   name, and the daemon then declines self-update; `agents upgrade --all` reports a
-  dev-shadowed box as **not upgraded**. A `#!` wrapper whose text names the running
-  install's entry file (e.g. an nvm loader that execs `$HOME/.local/lib/.../dist/index.js`)
-  runs that install and is not a shadow (`detectAgentsBinaryShadows`).
+  dev-shadowed box as **not upgraded**. A `#!` wrapper whose one `exec` line runs the
+  running install's entry file by literal path (e.g. an nvm loader ending in
+  `exec node "$HOME/.local/lib/.../dist/index.js" "$@"`) is that install, not a shadow
+  (`detectAgentsBinaryShadows`).
 
 ## The `.agents/` workspace
 
