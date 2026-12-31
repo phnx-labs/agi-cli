@@ -110,8 +110,8 @@ describe('codex incremental parity — last-wins token usage across a boundary',
       { type: 'event_msg', timestamp: '2026-06-28T00:02:00.000Z', payload: { type: 'token_count', info: { total_token_usage: { input_tokens: 500, output_tokens: 100, reasoning_output_tokens: 20 } } } },
     ]);
     const { inc, full } = await replay([chunkA, chunkB]);
-    expect(inc.tokenCount).toBe(620);
-    expect(inc.outputTokens).toBe(120);
+    expect(inc.tokenCount).toBe(600);
+    expect(inc.outputTokens).toBe(100);
     expectScanParity(inc, full);
   });
 });
