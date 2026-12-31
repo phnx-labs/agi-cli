@@ -184,6 +184,7 @@ import {
   remediateStaleAgentsCliInstalls,
   resolveRunningPackageRoot,
   manualUninstallCommand,
+  entryLinkIsStale,
   type UpdateCheckCache,
 } from './lib/self-update.js';
 const UPDATE_CHECK_FILE = getUpdateCheckPath();
@@ -912,6 +913,10 @@ if (
 if (passedArgs.length === 0) {
   program.outputHelp();
   process.exit(0);
+}
+
+if (!IS_DEV_BUILD && !isReadOnlyUpdatePreview && entryLinkIsStale(process.argv[1], path.dirname(__dirname))) {
+  await refreshAliasShims(path.dirname(__dirname));
 }
 
 try {

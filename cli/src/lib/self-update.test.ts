@@ -42,6 +42,7 @@ import {
   writeMultiInstallScanCache,
   type AgentsCliInstall,
   type MultiInstallScanCache,
+  entryLinkIsStale,
 } from './self-update.js';
 
 function hasBun(): boolean {
@@ -1316,5 +1317,38 @@ describe.skipIf(!hasBun())('installPackageWithBun', () => {
     await installPackageWithBun(packAgentsCli('1.22.117'), bunGlobalDir());
 
     expect(await readInstalledVersion(path.join(bunGlobalDir(), 'node_modules', NPM_PACKAGE_NAME))).toBe('1.22.117');
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('entryLinkIsStale', () => {
+  function pkg(withLauncher: boolean): { root: string; bin: string } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-entry-'));
+    fs.mkdirSync(path.join(root, 'dist', 'bin'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'dist', 'index.js'), '');
+    if (withLauncher) fs.writeFileSync(path.join(root, 'dist', 'bin', 'agents'), '');
+    const bin = path.join(root, 'prefix-bin');
+    fs.mkdirSync(bin);
+    return { root, bin };
+  }
+
+  it('is stale when a global link still runs dist/index.js and the package ships dist/bin/agents', () => {
+    const { root, bin } = pkg(true);
+    fs.symlinkSync(path.join(root, 'dist', 'index.js'), path.join(bin, 'agents'));
+    expect(entryLinkIsStale(path.join(bin, 'agents'), root)).toBe(true);
+    expect(entryLinkIsStale(path.join(bin, 'agents'), root, 'win32')).toBe(false);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it('is not stale once linked to dist/bin/agents, for a direct hand-over, or without dist/bin/agents', () => {
+    const { root, bin } = pkg(true);
+    fs.symlinkSync(path.join(root, 'dist', 'bin', 'agents'), path.join(bin, 'agents'));
+    expect(entryLinkIsStale(path.join(bin, 'agents'), root)).toBe(false);
+    expect(entryLinkIsStale(path.join(root, 'dist', 'index.js'), root)).toBe(false);
+    expect(entryLinkIsStale(undefined, root)).toBe(false);
+    const old = pkg(false);
+    fs.symlinkSync(path.join(old.root, 'dist', 'index.js'), path.join(old.bin, 'agents'));
+    expect(entryLinkIsStale(path.join(old.bin, 'agents'), old.root)).toBe(false);
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(old.root, { recursive: true, force: true });
   });
 });
