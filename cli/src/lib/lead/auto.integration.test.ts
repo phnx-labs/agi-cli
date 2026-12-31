@@ -19,6 +19,8 @@ const RELEASER_ID = 'cccc0000-0000-4000-8000-000000000004';
 const DB_KEY = `box-a/${ROW_ID}/4`;
 const REVIEW_KEY = `box-a/${ROW_ID}/pr12:REVIEW_REQUIRED`;
 const PUBLISH_KEY = `box-a/${RELEASER_ID}/5`;
+const GREETING_KEY = `box-a/${ROW_ID}/6`;
+const PERMISSION_KEY = 'box-a/ffff0000-0000-4000-8000-000000000002/7';
 const PR_URL = 'https://github.com/acme/demo/pull/12';
 const DEF = { name: PROJECT, repo: 'acme/demo', linear: { name: 'Demo' } };
 const DELAY_MS = 300;
@@ -114,7 +116,7 @@ describe('Lead auto mode', () => {
   it('undoes a pending answer: nothing runs, it reads cancelled, and the draft stays on the card', async () => {
     writeLeadMode(paths, 'auto');
     const before = ran.length;
-    await toolAnswer(ctx(), DB_KEY, { text: 'use staging' });
+    await toolAnswer(ctx(), GREETING_KEY, { text: 'no, keep it' });
     const held = lastHeld();
     expect(auto(held.token)?.state).toBe('pending');
     const events: Array<{ type: string; text?: string }> = [];
@@ -122,10 +124,29 @@ describe('Lead auto mode', () => {
     expect(events.find((e) => e.type === 'done')?.text).toBe('Undone: Answer “Fix the flaky login test”. Nothing was sent; the draft stays on the card.');
     expect(auto(held.token)?.state).toBe('cancelled');
     await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toThrow(/^Already undone: Answer “Fix the flaky login test”, at /);
-    expect(readLeadDraft(DB_KEY)).toMatchObject({ text: 'use staging' });
+    expect(readLeadDraft(GREETING_KEY)).toMatchObject({ text: 'no, keep it' });
     await new Promise((r) => setTimeout(r, DELAY_MS * 3));
     expect(ran.length).toBe(before);
     expect(auto(held.token)?.state).toBe('cancelled');
+    expect(await toolAnswer(ctx(), GREETING_KEY, { text: 'no, keep it' })).toContain('leaves it to the owner: auto mode already ran or the owner undid one for this ask');
+    expect(await toolAnswer(ctx(), DB_KEY, { choice: '2' })).toContain('leaves it to the owner: auto mode already ran');
+    expect(auto(lastHeld().token)).toBeUndefined();
+  });
+
+  it('never approves a permission prompt itself, and leaves a pending action to the owner once the mode is ask again', async () => {
+    writeLeadMode(paths, 'auto');
+    expect(await toolAnswer(ctx(), PERMISSION_KEY, { choice: 'approve' })).toContain('leaves it to the owner: the session waits on an approval or plan prompt');
+    expect(auto(lastHeld().token)).toBeUndefined();
+    const before = ran.length;
+    expect(await toolSend(ctx(), 'abcd1234', 'what is left on the checklist?')).toContain('goes ahead automatically');
+    const pending = lastHeld();
+    writeLeadMode(paths, 'ask');
+    expect((await settled(pending.token)).state).toBe('cancelled');
+    expect(auto(pending.token)?.error).toMatch(/Auto mode was turned off/);
+    expect(ran.length).toBe(before);
+    const events: Array<{ type: string; text?: string }> = [];
+    expect(await runConfirm(pending.token, (e) => events.push(e), (args) => { ran.push(args); return { command: process.execPath, args: ['-e', ''] }; })).toBe(true);
+    expect(ran.slice(before)).toEqual([pending.argv]);
   });
 
   it('sends a message itself, but holds one about an owner-only subject or to a session waiting on one', async () => {
@@ -136,7 +157,7 @@ describe('Lead auto mode', () => {
     expect((await settled(sent.token)).state).toBe('done');
     expect(ran.slice(before)).toEqual([sent.argv]);
 
-    expect(await toolSend(ctx(), 'abcd1234', 'delete the old branch')).toContain('touches deleting, which is the owner\'s call');
+    expect(await toolSend(ctx(), 'abcd1234', 'delete the old branch')).toContain('leaves it to the owner: it touches deleting');
     expect(auto(lastHeld().token)).toBeUndefined();
     expect(await toolSend(ctx(), 'cccc0000', 'go ahead')).toContain('touches publishing');
     expect(await toolAnswer(ctx(), PUBLISH_KEY, { text: 'yes' })).toContain('touches publishing');

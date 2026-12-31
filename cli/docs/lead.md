@@ -286,9 +286,16 @@ check works sentence by sentence and so removes a mark only with the sentence th
   editor open, as long as the host is up; a host that stops first marks its pending actions `failed`, and
   their tokens can still be confirmed by hand.
 - `stop`, `dispatch`, `start` and every PR action stay held exactly as in ask mode.
+- An answer to anything but a plain question (a permission prompt, a plan to approve), or a send to a session
+  with one open, stays held: a word list cannot judge a shell command.
+- An answer for an attention key, or a reviewer for a PR, that auto mode already ran or the owner undid stays
+  held, so a restarted host or a second draft turn never sends it twice. `auto.json` keeps 500 records for this;
+  `status` shows the newest 20.
+- Switching back to `ask` during the countdown leaves the token held for the owner and marks the action
+  `cancelled` with that reason.
 - An `answer` or `send` whose text, or the question of the ask it answers (for a send, any open ask of that
-  session), names money (`$`, spend, pay, price, invoice, billing), publishing (publish, release, deploy,
-  ship to production), deleting (delete, remove, drop) or credentials (password, credential, token, API key,
+  session), names money (`$`, buy, purchase, spend, pay, price, invoice, billing), publishing (publish, release, deploy,
+  ship to production), deleting (delete, remove, drop, wipe, destroy, erase, rm, force push) or credentials (password, credential, token, API key,
   sign in, log in, 2FA) stays held; the tool tells the Lead why. The list is `OWNER_ONLY_TERMS`.
 - The Lead's tool result says the action goes ahead in 5 s unless the owner undoes it, and the draft turn
   for new asks tells it to answer and to start a reviewer for a review request, holding anything that is the
@@ -297,7 +304,7 @@ check works sentence by sentence and so removes a mark only with the sentence th
   drafted answer stays on the card to send by hand (`--skip` removes it). Cancelling an action that already
   ran fails with `Too late to undo: <label>: it already ran at <time>.`
 
-`<project>/auto.json` holds the last 20 auto actions, newest first, each
+`<project>/auto.json` holds the last 500 auto actions, newest first (`status` shows 20), each
 `{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?}`,
 where `at` is when the state last changed. Every write takes a file lock. `agents lead status --json` carries it as `auto`.
 
