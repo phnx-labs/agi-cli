@@ -232,6 +232,7 @@ interface ClaudeSessionScan {
 
 interface CodexSessionScan {
   sessionId?: string;
+  forkedFromId?: string;
   timestamp?: string;
   cwd?: string;
   gitBranch?: string;
@@ -1253,6 +1254,7 @@ async function scanCodexIncremental(onProgress?: (p: ScanProgress) => void): Pro
   const priorStates = getParserStatesForPaths(changed.map(c => c.filePath));
 
   const entries: ScanEntry[] = [];
+  const forkedById = new Map<string, string>();
   const touched: Array<{ filePath: string; scan: ScanStamp }> = [];
   const seen = new Set<string>();
   let parsed = 0;
@@ -1264,6 +1266,9 @@ async function scanCodexIncremental(onProgress?: (p: ScanProgress) => void): Pro
         seen.add(result.meta.id);
         const title = titles.get(result.meta.id);
         if (title) result.meta.topic = title;
+        if (result.forkedFromId && result.forkedFromId !== result.meta.id) {
+          forkedById.set(result.meta.id, result.forkedFromId);
+        }
         entries.push({
           meta: result.meta,
           content: result.content,
@@ -1284,6 +1289,7 @@ async function scanCodexIncremental(onProgress?: (p: ScanProgress) => void): Pro
     onProgress?.({ agent: 'codex', parsed, total: changed.length });
   }
 
+  await applyCodexForkBaselines(entries, forkedById);
   upsertSessionsBatch(entries);
   recordScans(touched);
   if (titleIndex.changed) syncTopics(titles);
@@ -1354,6 +1360,7 @@ export async function readCodexMeta(
   contentText?: string;
   toolCalls?: IndexedToolCall[];
   toolIndexMode: 'replace' | 'append';
+  forkedFromId?: string;
 } | null> {
   let scan: CodexSessionScan;
   let newState: CodexParserState | undefined;
@@ -1427,6 +1434,7 @@ export async function readCodexMeta(
     contentText: newState?.contentText,
     toolCalls,
     toolIndexMode,
+    forkedFromId: scan.forkedFromId,
   };
 }
 
@@ -3354,6 +3362,7 @@ export function __resetClaudeScanBranchCountsForTest(): void {
 
 interface CodexParseState {
   sessionId?: string;
+  forkedFromId?: string;
   timestamp?: string;
   cwd?: string;
   gitBranch?: string;
@@ -3388,6 +3397,7 @@ interface CodexParseState {
 export function initCodexParseState(): CodexParseState {
   return {
     sessionId: undefined,
+    forkedFromId: undefined,
     timestamp: undefined,
     cwd: undefined,
     gitBranch: undefined,
@@ -3466,6 +3476,9 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
     const payload = parsed.payload || {};
     if (state.sessionId || typeof payload.id !== 'string' || !payload.id.trim()) return;
     state.sessionId = payload.id;
+    state.forkedFromId = typeof payload.forked_from_id === 'string' && payload.forked_from_id.trim()
+      ? payload.forked_from_id.trim()
+      : undefined;
     state.timestamp = payload.timestamp || parsed.timestamp || state.timestamp;
     state.cwd = payload.cwd || state.cwd;
     state.gitBranch = payload.git?.branch || state.gitBranch;
@@ -3514,31 +3527,7 @@ export function applyCodexLine(state: CodexParseState, parsed: any): void {
 }
 
 export function finalizeCodexScan(state: CodexParseState): CodexSessionScan {
-  const snap = state.lastTotalTokenUsage;
-  const outputTokens = snap
-    ? (snap.output_tokens ?? 0) + (snap.reasoning_output_tokens ?? 0)
-    : undefined;
-  let costUsd: number | undefined;
-  let costUsdNoCache: number | undefined;
-  let inputTokens: number | undefined;
-  let cacheReadTokens: number | undefined;
-  if (snap) {
-    inputTokens = typeof snap.input_tokens === 'number' ? snap.input_tokens : undefined;
-    cacheReadTokens = typeof snap.cached_input_tokens === 'number' ? snap.cached_input_tokens : undefined;
-  }
-  if (state.model && snap) {
-    const usage = {
-      model: state.model,
-      inputTokens: snap.input_tokens,
-      outputTokens,
-      cacheReadTokens: snap.cached_input_tokens,
-    };
-    const c = costOfUsage(usage);
-    if (c > 0) {
-      costUsd = c;
-      costUsdNoCache = costOfUsageNoCache(usage);
-    }
-  }
+  const usageSummary = normalizeCodexUsage(state.lastTotalTokenUsage, state.model);
 
   const durationMs =
     state.firstTsMs !== undefined && state.lastTsMs !== undefined && state.lastTsMs > state.firstTsMs
@@ -3550,6 +3539,7 @@ export function finalizeCodexScan(state: CodexParseState): CodexSessionScan {
 
   return {
     sessionId: state.sessionId,
+    forkedFromId: state.forkedFromId,
     timestamp: state.timestamp,
     cwd: state.cwd,
     gitBranch: state.gitBranch,
@@ -3559,13 +3549,13 @@ export function finalizeCodexScan(state: CodexParseState): CodexSessionScan {
     firstUserMessage: state.firstUserMessage,
     lastUserMessage: state.lastUserMessage,
     messageCount: state.messageCount,
-    tokenCount: state.tokenCount,
-    outputTokens,
-    inputTokens,
-    cacheReadTokens,
+    tokenCount: usageSummary.tokenCount ?? state.tokenCount,
+    outputTokens: usageSummary.outputTokens,
+    inputTokens: usageSummary.inputTokens,
+    cacheReadTokens: usageSummary.cacheReadTokens,
     cacheWriteTokens: undefined,
-    costUsd,
-    costUsdNoCache,
+    costUsd: usageSummary.costUsd,
+    costUsdNoCache: usageSummary.costUsdNoCache,
     durationMs,
     lastActivity: state.lastTsMs !== undefined ? new Date(state.lastTsMs).toISOString() : undefined,
     contentText: state.userTexts.length > 0 ? state.userTexts.join('\n') : undefined,
@@ -3614,6 +3604,7 @@ export interface CodexParserState {
   offset: number;
   jsonlDroppingOversizedLine?: boolean;
   sessionId?: string;
+  forkedFromId?: string;
   timestamp?: string;
   cwd?: string;
   gitBranch?: string;
@@ -3655,6 +3646,7 @@ export function serializeCodexParserState(
     offset,
     jsonlDroppingOversizedLine: jsonlDroppingOversizedLine || undefined,
     sessionId: state.sessionId,
+    forkedFromId: state.forkedFromId,
     timestamp: state.timestamp,
     cwd: state.cwd,
     gitBranch: state.gitBranch,
@@ -3689,6 +3681,7 @@ export function serializeCodexParserState(
 export function hydrateCodexParseState(prior: CodexParserState): CodexParseState {
   return {
     sessionId: prior.sessionId,
+    forkedFromId: prior.forkedFromId,
     timestamp: prior.timestamp,
     cwd: prior.cwd,
     gitBranch: prior.gitBranch,
@@ -3996,14 +3989,164 @@ function resolveSessionVersion(
     || normalizeVersion(currentVersion);
 }
 
+type CodexTokenTuple = [number, number, number, number];
+
 function getCodexTokenCount(totalTokenUsage: any): number | null {
   if (!totalTokenUsage || typeof totalTokenUsage !== 'object') return null;
-  return sumKnownNumbers([
-    totalTokenUsage.input_tokens,
-    totalTokenUsage.cached_input_tokens,
-    totalTokenUsage.output_tokens,
-    totalTokenUsage.reasoning_output_tokens,
-  ]);
+  if (typeof totalTokenUsage.total_tokens === 'number' && !Number.isNaN(totalTokenUsage.total_tokens)) {
+    return totalTokenUsage.total_tokens;
+  }
+  return sumKnownNumbers([totalTokenUsage.input_tokens, totalTokenUsage.output_tokens]);
+}
+
+function normalizeCodexUsage(snap: any, model?: string, baseline?: CodexTokenTuple): {
+  tokenCount?: number;
+  inputTokens?: number;
+  cacheReadTokens?: number;
+  outputTokens?: number;
+  costUsd?: number;
+  costUsdNoCache?: number;
+} {
+  if (!snap || typeof snap !== 'object') return {};
+  const hasInput = typeof snap.input_tokens === 'number' && !Number.isNaN(snap.input_tokens);
+  const hasCache = typeof snap.cached_input_tokens === 'number' && !Number.isNaN(snap.cached_input_tokens);
+  const hasOutput = typeof snap.output_tokens === 'number' && !Number.isNaN(snap.output_tokens);
+  const rawInput = hasInput ? Math.max(0, snap.input_tokens - (baseline?.[0] ?? 0)) : undefined;
+  const rawCache = hasCache ? Math.max(0, snap.cached_input_tokens - (baseline?.[1] ?? 0)) : undefined;
+  const cacheReadTokens = rawCache !== undefined && rawInput !== undefined ? Math.min(rawCache, rawInput) : rawCache;
+  const inputTokens = rawInput !== undefined ? Math.max(0, rawInput - (cacheReadTokens ?? 0)) : undefined;
+  const outputTokens = hasOutput ? Math.max(0, snap.output_tokens - (baseline?.[2] ?? 0)) : undefined;
+  const tokenCount = baseline
+    ? sumKnownNumbers([rawInput, outputTokens]) ?? 0
+    : getCodexTokenCount(snap) ?? undefined;
+
+  let costUsd: number | undefined;
+  let costUsdNoCache: number | undefined;
+  if (model && (inputTokens !== undefined || cacheReadTokens !== undefined || outputTokens !== undefined)) {
+    const usage = { model, inputTokens, outputTokens, cacheReadTokens };
+    const c = costOfUsage(usage);
+    if (c > 0) {
+      costUsd = c;
+      costUsdNoCache = costOfUsageNoCache(usage);
+    }
+  }
+  return { tokenCount, inputTokens, cacheReadTokens, outputTokens, costUsd, costUsdNoCache };
+}
+
+function toCodexTokenTuple(tu: any): CodexTokenTuple {
+  return [
+    typeof tu?.input_tokens === 'number' ? tu.input_tokens : 0,
+    typeof tu?.cached_input_tokens === 'number' ? tu.cached_input_tokens : 0,
+    typeof tu?.output_tokens === 'number' ? tu.output_tokens : 0,
+    typeof tu?.reasoning_output_tokens === 'number' ? tu.reasoning_output_tokens : 0,
+  ];
+}
+
+async function readCodexTokenSnapshots(filePath: string): Promise<CodexTokenTuple[]> {
+  const out: CodexTokenTuple[] = [];
+  if (!filePath || !fs.existsSync(filePath)) return out;
+  const stream = fs.createReadStream(filePath, { encoding: 'utf-8' });
+  const rl = readline.createInterface({ input: stream, crlfDelay: Infinity });
+  try {
+    for await (const line of rl) {
+      if (!line.includes('"token_count"')) continue;
+      let parsed: any;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (parsed?.type !== 'event_msg' || parsed.payload?.type !== 'token_count') continue;
+      const tu = parsed.payload.info?.total_token_usage;
+      if (tu && typeof tu === 'object') out.push(toCodexTokenTuple(tu));
+    }
+  } finally {
+    rl.close();
+    stream.destroy();
+  }
+  return out;
+}
+
+function codexTuplesEqual(a: CodexTokenTuple, b: CodexTokenTuple): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+}
+
+function dedupConsecutiveCodexTuples(seq: CodexTokenTuple[]): CodexTokenTuple[] {
+  const out: CodexTokenTuple[] = [];
+  for (const t of seq) {
+    if (t[0] === 0 && t[1] === 0 && t[2] === 0 && t[3] === 0) continue;
+    if (out.length === 0 || !codexTuplesEqual(out[out.length - 1], t)) out.push(t);
+  }
+  return out;
+}
+
+function findCodexForkBaseline(forkSeq: CodexTokenTuple[], parentSeq: CodexTokenTuple[]): CodexTokenTuple | undefined {
+  const f = dedupConsecutiveCodexTuples(forkSeq);
+  const p = dedupConsecutiveCodexTuples(parentSeq);
+  if (f.length === 0 || p.length === 0) return undefined;
+
+  let bestLen = 0;
+  for (let start = 0; start < p.length; start++) {
+    if (!codexTuplesEqual(p[start], f[0])) continue;
+    let k = 1;
+    const limit = Math.min(f.length, p.length - start);
+    while (k < limit && codexTuplesEqual(f[k], p[start + k])) k++;
+    if (k > bestLen) bestLen = k;
+  }
+  return bestLen > 0 ? f[bestLen - 1] : undefined;
+}
+
+async function applyCodexForkBaselines(entries: ScanEntry[], forkedById: Map<string, string>): Promise<void> {
+  if (forkedById.size === 0) return;
+  const entriesById = new Map(entries.map((entry) => [entry.meta.id, entry]));
+  const snapshotCache = new Map<string, CodexTokenTuple[]>();
+  const loadSnapshots = async (filePath: string): Promise<CodexTokenTuple[]> => {
+    let cached = snapshotCache.get(filePath);
+    if (!cached) {
+      cached = await readCodexTokenSnapshots(filePath);
+      snapshotCache.set(filePath, cached);
+    }
+    return cached;
+  };
+
+  for (const [childId, parentId] of forkedById) {
+    const entry = entriesById.get(childId);
+    if (!entry?.meta.filePath) continue;
+    const parentPath = entriesById.get(parentId)?.meta.filePath ?? getSessionById(parentId)?.filePath;
+    if (!parentPath || parentPath === entry.meta.filePath) continue;
+
+    let forkSeq: CodexTokenTuple[];
+    let parentSeq: CodexTokenTuple[];
+    try {
+      [forkSeq, parentSeq] = await Promise.all([
+        loadSnapshots(entry.meta.filePath),
+        loadSnapshots(parentPath),
+      ]);
+    } catch {
+      continue;
+    }
+
+    const baseline = findCodexForkBaseline(forkSeq, parentSeq);
+    if (!baseline || forkSeq.length === 0) continue;
+
+    const last = forkSeq[forkSeq.length - 1];
+    const adjusted = normalizeCodexUsage(
+      {
+        input_tokens: last[0],
+        cached_input_tokens: last[1],
+        output_tokens: last[2],
+        reasoning_output_tokens: last[3],
+      },
+      entry.meta.model,
+      baseline,
+    );
+    entry.meta.tokenCount = adjusted.tokenCount;
+    entry.meta.inputTokens = adjusted.inputTokens;
+    entry.meta.cacheReadTokens = adjusted.cacheReadTokens;
+    entry.meta.outputTokens = adjusted.outputTokens;
+    entry.meta.costUsd = adjusted.costUsd;
+    entry.meta.costUsdNoCache = adjusted.costUsdNoCache;
+  }
 }
 
 function sumKnownNumbers(values: unknown[]): number | null {

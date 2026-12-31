@@ -127,8 +127,8 @@ describe('B-3 live incremental Codex scan parity', () => {
     assertRowParity(id, gtId);
 
     const inc = db.getSessionById(id)!;
-    expect(inc.tokenCount).toBe(490);
-    expect(inc.outputTokens).toBe(90);
+    expect(inc.tokenCount).toBe(480);
+    expect(inc.outputTokens).toBe(80);
     expect(inc.messageCount).toBe(2);
   });
 
@@ -235,7 +235,7 @@ describe('B-3 live incremental Codex scan parity', () => {
     const row = db.getSessionById(idB)!;
     expect(row, 'session B row exists after the rewrite').not.toBeNull();
     expect(row.messageCount).toBe(2);
-    expect(row.tokenCount).toBe(270);
+    expect(row.tokenCount).toBe(260);
 
     const gtSessionId = 'sess-inplace-gt';
     const gtId = await groundTruth(

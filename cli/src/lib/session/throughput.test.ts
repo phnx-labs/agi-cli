@@ -22,11 +22,26 @@ describe('computeTokPerSec', () => {
     expect(computeTokPerSec(content, 'claude', 60, NOW)).toBe(10);
   });
 
-  it('adds Codex reasoning_output_tokens to output_tokens from token_count events', () => {
+  it('does not double-count Codex reasoning_output_tokens already inside output_tokens', () => {
     const content = JSON.stringify({
       type: 'event_msg',
       timestamp: at(20),
-      payload: { type: 'token_count', info: { last_token_usage: { output_tokens: 300, reasoning_output_tokens: 300 } } },
+      payload: { type: 'token_count', info: { last_token_usage: { output_tokens: 300, reasoning_output_tokens: 180 } } },
+    });
+    expect(computeTokPerSec(content, 'codex', 60, NOW)).toBe(5);
+  });
+
+  it('adds Codex reasoning_output_tokens only when last_usage_includes_reasoning is false', () => {
+    const content = JSON.stringify({
+      type: 'event_msg',
+      timestamp: at(20),
+      payload: {
+        type: 'token_count',
+        info: {
+          last_usage_includes_reasoning: false,
+          last_token_usage: { output_tokens: 300, reasoning_output_tokens: 300 },
+        },
+      },
     });
     expect(computeTokPerSec(content, 'codex', 60, NOW)).toBe(10);
   });
