@@ -196,8 +196,6 @@ describe('matchEditorTab — the VSCodium tab that holds a session on this machi
     expect(matchEditorTab(target, self, [hung])).toBeUndefined();
   });
 
-  // A card's ▶ opens a tab running `agents ps focus <id>` and files that tab under the session (its pid is ps focus
-  // itself): matching it focused the tab and exited, so nothing was recovered (mac-mini, 2026-12-30, PHNX-4867).
   it('never picks the tab it runs in, which AGI EXT filed under the session it opened it to recover', () => {
     const target = s({ sessionId: 'b0f9cd33-38b6', machine: self });
     const recovering = tab({ sessionId: 'b0f9cd33-38b6', terminalId: 'cl-1798683296306-2' });
