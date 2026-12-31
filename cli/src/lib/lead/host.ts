@@ -15,9 +15,9 @@ import {
 } from './events.js';
 import { extractRefs, enrichTickets } from './refs.js';
 import { ConfirmError, isEditable, mintConfirm, readConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
-import { runConfirm } from './act.js';
+import { runConfirm, settleDeadReviews } from './act.js';
 import {
-  AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, handBackAutoAction, handBackOverdue, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
+  AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, handBackAutoAction, handBackStale, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
   type AutoAction, type LeadMode,
 } from './auto.js';
 import { markLeadDraft, writeLeadDraft } from './drafts.js';
@@ -271,8 +271,8 @@ export class LeadHost {
       ...(this.opts.account ? { account: this.opts.account } : {}), startedAtMs: Date.now(),
     };
     fs.writeFileSync(paths.host, JSON.stringify(record));
-    const overdue = handBackOverdue(this.opts.paths, HOST_GONE).length;
-    if (overdue > 0) this.log(`${overdue} auto actions were due while no host ran; left for the owner`);
+    const overdue = handBackStale(this.opts.paths, HOST_GONE).length + settleDeadReviews(this.opts.paths);
+    if (overdue > 0) this.log(`${overdue} auto actions a previous host left pending; left for the owner`);
     this.startFeed();
     this.armIdle();
     const sweep = setInterval(() => {

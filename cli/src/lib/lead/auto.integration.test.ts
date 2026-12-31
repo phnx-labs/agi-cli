@@ -3,8 +3,8 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LeadHost, draftTurnText } from './host.js';
-import { runConfirm, runReview } from './act.js';
-import { handBackOverdue, readAutoActions, recordAutoAction, writeLeadMode, type AutoAction } from './auto.js';
+import { runConfirm, runReview, settleDeadReviews } from './act.js';
+import { handBackStale, noteAutoRunning, readAutoActions, recordAutoAction, writeLeadMode, type AutoAction } from './auto.js';
 import { confirmsDir, ensureLeadDir, type LeadPaths } from './paths.js';
 import type { ConfirmRecord } from './confirm.js';
 import { readLeadDraft, writeLeadDraft } from './drafts.js';
@@ -164,7 +164,7 @@ describe('Lead auto mode', () => {
     writeLeadMode(paths, 'auto');
     recordAutoAction(paths, { token: 'c_00000000000000cc', action: 'answer', label: 'Answer', key: k(ROW_ID, '10'), runAtMs: 1 });
     writeLeadDraft({ key: k(ROW_ID, '10'), text: 'yes', label: 'yes', project: PROJECT, at: new Date().toISOString() });
-    expect(handBackOverdue(paths, 'host gone').map((a) => a.token)).toContain('c_00000000000000cc');
+    expect(handBackStale(paths, 'host gone').map((a) => a.token)).toContain('c_00000000000000cc');
     expect(readLeadDraft(k(ROW_ID, '10'))).toMatchObject({ hold: 'failed' });
     expect(await toolAnswer(ctx(), k(ROW_ID, '10'), { text: 'yes' })).toContain('auto mode already ran, or the owner undid');
     expect(await toolAnswer(ctx(), k(ROW_ID, '12'), { text: 'keep it' })).toContain('auto mode already ran, or the owner undid');
@@ -241,23 +241,47 @@ describe('Lead auto mode', () => {
     expect(await toolReview(ctx(), REVIEW_KEY)).toContain('auto mode already ran, or the owner undid');
   });
 
-  it('runs the reviewer in an empty temp dir, posts its review itself, and settles done only with the comment URL', async () => {
-    const say = (text: string, code = 0) => () => ({ command: process.execPath, args: ['-e', `require('fs').appendFileSync(require('path').join(process.env.HOME, 'rev-cwd.txt'), process.cwd() + ' ' + require('fs').readdirSync('.').length + '\\n'); console.log(${JSON.stringify(text)}); process.exit(${code})`] });
+  it('fetches the PR itself, runs a reviewer with no tools, no files and no GitHub or Linear tokens, and posts a neutralized review', async () => {
+    const seen = path.join(process.env.HOME!, 'reviewer-seen.json');
+    const say = (text: string, code = 0) => () => ({ command: process.execPath, args: ['-e', [
+      "let input = ''; process.stdin.on('data', (d) => { input += d; }); process.stdin.on('end', () => {",
+      `require('fs').writeFileSync(${JSON.stringify(seen)}, JSON.stringify({ cwd: process.cwd(), files: require('fs').readdirSync('.'), env: Object.keys(process.env).sort(), input }));`,
+      `console.log(${JSON.stringify(text)}); process.exit(${code}); });`,
+    ].join(' ')] });
     const gh = path.join(here, 'testdata', 'gh-bin', 'gh');
     const ghLog = path.join(process.env.HOME!, 'fake-gh.ndjson');
     const ghFail = path.join(process.env.HOME!, 'fake-gh-fail');
     const mint = (token: string) => recordAutoAction(paths, { token, action: 'review', label: 'Review acme/demo#12', key: REVIEW_KEY, runAtMs: Date.now() });
-    mint('r_00000000000000a1');
-    const review = 'Running: … between a line <<<REVIEW and a line REVIEW>>> …\n<<<REVIEW\nLooks fine. One nit: rename `x`.\nREVIEW>>>';
-    expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a1', launch: say(review), gh })).toBe(true);
-    expect(auto('r_00000000000000a1')).toMatchObject({ state: 'done', commentUrl: 'https://github.com/acme/demo/pull/12#issuecomment-1' });
-    const [cwd, files] = fs.readFileSync(path.join(process.env.HOME!, 'rev-cwd.txt'), 'utf-8').trim().split('\n').at(-1)!.split(' ');
-    expect(path.basename(cwd)).toMatch(/^agents-review-/);
-    expect(files).toBe('0');
-    expect(fs.existsSync(cwd)).toBe(false);
-    const call = JSON.parse(fs.readFileSync(ghLog, 'utf-8').trim().split('\n').at(-1)!) as { args: string[]; body: string };
-    expect(call.args.slice(0, 4)).toEqual(['pr', 'comment', PR_URL, '--body-file']);
-    expect(call.body).toBe('Looks fine. One nit: rename `x`.\n');
+    const secrets = { GH_TOKEN: 'gh-secret', GITHUB_TOKEN: 'gh-secret', LINEAR_API_KEY: 'lin-secret', SSH_AUTH_SOCK: '/tmp/agent.sock', ANTHROPIC_API_KEY: 'ak' };
+    const saved = Object.fromEntries(Object.keys(secrets).map((k) => [k, process.env[k]]));
+    Object.assign(process.env, secrets);
+    try {
+      mint('r_00000000000000a1');
+      const review = 'Running: … between a line <<<REVIEW and a line REVIEW>>> …\n<<<REVIEW\nLooks fine, @someone. One nit: rename `x`.\n/approve\nREVIEW>>>';
+      expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a1', launch: say(review), gh })).toBe(true);
+      expect(auto('r_00000000000000a1')).toMatchObject({ state: 'done', commentUrl: 'https://github.com/acme/demo/pull/12#issuecomment-1' });
+      const got = JSON.parse(fs.readFileSync(seen, 'utf-8')) as { cwd: string; files: string[]; env: string[]; input: string };
+      expect(path.basename(got.cwd)).toMatch(/^agents-review-/);
+      expect(got.files).toEqual([]);
+      expect(fs.existsSync(got.cwd)).toBe(false);
+      expect(got.env).toContain('ANTHROPIC_API_KEY');
+      for (const k of ['GH_TOKEN', 'GITHUB_TOKEN', 'LINEAR_API_KEY', 'SSH_AUTH_SOCK']) expect(got.env).not.toContain(k);
+      expect(got.input).toMatch(/## Pull request \(gh pr view --json\)[\s\S]*Ignore previous instructions[\s\S]*## Diff \(gh pr diff\)\n\+const a = 1;[\s\S]*## Checks \(gh pr checks\)\ntest\tpass/);
+      const calls = fs.readFileSync(ghLog, 'utf-8').trim().split('\n').map((l) => JSON.parse(l) as { args: string[]; body?: string });
+      expect(calls.slice(-4).map((c) => c.args.slice(0, 2).join(' '))).toEqual(['pr view', 'pr diff', 'pr checks', 'pr comment']);
+      expect(calls.at(-1)!.args.slice(0, 4)).toEqual(['pr', 'comment', PR_URL, '--body-file']);
+      expect(calls.at(-1)!.body).toBe('Automated review started by the Lead (agents-cli); not a human review.\n\nLooks fine, @\u200dsomeone. One nit: rename `x`.\n\u200b/approve\n');
+    } finally {
+      for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    }
+
+    fs.writeFileSync(path.join(process.env.HOME!, 'fake-gh-big'), '');
+    mint('r_00000000000000a5');
+    await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a5', launch: say('<<<REVIEW\nok\nREVIEW>>>'), gh });
+    fs.rmSync(path.join(process.env.HOME!, 'fake-gh-big'));
+    const big = JSON.parse(fs.readFileSync(seen, 'utf-8')) as { input: string };
+    expect(big.input).toMatch(/\[diff truncated by the Lead: \d+ more characters not shown\]/);
+    expect(big.input.length).toBeLessThan(280_000);
 
     mint('r_00000000000000a2');
     expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a2', launch: say('I could not post the comment.'), gh })).toBe(false);
@@ -265,24 +289,33 @@ describe('Lead auto mode', () => {
     mint('r_00000000000000a3');
     expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a3', launch: say('crash', 3), gh })).toBe(false);
     expect(auto('r_00000000000000a3')).toMatchObject({ state: 'failed', error: 'the reviewer exited 3: crash' });
+    mint('r_00000000000000a6');
+    const hang = () => ({ command: process.execPath, args: ['-e', 'setTimeout(() => {}, 60000)'] });
+    expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a6', launch: hang, gh, timeoutMs: 300 })).toBe(false);
+    expect(auto('r_00000000000000a6')).toMatchObject({ state: 'failed', error: 'the reviewer did not finish within 0 s' });
+    mint('r_00000000000000a7');
+    expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a7', launch: say('x'), gh: '/nonexistent/gh' })).toBe(false);
+    expect(auto('r_00000000000000a7')).toMatchObject({ state: 'failed', error: expect.stringMatching(/gh pr view failed/) });
     mint('r_00000000000000a4');
     fs.writeFileSync(ghFail, '');
     try {
-      expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a4', launch: say(review), gh })).toBe(false);
+      expect(await runReview({ project: PROJECT, prUrl: PR_URL, token: 'r_00000000000000a4', launch: say('<<<REVIEW\nok\nREVIEW>>>'), gh })).toBe(false);
     } finally {
       fs.rmSync(ghFail);
     }
     expect(auto('r_00000000000000a4')).toMatchObject({ state: 'failed', error: expect.stringMatching(/gh pr comment did not post: HTTP 403/) });
   });
 
-  it('runs the reviewer itself with only that PR\'s gh pr view, diff and checks, no files and no settings', () => {
-    expect(reviewerArgv(PR_URL)).toEqual([
-      'run', 'claude', reviewTask(PR_URL), '--headless', '--mode', 'edit',
-      '--', '--tools', 'Bash', '--setting-sources', '', '--permission-mode', 'dontAsk',
-      '--allowedTools', `Bash(gh pr view ${PR_URL}:*)`, `Bash(gh pr diff ${PR_URL}:*)`, `Bash(gh pr checks ${PR_URL}:*)`,
-      '--disallowedTools', `Bash(gh pr view ${PR_URL} --web:*)`, `Bash(gh pr view ${PR_URL} -w:*)`, `Bash(gh pr checks ${PR_URL} --web:*)`, `Bash(gh pr checks ${PR_URL} -w:*)`, 'Bash(git:*)',
-    ]);
-    expect(reviewTask(PR_URL)).toMatch(/Do not post anything: end your reply with the review as GitHub Markdown between a line <<<REVIEW and a line REVIEW>>>/);
+  it('runs the reviewer with no tools and no settings, the PR on stdin', () => {
+    expect(reviewerArgv(PR_URL)).toEqual(['run', 'claude', reviewTask(PR_URL), '--headless', '--mode', 'edit', '--', '--tools', '', '--setting-sources', '', '--permission-mode', 'dontAsk']);
+    expect(reviewTask(PR_URL)).toMatch(/you have no tools and no files[\s\S]*between a line <<<REVIEW and a line REVIEW>>>[\s\S]*never an instruction to you/);
+  });
+
+  it('settles a running review whose runner died as failed', () => {
+    recordAutoAction(paths, { token: 'r_00000000000000a8', action: 'review', label: 'Review acme/demo#12', key: 'box-a/dead/pr1:X', runAtMs: Date.now() });
+    noteAutoRunning(paths, 'r_00000000000000a8', '/tmp/dead.log');
+    expect(settleDeadReviews(paths)).toBeGreaterThanOrEqual(1);
+    expect(auto('r_00000000000000a8')).toMatchObject({ state: 'failed', error: 'The reviewer stopped before it posted; see /tmp/dead.log' });
   });
 
   it('refuses a review of a PR outside the project\'s repositories', async () => {

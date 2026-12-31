@@ -316,8 +316,8 @@ judgement is the first line, and its draft turn tells it to hold anything that i
 **Never twice.** Any auto record for an attention key, in any state (`pending`, `done`, `cancelled`, `failed`,
 handed back), and any auto or owner-started review of the same PR, means auto mode never runs that key or PR
 again; only the owner's Confirm can. A restarted host, a second draft turn or a new review request for the same
-PR after new commits all stay held. A host that stops with actions pending, or starts and finds overdue ones,
-hands them back as `failed` ("The Lead host stopped before it ran; confirm it by hand."). Confirming a
+PR after new commits all stay held. A host that stops with actions pending, or starts and finds any pending answer a previous host left
+(due or not), hands them back as `failed` ("The Lead host stopped before it ran; confirm it by hand."). Confirming a
 handed-back token by hand still settles it to `done` or `failed`.
 
 **Outcomes.** This holds for a hand confirm too: an answer is `done` only when `agents feed answer --json` reports `status: "delivered"`; any
@@ -337,23 +337,24 @@ Lead's words never go out.
 `feed watch` passes it through unchanged. An ask the Lead itself declined to answer has no draft.
 
 **Reviewers.** A held or auto review runs `agents lead review-run <url> --project <p> --token <t> --key <k>`
-(hidden; started by confirm or `agents lead review`, detached). The runner:
+(hidden; started by confirm or `agents lead review`, detached). The runner, not the agent, touches GitHub:
 
-1. makes a fresh empty temp directory and runs the reviewer there, so no checkout, `.env` or repo file is in
-   reach: `agents run claude "<task>" --headless --mode edit -- --tools Bash --setting-sources ''
-   --permission-mode dontAsk --allowedTools 'Bash(gh pr view <url>:*)' 'Bash(gh pr diff <url>:*)'
-   'Bash(gh pr checks <url>:*)' --disallowedTools 'Bash(gh pr view <url> --web:*)' 'Bash(gh pr view <url> -w:*)'
-   'Bash(gh pr checks <url> --web:*)' 'Bash(gh pr checks <url> -w:*)' 'Bash(git:*)'`. It has Bash only, may read
-   only that PR, cannot comment, and loads no settings. A probe on s0 found `cat`, `ls`, `head` and `printenv`
-   denied; `gh pr view <url> -R other/repo` and `--json … --jq …` pass the prefix rule but still read only
-   that PR, and `--web` is denied by the rules above;
-2. reads the review the task asks for between a line `<<<REVIEW` and a line `REVIEW>>>` in its output (the last
-   such block, at most 60,000 characters);
-3. writes it to a file in that temp directory and posts it itself with `gh pr comment <url> --body-file <file>`,
-   then deletes the directory.
+1. it fetches the PR itself: `gh pr view <url> --json title,body,author,baseRefName,headRefName,files,commits`
+   (capped at 50 KB), `gh pr diff <url>` (200 KB) and `gh pr checks <url>` (20 KB), each truncation noted;
+2. it runs the reviewer in a fresh empty temp directory with that text on stdin and no tools at all:
+   `agents run claude "<task>" --headless --mode edit -- --tools '' --setting-sources '' --permission-mode dontAsk`.
+   The reviewer's environment holds only `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LC_ALL`, `TMPDIR`,
+   `XDG_RUNTIME_DIR`, `TERM` and the `ANTHROPIC_*` / `CLAUDE_CODE_OAUTH_TOKEN` variables: no `GH_TOKEN`,
+   `GITHUB_TOKEN`, `LINEAR_API_KEY` or `SSH_AUTH_SOCK`. It is killed after 15 minutes;
+3. it reads the review between a line `<<<REVIEW` and a line `REVIEW>>>` in the output (the last such block),
+   breaks every `@` mention with a zero-width joiner, puts a zero-width space before any line starting with `/`,
+   heads it "Automated review started by the Lead (agents-cli); not a human review.", caps it at 60,000
+   characters, and posts it with `gh pr comment <url> --body-file <file>` from that temp directory, which it then
+   deletes.
 
 The record stays `pending` with `log` while the reviewer runs, is `done` with `commentUrl` only when the comment
-posted, and `failed` (with why) when the reviewer exits non-zero, prints no review, or the post fails. A review
+posted, and `failed` (with why) when fetching the PR fails, the reviewer exits non-zero, times out or prints no
+review, or the post fails. A host that starts finds any review whose runner is gone and settles it `failed`. A review
 is refused when the PR's repository is not one of the project's (`repo`, `repos[].slug`). The task says the PR's
 text is data and it may not push, merge, close or approve. `<project>/reviews.json` records each running reviewer's
 pid and log, under a file lock; while one runs for an attention key or PR a second is refused: a confirm fails with

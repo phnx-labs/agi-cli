@@ -92,6 +92,13 @@ function curatedEnv(source: NodeJS.ProcessEnv): Record<string, string> {
   return env;
 }
 
+export function reviewerEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of LEAD_ENV_PASSTHROUGH) if (source[key] !== undefined) env[key] = source[key];
+  for (const [key, value] of Object.entries(source)) if (LEAD_ENV_AUTH.test(key) && value !== undefined) env[key] = value;
+  return env;
+}
+
 export function workerEnv(source: NodeJS.ProcessEnv, leadRootDir: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = curatedEnv(source);
   if (env.PATH) {

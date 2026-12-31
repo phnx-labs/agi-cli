@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { AUTO_KEEP, handBackOverdue, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction, writeLeadMode } from './auto.js';
+import { AUTO_KEEP, handBackStale, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction, writeLeadMode } from './auto.js';
 import { ensureLeadDir } from './paths.js';
 
 describe('Lead mode', () => {
@@ -36,13 +36,13 @@ describe('auto actions', () => {
 });
 
 describe('auto actions a dead host left behind', () => {
-  it('hands an overdue pending action back to the owner, and a later hand confirm still settles it', () => {
+  it('hands every pending action a previous host left (due or not) back to the owner, and a later hand confirm still settles it', () => {
     const paths = ensureLeadDir('auto-overdue');
     recordAutoAction(paths, { token: 'c_00000000000000aa', action: 'send', label: 'Send', runAtMs: 1_000 }, 500);
     recordAutoAction(paths, { token: 'c_00000000000000bb', action: 'send', label: 'Send', runAtMs: 9_000 }, 500);
-    expect(handBackOverdue(paths, 'host gone', 2_000)).toHaveLength(1);
+    expect(handBackStale(paths, 'host gone', 2_000)).toHaveLength(2);
     expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000aa')).toMatchObject({ state: 'failed', error: 'host gone', handedBack: true });
-    expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000bb')?.state).toBe('pending');
+    expect(readAutoActions(paths).find((a) => a.token === 'c_00000000000000bb')).toMatchObject({ state: 'failed', handedBack: true });
     expect(settleAutoAction(paths, 'c_00000000000000aa', 'done', undefined, 3_000)).toBe(true);
     const settled = readAutoActions(paths).find((a) => a.token === 'c_00000000000000aa');
     expect(settled).toMatchObject({ state: 'done' });

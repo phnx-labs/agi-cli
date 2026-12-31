@@ -98,8 +98,8 @@ export function noteAutoRunning(paths: LeadPaths, token: string, log: string): v
   updateAutoActions(paths, (list) => list.map((a) => (a.token === token && a.state === 'pending' ? { ...a, log } : a)));
 }
 
-export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now()): AutoAction[] {
-  const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.runAtMs < nowMs && a.log === undefined);
+export function handBackStale(paths: LeadPaths, why: string, nowMs = Date.now()): AutoAction[] {
+  const overdue = readAutoActions(paths).filter((a) => a.state === 'pending' && a.log === undefined);
   for (const a of overdue) {
     handBackAutoAction(paths, a.token, 'failed', why, nowMs);
     if (a.action === 'answer' && a.key) markLeadDraft(a.key, 'failed');
