@@ -1,0 +1,1 @@
+- **A message an editor types a few seconds late is no longer sent again.** The tab delivery waits 15 seconds for the session's transcript to show the words, but the editor still types a delivery up to a minute later. Page comment notices then arrived two or three times. Before sending the same words again, the late copy now counts as delivered.

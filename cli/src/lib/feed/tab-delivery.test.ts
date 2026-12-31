@@ -74,6 +74,17 @@ describe('deliverToTab', () => {
     expect(events().map((e) => [e.phase, e.touched])).toEqual([['sent', undefined], ['no_receipt', false]]);
   });
 
+  it('words an editor typed after the wait count on the next try, which sends nothing again', async () => {
+    const { root, transcript } = setup();
+    const events = eventLog(root);
+    const text = '[Page comment answered by Rush] a run is answering it';
+    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false, touched: false });
+    fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: text } })}\n`);
+    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: true });
+    expect(events().map((e) => e.phase)).toEqual(['sent', 'no_receipt', 'received_late']);
+    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false });
+  });
+
   it('with no transcript to confirm it, nothing is sent and the answer can be retried', async () => {
     const { root } = setup();
     const events = eventLog(root);
