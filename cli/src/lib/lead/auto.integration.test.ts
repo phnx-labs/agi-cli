@@ -110,7 +110,7 @@ describe('Lead auto mode', () => {
     expect(done.state).toBe('done');
     expect(ran.slice(before)).toEqual([['feed', 'answer', DB_KEY, '--choice', '1', '--json']]);
     expect(readHistory(paths).at(-1)?.ask).toBe(`auto ${held.token}: ${held.label}`);
-    await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toThrow(/^Too late to undo: Answer “Fix the flaky login test”: it already ran at /);
+    await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toMatchObject({ reason: 'already-ran', message: expect.stringMatching(/^Too late to undo: Answer “Fix the flaky login test”: it already ran at /) });
   });
 
   it('undoes a pending answer: nothing runs, it reads cancelled, and the draft stays on the card', async () => {
@@ -123,8 +123,8 @@ describe('Lead auto mode', () => {
     expect(await runConfirm(held.token, (e) => events.push(e), undefined, { cancel: true })).toBe(true);
     expect(events.find((e) => e.type === 'done')?.text).toBe('Undone: Answer “Fix the flaky login test”. Nothing was sent; the draft stays on the card.');
     expect(auto(held.token)?.state).toBe('cancelled');
-    await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toThrow(/^Already undone: Answer “Fix the flaky login test”, at /);
-    expect(readLeadDraft(GREETING_KEY)).toMatchObject({ text: 'no, keep it' });
+    await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toMatchObject({ reason: 'already-undone' });
+    expect(readLeadDraft(GREETING_KEY)).toMatchObject({ text: 'no, keep it', hold: 'undone' });
     await new Promise((r) => setTimeout(r, DELAY_MS * 3));
     expect(ran.length).toBe(before);
     expect(auto(held.token)?.state).toBe('cancelled');
@@ -163,7 +163,7 @@ describe('Lead auto mode', () => {
     expect(await toolAnswer(ctx(), PUBLISH_KEY, { text: 'yes' })).toContain('touches publishing');
     const held = lastHeld();
     expect(auto(held.token)).toBeUndefined();
-    expect(readLeadDraft(PUBLISH_KEY)).toMatchObject({ text: 'yes' });
+    expect(readLeadDraft(PUBLISH_KEY)).toMatchObject({ text: 'yes', hold: 'owner' });
     await new Promise((r) => setTimeout(r, DELAY_MS * 3));
     expect(ran.length).toBe(before + 1);
   });
@@ -183,6 +183,30 @@ describe('Lead auto mode', () => {
     expect((await settled(held.token)).state).toBe('done');
     expect(ran.slice(before)).toEqual([reviewArgv(PR_URL, PROJECT)]);
     expect(host.status().auto.map((a) => a.state).slice(0, 1)).toEqual(['done']);
+  });
+
+  it('never sends the Lead\'s words after the owner\'s edit was refused', async () => {
+    writeLeadMode(paths, 'auto');
+    const before = ran.length;
+    expect(await toolSend(ctx(), 'abcd1234', 'run the linter please')).toContain('goes ahead automatically');
+    const held = lastHeld();
+    await expect(runConfirm(held.token, () => {}, undefined, { text: 'line one\nline two' })).rejects.toThrow(/one line/);
+    expect((await settled(held.token))).toMatchObject({ state: 'cancelled', error: expect.stringMatching(/Your edit was refused/) });
+    await new Promise((r) => setTimeout(r, DELAY_MS * 3));
+    expect(ran.length).toBe(before);
+    expect(fs.existsSync(path.join(confirmsDir(), `${held.token}.json`))).toBe(true);
+  });
+
+  it('starts no second reviewer for an ask while the first still runs', async () => {
+    writeLeadMode(paths, 'ask');
+    const slow = () => ({ command: process.execPath, args: ['-e', 'setTimeout(() => {}, 30000)'] });
+    const mint = async () => { await toolReview(ctx(), REVIEW_KEY); return lastHeld(); };
+    const events: Array<{ type: string; text?: string; message?: string }> = [];
+    expect(await runConfirm((await mint()).token, (e) => events.push(e), slow)).toBe(true);
+    expect(await runConfirm((await mint()).token, (e) => events.push(e), slow)).toBe(false);
+    expect(events.at(-1)).toMatchObject({ type: 'error', reason: 'failed', message: expect.stringMatching(/A reviewer for acme\/demo#12 is still running; nothing new was started/) });
+    const reviews = JSON.parse(fs.readFileSync(paths.reviews, 'utf-8')) as Record<string, { pid: number }>;
+    process.kill(reviews[REVIEW_KEY].pid);
   });
 
   it('tells a drafting turn in auto mode that answers and reviews go out on their own, and keeps the ask-mode wording otherwise', () => {

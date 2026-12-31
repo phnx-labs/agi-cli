@@ -19,7 +19,7 @@ export type LeadEvent =
   | { type: 'open'; ref: LeadRef }
   | { type: 'confirm'; token: string; action: ConfirmAction; label: string; detail?: string; sessionId?: string; editable?: boolean; runAtMs?: number }
   | { type: 'done'; turn: string; text: string; summary: string; refs: LeadRef[]; timing: LeadTiming }
-  | { type: 'error'; message: string };
+  | { type: 'error'; message: string; reason?: string };
 
 export interface ContextUsage { tokens: number; window: number }
 
@@ -101,7 +101,7 @@ export function shouldRotate(usage: ContextUsage | null, threshold = ROTATE_AT_F
 const MARK_RE = /==([^=\n]+?)==|!!([^!\n]+?)!!/g;
 
 export function stripMarks(text: string): string {
-  return text.replace(MARK_RE, (_m, know?: string, broken?: string) => know ?? broken ?? '');
+  return text.split(/(`[^`\n]*`)/).map((part, i) => (i % 2 ? part : part.replace(MARK_RE, (_m, know?: string, broken?: string) => know ?? broken ?? ''))).join('');
 }
 
 export function summarize(text: string, max = 80): string {

@@ -100,6 +100,7 @@ describe('labels and summaries', () => {
     expect(summarize('**Two agents** are running. More detail follows.')).toBe('Two agents are running.');
     expect(summarize('==Merge #12== now. !!CI is red!! on main.')).toBe('Merge #12 now.');
     expect(stripMarks('a ==b== c !!d!! e == f')).toBe('a b c d e == f');
+    expect(stripMarks('==Use== `a == b and c == d`')).toBe('Use `a == b and c == d`');
     expect(summarize('- `agents ps`: three rows\n- more')).toBe('agents ps: three rows more');
     const long = summarize('Claude is working on PHNX-4365 in the rush repo and Codex is reviewing the follow-up PR for the MCP server today.');
     expect(long.length).toBeLessThanOrEqual(80);

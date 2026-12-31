@@ -32,6 +32,8 @@ describe('sentence splitting', () => {
     expect(split(['It is !!broken!!. Fix it.'])).toEqual(['It is !!broken!!.', 'Fix it.']);
     expect(speakable(want[0])).toBe('CI is failing on main since noon.');
     expect(speakable(want[1])).toBe('The fix is PR #12, merge it.');
+    expect(split(['Use `a == b` here. Then ship.'])).toEqual(['Use `a == b` here.', 'Then ship.']);
+    expect(speakable('Check `x == y and z == w` first.')).toBe('Check x == y and z == w first.');
   });
 
   it('removes a banned phrase without breaking the marks around the rest', () => {

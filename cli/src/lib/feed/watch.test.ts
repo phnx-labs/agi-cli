@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ActiveSession } from '../session/active.js';
 import type { SessionMeta } from '@phnx-labs/sessions-cli/reader';
 import { SessionWatchState, canonicalizePeerSessionEnvelope, toSessionWatchRow } from '../session/remote/watch.js';
-import { readLeadDraft, writeLeadDraft } from '../lead/drafts.js';
+import { markLeadDraft, readLeadDraft, writeLeadDraft } from '../lead/drafts.js';
 import { FeedSessionProjection, FeedWatchState, normalizePeerEnvelope, projectSessionEnvelope, type FeedWatchEnvelope } from './watch.js';
 
 function session(id: string, extra: Partial<ActiveSession> = {}): ActiveSession {
@@ -280,5 +280,8 @@ describe('the project Lead\'s draft on an ask', () => {
     expect(redrafted).toEqual([expect.objectContaining({ type: 'attention.upsert', attention: expect.objectContaining({ key: item!.key, draft: { choiceId: 'approve', label: 'Approve plan', at: '2026-10-19T12:00:00.000Z' } }) })]);
     expect(projection.redraft()).toEqual([]);
     expect(readLeadDraft('worker/other/t1')).toBeUndefined();
+
+    markLeadDraft(item!.key, 'undone');
+    expect(projection.redraft()).toEqual([expect.objectContaining({ type: 'attention.upsert', attention: expect.objectContaining({ draft: { choiceId: 'approve', label: 'Approve plan', at: '2026-10-19T12:00:00.000Z', hold: 'undone' } }) })]);
   });
 });

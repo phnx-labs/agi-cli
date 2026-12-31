@@ -137,7 +137,7 @@ export class FeedSessionProjection {
 
 function withLeadDraft(item: AttentionItem): AttentionItem {
   const draft = item.state === 'open' ? readLeadDraft(item.key) : undefined;
-  if (draft) return { ...item, draft: { label: draft.label, at: draft.at, ...(draft.text ? { text: draft.text } : {}), ...(draft.choiceId ? { choiceId: draft.choiceId } : {}) } };
+  if (draft) return { ...item, draft: { label: draft.label, at: draft.at, ...(draft.text ? { text: draft.text } : {}), ...(draft.choiceId ? { choiceId: draft.choiceId } : {}), ...(draft.hold ? { hold: draft.hold } : {}) } };
   if (!item.draft) return item;
   const { draft: _gone, ...rest } = item;
   return rest;

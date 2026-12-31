@@ -1,6 +1,6 @@
 import { loadProjectDef, type ProjectDef } from '../projects.js';
 import { connectHost, ensureHost, sendRequest } from './client.js';
-import { runAgents, runLinear, spawnLeadWorker } from './act.js';
+import { runAgents, runLinear, spawnReviewer } from './act.js';
 import { AUTO_DELAY_MS } from './auto.js';
 import { agentsCliLaunch } from './harness.js';
 import type { HeldAction } from './confirm.js';
@@ -166,11 +166,12 @@ export async function toolReview(ctx: LeadToolContext, key: string): Promise<str
   });
 }
 
-export async function startReview(project: string, key: string): Promise<{ started: true; log: string; pid?: number }> {
+export async function startReview(project: string, key: string): Promise<{ started: true; log: string; pid?: number } | { started: false; reason: 'already-running'; log: string }> {
   (await ensureHost(project)).destroy();
   const { pr } = await reviewTarget(project, key);
-  const { log, pid } = spawnLeadWorker(ensureLeadDir(project), reviewArgv(pr, project), agentsCliLaunch);
-  return { started: true, log, ...(pid !== undefined ? { pid } : {}) };
+  const r = spawnReviewer(ensureLeadDir(project), key, reviewArgv(pr, project), agentsCliLaunch);
+  if (!r.started) return { started: false, reason: 'already-running', log: r.log };
+  return { started: true, log: r.log, ...(r.pid !== undefined ? { pid: r.pid } : {}) };
 }
 
 export async function toolStop(ctx: LeadToolContext, session: string): Promise<string> {

@@ -270,7 +270,8 @@ history and `ask --speak` all get the same reply.
 Replies may carry highlight marks: `==phrase==` for what the owner should know (a decision, a number,
 a recommendation) and `!!phrase!!` for what is broken or waiting on the owner, at most one or two per
 line. Clients draw them as highlights. `done.text` and history `text` keep them; `summary` and speech
-drop the marks and keep the words (`stripMarks` in `src/lib/lead/events.ts`). A mark never spans a line,
+drop the marks and keep the words (`stripMarks` in `src/lib/lead/events.ts`); text inside backticks is code and
+never a mark. A mark never spans a line,
 so the sentence splitter does not end a sentence inside one, nor at the `!!` that closes one; the banned-phrase
 check works sentence by sentence and so removes a mark only with the sentence that holds it.
 
@@ -302,7 +303,19 @@ check works sentence by sentence and so removes a mark only with the sentence th
   owner's (money, publishing, deleting, credentials or sign-ins, taste calls it cannot infer).
 - `agents lead confirm <token> --cancel` claims and discards the token and marks the action `cancelled`; a
   drafted answer stays on the card to send by hand (`--skip` removes it). Cancelling an action that already
-  ran fails with `Too late to undo: <label>: it already ran at <time>.`
+  ran fails with `Too late to undo: <label>: it already ran at <time>.` With `--json` every refusal is
+  `{"type":"error","message":"…","reason":…}` on stdout, `reason` one of `already-ran`, `already-failed`,
+  `already-undone`, `running` (claimed and running right now; "Too late to undo"), `unknown`, `expired` or
+  `invalid`; a run that failed is `reason: "failed"`.
+- `confirm <token> --text …` on a pending action whose edit is refused (two lines, a leading `/`) marks it
+  `cancelled` with "Your edit was refused …" and leaves the token held, so the Lead's words never go out.
+- A drafted answer (`drafts/<hash>.json`, shown by `feed watch` as the ask's `draft`) carries `hold`:
+  `owner` when auto mode left it to the owner (an owner-only subject, an approval prompt, an ask already
+  handled, or the mode switched to `ask` during the countdown), `undone` after `--cancel`, `failed` when the
+  auto run failed. `feed watch` passes it through unchanged. An ask the Lead itself declined has no draft.
+- A reviewer is started at most once per attention key and per PR while it runs: `<project>/reviews.json`
+  records each reviewer's pid and log. A second confirm of a review fails with "A reviewer for … is still
+  running", and `agents lead review` prints `{"started":false,"reason":"already-running","log":"…"}`.
 
 `<project>/auto.json` holds the last 500 auto actions, newest first (`status` shows 20), each
 `{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?}`,
@@ -353,6 +366,7 @@ expired ones.
 | `<project>/lead-settings.json`, `bin/agents` | the Lead's isolated permissions and its `agents` shim |
 | `<project>/runs/*.log` | output of agents the Lead dispatched |
 | `<project>/mode.json` | `{"mode": "ask" \| "auto"}`; missing means `ask` |
+| `<project>/reviews.json` | reviewers this project started, by attention key, with pid and log |
 | `<project>/auto.json` | the last 20 auto actions (see [Auto mode](#auto-mode)) |
 | `confirms/<token>.json` | pending confirms |
 | `drafts/<hash>.json` | the Lead's drafted answer per attention key, shown on the card; removed after a day |

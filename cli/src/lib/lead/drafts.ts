@@ -4,8 +4,11 @@ import { createHash } from 'node:crypto';
 import { atomicWriteJsonSync } from '../fs-atomic.js';
 import { leadRoot } from './paths.js';
 
+export type LeadDraftHold = 'owner' | 'undone' | 'failed';
+
 export interface LeadDraft {
   key: string;
+  hold?: LeadDraftHold;
   text?: string;
   choiceId?: string;
   label: string;
@@ -31,6 +34,11 @@ export function writeLeadDraft(draft: LeadDraft): void {
     const file = path.join(leadDraftsDir(), name);
     try { if (fs.statSync(file).mtimeMs < cutoff) fs.unlinkSync(file); } catch { }
   }
+}
+
+export function markLeadDraft(key: string, hold: LeadDraftHold): void {
+  const draft = readLeadDraft(key);
+  if (draft) atomicWriteJsonSync(draftPath(key), { ...draft, hold });
 }
 
 export function removeLeadDraft(key: string): void {
