@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.24.10
+
+- **The first run after upgrading from 1.24.5 or earlier switches `agents` to the Blood binary (PHNX-4818).** The
+  older version that runs the upgrade points npm's `agents` and `ag` links back at `dist/index.js`, so `agents` kept
+  running TypeScript until the next upgrade. A TypeScript run that came in through such a link while the package ships
+  `dist/bin/agents` now runs the package's launcher step once, which points the links at the binary.
+  Source: `cli/src/bootstrap.ts`, `cli/src/lib/self-update.ts`.
+
 ## 1.24.9
 
 - **The daemon updates itself again on a machine with a wrapper script in `/usr/local/bin`.** Since 1.24.6 the install runs through `dist/bin/agents`, and a wrapper that execs the same install's `dist/index.js` was reported as a shadow copy, so self-update stopped again. Either entry now counts as this install.
