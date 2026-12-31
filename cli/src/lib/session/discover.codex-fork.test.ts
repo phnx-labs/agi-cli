@@ -115,6 +115,7 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
 
   const parentId = '55555555-5555-4555-8555-555555555555';
   const replayForkId = '66666666-6666-4666-8666-666666666666';
+  const shiftedForkId = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
   const grandchildForkId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
   const resetForkId = '77777777-7777-4777-8777-777777777777';
   const emptyForkId = '88888888-8888-4888-8888-888888888888';
@@ -125,6 +126,7 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
   const parentEvents = [
     meta(parentId, '2026-07-14T10:00:00.000Z', 'gpt-5'),
     tc('2026-07-14T10:01:00.000Z', 1000, 800, 100, 40),
+    tc('2026-07-14T10:01:20.000Z', 2000, 1650, 175, 65),
     tc('2026-07-14T10:02:00.000Z', 3000, 2500, 250, 90),
   ];
   fs.writeFileSync(path.join(dir, `rollout-${parentId}.jsonl`), parentEvents.join('\n') + '\n');
@@ -134,6 +136,14 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     meta(replayForkId, '2026-07-14T10:01:30.000Z', 'gpt-5', parentId),
     tc('2026-07-14T10:01:31.000Z', 1000, 800, 100, 40),
     tc('2026-07-14T10:01:40.000Z', 1500, 1200, 150, 60),
+  ].join('\n') + '\n');
+
+  fs.writeFileSync(path.join(dir, `rollout-${shiftedForkId}.jsonl`), [
+    meta(shiftedForkId, '2026-07-14T10:02:05.000Z', 'gpt-5', parentId),
+    tc('2026-07-14T10:02:06.000Z', 2000, 1650, 175, 65),
+    tc('2026-07-14T10:02:06.100Z', 2000, 1650, 175, 65),
+    tc('2026-07-14T10:02:07.000Z', 3000, 2500, 250, 90),
+    tc('2026-07-14T10:02:15.000Z', 3600, 3000, 310, 110),
   ].join('\n') + '\n');
 
   fs.writeFileSync(path.join(dir, `rollout-${grandchildForkId}.jsonl`), [
@@ -177,6 +187,12 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     outputTokens: 50,
     tokenCount: 550,
   });
+  expect(db.getSessionById(shiftedForkId)).toMatchObject({
+    inputTokens: 100,
+    cacheReadTokens: 500,
+    outputTokens: 60,
+    tokenCount: 660,
+  });
   expect(db.getSessionById(grandchildForkId)).toMatchObject({
     inputTokens: 50,
     cacheReadTokens: 250,
@@ -195,6 +211,8 @@ it('normalizes Codex nested cache/reasoning and preserves fork-only usage across
     outputTokens: 0,
     tokenCount: 0,
   });
+  expect(db.getSessionById(emptyForkId)?.costUsd).toBeUndefined();
+  expect(db.getSessionById(emptyForkId)?.costUsdNoCache).toBeUndefined();
   expect(db.getSessionById(orphanForkId)).toMatchObject({
     inputTokens: 200,
     cacheReadTokens: 500,

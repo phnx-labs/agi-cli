@@ -4012,7 +4012,8 @@ function normalizeCodexUsage(snap: any, model?: string, baseline?: CodexTokenTup
   const hasCache = typeof snap.cached_input_tokens === 'number' && !Number.isNaN(snap.cached_input_tokens);
   const hasOutput = typeof snap.output_tokens === 'number' && !Number.isNaN(snap.output_tokens);
   const rawInput = hasInput ? Math.max(0, snap.input_tokens - (baseline?.[0] ?? 0)) : undefined;
-  const cacheReadTokens = hasCache ? Math.max(0, snap.cached_input_tokens - (baseline?.[1] ?? 0)) : undefined;
+  const rawCache = hasCache ? Math.max(0, snap.cached_input_tokens - (baseline?.[1] ?? 0)) : undefined;
+  const cacheReadTokens = rawCache !== undefined && rawInput !== undefined ? Math.min(rawCache, rawInput) : rawCache;
   const inputTokens = rawInput !== undefined ? Math.max(0, rawInput - (cacheReadTokens ?? 0)) : undefined;
   const outputTokens = hasOutput ? Math.max(0, snap.output_tokens - (baseline?.[2] ?? 0)) : undefined;
   const tokenCount = baseline
@@ -4066,6 +4067,35 @@ async function readCodexTokenSnapshots(filePath: string): Promise<CodexTokenTupl
   return out;
 }
 
+function codexTuplesEqual(a: CodexTokenTuple, b: CodexTokenTuple): boolean {
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3];
+}
+
+function dedupConsecutiveCodexTuples(seq: CodexTokenTuple[]): CodexTokenTuple[] {
+  const out: CodexTokenTuple[] = [];
+  for (const t of seq) {
+    if (t[0] === 0 && t[1] === 0 && t[2] === 0 && t[3] === 0) continue;
+    if (out.length === 0 || !codexTuplesEqual(out[out.length - 1], t)) out.push(t);
+  }
+  return out;
+}
+
+function findCodexForkBaseline(forkSeq: CodexTokenTuple[], parentSeq: CodexTokenTuple[]): CodexTokenTuple | undefined {
+  const f = dedupConsecutiveCodexTuples(forkSeq);
+  const p = dedupConsecutiveCodexTuples(parentSeq);
+  if (f.length === 0 || p.length === 0) return undefined;
+
+  let bestLen = 0;
+  for (let start = 0; start < p.length; start++) {
+    if (!codexTuplesEqual(p[start], f[0])) continue;
+    let k = 1;
+    const limit = Math.min(f.length, p.length - start);
+    while (k < limit && codexTuplesEqual(f[k], p[start + k])) k++;
+    if (k > bestLen) bestLen = k;
+  }
+  return bestLen > 0 ? f[bestLen - 1] : undefined;
+}
+
 async function applyCodexForkBaselines(entries: ScanEntry[], forkedById: Map<string, string>): Promise<void> {
   if (forkedById.size === 0) return;
   const entriesById = new Map(entries.map((entry) => [entry.meta.id, entry]));
@@ -4096,20 +4126,9 @@ async function applyCodexForkBaselines(entries: ScanEntry[], forkedById: Map<str
       continue;
     }
 
-    let prefix = 0;
-    const limit = Math.min(forkSeq.length, parentSeq.length);
-    while (
-      prefix < limit
-      && forkSeq[prefix][0] === parentSeq[prefix][0]
-      && forkSeq[prefix][1] === parentSeq[prefix][1]
-      && forkSeq[prefix][2] === parentSeq[prefix][2]
-      && forkSeq[prefix][3] === parentSeq[prefix][3]
-    ) {
-      prefix++;
-    }
-    if (prefix === 0 || forkSeq.length === 0) continue;
+    const baseline = findCodexForkBaseline(forkSeq, parentSeq);
+    if (!baseline || forkSeq.length === 0) continue;
 
-    const baseline = forkSeq[prefix - 1];
     const last = forkSeq[forkSeq.length - 1];
     const adjusted = normalizeCodexUsage(
       {
