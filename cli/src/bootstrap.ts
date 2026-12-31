@@ -828,8 +828,16 @@ const firstRun =
   process.stdin.isTTY &&
   process.stdout.isTTY;
 
+const RELINK_ATTEMPT_FILE = path.join(path.dirname(UPDATE_CHECK_FILE), '.relink-attempt');
 if (!IS_DEV_BUILD && !isReadOnlyUpdatePreview && entryLinkIsStale(process.argv[1], path.dirname(__dirname))) {
-  await refreshAliasShims(path.dirname(__dirname));
+  let attempted: string | undefined;
+  try { attempted = fs.readFileSync(RELINK_ATTEMPT_FILE, 'utf-8').trim(); } catch {  }
+  if (attempted !== VERSION) {
+    await refreshAliasShims(path.dirname(__dirname));
+    if (entryLinkIsStale(process.argv[1], path.dirname(__dirname))) {
+      try { fs.writeFileSync(RELINK_ATTEMPT_FILE, VERSION); } catch {  }
+    }
+  }
 }
 
 if (firstRun) {

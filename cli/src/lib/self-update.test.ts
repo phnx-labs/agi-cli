@@ -1321,34 +1321,51 @@ describe.skipIf(!hasBun())('installPackageWithBun', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('entryLinkIsStale', () => {
-  function pkg(withLauncher: boolean): { root: string; bin: string } {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-entry-'));
-    fs.mkdirSync(path.join(root, 'dist', 'bin'), { recursive: true });
-    fs.writeFileSync(path.join(root, 'dist', 'index.js'), '');
-    if (withLauncher) fs.writeFileSync(path.join(root, 'dist', 'bin', 'agents'), '');
-    const bin = path.join(root, 'prefix-bin');
-    fs.mkdirSync(bin);
-    return { root, bin };
-  }
-
-  it('is stale when a global link still runs dist/index.js and the package ships dist/bin/agents', () => {
-    const { root, bin } = pkg(true);
-    fs.symlinkSync(path.join(root, 'dist', 'index.js'), path.join(bin, 'agents'));
-    expect(entryLinkIsStale(path.join(bin, 'agents'), root)).toBe(true);
-    expect(entryLinkIsStale(path.join(bin, 'agents'), root, 'win32')).toBe(false);
-    fs.rmSync(root, { recursive: true, force: true });
+  const noCi: NodeJS.ProcessEnv = {};
+  const roots: string[] = [];
+  afterEach(() => {
+    for (const root of roots.splice(0)) fs.rmSync(root, { recursive: true, force: true });
   });
 
-  it('is not stale once linked to dist/bin/agents, for a direct hand-over, or without dist/bin/agents', () => {
-    const { root, bin } = pkg(true);
-    fs.symlinkSync(path.join(root, 'dist', 'bin', 'agents'), path.join(bin, 'agents'));
-    expect(entryLinkIsStale(path.join(bin, 'agents'), root)).toBe(false);
-    expect(entryLinkIsStale(path.join(root, 'dist', 'index.js'), root)).toBe(false);
-    expect(entryLinkIsStale(undefined, root)).toBe(false);
-    const old = pkg(false);
-    fs.symlinkSync(path.join(old.root, 'dist', 'index.js'), path.join(old.bin, 'agents'));
-    expect(entryLinkIsStale(path.join(old.bin, 'agents'), old.root)).toBe(false);
-    fs.rmSync(root, { recursive: true, force: true });
-    fs.rmSync(old.root, { recursive: true, force: true });
+  function install(layout: 'global' | 'project'): { root: string; home: string; pkg: string; link: string } {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agents-entry-'));
+    roots.push(root);
+    const home = path.join(root, 'home');
+    fs.mkdirSync(home);
+    const base = layout === 'global' ? path.join(root, 'prefix', 'lib') : path.join(root, 'proj');
+    const pkg = path.join(base, 'node_modules', '@phnx-labs', 'agents-cli');
+    fs.mkdirSync(path.join(pkg, 'dist', 'bin'), { recursive: true });
+    fs.mkdirSync(path.join(pkg, 'scripts'));
+    fs.writeFileSync(path.join(pkg, 'package.json'), '{"name":"@phnx-labs/agents-cli","version":"9.8.7"}');
+    fs.writeFileSync(path.join(pkg, 'dist', 'index.js'), '');
+    for (const script of ['postinstall.js', 'agents-launcher.sh']) {
+      fs.copyFileSync(path.join(__dirname, '..', '..', 'scripts', script), path.join(pkg, 'scripts', script));
+    }
+    fs.copyFileSync(path.join(pkg, 'scripts', 'agents-launcher.sh'), path.join(pkg, 'dist', 'bin', 'agents'));
+    const bin = layout === 'global' ? path.join(root, 'prefix', 'bin') : path.join(base, 'node_modules', '.bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const link = path.join(bin, 'agents');
+    fs.symlinkSync(path.join(pkg, 'dist', 'index.js'), link);
+    return { root, home, pkg, link };
+  }
+
+  it('fires for a global link left on dist/index.js, and the launcher step repairs it', () => {
+    const { home, pkg, link } = install('global');
+    expect(entryLinkIsStale(link, pkg, 'linux', noCi, home)).toBe(true);
+    execFileSync(process.execPath, [path.join(pkg, 'scripts', 'postinstall.js')], {
+      env: { PATH: process.env.PATH, HOME: home, AGENTS_POSTINSTALL_SHIMS_ONLY: '1' },
+    });
+    expect(fs.realpathSync(link)).toBe(fs.realpathSync(path.join(pkg, 'dist', 'bin', 'agents')));
+    expect(entryLinkIsStale(link, pkg, 'linux', noCi, home)).toBe(false);
+  });
+
+  it('stays quiet where the launcher step cannot repair the link: CI, Windows, npx and project installs, a direct run', () => {
+    const global = install('global');
+    expect(entryLinkIsStale(global.link, global.pkg, 'linux', { CI: 'true' }, global.home)).toBe(false);
+    expect(entryLinkIsStale(global.link, global.pkg, 'win32', noCi, global.home)).toBe(false);
+    expect(entryLinkIsStale(path.join(global.pkg, 'dist', 'index.js'), global.pkg, 'linux', noCi, global.home)).toBe(false);
+    expect(entryLinkIsStale(undefined, global.pkg, 'linux', noCi, global.home)).toBe(false);
+    const project = install('project');
+    expect(entryLinkIsStale(project.link, project.pkg, 'linux', noCi, project.home)).toBe(false);
   });
 });
