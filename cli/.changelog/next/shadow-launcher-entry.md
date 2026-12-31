@@ -1,0 +1,1 @@
+- **The daemon updates itself again on a machine with a wrapper script in `/usr/local/bin`.** Since 1.24.6 the install runs through `dist/bin/agents`, and a wrapper that execs the same install's `dist/index.js` was reported as a shadow copy, so self-update stopped again. Either entry now counts as this install.
