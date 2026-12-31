@@ -195,6 +195,16 @@ describe('matchEditorTab — the VSCodium tab that holds a session on this machi
     const hung = tab({ sessionId: 'abc', windowHeartbeatMs: Date.now() - HOST_HEARTBEAT_STALE_MS - 1 });
     expect(matchEditorTab(target, self, [hung])).toBeUndefined();
   });
+
+  // A card's ▶ opens a tab running `agents ps focus <id>` and files that tab under the session (its pid is ps focus
+  // itself): matching it focused the tab and exited, so nothing was recovered (mac-mini, 2026-12-30, PHNX-4867).
+  it('never picks the tab it runs in, which AGI EXT filed under the session it opened it to recover', () => {
+    const target = s({ sessionId: 'b0f9cd33-38b6', machine: self });
+    const recovering = tab({ sessionId: 'b0f9cd33-38b6', terminalId: 'cl-1798683296306-2' });
+    expect(matchEditorTab(target, self, [recovering], Date.now(), 'cl-1798683296306-2')).toBeUndefined();
+    expect(matchEditorTab(target, self, [recovering], Date.now(), 'cl-other')?.terminalId).toBe('cl-1798683296306-2');
+    expect(editorTabsForSelector('b0f9cd33', [recovering], Date.now(), 'cl-1798683296306-2')).toEqual([]);
+  });
 });
 
 describe('editorTabsForSelector — the fast path a click takes before any fleet sweep', () => {
