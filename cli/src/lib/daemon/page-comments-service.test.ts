@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { PageCommentsService, atPrompt, commentsForAgent, commentPrompt, mentionsSession, waitsOnPage, type CollabThread } from './page-comments-service.js';
+import { PageCommentsService, atPrompt, commentsForAgent, commentPrompt, handedToRush, mentionsSession, waitsOnPage, type CollabThread } from './page-comments-service.js';
 import { startShareStandin, type ShareStandin, type StandinComment, type StandinThread } from './testdata/share-worker-standin.js';
 import type { ActiveSession } from '../session/active.js';
 import type { SendResult } from '../channels/registry.js';
@@ -18,6 +18,8 @@ const SHARE = `/muqsit/${SLUG}`;
 const URL_ = `https://share.getrush.ai${SHARE}`;
 const PUBLISHED = '2026-12-24T07:00:00.000Z';
 const ctx: DaemonContext = { log: () => {} };
+const TAKEOVER = JSON.parse(fs.readFileSync(path.join(__dirname, 'testdata', 'rush-takeover-thread.json'), 'utf-8')) as StandinThread;
+const RUN = 'https://cloud.getrush.ai/console/runs/0b9e6a3c-5d2f-4e7a-9c1b-2f8d4e6a7b10';
 
 function comment(id: string, by: 'owner' | 'agent' | 'guest', body: string, extra: Partial<StandinComment> = {}): StandinComment {
   const author = by === 'owner' ? { id: OWNER, name: 'Muqsit', kind: 'human' as const }
@@ -324,6 +326,45 @@ describe('PageCommentsService against a share Worker stand-in', () => {
     expect(sent).toEqual([]);
   });
 
+  it('tells the session once, with the run link, when Rush answers a mention it left late', async () => {
+    const [mention, takeover, answer] = TAKEOVER.comments;
+    standin.emit(SHARE, { ...TAKEOVER, comments: [mention!] });
+    await settle();
+    sessions = [session(PUBLISHER, 'idle'), session(MENTIONER, 'idle', 5151)];
+    await tick();
+    expect(sent).toEqual([]);
+    standin.emit(SHARE, { ...TAKEOVER, comments: [mention!, takeover!] });
+    await settle();
+    await tick();
+    expect(sent).toEqual([{ sessionId: PUBLISHER, text: `[Page comment answered by Rush] Muqsit mentioned you on your page "Retry plan" (${URL_}), thread t1, on "retries three times": @Codex rerun with jitter | This machine did not pick it up in time, so a Rush run is answering it instead: ${RUN}. Its answer is posted in that thread; do not answer it again or contradict it. Read the thread: artifacts comments ${URL_}` }]);
+    standin.emit(SHARE, { ...TAKEOVER, comments: [mention!, takeover!, answer!] });
+    await settle();
+    await restart();
+    sessions = [session(PUBLISHER, 'idle')];
+    await tick();
+    expect(sent).toHaveLength(1);
+    expect(standin.requests.some((r) => r.method === 'POST')).toBe(false);
+  });
+
+  it('tells a session that missed the whole exchange while its daemon was down, at its next prompt', async () => {
+    await service.stop();
+    await until(() => standin.streams() === 0);
+    standin.emit(SHARE, TAKEOVER);
+    service = make();
+    await service.start(ctx);
+    await tick();
+    await service.listingSettled();
+    await tick();
+    await until(() => standin.streams() === 1);
+    await settle();
+    await tick();
+    expect(sent).toEqual([]);
+    sessions = [session(PUBLISHER, 'idle')];
+    await tick();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.text).toContain(RUN);
+  });
+
   it('types a mention whose claim got no answer, since the claim may have landed', async () => {
     standin.dropReplies = true;
     standin.emit(SHARE, thread('t1', [comment('c1', 'owner', '@Codex lost', { mentions: [`codex+${PUBLISHER}`], created_at: new Date(clock).toISOString() })]));
@@ -368,6 +409,22 @@ describe('commentsForAgent', () => {
     expect(ids([owner('a', { mentions: ['user-2'] })])).toEqual([]);
     expect(ids([owner('a', { author: { id: 'other', name: 'X', kind: 'human' } })])).toEqual([]);
     expect(ids([owner('a', { deleted: true })])).toEqual([]);
+  });
+
+  it('finds the mentions of its session Rush answered instead, each with its run, and none it claimed', () => {
+    const [mention, takeover, answer] = TAKEOVER.comments as CollabThread['comments'];
+    const ids = (t: CollabThread) => handedToRush(t, OWNER, since, PUBLISHER).map((h) => [h.mention.id, h.run]);
+    expect(ids({ id: 't', comments: [mention!] })).toEqual([]);
+    expect(ids(TAKEOVER as CollabThread)).toEqual([['c1', RUN]]);
+    expect(handedToRush(TAKEOVER as CollabThread, OWNER, since, MENTIONER)).toEqual([]);
+    const claim = { ...owner('q'), body: 'Queued for your session on box. It answers here when it is next free.', author: { id: OWNER, name: 'M', kind: 'agent' as const } };
+    expect(ids({ id: 't', comments: [mention!, claim, takeover!] })).toEqual([]);
+    expect(ids({ id: 't', comments: [mention!, takeover!, { ...claim, body: 'I saw the run.' }] })).toEqual([]);
+    const again = { ...mention!, id: 'c2' };
+    expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again] })).toEqual([['c1', RUN]]);
+    expect(ids({ id: 't', comments: [mention!, takeover!, answer!, again, { ...answer!, id: 'r3' }] })).toEqual([['c1', RUN], ['c2', RUN]]);
+    expect(ids({ id: 't', comments: [mention!, { ...takeover!, body: 'I couldn\'t start a run. Try again in a minute.' }] })).toEqual([]);
+    expect(ids({ id: 't', status: 'resolved', comments: [mention!, takeover!] })).toEqual([]);
   });
 
   it('takes a mention of its own session, and reads past its own claim to it', () => {

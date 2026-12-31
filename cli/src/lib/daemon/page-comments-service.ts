@@ -32,6 +32,8 @@ const CLAIM_TEXT = 'Queued for your session on ';
 const BODY_MAX = 1500;
 const QUOTE_MAX = 200;
 const SHARE_HOST = 'share.getrush.ai';
+const RUSH_AUTHOR = 'rush';
+const RUN_LINK = /https:\/\/cloud\.getrush\.ai\/console\/runs\/[\w-]+/;
 
 export interface ArtifactsLogin {
   token: string;
@@ -81,10 +83,16 @@ interface Follow {
   wake?: () => void;
 }
 
+export interface HandedToRush {
+  mention: CollabComment;
+  run: string;
+}
+
 interface Pending {
   follow: Follow;
   thread: CollabThread;
   comments: CollabComment[];
+  handed?: HandedToRush[];
   cursor: number;
   attempts: number;
   retryAt: number;
@@ -120,6 +128,8 @@ export function mentionsSession(comment: CollabComment, sessionId: string): bool
   return !!comment.mentions?.some((id) => id.endsWith(`+${sessionId}`));
 }
 
+const handedKey = (h: HandedToRush): string => `rush:${h.mention.id}`;
+
 const isClaim = (c: CollabComment): boolean => c.author.kind === 'agent' && !!c.body?.startsWith(CLAIM_TEXT);
 
 export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs: number, sessionId = ''): CollabComment[] {
@@ -138,6 +148,26 @@ export function commentsForAgent(thread: CollabThread, ownerId: string, sinceMs:
   });
 }
 
+const isRush = (c: CollabComment): boolean => c.author.kind === 'agent' && c.author.id === RUSH_AUTHOR;
+
+/** The owner's mentions of this session that Rush answered instead, each with the run answering it: Rush
+ * spoke after the mention and the session's agent never did. Rush links the run when it starts one; a later
+ * mention in the thread goes to that same run, so it carries the thread's earlier link. */
+export function handedToRush(thread: CollabThread, ownerId: string, sinceMs: number, sessionId: string): HandedToRush[] {
+  if (thread.status === 'resolved') return [];
+  const linkIn = (cs: CollabComment[]) => cs.filter(isRush).map((c) => RUN_LINK.exec(c.body ?? '')?.[0]).filter((l): l is string => !!l);
+  const handed: HandedToRush[] = [];
+  thread.comments.forEach((c, i) => {
+    if (c.deleted || c.author.kind !== 'human' || c.author.id !== ownerId || !mentionsSession(c, sessionId)) return;
+    if (!(Date.parse(c.created_at) >= sinceMs)) return;
+    const after = thread.comments.slice(i + 1);
+    if (!after.some(isRush) || after.some((a) => a.author.kind === 'agent' && !isRush(a))) return;
+    const run = linkIn(after)[0] ?? linkIn(thread.comments.slice(0, i)).at(-1);
+    if (run) handed.push({ mention: c, run });
+  });
+  return handed;
+}
+
 function oneLine(value: string, max: number): string {
   const flat = value
     .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ')
@@ -153,6 +183,17 @@ export function commentPrompt(page: { url: string; title: string }, thread: Coll
   return `[Page comment] ${who} commented on your page "${oneLine(page.title, 120)}" (${page.url}), thread ${thread.id}`
     + `${quote ? `, on "${quote}"` : ''}: ${said}`
     + ` | Answer in that thread: artifacts comments reply ${page.url} ${thread.id} "<your reply>"`;
+}
+
+export function handedPrompt(page: { url: string; title: string }, thread: CollabThread, handed: HandedToRush[]): string {
+  const quote = thread.anchor?.quote ? oneLine(thread.anchor.quote, QUOTE_MAX) : '';
+  const who = oneLine(handed[0]?.mention.author.name ?? '', 80);
+  const said = handed.map((h) => oneLine(h.mention.body ?? '', BODY_MAX)).join(' Then: ');
+  const runs = [...new Set(handed.map((h) => h.run))].join(' and ');
+  return `[Page comment answered by Rush] ${who} mentioned you on your page "${oneLine(page.title, 120)}" (${page.url}), thread ${thread.id}`
+    + `${quote ? `, on "${quote}"` : ''}: ${said}`
+    + ` | This machine did not pick it up in time, so a Rush run is answering it instead: ${runs}. Its answer is posted in that thread;`
+    + ` do not answer it again or contradict it. Read the thread: artifacts comments ${page.url}`;
 }
 
 function pageOf(raw: string): { url: string; origin: string; share: string; namespace: string } | null {
@@ -449,9 +490,10 @@ export class PageCommentsService extends BasePeriodicService {
   }
 
   private async track(follow: Follow, thread: CollabThread, cursor: number, ownerId: string): Promise<void> {
+    this.trackHanded(follow, thread, cursor, ownerId);
     let fresh = commentsForAgent(thread, ownerId, follow.state.sinceMs, follow.sessionId)
       .filter((c) => !follow.state.delivered.includes(c.id));
-    const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id);
+    const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id && !p.handed);
     if (!fresh.length) {
       if (queued) this.pending = this.pending.filter((p) => p !== queued);
       return;
@@ -465,7 +507,7 @@ export class PageCommentsService extends BasePeriodicService {
     const ceded: CollabComment[] = [];
     for (const c of added) if (mentionsSession(c, follow.sessionId) && !(await this.claim(follow, thread, c))) ceded.push(c);
     if (ceded.length) {
-      await this.markDelivered(follow, ceded);
+      await this.markDelivered(follow, ceded.map((c) => c.id));
       fresh = fresh.filter((c) => !ceded.includes(c));
       added = added.filter((c) => !ceded.includes(c));
       if (queued) queued.comments = fresh;
@@ -474,7 +516,7 @@ export class PageCommentsService extends BasePeriodicService {
     }
     const heard = await this.heardByWait(follow, added);
     if (heard.length) {
-      await this.markDelivered(follow, heard);
+      await this.markDelivered(follow, heard.map((c) => c.id));
       const left = fresh.filter((c) => !heard.includes(c));
       if (queued) {
         if (left.length) queued.comments = left;
@@ -487,6 +529,20 @@ export class PageCommentsService extends BasePeriodicService {
     }
     if (!queued) this.pending.push({ follow, thread, comments: fresh, cursor, attempts: 0, retryAt: 0 });
     this.log('INFO', `page-comments: queued ${added.length} comment(s) on ${follow.url} for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.queued', url: follow.url, thread: thread.id });
+  }
+
+  private trackHanded(follow: Follow, thread: CollabThread, cursor: number, ownerId: string): void {
+    const handed = handedToRush(thread, ownerId, follow.state.sinceMs, follow.sessionId)
+      .filter((h) => !follow.state.delivered.includes(handedKey(h)));
+    const queued = this.pending.find((p) => p.follow === follow && p.thread.id === thread.id && p.handed);
+    if (queued) {
+      if (handed.length) Object.assign(queued, { thread, handed });
+      else this.pending = this.pending.filter((p) => p !== queued);
+      return;
+    }
+    if (!handed.length) return;
+    this.pending.push({ follow, thread, comments: [], handed, cursor, attempts: 0, retryAt: 0 });
+    this.log('INFO', `page-comments: Rush answered ${handed.length} mention(s) on ${follow.url}; queued a notice for session ${follow.sessionId.slice(0, 8)}`, { event: 'page_comments.handed_queued', url: follow.url, thread: thread.id, run: handed[0]!.run });
   }
 
   private sessionHeaders(follow: Follow): Record<string, string> {
@@ -555,11 +611,20 @@ export class PageCommentsService extends BasePeriodicService {
       const live = await this.readLive(follow.sessionId);
       if (!live || !atPrompt(live) || !this.pending.includes(item)) continue;
       const typed = [...item.comments];
+      const handed = item.handed ? [...item.handed] : undefined;
       let result: SendResult;
       try {
-        result = await this.send(commentPrompt(follow, item.thread, typed), follow.sessionId);
+        result = await this.send(handed ? handedPrompt(follow, item.thread, handed) : commentPrompt(follow, item.thread, typed), follow.sessionId);
       } catch (err) {
         result = { ok: false, channel: 'session', id: follow.sessionId, error: (err as Error).message, writes: 0 };
+      }
+      if ((result.ok || (result.writes ?? 0) > 0) && handed) {
+        const left = item.handed!.filter((h) => !handed.some((d) => d.mention.id === h.mention.id));
+        if (left.length) Object.assign(item, { handed: left, attempts: 0, retryAt: 0 });
+        else this.pending = this.pending.filter((p) => p !== item);
+        await this.markDelivered(follow, handed.map(handedKey));
+        ctx.log(result.ok ? 'INFO' : 'WARN', `page-comments: told session ${follow.sessionId.slice(0, 8)} that Rush is answering ${handed.length} mention(s) on ${follow.url}${result.ok ? '' : `, unconfirmed: ${result.error ?? 'unknown error'}`}`, { event: result.ok ? 'page_comments.handed_delivered' : 'page_comments.unconfirmed', url: follow.url, thread: item.thread.id, run: handed[0]!.run });
+        continue;
       }
       if (result.ok || (result.writes ?? 0) > 0) {
         const left = item.comments.filter((c) => !typed.includes(c) && !typed.some((t) => t.id === c.id));
@@ -570,7 +635,7 @@ export class PageCommentsService extends BasePeriodicService {
         } else {
           this.pending = this.pending.filter((p) => p !== item);
         }
-        await this.markDelivered(follow, typed);
+        await this.markDelivered(follow, typed.map((c) => c.id));
         if (result.ok) ctx.log('INFO', `page-comments: delivered a comment on ${follow.url} to session ${follow.sessionId.slice(0, 8)} (${result.backend ?? 'session'})`, { event: 'page_comments.delivered', url: follow.url, thread: item.thread.id, backend: result.backend });
         else ctx.log('WARN', `page-comments: typed a comment on ${follow.url} into session ${follow.sessionId.slice(0, 8)} but could not confirm it: ${result.error ?? 'unknown error'}; not typing it again`, { event: 'page_comments.unconfirmed', url: follow.url });
         continue;
@@ -581,8 +646,8 @@ export class PageCommentsService extends BasePeriodicService {
     }
   }
 
-  private async markDelivered(follow: Follow, comments: CollabComment[]): Promise<void> {
-    follow.state.delivered = [...follow.state.delivered, ...comments.map((c) => c.id)].slice(-DELIVERED_KEEP);
+  private async markDelivered(follow: Follow, ids: string[]): Promise<void> {
+    follow.state.delivered = [...follow.state.delivered, ...ids].slice(-DELIVERED_KEEP);
     await this.writeState(follow);
   }
 
