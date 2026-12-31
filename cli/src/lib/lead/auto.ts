@@ -9,7 +9,7 @@ export const AUTO_DELAY_MS = 5_000;
 export const AUTO_SHOWN = 20;
 export const AUTO_KEEP = 500;
 
-export type AutoActionKind = 'answer' | 'send' | 'review';
+export type AutoActionKind = 'answer' | 'review';
 export type AutoState = 'pending' | 'done' | 'cancelled' | 'failed';
 
 export interface AutoAction {
@@ -98,7 +98,7 @@ export function handBackOverdue(paths: LeadPaths, why: string, nowMs = Date.now(
 }
 
 export function alreadyHandled(paths: LeadPaths, key: string | undefined, label: string, action: AutoActionKind): AutoAction | undefined {
-  return readAutoActions(paths).find((a) => a.state !== 'failed' && a.action === action && (key !== undefined && a.key === key || (action === 'review' && a.label === label)));
+  return readAutoActions(paths).find((a) => (key !== undefined && a.key === key) || (action === 'review' && a.action === 'review' && a.label === label));
 }
 
 export function findAutoAction(token: string): AutoAction | undefined {
@@ -110,10 +110,11 @@ export function findAutoAction(token: string): AutoAction | undefined {
 }
 
 export const OWNER_ONLY_TERMS: Record<string, RegExp> = {
-  money: /\$|\b(?:money|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|refunds?|charges?)\b/i,
-  publishing: /\b(?:merg(?:e|es|ed|ing)|prod(?:uction)?|publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|ship(?:ping)?\s+(?:it\s+)?to\s+prod(?:uction)?)\b/i,
-  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|force[\s-]?push(?:ed|ing)?)\b|--force\b/i,
-  credentials: /\b(?:passwords?|credentials?|tokens?|api[\s_-]?keys?|secrets?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
+  money: /[$€£¥₹]|\b\d+(?:[.,]\d+)?\s?(?:usd|eur|gbp|dollars?|euros?|pounds?|bucks)\b|\b(?:money|costs?|costing|buy(?:s|ing)?|bought|purchas(?:e|es|ed|ing)|spend(?:s|ing)?|spent|pay(?:s|ing|ment|ments)?|paid|price[sd]?|pricing|invoices?|billing|billed|refunds?|charges?|subscri(?:be|bed|ption|ptions)|upgrad(?:e|es|ed|ing)|downgrad(?:e|es|ed|ing)|plans?|cancel(?:s|led|ling|lation)?)\b/i,
+  publishing: /\b(?:ship(?:s|ped|ping)?|merg(?:e|es|ed|ing)|prod(?:uction)?|go(?:es|ing)?[\s-]live|launch(?:es|ed|ing)?|publish(?:es|ed|ing)?|releas(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|push(?:es|ed|ing)?\s+(?:it\s+)?(?:to\s+)?(?:origin\s+)?(?:main|master))\b/i,
+  deleting: /\b(?:delet(?:e|es|ed|ing|ion)|remov(?:e|es|ed|ing|al)|drop(?:s|ped|ping)?|truncat(?:e|es|ed|ing)|purg(?:e|es|ed|ing)|wip(?:e|es|ed|ing)|destroy(?:s|ed|ing)?|eras(?:e|es|ed|ing)|rm|reset\s+--hard|git\s+reset|force[\s-]?push(?:es|ed|ing)?)\b|--force\b|--hard\b/i,
+  credentials: /\b(?:passwords?|credentials?|tokens?|secrets?|api[\s_-]?keys?|sign(?:ing)?[\s-]?in|log(?:ging)?[\s-]?in|login|2fa|two[\s-]factor)\b/i,
+  'someone outside': /\b(?:send|sends|sending|sent|email|emails|emailed|e-mail|mail|message|reply|post|dm)\b.{0,40}\b(?:customers?|clients?|users?|externals?|partners?|investors?|vendors?|press|public|everyone)\b/i,
 };
 
 export function ownerOnlyReason(...texts: Array<string | undefined>): string | undefined {

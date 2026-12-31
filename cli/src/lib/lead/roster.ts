@@ -28,7 +28,8 @@ export interface LeadAttention {
   urgency?: string;
   urgencyReason?: string;
   question?: string;
-  choices: Array<{ id: string; label: string }>;
+  context?: string;
+  choices: Array<{ id: string; label: string; description?: string }>;
 }
 
 type Row = Record<string, unknown>;
@@ -92,7 +93,8 @@ export function attentionFromFeed(item: Row): LeadAttention | null {
     ...(str(item.urgency) ? { urgency: str(item.urgency) } : {}),
     ...(str(item.urgencyReason) ? { urgencyReason: str(item.urgencyReason) } : {}),
     question: str(question.text) ?? str(question.header),
-    choices: choices.flatMap((c) => (str(c.id) ? [{ id: String(c.id), label: str(c.label) ?? String(c.id) }] : [])),
+    ...(str(question.context) ? { context: str(question.context) } : {}),
+    choices: choices.flatMap((c) => (str(c.id) ? [{ id: String(c.id), label: str(c.label) ?? String(c.id), ...(str(c.description) ? { description: str(c.description) } : {}) }] : [])),
   };
 }
 

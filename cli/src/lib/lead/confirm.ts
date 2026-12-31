@@ -83,6 +83,16 @@ export function claimConfirm(token: string, nowMs = Date.now(), edit?: (record: 
   return out;
 }
 
+export function readConfirm(token: string): ConfirmRecord | undefined {
+  if (!TOKEN_RE.test(token)) return undefined;
+  try {
+    return JSON.parse(fs.readFileSync(tokenPath(token), 'utf-8')) as ConfirmRecord;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
+  }
+}
+
 export function sweepExpiredConfirms(nowMs = Date.now()): number {
   let names: string[];
   try {

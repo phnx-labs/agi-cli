@@ -14,7 +14,7 @@ import {
   type LeadEngine, type LeadEvent, type LeadRef, type LeadTiming, type TurnResult,
 } from './events.js';
 import { extractRefs, enrichTickets } from './refs.js';
-import { ConfirmError, isEditable, mintConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
+import { ConfirmError, isEditable, mintConfirm, readConfirm, sweepExpiredConfirms, type HeldAction } from './confirm.js';
 import { runConfirm } from './act.js';
 import {
   AUTO_DELAY_MS, AUTO_SHOWN, alreadyHandled, handBackAutoAction, handBackOverdue, ownerOnlyReason, readAutoActions, readLeadMode, recordAutoAction, settleAutoAction,
@@ -477,19 +477,12 @@ export class LeadHost {
     if (held.action === 'answer' && !ask) {
       throw new Error(`The ask ${held.argv[2]} is no longer open; check the attention tool.`);
     }
-    const autoKind = held.action === 'answer' || held.action === 'send' || held.action === 'review' ? held.action : undefined;
+    const autoKind = held.action === 'answer' || held.action === 'review' ? held.action : undefined;
     const auto = autoKind !== undefined && readLeadMode(this.opts.paths) === 'auto';
-    const questions = held.action === 'send'
-      ? this.roster.openAttention().filter((a) => a.sessionId === held.sessionId).map((a) => a.question)
-      : [ask?.question];
-    const said = held.action === 'send' ? held.argv[6]
-      : held.argv[3] === '--text' ? held.argv[4] : ask?.choices.find((c) => c.id === held.argv[4])?.label ?? held.argv[4];
-    const prompts = held.action === 'send' ? this.roster.openAttention().filter((a) => a.sessionId === held.sessionId) : ask ? [ask] : [];
     const key = held.action === 'answer' ? held.argv[2] : held.key;
-    const ownerOnly = !auto ? undefined
-      : prompts.some((a) => a.kind !== 'question' && a.kind !== 'review') ? 'the session waits on an approval or plan prompt'
-        : alreadyHandled(this.opts.paths, key, held.label, autoKind!) ? 'auto mode already ran or the owner undid one for this ask'
-          : autoKind !== 'review' ? ownerReason(ownerOnlyReason(said, held.detail, ...questions)) : undefined;
+    const ownerOnly = auto
+      ? alreadyHandled(this.opts.paths, key, held.label, autoKind!) ? 'auto mode already ran, or the owner undid, one for this ask; only the owner\'s Confirm sends it now' : this.autoRefusal(held)
+      : undefined;
     const record = mintConfirm(held);
     const runAtMs = auto && !ownerOnly ? Date.now() + (this.opts.autoDelayMs ?? AUTO_DELAY_MS) : undefined;
     if (runAtMs !== undefined) {
@@ -526,6 +519,28 @@ export class LeadHost {
     return { type: 'held', token: record.token, label: record.label, ...(runAtMs !== undefined ? { runAtMs } : {}), ...(ownerOnly ? { ownerOnly } : {}) };
   }
 
+  private autoRefusal(held: HeldAction): string | undefined {
+    if (!this.roster.ready) return 'the live feed is not connected';
+    const key = held.action === 'answer' ? held.argv[2] : held.key;
+    const ask = key ? this.openAsk(key) : undefined;
+    if (!ask) return 'the ask is no longer open';
+    if (!this.projectRoster()[ask.sessionId]) return `the ask belongs to another project, not ${this.opts.project}`;
+    if (ask.kind !== (held.action === 'review' ? 'review' : 'question')) return `the ask is a ${ask.kind}, not a plain question`;
+    if (this.roster.openAttention().some((a) => a.sessionId === ask.sessionId && a.kind !== 'question' && a.kind !== 'review')) {
+      return 'the session waits on an approval or plan prompt';
+    }
+    if (held.action === 'review') return undefined;
+    const said = held.argv[3] === '--text' ? held.argv[4] : ask.choices.find((c) => c.id === held.argv[4])?.label ?? held.argv[4];
+    const why = ownerOnlyReason(said, held.detail, ask.question, ask.context, ...ask.choices.flatMap((c) => [c.label, c.description]));
+    return why && `it touches ${why}`;
+  }
+
+  private handBack(token: string, state: 'cancelled' | 'failed', why: string): void {
+    const record = handBackAutoAction(this.opts.paths, token, state, why);
+    if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'owner');
+    this.log(`auto ${token} left for the owner: ${why}`);
+  }
+
   private async runAuto(token: string): Promise<void> {
     this.autoTimers.delete(token);
     if (readAutoActions(this.opts.paths).find((a) => a.token === token)?.state !== 'pending') {
@@ -533,10 +548,13 @@ export class LeadHost {
       return;
     }
     if (readLeadMode(this.opts.paths) !== 'auto') {
-      const record = readAutoActions(this.opts.paths).find((a) => a.token === token);
-      handBackAutoAction(this.opts.paths, token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
-      if (record?.action === 'answer' && record.key) markLeadDraft(record.key, 'owner');
-      this.log(`auto ${token} left for the owner: mode is ask`);
+      this.handBack(token, 'cancelled', 'Auto mode was turned off; it waits for the owner\'s Confirm.');
+      return;
+    }
+    const held = readConfirm(token);
+    const refused = held ? this.autoRefusal(held) : 'its confirm token is gone';
+    if (refused) {
+      this.handBack(token, 'cancelled', `Left for the owner when it was due: ${refused}.`);
       return;
     }
     try {
@@ -601,14 +619,15 @@ export class LeadHost {
     return { type: 'attention', text: [`Open asks across the fleet (${asks.length}):`, ...rankAsks(asks, (id) => rows[id]).map((a) => formatAttention(a, rows[a.sessionId]))].join('\n') };
   }
 
-  private async attentionItem(key: string): Promise<{ type: 'attention-item'; ask: LeadAttention; title: string; pr?: string }> {
+  private async attentionItem(key: string): Promise<{ type: 'attention-item'; ask: LeadAttention; title: string; ours: boolean; pr?: string }> {
     if (!(await this.roster.whenReady(this.opts.feed ? ROSTER_WAIT_MS : 0))) throw new Error('The live feed is not connected yet; try again in a few seconds.');
     const ask = this.openAsk(key);
     if (!ask) throw new Error(`No open ask '${key}' in the live feed; check the attention tool.`);
     const row = this.roster.snapshot()[ask.sessionId];
     const number = /^pr(\d+):/.exec(key.split('/')[2] ?? '')?.[1];
     const pr = ask.kind === 'review' && number && row?.prUrl?.endsWith(`/pull/${number}`) ? row.prUrl : undefined;
-    return { type: 'attention-item', ask, title: row?.title ?? ask.sessionId.slice(0, 8), ...(pr ? { pr } : {}) };
+    const ours = Boolean(this.projectRoster()[ask.sessionId]);
+    return { type: 'attention-item', ask, title: row?.title ?? ask.sessionId.slice(0, 8), ours, ...(pr ? { pr } : {}) };
   }
 
   status(): LeadStatus {

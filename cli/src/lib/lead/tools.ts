@@ -1,8 +1,9 @@
 import { loadProjectDef, type ProjectDef } from '../projects.js';
 import { connectHost, ensureHost, sendRequest } from './client.js';
-import { runAgents, runLinear, spawnReviewer } from './act.js';
-import { AUTO_DELAY_MS } from './auto.js';
-import { agentsCliLaunch } from './harness.js';
+import { runAgents, runLinear, spawnReviewer, type ReviewerStart } from './act.js';
+import { AUTO_DELAY_MS, recordAutoAction, settleAutoAction } from './auto.js';
+import { randomBytes } from 'node:crypto';
+import { agentsCliLaunch, type Launch } from './harness.js';
 import type { HeldAction } from './confirm.js';
 import { ago, type LeadAttention } from './roster.js';
 import {
@@ -149,6 +150,7 @@ async function reviewTarget(project: string, key: string): Promise<ReviewTarget>
   const reply = await hostRequest(project, { op: 'attention-item', key });
   const ask = reply.ask as LeadAttention;
   if (ask.kind !== 'review') throw new LeadToolError(`The ask ${key} is a ${ask.kind}, not a review request; answer it instead.`);
+  if (reply.ours !== true) throw new LeadToolError(`The ask ${key} belongs to another project, not ${project}; its own Lead reviews it.`);
   if (typeof reply.pr !== 'string') throw new LeadToolError(`The session behind ${key} names no pull request URL in the live feed, so there is nothing to review.`);
   return { pr: reply.pr, ask };
 }
@@ -166,12 +168,21 @@ export async function toolReview(ctx: LeadToolContext, key: string): Promise<str
   });
 }
 
-export async function startReview(project: string, key: string): Promise<{ started: true; log: string; pid?: number } | { started: false; reason: 'already-running'; log: string }> {
+export async function startReview(project: string, key: string): Promise<ReviewerStart> {
   (await ensureHost(project)).destroy();
-  const { pr } = await reviewTarget(project, key);
-  const r = spawnReviewer(ensureLeadDir(project), key, reviewArgv(pr, project), agentsCliLaunch);
-  if (!r.started) return { started: false, reason: 'already-running', log: r.log };
-  return { started: true, log: r.log, ...(r.pid !== undefined ? { pid: r.pid } : {}) };
+  return reviewNow(project, key, agentsCliLaunch);
+}
+
+export async function reviewNow(project: string, key: string, launch: (args: string[]) => Launch): Promise<ReviewerStart> {
+  const { pr, ask } = await reviewTarget(project, key);
+  const paths = ensureLeadDir(project);
+  const r = await spawnReviewer(paths, key, reviewArgv(pr, project), launch);
+  if (r.started || r.reason === 'failed') {
+    const token = `r_${randomBytes(8).toString('hex')}`;
+    recordAutoAction(paths, { token, action: 'review', label: reviewLabel(pr), key, sessionId: ask.sessionId, runAtMs: Date.now(), ...(ask.question ? { detail: ask.question } : {}) });
+    settleAutoAction(paths, token, r.started ? 'done' : 'failed', r.started ? undefined : r.error);
+  }
+  return r;
 }
 
 export async function toolStop(ctx: LeadToolContext, session: string): Promise<string> {
