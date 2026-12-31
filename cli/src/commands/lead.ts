@@ -41,7 +41,7 @@ export function registerLeadToolCommands(lead: Command): void {
         no --mode, --secrets, --device, --lease, --cloud or pass-through arguments exist on any of them.
       - answer, send, start, dispatch, stop, review and prs merge|comment|ready|rerun|close never act: each mints a
         confirm token (10 minutes) the owner runs with agents lead confirm <token>. In auto mode the host runs
-        answer, send and review itself ${AUTO_DELAY_MS / 1000} s later unless the owner undoes it (agents lead mode).
+        an answer to a plain question of this project and a review itself ${AUTO_DELAY_MS / 1000} s later unless the owner undoes it (agents lead mode).
       - roster, attention and prs list read the Lead host's live feed or GitHub; linear reads or creates tickets.
     `,
   });
@@ -144,6 +144,13 @@ export function registerLeadToolCommands(lead: Command): void {
     .action(toolAction(async (note: string[]) => toolRemember(leadToolContext(), note.join(' '))));
 }
 
+async function jsonOrStderrError(err: unknown, json: boolean | undefined): Promise<void> {
+  const message = err instanceof Error ? err.message : String(err);
+  if (json) await writeStdoutFlushed(`${JSON.stringify({ type: 'error', message })}\n`);
+  else process.stderr.write(`error: ${message}\n`);
+  process.exitCode = 1;
+}
+
 function printJsonLine(obj: unknown): void {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
 }
@@ -229,7 +236,7 @@ export function registerLeadCommand(program: Command): void {
       agents lead confirm c_0123456789abcdef --text "rebase on main first"
       agents lead confirm c_0123456789abcdef --skip
 
-      # Away from the desk: answers, messages and reviews go out 5 s after the Lead queues them
+      # Away from the desk: answers to plain questions and reviewers go out 5 s after the Lead queues them
       agents lead mode auto --project rush
       agents lead status --project rush --json          # .auto lists what ran, or is about to
       agents lead confirm c_0123456789abcdef --cancel   # undo one before it runs; the draft stays on the card
@@ -248,9 +255,11 @@ export function registerLeadCommand(program: Command): void {
       - The Lead runs with isolated settings and may only run the fixed-shape agents lead tool commands.
       - Every action goes through a confirm token, which expires after 10 minutes; confirm runs the exact
         agents argv the Lead queued (agents feed answer, agents send, agents run, agents ps stop, agents projects prs …).
-      - lead mode ask (the default) holds every action for you. lead mode auto lets the host run answer, send and
-        review ${AUTO_DELAY_MS / 1000} s after the Lead queues them, unless you undo with confirm --cancel. An answer or message
-        about money, publishing, deleting or credentials stays held; stop, dispatch, start and PR actions always do.
+      - lead mode ask (the default) holds every action for you. lead mode auto lets the host run an answer to a plain
+        question of this project, and a reviewer, ${AUTO_DELAY_MS / 1000} s after the Lead queues them, unless you undo with
+        confirm --cancel. An answer about money, publishing, deleting, credentials or someone outside stays held, and so
+        do approval prompts, other projects' asks and any ask auto mode already handled; send, stop, dispatch, start and
+        PR actions always do.
       - The model is the lead.model setting (default sonnet): agents config set lead.model <model>.
       - The account is the lead.account setting: agents config set lead.account <name> runs the Lead on
         claude#<name>; unset, each session takes the account rotation picks.
@@ -365,7 +374,7 @@ export function registerLeadCommand(program: Command): void {
 
   lead
     .command('mode')
-    .description('Read or set whether the project Lead holds every action for you (ask) or runs answers, messages and reviews itself (auto)')
+    .description('Read or set whether the project Lead holds every action for you (ask) or answers plain questions and starts reviewers itself (auto)')
     .argument('[mode]', LEAD_MODES.join('|'))
     .requiredOption('--project <name>', 'Project name')
     .option('--json', 'Print {project, mode}')
@@ -380,10 +389,9 @@ export function registerLeadCommand(program: Command): void {
         const now = readLeadMode(paths);
         await writeStdoutFlushed(opts.json
           ? `${JSON.stringify({ project: opts.project, mode: now })}\n`
-          : `${opts.project}: ${now === 'auto' ? `auto (answers, messages and reviews go out ${AUTO_DELAY_MS / 1000} s after the Lead queues them unless you undo)` : 'ask (every action waits for your Confirm)'}\n`);
+          : `${opts.project}: ${now === 'auto' ? `auto (answers to plain questions and reviewers go out ${AUTO_DELAY_MS / 1000} s after the Lead queues them unless you undo)` : 'ask (every action waits for your Confirm)'}\n`);
       } catch (err) {
-        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
-        process.exitCode = 1;
+        await jsonOrStderrError(err, opts.json);
       }
     });
 
@@ -397,10 +405,10 @@ export function registerLeadCommand(program: Command): void {
       try {
         requireProjectDef(opts.project);
         const out = await startReview(opts.project, opts.key);
-        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : 'A reviewer for this ask is still running'}. Log: ${out.log}\n`);
+        await writeStdoutFlushed(opts.json ? `${JSON.stringify(out)}\n` : `${out.started ? 'Started a reviewer' : out.reason === 'already-running' ? 'A reviewer for this ask is still running' : `Could not start a reviewer: ${out.error}`}. Log: ${out.log}\n`);
+        if (!out.started && out.reason === 'failed') process.exitCode = 1;
       } catch (err) {
-        process.stderr.write(`error: ${err instanceof Error ? err.message : String(err)}\n`);
-        process.exitCode = 1;
+        await jsonOrStderrError(err, opts.json);
       }
     });
 

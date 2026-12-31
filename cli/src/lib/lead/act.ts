@@ -39,7 +39,7 @@ export function runAgents(args: string[], launch: (args: string[]) => Launch = a
   });
 }
 
-export function spawnLeadWorker(paths: LeadPaths, argv: string[], launch: (args: string[]) => Launch): { log: string; pid: number | undefined } {
+export function spawnLeadWorker(paths: LeadPaths, argv: string[], launch: (args: string[]) => Launch): { log: string; pid: number | undefined; exit: Promise<number | null> } {
   fs.mkdirSync(paths.runs, { recursive: true, mode: 0o700 });
   const log = path.join(paths.runs, `${new Date().toISOString().replace(/[:.]/g, '-')}-${argv[1]}.log`);
   const fd = fs.openSync(log, 'a');
@@ -52,7 +52,11 @@ export function spawnLeadWorker(paths: LeadPaths, argv: string[], launch: (args:
   });
   fs.closeSync(fd);
   child.unref();
-  return { log, pid: child.pid };
+  const exit = new Promise<number | null>((resolve) => {
+    child.once('error', () => resolve(-1));
+    child.once('exit', (code) => resolve(code));
+  });
+  return { log, pid: child.pid, exit };
 }
 
 interface RunningReview { pid: number; log: string; at: string; argv: string }
@@ -75,13 +79,22 @@ function readReviews(paths: LeadPaths): Record<string, RunningReview> {
   }
 }
 
-export function spawnReviewer(paths: LeadPaths, key: string, argv: string[], launch: (args: string[]) => Launch): { started: boolean; log: string; pid?: number } {
+export const REVIEWER_START_CHECK_MS = 1_500;
+
+export type ReviewerStart = { started: true; log: string; pid: number } | { started: false; reason: 'already-running' | 'failed'; log: string; error?: string };
+
+export async function spawnReviewer(paths: LeadPaths, key: string, argv: string[], launch: (args: string[]) => Launch): Promise<ReviewerStart> {
   const reviews = Object.fromEntries(Object.entries(readReviews(paths)).filter(([, r]) => pidAlive(r.pid)));
   const running = reviews[key] ?? Object.values(reviews).find((r) => r.argv === argv[2]);
-  if (running) return { started: false, log: running.log, pid: running.pid };
-  const { log, pid } = spawnLeadWorker(paths, argv, launch);
-  if (pid !== undefined) atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid, log, at: new Date().toISOString(), argv: argv[2] } });
-  return { started: true, log, ...(pid !== undefined ? { pid } : {}) };
+  if (running) return { started: false, reason: 'already-running', log: running.log };
+  const { log, pid, exit } = spawnLeadWorker(paths, argv, launch);
+  if (pid === undefined) return { started: false, reason: 'failed', log, error: 'the reviewer process did not start' };
+  atomicWriteJsonSync(paths.reviews, { ...reviews, [key]: { pid, log, at: new Date().toISOString(), argv: argv[2] } });
+  const early = await Promise.race([exit, new Promise<'running'>((r) => setTimeout(() => r('running'), REVIEWER_START_CHECK_MS).unref())]);
+  if (early !== 'running' && early !== 0) {
+    return { started: false, reason: 'failed', log, error: `the reviewer exited ${early} at once: ${lastLine(fs.readFileSync(log, 'utf-8'), 'no output')}` };
+  }
+  return { started: true, log, pid };
 }
 
 const CONFIRM_LABEL_WORDS: Record<ConfirmRecord['action'], number> = { stop: 2, answer: 2, send: 1, start: 1, dispatch: 1, pr: 3, review: 1 };
@@ -94,8 +107,12 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
     try {
       if (record.action === 'review') {
         const target = record.label.replace(/^Review\s+/, '');
-        const r = spawnReviewer(paths, record.key ?? record.argv[2], record.argv, launch);
-        if (!r.started) return { ok: false, text: `A reviewer for ${target} is still running; nothing new was started. Log: ${r.log}` };
+        const r = await spawnReviewer(paths, record.key ?? record.argv[2], record.argv, launch);
+        if (!r.started) {
+          return { ok: false, text: r.reason === 'already-running'
+            ? `A reviewer for ${target} is still running; nothing new was started. Log: ${r.log}`
+            : `Could not start a reviewer on ${target}: ${r.error}. Log: ${r.log}` };
+        }
         return { ok: true, text: `Started a reviewer (${record.argv[1]}) on ${target}. Log: ${r.log}` };
       }
       if (record.linearArgv) await runLinear(record.linearArgv);
@@ -116,8 +133,23 @@ async function perform(record: ConfirmRecord, paths: LeadPaths, launch: (args: s
     child.on('exit', (c) => resolve({ code: c ?? -1, output }));
   });
   if (code !== 0) return failed(new Error(lastLine(output, `exit ${code}`)));
+  if (record.action === 'answer') {
+    const status = answerStatus(output);
+    if (status.status !== 'delivered') return failed(new Error(`feed answer says ${status.status}${status.reason ? `: ${status.reason}` : ''}`));
+  }
   if (record.action === 'stop') return { ok: true, text: `Stopped ${record.label.replace(/^Stop\s+/, '')}.` };
   return { ok: true, text: `Done: ${record.label}.` };
+}
+
+function answerStatus(output: string): { status: string; reason?: string } {
+  const line = output.trim().split('\n').reverse().find((l) => l.trim().startsWith('{'));
+  if (!line) return { status: 'unknown', reason: 'feed answer printed no result' };
+  try {
+    const parsed = JSON.parse(line) as { status?: unknown; reason?: unknown };
+    return { status: typeof parsed.status === 'string' ? parsed.status : 'unknown', ...(typeof parsed.reason === 'string' ? { reason: parsed.reason } : {}) };
+  } catch {
+    return { status: 'unknown', reason: 'feed answer printed no JSON result' };
+  }
 }
 
 function edited(record: ConfirmRecord, text: string): ConfirmRecord {

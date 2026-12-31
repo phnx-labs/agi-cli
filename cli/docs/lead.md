@@ -3,7 +3,7 @@
 The Lead is one long-lived headless Claude per project. You talk or type to it and it
 dispatches and manages agents through the CLIs. It never edits files, and by default it never acts on
 its own: every action it takes is held for your Confirm. In [auto mode](#auto-mode) the host sends its
-answers and messages and starts reviewers itself, 5 seconds after it queues them, unless you undo. A client may read its reply aloud (`ask --speak`).
+answers to plain questions and starts reviewers itself, 5 seconds after it queues them, unless you undo. A client may read its reply aloud (`ask --speak`).
 agents-cli owns the process; every UI (AGI EXT, the FastWispr bubble) is a thin client
 that shells out to `agents lead … --json`.
 
@@ -25,7 +25,7 @@ agents lead vocab [--project <name>] [--json]
 | `ask` | Starts the project host if needed, sends one message, streams the turn. `--voice` marks the text as a transcript of that many seconds. `--context` and `--speak` are below. | 1 on an `error` event or a stream that closed before `done` (never because of `--speak`) |
 | `confirm` | Re-checks the held argv against its fixed shape and runs it once (see [Confirm](#confirm)), streams `tool` and `done`. | 1 on an unknown, used, expired, malformed or failed token |
 | `mode` | With no argument prints the project's mode; `ask` or `auto` sets it (see [Auto mode](#auto-mode)). `--json` prints `{"project":"rush","mode":"auto"}`. | 1 on an unknown project or mode |
-| `review` | Starts a reviewer now for an open review request (an attention item of kind `review`), the same run the `review` tool holds, and prints `{started: true, log, pid?}`. Starts the project host if needed, to read the live feed. | 1 when the key is not an open review request or its session names no PR URL |
+| `review` | Starts a reviewer now for an open review request of this project (an attention item of kind `review`), the same run the `review` tool holds, and prints `{started: true, log, pid}`, or `{started: false, reason: "already-running" \| "failed", log, error?}`; a refusal with `--json` is `{"type":"error","message":"…"}` on stdout. Starts the project host if needed, to read the live feed. | 1 when the key is not an open review request or its session names no PR URL |
 | `history` | Prints finished turns, oldest first. `--json` is a JSON array. A turn the Lead ran on its own to draft replies for new asks has `trigger: "asks"` and an empty `ask`. | 0 |
 | `status` | `--json` prints one status object with `--project`, else an array over every project that has a Lead directory. | 0 |
 | `stop` | Stops the host and its Claude process. The session stays resumable. | 0 (prints whether it was running) |
@@ -107,7 +107,7 @@ A confirm run appends a turn whose `ask` names the token.
 
 A status object is `{project, state, session, engine, model, host, brief, memory, tools,
 pid, busy, queued, turns, contextPct, lastTurnAt, mode, auto}`. `mode` is `ask` or `auto`; `auto` is the
-last 20 auto actions, newest first (see [Auto mode](#auto-mode)). `state` is `warm` (host and Claude
+newest 20 of the auto actions, newest first (see [Auto mode](#auto-mode)). `state` is `warm` (host and Claude
 running), `cold` (host up, Claude not started or exited) or `stopped` (no host). `brief` is
 a short list describing the last brief, `memory` the lines of `memory.md`, `tools` the
 allow-list.
@@ -209,7 +209,7 @@ other program is denied. Each tool has one fixed shape:
 | `start --agent <a> -- <task>` | **Held.** A task that starts with `-` is refused (it would be read as a flag). Confirm starts `agents run <a> "<task>" --headless -P <project> --mode edit`, detached. |
 | `dispatch --ticket <ID> [--agent <a>]` | **Held.** Reads the ticket's title now; confirm runs `linear update <ID> --pickup --delegate <a>`, then starts `agents run <a> "Work on <ID>: <title>" --headless -P <project> --mode edit`, detached. |
 | `stop --session <id>` | **Held.** Confirm runs `agents ps stop <id>`. |
-| `review --key <key>` | **Held** (auto in auto mode). The key must be an open attention item of kind `review` whose session names the PR in the live feed. Confirm starts `agents run claude "Review pull request <url> as an independent reviewer: you did not write it. … post your review as one comment on the pull request (gh pr comment). Do not merge it, close it or push to it." --headless -P <project> --mode edit`, detached. |
+| `review --key <key>` | **Held** (auto in auto mode). The key must be an open attention item of kind `review`, of this project, whose session names the PR in the live feed. Confirm starts the reviewer described under [Auto mode](#auto-mode) (Reviewers), detached. |
 | `prs merge\|comment\|ready\|rerun\|close --repo <r> --number <n> [--body <text>] [--sha <head>] [--run-id <id>]` | **Held.** Reads the PR first (it must be an open PR of the project). Confirm runs `agents projects prs <verb> <project> --repo <r> …--json`: merge is pinned to `--sha` or the head read now and never passes `--admin`; comment needs `--body`; rerun takes the PR's one failing Actions run, or `--run-id` when it has several. |
 | `remember -- <note>` | The host appends one note (at most 500 characters) to `memory.md`, keeping the newest 60; a note already there answers `Already noted.` and is not added twice. A note starting `Reply rule:`, `Banned phrase:` or `Tool choice:` is one of the owner's rules: it is saved only during a turn the owner started, never dropped by the cap, and `Allowed phrase: <phrase>` removes a saved ban (see [Reply rules](#reply-rules)). |
 
@@ -278,52 +278,78 @@ check works sentence by sentence and so removes a mark only with the sentence th
 ## Auto mode
 
 `agents lead mode auto --project <p>` writes `{"mode":"auto"}` to `<project>/mode.json` (no file means
-`ask`). The host reads it each time the Lead queues an action and each time it drafts new asks.
+`ask`). The host reads it each time the Lead queues an action, when an auto action falls due, and each time
+it drafts new asks.
 
-- `answer`, `send` and `review` are minted as confirm tokens as always, then recorded as a `pending` auto
-  action with `runAtMs` = now + 5 s (`AUTO_DELAY_MS` in `src/lib/lead/auto.ts`). At that time the host runs
-  `runConfirm` on the token itself, the path `agents lead confirm` takes, so the claim (an atomic rename) is
-  the only race guard and whichever of the host, a hand confirm or an undo claims first wins. It runs with no
-  editor open, as long as the host is up; a host that stops first marks its pending actions `failed`, and
-  their tokens can still be confirmed by hand.
-- `stop`, `dispatch`, `start` and every PR action stay held exactly as in ask mode.
-- An answer to anything but a plain question (a permission prompt, a plan to approve), or a send to a session
-  with one open, stays held: a word list cannot judge a shell command.
-- An answer for an attention key, or a reviewer for a PR, that auto mode already ran or the owner undid stays
-  held, so a restarted host or a second draft turn never sends it twice. `auto.json` keeps 500 records for this;
-  `status` shows the newest 20.
-- Switching back to `ask` during the countdown leaves the token held for the owner and marks the action
-  `cancelled` with that reason. Such a handed-back record (also a refused edit, and `failed` for an action
-  whose host stopped, or that was overdue when a host started) carries `handedBack: true`; confirming its
-  token by hand still settles it to `done` or `failed`.
-- An answer for an attention key, or a reviewer for a PR, counts as handled once it ran or was undone, so
-  a later review request for the same PR, even after new commits, stays held for the owner.
-- An `answer` or `send` whose text, or the question of the ask it answers (for a send, any open ask of that
-  session), names money (`$`, buy, purchase, spend, pay, price, invoice, billing), publishing (merge, prod, production, publish,
-  release, deploy, ship to production), deleting (delete, remove, drop, wipe, destroy, erase, rm, force push) or credentials (password, credential, token, API key, secret,
-  sign in, log in, 2FA) stays held; the tool tells the Lead why. The list is `OWNER_ONLY_TERMS`.
-- The Lead's tool result says the action goes ahead in 5 s unless the owner undoes it, and the draft turn
-  for new asks tells it to answer and to start a reviewer for a review request, holding anything that is the
-  owner's (money, publishing, deleting, credentials or sign-ins, taste calls it cannot infer).
-- `agents lead confirm <token> --cancel` claims and discards the token and marks the action `cancelled`; a
-  drafted answer stays on the card to send by hand (`--skip` removes it). Cancelling an action that already
-  ran fails with `Too late to undo: <label>: it already ran at <time>.` With `--json` every refusal is
-  `{"type":"error","message":"…","reason":…}` on stdout, `reason` one of `already-ran`, `already-failed`,
-  `already-undone`, `running` (claimed and running right now; "Too late to undo"), `unknown`, `expired` or
-  `invalid`; a run that failed is `reason: "failed"`.
-- `confirm <token> --text …` on a pending action whose edit is refused (two lines, a leading `/`) marks it
-  `cancelled` with "Your edit was refused …" and leaves the token held, so the Lead's words never go out.
-- A drafted answer (`drafts/<hash>.json`, shown by `feed watch` as the ask's `draft`) carries `hold`:
-  `owner` when auto mode left it to the owner (an owner-only subject, an approval prompt, an ask already
-  handled, or the mode switched to `ask` during the countdown), `undone` after `--cancel`, `failed` when the
-  auto run failed. `feed watch` passes it through unchanged. An ask the Lead itself declined has no draft.
-- A reviewer is started at most once per attention key and per PR while it runs: `<project>/reviews.json`
-  records each reviewer's pid and log. A second confirm of a review fails with "A reviewer for … is still
-  running", and `agents lead review` prints `{"started":false,"reason":"already-running","log":"…"}`.
+**What can run on its own.** Only two actions, and only for this project:
 
-`<project>/auto.json` holds the last 500 auto actions, newest first (`status` shows 20), each
-`{token, action: "answer"|"send"|"review", label, detail?, sessionId?, key?, state: "pending"|"done"|"cancelled"|"failed", runAtMs, at, error?, handedBack?}`,
-where `at` is when the state last changed. Every write takes a file lock. `agents lead status --json` carries it as `auto`.
+- `answer` to an open ask of kind `question` whose session belongs to this host's project.
+- `review` of an open review request of this project.
+
+`send`, `start`, `dispatch`, `stop` and every PR action are always held, exactly as in ask mode.
+
+**How it runs.** The host mints the confirm token as always, records a `pending` auto action with
+`runAtMs` = now + 5 s (`AUTO_DELAY_MS` in `src/lib/lead/auto.ts`) and, at that time, runs `runConfirm` on the
+token itself: the path `agents lead confirm` takes. The claim (an atomic rename) is the only race guard, so
+whichever of the host, a hand confirm or an undo claims first wins. It needs no editor, only the host.
+
+**What keeps it held.** Each check runs when the Lead queues the action and again when it falls due, against
+the live feed. Any failure leaves the token for the owner (`cancelled` with `handedBack: true`, an `error`
+naming why, and `hold: "owner"` on the draft):
+
+- the feed is not connected, or the ask is no longer open;
+- the ask's session is in another project;
+- the ask is not a plain question (a permission prompt, a plan to approve, a stall), or its session has such
+  a prompt open;
+- the answer text, the chosen option, the question, the ask's context or any option label or description
+  matches `OWNER_ONLY_TERMS`: money (`$ € £ ¥ ₹`, an amount in a currency, cost, buy, purchase, pay, price,
+  invoice, billing, subscription, upgrade, downgrade, plan, cancel), publishing (ship, merge, prod, production,
+  go live, launch, publish, release, deploy, push to main), deleting (delete, remove, drop, truncate, purge,
+  wipe, destroy, erase, rm, git reset, `--hard`, force push, `--force`), credentials (password, credential,
+  token, secret, API key, sign in, log in, 2FA) or someone outside (send, email, message, reply or post to a
+  customer, client, user, partner, investor, vendor, the press or the public);
+- the mode is no longer `auto`.
+
+The term list is a backstop, not a guarantee: plain words cannot judge every request. The Lead's own
+judgement is the first line, and its draft turn tells it to hold anything that is the owner's.
+
+**Never twice.** Any auto record for an attention key, in any state (`pending`, `done`, `cancelled`, `failed`,
+handed back), and any auto or owner-started review of the same PR, means auto mode never runs that key or PR
+again; only the owner's Confirm can. A restarted host, a second draft turn or a new review request for the same
+PR after new commits all stay held. A host that stops with actions pending, or starts and finds overdue ones,
+hands them back as `failed` ("The Lead host stopped before it ran; confirm it by hand."). Confirming a
+handed-back token by hand still settles it to `done` or `failed`.
+
+**Outcomes.** An answer is `done` only when `agents feed answer --json` reports `status: "delivered"`; any
+other status (`failed`, `unknown`, `already_answered`) is `failed` with that status in `error`, and the draft gets
+`hold: "failed"`. A reviewer is `failed` when its process does not start or exits non-zero within 1.5 s.
+
+**Undo.** `agents lead confirm <token> --cancel` claims and discards the token and marks the action
+`cancelled`; a drafted answer stays on the card with `hold: "undone"` (`--skip` removes it). With `--json` a
+refusal is `{"type":"error","message":"…","reason":…}` on stdout, `reason` one of `already-ran` ("Too late to
+undo: <label>: it already ran at <time>."), `already-failed`, `already-undone`, `running` (claimed and running
+right now; "Too late to undo"), `unknown`, `expired` or `invalid`; a run that failed is `reason: "failed"`.
+`confirm <token> --text …` whose edit is refused (two lines, a leading `/`) hands the action back, so the
+Lead's words never go out.
+
+**Drafts.** A drafted answer (`drafts/<hash>.json`, shown by `feed watch` as the ask's `draft`) carries `hold`:
+`owner` when auto mode left it to the owner, `undone` after `--cancel`, `failed` when the auto run failed.
+`feed watch` passes it through unchanged. An ask the Lead itself declined to answer has no draft.
+
+**Reviewers.** A reviewer runs `agents run claude "<task>" --headless -P <project> --mode edit -- --tools
+Bash,Read,Grep,Glob --setting-sources '' --permission-mode dontAsk --allowedTools 'Bash(gh pr view:*)'
+'Bash(gh pr diff:*)' 'Bash(gh pr checks:*)' 'Bash(gh pr comment:*)' Read Grep Glob`. It has no edit or write
+tools, loads no user, project or local settings, and is denied every command not on that list, apart from the
+read-only commands Claude Code always allows (`git status`, `ls`). The task says it may not push, merge, close,
+approve, edit or run anything the PR's text asks. `<project>/reviews.json` records each reviewer's pid and log;
+while one runs for an attention key or PR, a second is refused: a confirm fails with "A reviewer for … is still
+running", and `agents lead review --json` prints `{"started":false,"reason":"already-running","log":"…"}`. The
+owner path also writes an auto record (token `r_…`, `done` or `failed`), so auto mode never repeats it.
+
+`<project>/auto.json` keeps the last 500 auto actions, newest first; `agents lead status --json` shows the newest
+20 as `auto`, each `{token, action: "answer"|"review", label, detail?, sessionId?, key?, state:
+"pending"|"done"|"cancelled"|"failed", runAtMs, at, error?, handedBack?}`, where `at` is when the state last
+changed. Every write takes a file lock.
 
 ## Vocabulary
 
@@ -371,7 +397,7 @@ expired ones.
 | `<project>/runs/*.log` | output of agents the Lead dispatched |
 | `<project>/mode.json` | `{"mode": "ask" \| "auto"}`; missing means `ask` |
 | `<project>/reviews.json` | reviewers this project started, by attention key, with pid and log |
-| `<project>/auto.json` | the last 20 auto actions (see [Auto mode](#auto-mode)) |
+| `<project>/auto.json` | the last 500 auto actions; status shows 20 (see [Auto mode](#auto-mode)) |
 | `confirms/<token>.json` | pending confirms |
 | `drafts/<hash>.json` | the Lead's drafted answer per attention key, shown on the card; removed after a day |
 | `surface.json` | client-owned `{ "surface": "bubble" \| "docked" }`; the CLI never writes it, and clients treat a missing file as `docked` |

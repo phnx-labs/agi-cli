@@ -53,7 +53,7 @@ function heldOf(action: ConfirmAction): ConfirmRecord {
 
 const recordLaunch = (ran: string[][]) => (args: string[]) => {
   ran.push(args);
-  return { command: process.execPath, args: ['-e', 'process.exit(0)'] };
+  return { command: process.execPath, args: ['-e', 'process.stdout.write(\'{"status":"delivered"}\')'] };
 };
 
 function done(events: LeadEvent[]): Extract<LeadEvent, { type: 'done' }> {

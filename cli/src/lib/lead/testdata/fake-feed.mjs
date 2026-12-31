@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 const row = {
   sessionId: 'abcd1234-0000-4000-8000-000000000001',
   title: 'Fix the flaky login test',
@@ -23,15 +24,37 @@ const attention = [
   ask(other.sessionId, '9', { project: 'elsewhere', question: { text: 'Ship it?' }, choices: [], urgency: 'urgent', urgencyReason: 'Blocks a release' }),
   ask(row.sessionId, '3', { state: 'answered' }),
 ];
+const helper = { ...row, sessionId: 'dddd0000-0000-4000-8000-000000000005', title: 'Tidy the helper module', ticketId: undefined };
+const gate = { ...row, sessionId: 'aaaa0000-0000-4000-8000-000000000006', title: 'Clean the build dir', ticketId: undefined };
+const plain = (session, generation, text) => ask(session, generation, { question: { text }, choices: [] });
 if (process.argv.includes('--review')) {
   row.pr = { url: 'https://github.com/acme/demo/pull/12', number: 12 };
   attention.push(
     ask(row.sessionId, 'pr12:REVIEW_REQUIRED', { kind: 'review', source: 'system', question: { text: 'Review PR #12: Lead CLI', header: 'Review' }, choices: [] }),
     ask(releaser.sessionId, '5', { question: { text: 'Should I publish 1.2.0 to npm now?' }, choices: [] }),
-    ask(row.sessionId, '6', { question: { text: 'Should the greeting be shorter?' }, choices: [] }),
-    ask(other.sessionId, '7', { kind: 'permission', project: 'elsewhere', question: { text: 'Claude needs approval to run Bash: git status' }, choices: [{ id: 'approve', label: 'Approve' }] }),
+    plain(row.sessionId, '6', 'Should the greeting be shorter?'),
+    plain(row.sessionId, '8', 'Rerun the tests?'),
+    plain(row.sessionId, '10', 'Use the short name?'),
+    plain(row.sessionId, '12', 'Keep the old flag?'),
+    plain(row.sessionId, '16', 'Squash the commits?'),
+    ask(row.sessionId, '18', { question: { text: 'Which branch name?' }, choices: [{ id: '1', label: 'fix/greeting' }, { id: '2', label: 'greeting-fix' }] }),
+    ask(row.sessionId, '14', { question: { text: 'Which option?', context: 'Option B wipes the staging bucket.' }, choices: [{ id: 'a', label: 'Option A' }, { id: 'b', label: 'Option B', description: 'Faster, but drops the cache table' }] }),
+    plain(helper.sessionId, '20', 'Rename the helper?'),
+    ask(gate.sessionId, '7', { kind: 'permission', question: { text: 'Claude needs approval to run Bash: git status' }, choices: [{ id: 'approve', label: 'Approve' }] }),
+    plain(gate.sessionId, '30', 'Carry on after that?'),
+    plain(other.sessionId, '13', 'Use tabs?'),
   );
 }
-const agents = process.argv.includes('--review') ? [row, other, self, releaser] : [row, other, self];
+const agents = process.argv.includes('--review') ? [row, other, self, releaser, helper, gate] : [row, other, self];
 process.stdout.write(`${JSON.stringify({ v: 1, type: 'reset', scope: 'box-a', streamId: 's', sequence: 1, agents, attention, tools: [], setup: [] })}\n`);
+const inject = process.env.FAKE_FEED_INJECT;
+if (inject) {
+  let sent = 0;
+  setInterval(() => {
+    let lines = [];
+    try { lines = fs.readFileSync(inject, 'utf-8').split('\n').filter(Boolean); } catch { return; }
+    for (const line of lines.slice(sent)) process.stdout.write(`${line}\n`);
+    sent = lines.length;
+  }, 20);
+}
 setInterval(() => {}, 1 << 30);

@@ -166,7 +166,7 @@ the fixed-shape `agents lead tool` commands; never widen that allow-list to raw 
 them). Every action the Lead takes (answer, send, start, dispatch, stop, review, a PR action) is held as a
 confirm token holding one fixed-shape `agents` argv, re-checked and run only by `agents lead confirm
 <token>` (`src/lib/lead/act.ts`); in auto mode (`agents lead mode auto`, `src/lib/lead/auto.ts`) the host runs that
-same confirm itself for answer, send and review 5 s later unless the owner undoes it, and an owner-only subject stays held; `ask --speak` synthesizes on the client, never the host. The NDJSON event shapes are a
+same confirm itself for an answer to a plain question of its project and for a review 5 s later unless the owner undoes it, re-checking the live ask first (send is never auto); `ask --speak` synthesizes on the client, never the host. The NDJSON event shapes are a
 cross-repo contract with AGI EXT and the FastWispr bubble: change them only with both.
 Lead sessions carry `lead: true` and are hidden from `ps`, `ps watch` and `feed watch`
 unless `--include-lead` (`src/lib/lead/visibility.ts`); `sessions` still indexes them.
