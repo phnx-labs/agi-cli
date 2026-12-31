@@ -74,15 +74,43 @@ describe('deliverToTab', () => {
     expect(events().map((e) => [e.phase, e.touched])).toEqual([['sent', undefined], ['no_receipt', false]]);
   });
 
-  it('words an editor typed after the wait count on the next try, which sends nothing again', async () => {
+  it('a retry the editor could still be typing re-offers the same delivery, and words that landed late count with nothing sent', async () => {
     const { root, transcript } = setup();
     const events = eventLog(root);
     const text = '[Page comment answered by Rush] a run is answering it';
-    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false, touched: false });
+    const first = await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 });
+    expect(first).toMatchObject({ delivered: false, touched: false });
+    let offered = '';
+    const watch = setInterval(() => { offered ||= readTabDelivery('s7', root)?.id ?? ''; }, 20);
+    const retry = await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 });
+    clearInterval(watch);
+    expect(retry).toMatchObject({ delivered: false });
+    expect(offered).toBe(first.id);
     fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: text } })}\n`);
-    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: true });
-    expect(events().map((e) => e.phase)).toEqual(['sent', 'no_receipt', 'received_late']);
-    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false });
+    expect(await deliverToTab({ sessionId: 's7', text, transcript, root, timeoutMs: 300 })).toEqual({ delivered: true, id: first.id });
+    expect(events().map((e) => e.phase)).toEqual(['sent', 'no_receipt', 'sent', 'no_receipt', 'received_late']);
+  });
+
+  it('another message to the session keeps the first one\'s record, and words sharing its first 60 characters are no receipt for it', async () => {
+    const { root, transcript } = setup();
+    const a = '[Page comment] a notice about thread one on the long shared page title here: with its own words';
+    const b = '[Page comment] a notice about thread one on the long shared page title here: but a different ending';
+    await deliverToTab({ sessionId: 's8', text: a, transcript, root, timeoutMs: 200 });
+    await deliverToTab({ sessionId: 's8', text: b, transcript, root, timeoutMs: 200 });
+    fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: a } })}\n`);
+    expect(await deliverToTab({ sessionId: 's8', text: b, transcript, root, timeoutMs: 200 })).toMatchObject({ delivered: false });
+    expect(await deliverToTab({ sessionId: 's8', text: a, transcript, root, timeoutMs: 200 })).toMatchObject({ delivered: true });
+    expect(await deliverToTab({ sessionId: 's8', text: b, transcript, root, timeoutMs: 200 })).toMatchObject({ delivered: false });
+  });
+
+  it('an attempt that touched the transcript is not remembered, so a later identical message is typed', async () => {
+    const { root, transcript } = setup();
+    const text = '[Page comment] the same words a second comment will use again later';
+    const stop = window(root, 's9', transcript, JSON.stringify({ type: 'assistant', message: { content: 'busy' } }));
+    expect(await deliverToTab({ sessionId: 's9', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false, touched: true });
+    stop();
+    fs.appendFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: text } })}\n`);
+    expect(await deliverToTab({ sessionId: 's9', text, transcript, root, timeoutMs: 300 })).toMatchObject({ delivered: false });
   });
 
   it('with no transcript to confirm it, nothing is sent and the answer can be retried', async () => {
