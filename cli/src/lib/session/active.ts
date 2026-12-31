@@ -48,6 +48,7 @@ import { linearIssueUrl, mergeArtifacts, resolveNamedOutputs, reviewedArtifacts 
 import { viewingInLabel } from './viewing-in.js';
 import { claudeProjectDirName, realCwd } from '../project-key.js';
 import { gatherRemoteActive, NO_FANOUT_ENV } from './remote-active.js';
+import { launchIdentityEnv } from '../launch-identity.js';
 import { hostToken, remoteHostsToDial, shouldIncludeLocal } from './remote/remote-list.js';
 
 const execFileAsync = promisify(execFile);
@@ -641,12 +642,14 @@ function readLiveTerminals(): LiveTerminalEntry[] {
   if (!parsed || typeof parsed !== 'object') return [];
 
   const now = Date.now();
+  const tabThisRunsIn = launchIdentityEnv().AGENT_TERMINAL_ID;
   const merged = new Map<string, LiveTerminalEntry>();
   for (const [windowId, slice] of Object.entries(parsed) as [string, any][]) {
     const at = Date.parse(slice?.at ?? '');
     const windowHeartbeatMs = Number.isFinite(at) ? at : undefined;
     const windowGone = windowHeartbeatMs !== undefined && now - windowHeartbeatMs >= HOST_HEARTBEAT_STALE_MS;
     for (const e of (slice?.entries ?? []) as LiveTerminalEntry[]) {
+      if (tabThisRunsIn && e?.terminalId === tabThisRunsIn) continue;
       const key = e?.sessionId || (e?.terminalId ? `terminal\0${e.terminalId}` : undefined);
       if (!key) continue;
       const alive = isPidAlive(e.pid, e.startedAtMs);

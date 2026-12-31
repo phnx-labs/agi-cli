@@ -263,24 +263,20 @@ export async function refuseFallback(s: ActiveSession, remote: string | undefine
 
 export const EDITOR_TAB_SELECTOR_MIN = 8;
 
-function isFocusableEditorTab(t: ActiveSession, nowMs: number, own: string | undefined): boolean {
+function isFocusableEditorTab(t: ActiveSession, nowMs: number): boolean {
   const windowLive = t.windowHeartbeatMs !== undefined && nowMs - t.windowHeartbeatMs < HOST_HEARTBEAT_STALE_MS;
-  return !!(editorVariantForHost(t.host) && t.terminalId && t.terminalId !== own && t.workspaceDir && t.pidAlive && windowLive);
+  return !!(editorVariantForHost(t.host) && t.terminalId && t.workspaceDir && t.pidAlive && windowLive);
 }
 
-function ownTerminalId(): string | undefined {
-  return process.env.AGENT_TERMINAL_ID?.trim() || undefined;
-}
-
-export function matchEditorTab(s: ActiveSession, self: string, tabs: ActiveSession[], nowMs = Date.now(), own = ownTerminalId()): ActiveSession | undefined {
+export function matchEditorTab(s: ActiveSession, self: string, tabs: ActiveSession[], nowMs = Date.now()): ActiveSession | undefined {
   const originTab = s.originTerminal?.device === self ? s.originTerminal.terminalId : undefined;
-  return tabs.find((t) => isFocusableEditorTab(t, nowMs, own) &&
+  return tabs.find((t) => isFocusableEditorTab(t, nowMs) &&
     ((s.sessionId && t.sessionId === s.sessionId) || (originTab && t.terminalId === originTab)));
 }
 
-export function editorTabsForSelector(selector: string, tabs: ActiveSession[], nowMs = Date.now(), own = ownTerminalId()): ActiveSession[] {
+export function editorTabsForSelector(selector: string, tabs: ActiveSession[], nowMs = Date.now()): ActiveSession[] {
   if (selector.length < EDITOR_TAB_SELECTOR_MIN) return [];
-  return tabs.filter((t) => isFocusableEditorTab(t, nowMs, own) && t.sessionId?.startsWith(selector));
+  return tabs.filter((t) => isFocusableEditorTab(t, nowMs) && t.sessionId?.startsWith(selector));
 }
 
 async function focusEditorTab(tab: ActiveSession): Promise<boolean> {
