@@ -4,7 +4,8 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, playerArgv, speakable } from './speak.js';
+import { BannedPhraseFilter, EMPTY_REPLY, LeadSpeaker, SentenceSplitter, VOICE_ID, VOICE_MODEL, cleanSentence, playerArgv, speakable, stripBanned } from './speak.js';
+import type { LeadEvent } from './events.js';
 
 function split(deltas: string[]): string[] {
   const s = new SentenceSplitter();
@@ -29,6 +30,53 @@ describe('sentence splitting', () => {
   it('speaks words, not markup or links', () => {
     expect(speakable('**Merged** `#12`, see https://github.com/a/b/pull/12')).toBe('Merged #12, see');
     expect(speakable('- ---')).toBeNull();
+  });
+
+  it('finds a banned phrase as whole words, whatever the case or apostrophe, but never inside quotes', () => {
+    const banned = ['let me check', "I'll add that", 'on it'];
+    expect(cleanSentence('Let me  check the PR.', banned)).toBeNull();
+    expect(cleanSentence('I’ll add that to the ticket.', banned)).toBeNull();
+    expect(cleanSentence('Merged; the button is on items now.', banned)).toBe('Merged; the button is on items now.');
+    expect(cleanSentence("Mention it, then I'll add thatch.", banned)).toBe("Mention it, then I'll add thatch.");
+    expect(cleanSentence('The agent asks “let me check the logs?”', banned)).toBe('The agent asks “let me check the logs?”');
+    expect(cleanSentence('It wrote "on it" in the PR.', banned)).toBe('It wrote "on it" in the PR.');
+    const split = 'It asked “Tests pass. Let me check the logs?” Then it stopped.';
+    expect(stripBanned(split, banned)).toBe(split);
+    expect(stripBanned('The 5" panel is fixed. Let me check the rest.', banned)).toBe('The 5" panel is fixed.');
+    expect(stripBanned('Run `npm test\nLet me check the logs.\nOn it.\nMerged.', banned)).toBe('Run `npm test\n\nMerged.');
+  });
+
+  it('removes only a lead-in that opens the sentence before a colon or a dash', () => {
+    const banned = ['let me check', 'on it'];
+    expect(cleanSentence('Let me check: PR #12 is merged.', banned)).toBe('PR #12 is merged.');
+    expect(cleanSentence(' On it — tests pass.', banned)).toBe(' Tests pass.');
+    expect(cleanSentence('Let me check:', banned)).toBeNull();
+    expect(cleanSentence('Merged, let me check: the rest.', banned)).toBeNull();
+    expect(stripBanned('Let me check: PR #12 is merged.', banned)).toBe('PR #12 is merged.');
+  });
+
+  it('removes each sentence holding a banned phrase from the reply and from its deltas alike', () => {
+    const banned = ['let me check', 'on it'];
+    const text = 'Let me check that. Two sessions:\n- Fix login: running\n- Docs: waiting on you\nOn it! Done.';
+    const want = 'Two sessions:\n- Fix login: running\n- Docs: waiting on you\nDone.';
+    expect(stripBanned(text, banned)).toBe(want);
+    expect(stripBanned('Let me check.', banned)).toBe('Okay.');
+    expect(stripBanned("I'll add that once you confirm.", ["I'll add that"])).toBe('Okay.');
+    const silent: LeadEvent[] = [];
+    const only = new BannedPhraseFilter(banned, (e) => silent.push(e));
+    only.emit({ type: 'text', delta: 'Let me check that. On it.' });
+    only.emit({ type: 'done', turn: 't', text: EMPTY_REPLY, summary: EMPTY_REPLY, refs: [], timing: { boot: 0, model: 0, tools: 0 } });
+    expect(silent.map((e) => e.type)).toEqual(['text', 'done']);
+    expect(silent[0]).toEqual({ type: 'text', delta: EMPTY_REPLY });
+    for (const cut of [text.length, 5, 1]) {
+      const out: LeadEvent[] = [];
+      const filter = new BannedPhraseFilter(banned, (e) => out.push(e));
+      for (const piece of text.match(new RegExp(`.{1,${cut}}`, 'gs'))!) filter.emit({ type: 'text', delta: piece });
+      filter.emit({ type: 'status', state: 'answering' });
+      const deltas = out.filter((e) => e.type === 'text').map((e) => (e as { delta: string }).delta).join('');
+      expect(deltas.trim()).toBe(' Two sessions:\n- Fix login: running\n- Docs: waiting on you\n Done.'.trim());
+      expect(out.at(-1)).toEqual({ type: 'status', state: 'answering' });
+    }
   });
 
   it('plays with afplay on macOS and ffplay elsewhere', () => {

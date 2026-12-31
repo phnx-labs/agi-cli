@@ -24,7 +24,7 @@ const HUB_HANDSHAKE_MAX_BYTES = 1024;
 const DAEMON_RPC_TIMEOUT_MS = 20_000;
 const HUB_SCOPES = new Set(['fleet', 'local']);
 
-export type DaemonMethods = Record<string, (params: Record<string, unknown>) => Promise<unknown>>;
+export type DaemonMethods = Record<string, (params: Record<string, unknown>, connected?: () => boolean) => Promise<unknown>>;
 
 export class DaemonRpcError extends Error {
   constructor(readonly code: 'DAEMON_UNAVAILABLE' | 'METHOD_NOT_FOUND' | 'INVALID_PARAMS' | 'METHOD_FAILED' | 'PROTOCOL', message: string) {
@@ -187,7 +187,7 @@ export class FeedHubServer {
     return total;
   }
 
-  private async answer(request: { method?: unknown; params?: unknown; id?: unknown }, writer: ReaderWriter): Promise<void> {
+  private async answer(request: { method?: unknown; params?: unknown; id?: unknown }, writer: ReaderWriter, socket: net.Socket): Promise<void> {
     const id = typeof request.id === 'string' || typeof request.id === 'number' ? request.id : null;
     const reply = (body: { result: unknown } | { error: { code: string; message: string } }) => {
       writer.write(JSON.stringify({ jsonrpc: '2.0', id, ...body }));
@@ -201,7 +201,7 @@ export class FeedHubServer {
       reply({ error: { code: 'INVALID_PARAMS', message: `${method} takes an object of params` } });
       return;
     }
-    try { reply({ result: await handler(params as Record<string, unknown>) }); }
+    try { reply({ result: await handler(params as Record<string, unknown>, () => !socket.destroyed && !socket.readableEnded) }); }
     catch (error) {
       const code = error instanceof DaemonRpcError ? error.code : 'METHOD_FAILED';
       reply({ error: { code, message: error instanceof Error ? error.message : String(error) } });
@@ -273,7 +273,7 @@ export class FeedHubServer {
         catch { reject('scope line is not valid JSON'); return; }
         if (line && typeof line === 'object' && 'method' in line) {
           this.answering.add(socket);
-          void this.answer(line, writer);
+          void this.answer(line, writer, socket);
           return;
         }
         const scope = line?.scope;
@@ -324,6 +324,9 @@ export function callDaemon<T>(
   params: Record<string, unknown> = {},
   options: { endpoint?: string; timeoutMs?: number } = {},
 ): Promise<T> {
+  if (process.env.AGENTS_DAEMON_TIMEOUT_PID === String(process.pid)) {
+    return Promise.reject(new DaemonRpcError('DAEMON_UNAVAILABLE', 'the daemon already timed out in this process'));
+  }
   return new Promise<T>((resolve, reject) => {
     const socket = net.createConnection(options.endpoint ?? feedHubEndpoint());
     let settled = false;

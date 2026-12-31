@@ -1,0 +1,21 @@
+namespace plugins
+
+test "the sync summary names at most two missing installs" {
+    let p = term.Paint { on: false }
+    assert sync_summary([], p) == "no installed versions"
+    assert sync_summary([("claude@2.1.100", true)], p) == "everywhere"
+    assert sync_summary([("claude@2.1.100", false)], p) == "not installed · missing on claude@2.1.100"
+    assert sync_summary([("a@1", true), ("b@1", false), ("c@1", false)], p) == "1 of 3 installs · missing on b@1, c@1"
+    assert sync_summary([("a@1", true), ("b@1", false), ("c@1", false), ("d@1", false)], p) == "1 of 4 installs"
+}
+
+test "falsy manifest values follow JavaScript" {
+    assert !truthy(.Null) && !truthy(js.text("")) && !truthy(js.number(0.0)) && !truthy(js.bool(false))
+    assert truthy(js.text("0")) && truthy(js.list([])) && truthy(js.number(3.0))
+}
+
+test "a cell pads to its width after cutting the text" {
+    let p = term.Paint { on: true }
+    assert cell("Name", 6, "bold", p) == "\x1b[1mName\x1b[22m  "
+    assert cell("a long description", 8, "", p) == "a long …"
+}

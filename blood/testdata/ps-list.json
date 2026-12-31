@@ -1,0 +1,59 @@
+{
+  "data": {
+    "projection": "list-v1",
+    "remoteDeviceCount": 1,
+    "warnings": [],
+    "machineCount": 1,
+    "hasCloud": false,
+    "awaitingUser": false,
+    "machines": [
+      {
+        "machine": "birch",
+        "isLocal": false,
+        "total": 2,
+        "workspaces": [
+          {
+            "key": "/srv/雪",
+            "label": "/srv/雪",
+            "total": 2,
+            "tally": "1 running · 1 idle",
+            "windows": [
+              {
+                "host": "terminal",
+                "label": "ext-pid 42",
+                "rows": [
+                  {
+                    "fixed": "\u001b[2m00000001 \u001b[22m\u001b[32mcodex    \u001b[39m\u001b[90m1.2.3    \u001b[39m\u001b[90midle     \u001b[39m\u001b[36m-        \u001b[39m",
+                    "time": "",
+                    "description": "雪",
+                    "badges": "",
+                    "plainBadges": "",
+                    "locator": "\u001b[2mbirch:pid 1234\u001b[22m",
+                    "plainLocator": "birch:pid 1234",
+                    "question": false,
+                    "message": ""
+                  },
+                  {
+                    "fixed": "\u001b[2m00000002 \u001b[22m\u001b[32mcodex    \u001b[39m\u001b[90m1.2.3    \u001b[39m\u001b[32mworking  \u001b[39m\u001b[36m-        \u001b[39m",
+                    "time": "",
+                    "description": "雪",
+                    "badges": "\u001b[2m×2 \u001b[22m",
+                    "plainBadges": "×2 ",
+                    "locator": "\u001b[2mbirch:pid 1234\u001b[22m",
+                    "plainLocator": "birch:pid 1234",
+                    "question": false,
+                    "message": ""
+                  }
+                ]
+              }
+            ],
+            "flat": []
+          }
+        ]
+      }
+    ],
+    "total": 2,
+    "tally": "1 running · 1 idle"
+  },
+  "stdout": "\u001b[90m▸ \u001b[39m\u001b[1mbirch\u001b[22m \u001b[90m(2)\u001b[39m\n  \u001b[36m\u001b[1m/srv/雪\u001b[22m\u001b[39m \u001b[90m(2)\u001b[39m\u001b[90m  1 running · 1 idle\u001b[39m\n    \u001b[90mterminal\u001b[39m \u001b[90m·\u001b[39m \u001b[90mext-pid 42\u001b[39m \u001b[90m(2)\u001b[39m\n      \u001b[2m00000001 \u001b[22m\u001b[32mcodex    \u001b[39m\u001b[90m1.2.3    \u001b[39m\u001b[90midle     \u001b[39m\u001b[36m-        \u001b[39m\n               \u001b[2m└ \u001b[22m\u001b[37m雪\u001b[39m  \u001b[2mbirch:pid 1234\u001b[22m\n      \u001b[2m00000002 \u001b[22m\u001b[32mcodex    \u001b[39m\u001b[90m1.2.3    \u001b[39m\u001b[32mworking  \u001b[39m\u001b[36m-        \u001b[39m\u001b[2m×2 \u001b[22m\n               \u001b[2m└ \u001b[22m\u001b[37m雪\u001b[39m  \u001b[2mbirch:pid 1234\u001b[22m\n\u001b[90m\u001b[39m\n\u001b[90m2 active (1 running, 1 idle) across 1 machine.\u001b[39m\n"
+}

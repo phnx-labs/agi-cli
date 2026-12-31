@@ -528,11 +528,13 @@ export function withMetaLock<T>(fn: () => T): T {
   });
 }
 
-function writeIfChanged(filePath: string, content: string): boolean {
+export function writeIfChanged(filePath: string, content: string): boolean {
   let current: string | null = null;
   try { current = fs.readFileSync(filePath, 'utf-8'); } catch {  }
   if (current === content) return false;
-  atomicWriteFileSync(filePath, content);
+  const stat = fs.statSync(filePath, { throwIfNoEntry: false });
+  const mode = stat && (stat.mode & 0o777);
+  atomicWriteFileSync(filePath, content, { mode }, mode);
   return true;
 }
 
@@ -915,6 +917,10 @@ function migrateSystemMetaToUser(): void {
   }
 }
 
+export function legacyMetaPending(): boolean {
+  return fs.existsSync(path.join(SYSTEM_AGENTS_DIR, 'meta.yaml')) && !fs.existsSync(META_FILE);
+}
+
 export function readMeta(options: { migrate?: boolean } = {}): Meta {
   const migrate = options.migrate !== false;
   if (migrate) ensureAgentsDir();
@@ -923,7 +929,7 @@ export function readMeta(options: { migrate?: boolean } = {}): Meta {
 
 
   const oldMetaFile = path.join(SYSTEM_AGENTS_DIR, 'meta.yaml');
-  if (fs.existsSync(oldMetaFile) && !fs.existsSync(META_FILE)) {
+  if (legacyMetaPending()) {
     try {
       const content = fs.readFileSync(oldMetaFile, 'utf-8');
       const parsed = yaml.parse(content) as any;
@@ -1000,13 +1006,15 @@ export function writeMeta(meta: Meta): void {
   commitCentralConfigAfterWrite(centralChanged);
 }
 
-export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta)): Meta {
+export function updateMeta(updates: Partial<Meta> | ((meta: Meta) => Meta | null)): Meta {
   let centralChanged = false;
   const newMeta = withMetaLock(() => {
+    metaCache = null;
     const meta = readMeta();
     const nm = typeof updates === 'function'
       ? updates(meta)
       : { ...meta, ...updates };
+    if (nm === null) return meta;
     centralChanged = writeMetaUnlocked(nm);
     return nm;
   });
@@ -1043,28 +1051,31 @@ export function recordVersionResources(
   // intentional no-op — tracking moved to pattern-based ensureVersionResourcePatterns
 }
 
+function versionSlot(meta: Meta, agent: AgentId, version: string): VersionResources {
+  meta.versions ??= {};
+  const versions = meta.versions[agent] ??= {};
+  return versions[version] ??= {};
+}
+
 export function ensureVersionResourcePatterns(
   agent: AgentId,
   version: string,
   updates: Partial<Record<Exclude<keyof VersionResources, 'rulesPreset'>, ResourcePattern[]>>
 ): void {
-  const meta = readMeta();
-  if (!meta.versions) meta.versions = {};
-  if (!meta.versions[agent]) meta.versions[agent] = {};
-  if (!meta.versions[agent]![version]) meta.versions[agent]![version] = {};
-
-  const vr = meta.versions[agent]![version];
-  let changed = false;
-  for (const [type, patterns] of Object.entries(updates) as [Exclude<keyof VersionResources, 'rulesPreset'>, ResourcePattern[]][]) {
-    if (!vr[type] || (vr[type] as ResourcePattern[]).length === 0) {
-      (vr as Record<string, unknown>)[type] = patterns;
-      changed = true;
+  updateMeta(meta => {
+    let changed = false;
+    for (const type of Object.keys(updates) as (keyof typeof updates)[]) {
+      const patterns = updates[type];
+      if (patterns && !meta.versions?.[agent]?.[version]?.[type]?.length) {
+        versionSlot(meta, agent, version)[type] = patterns;
+        changed = true;
+      }
     }
-  }
-  if (changed) writeMeta(meta);
+    return changed ? meta : null;
+  });
 }
 
-const EXTRA_ELIGIBLE_TYPES: readonly (keyof VersionResources)[] = [
+const EXTRA_ELIGIBLE_TYPES: readonly Exclude<keyof VersionResources, 'rulesPreset'>[] = [
   'commands', 'skills', 'hooks', 'subagents', 'plugins',
 ];
 
@@ -1087,29 +1098,26 @@ export function withoutAlias(list: ResourcePattern[], alias: string): ResourcePa
 }
 
 export function applyExtraAliasToVersions(alias: string, add: boolean): number {
-  const meta = readMeta();
-  if (!meta.versions) return 0;
-  let changed = false;
   let count = 0;
-  for (const versions of Object.values(meta.versions)) {
-    if (!versions) continue;
-    for (const vr of Object.values(versions)) {
-      if (!vr) continue;
-      let touched = false;
-      for (const type of EXTRA_ELIGIBLE_TYPES) {
-        const cur = (vr as Record<string, ResourcePattern[] | undefined>)[type];
-        if (!Array.isArray(cur) || cur.length === 0) continue;
-        const next = add ? withAlias(cur, alias) : withoutAlias(cur, alias);
-        if (next !== cur) {
-          (vr as Record<string, ResourcePattern[]>)[type] = next;
-          touched = true;
-          changed = true;
+  updateMeta(meta => {
+    for (const versions of Object.values(meta.versions ?? {})) {
+      for (const vr of Object.values(versions ?? {})) {
+        if (!vr) continue;
+        let touched = false;
+        for (const type of EXTRA_ELIGIBLE_TYPES) {
+          const cur = vr[type];
+          if (!Array.isArray(cur) || cur.length === 0) continue;
+          const next = add ? withAlias(cur, alias) : withoutAlias(cur, alias);
+          if (next !== cur) {
+            vr[type] = next;
+            touched = true;
+          }
         }
+        if (touched) count++;
       }
-      if (touched) count++;
     }
-  }
-  if (changed) writeMeta(meta);
+    return count ? meta : null;
+  });
   return count;
 }
 
@@ -1131,19 +1139,20 @@ export function setActiveRulesPreset(
   version: string,
   preset: string
 ): void {
-  const meta = readMeta();
-  if (!meta.versions) meta.versions = {};
-  if (!meta.versions[agent]) meta.versions[agent] = {};
-  if (!meta.versions[agent]![version]) meta.versions[agent]![version] = {};
-  meta.versions[agent]![version].rulesPreset = preset;
-  writeMeta(meta);
+  updateMeta(meta => {
+    versionSlot(meta, agent, version).rulesPreset = preset;
+    return meta;
+  });
 }
 
 export function clearActiveRulesPreset(agent: AgentId, version: string): boolean {
-  const meta = readMeta();
-  const slot = meta.versions?.[agent]?.[version];
-  if (!slot?.rulesPreset) return false;
-  delete slot.rulesPreset;
-  writeMeta(meta);
-  return true;
+  let cleared = false;
+  updateMeta(meta => {
+    const slot = meta.versions?.[agent]?.[version];
+    if (!slot?.rulesPreset) return null;
+    delete slot.rulesPreset;
+    cleared = true;
+    return meta;
+  });
+  return cleared;
 }

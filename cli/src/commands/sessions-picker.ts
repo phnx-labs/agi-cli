@@ -1,3 +1,4 @@
+import { githubRepoUrlFromCwd } from '../lib/session/presentation.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import chalk from 'chalk';
@@ -45,13 +46,7 @@ export function transcriptOnPeerOf(session: SessionMeta): string | undefined {
   return undefined;
 }
 
-export function githubRepoUrlFromCwd(cwd?: string): string | undefined {
-  if (!cwd) return undefined;
-  const norm = cwd.replace(/\\/g, '/');
-  const m = norm.match(/\/github\.com\/([^/]+\/[^/]+)/);
-  return m ? `https://github.com/${m[1]}` : undefined;
-}
-
+export { githubRepoUrlFromCwd };
 
 export interface PickedSession {
   session: SessionMeta;

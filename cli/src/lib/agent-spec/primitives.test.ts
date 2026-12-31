@@ -35,6 +35,36 @@ describe('compareVersions — OpenClaw date-style versions', () => {
   });
 });
 
+describe('compareVersions — pre-releases', () => {
+  it('places a pre-release after the previous version and before its own release', () => {
+    const ordered = [
+      '0.180.0',
+      '0.181.0-alpha.9',
+      '0.181.0-alpha.10',
+      '0.181.0',
+      '1.24.2',
+      '1.24.3-pre.1',
+      '1.24.3-pre.2',
+      '1.24.3-pre.10',
+      '1.24.3',
+      '1.24.4-pre.1',
+      '1.25.0-rc.2',
+      '1.25.0-rc.10',
+      '1.25.0-rc.1a',
+      '1.25.0-rc.b',
+      '2026.12.21-beta.1',
+      '2026.12.21',
+      '2026.12.21-2',
+    ];
+    for (const [i, low] of ordered.entries()) {
+      for (const high of ordered.slice(i + 1)) {
+        expect(compareVersions(low, high), `${low} < ${high}`).toBeLessThan(0);
+        expect(compareVersions(high, low), `${high} > ${low}`).toBeGreaterThan(0);
+      }
+    }
+  });
+});
+
 describe('VERSION_RE', () => {
   it('accepts latest, semver, and date-style versions', () => {
     for (const v of ['latest', '2.1.187', '0.130.0', '2026.2.19-2', '1.0.0-rc.1']) {

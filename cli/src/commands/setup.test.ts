@@ -112,6 +112,8 @@ describe('agents setup command group', () => {
     const systemRepo = path.join(TEST_HOME, '.agents', '.system');
     fs.mkdirSync(systemRepo, { recursive: true });
     execFileSync('git', ['init', '--quiet'], { cwd: systemRepo });
+    const hook = path.join(TEST_HOME, '.agents', 'hooks', '10-feed-publish.py');
+    fs.rmSync(hook, { force: true });
     let starts = 0;
     await runSetup(new Command(), {
       force: true,
@@ -123,6 +125,7 @@ describe('agents setup command group', () => {
         return { pid: 99, method: 'detached' };
       },
     });
+    expect(fs.statSync(hook).size).toBeGreaterThan(0);
     expect(starts).toBe(0);
   });
 

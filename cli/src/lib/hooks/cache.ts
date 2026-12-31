@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import type { HookCache, HookCacheConfig, HookCacheKey, HookCachePrefetch, HookMatches } from '../types.js';
 import { getHookCacheDir, getHookShimsDir, getLogsDir, getPerfDir } from '../state.js';
+import { parseDuration } from '../duration.js';
 
 export function parseCacheConfig(raw: HookCache | undefined): HookCacheConfig | null {
   if (raw == null) return null;
@@ -27,21 +28,6 @@ function parseShorthand(s: string): HookCacheConfig | null {
   const ttlSec = parseDuration(durationPart);
   if (ttlSec == null) return null;
   return { ttl: ttlSec, key: 'global', prefetch };
-}
-
-export function parseDuration(d: number | string | undefined): number | null {
-  if (d == null) return null;
-  if (typeof d === 'number') return Number.isFinite(d) && d > 0 ? Math.floor(d) : null;
-  const m = d.trim().match(/^(\d+)\s*(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|wk|wks|week|weeks)?$/i);
-  if (!m) return null;
-  const value = parseInt(m[1], 10);
-  if (!Number.isFinite(value) || value <= 0) return null;
-  const unit = (m[2] || 's').toLowerCase();
-  if (unit.startsWith('w')) return value * 604800;
-  if (unit.startsWith('d')) return value * 86400;
-  if (unit.startsWith('h')) return value * 3600;
-  if (unit.startsWith('m')) return value * 60;
-  return value;
 }
 
 export function parseSince(raw: string): Date {

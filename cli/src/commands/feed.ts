@@ -1,9 +1,6 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import {
-  ensureFeedPublishHook,
-  listAskStats,
-  listBlocks,
   recordNotified,
   buildDeclaredBlock,
   deriveBlockState,
@@ -12,16 +9,10 @@ import {
 } from '../lib/feed/feed.js';
 
 import {
-  ensureActivityLogHook,
-  readRecentActivity,
   formatActivityLine,
   formatProgressUpdate,
-  mergeActivityEvents,
-  parseActivityPayload,
   type ActivityEvent,
-  type EnrichedActivityEvent,
 } from '../lib/feed/activity.js';
-import { projectKeyFromCwd } from '../lib/project-key.js';
 import { postFeedStatus } from '../lib/feed-post.js';
 import { linearIssueUrl } from '@phnx-labs/sessions-cli/reader';
 import {
@@ -39,22 +30,13 @@ import { getSessionById, resolveFullSessionId } from '../lib/session/db.js';
 import { readMeta } from '../lib/state.js';
 import type { Meta } from '../lib/types.js';
 import {
-  enrichBlocksFromSessions,
-  groupBlocksByOutcome,
   isUnambiguousOutcomeAnswer,
   openBlocksForOutcome,
-  stampBlockOutcomes,
   type OutcomeGroup,
-  type SessionOutcomeHint,
 } from '../lib/feed-outcome.js';
-import {
-  classifyBlock,
-  filterBlocksForFeed,
-  suppressionDigest,
-} from '../lib/ask-classifier.js';
-import { machineId, normalizeHost } from '../lib/machine-id.js';
+
+import { machineId } from '../lib/machine-id.js';
 import { relTime } from '../lib/format.js';
-import { gatherRemoteAgentsJson } from '../lib/remote-agents-json.js';
 import { loadPolicy, applyPolicyToBlock, isPhoneUrgent } from '../lib/feed-policy.js';
 import { notifyUrgentBlock } from '../lib/notify.js';
 import { registerFeedWatchCommand } from './feed-watch.js';
@@ -62,20 +44,11 @@ import {
   AnswerError, answerOwnerIsLocal, checkAnswerDelivery, claimAndRouteAttentionAnswer, forwardFeedAnswer,
   parseAttentionKey, type FeedAnswerResult,
 } from '../lib/feed/answer.js';
-import { gcMailbox } from '../lib/mailbox-gc.js';
-import { isValidMailboxId } from '../lib/mailbox.js';
-import { backfillActiveRowsFromMeta, getActiveSessions, type ActiveSession } from '../lib/session/active.js';
-import { resolvedByLaterEvidence } from '../lib/feed/attention.js';
-import { mailboxIdForActiveSession } from '../lib/mailbox-target.js';
 import { GLYPH, masthead } from '../lib/comms-render.js';
-import { discoverSessions } from '../lib/session/discover.js';
 import { resolveProvider } from '../lib/cloud/registry.js';
-import {
-  buildSessionSignals,
-  rankFeedBlocks,
-  synthesizeControlCards,
-  type FeedSessionSignal,
-} from '../lib/feed-ranking.js';
+import type { FeedSessionSignal } from '../lib/feed-ranking.js';
+
+import { localFeedSignals, readFeed, resolveFeedFilter, shouldIncludeLocalFeed, type FeedList, type FeedOptions } from '../lib/feed/list.js';
 
 interface PostCliOpts {
   title?: string;
@@ -131,8 +104,6 @@ your account (agents auth login); a block is a needs_you event. The account's
 preferences pick email, Slack or iMessage.
 `;
 
-const FEED_NO_FANOUT_ENV = 'AGENTS_FEED_LOCAL';
-
 export function formatFeedMastheadRight(blocks: OpenBlock[]): string {
   const agents = new Set(blocks.map((b) => b.mailboxId)).size;
   return `${blocks.length} block${blocks.length === 1 ? '' : 's'} · ${agents} agent${agents === 1 ? '' : 's'}`;
@@ -141,34 +112,6 @@ export function formatFeedMastheadRight(blocks: OpenBlock[]): string {
 export function formatFeedReplyHint(block: Pick<OpenBlock, 'host' | 'sessionId' | 'generation' | 'ts'>): string {
   const key = `${block.host}/${block.sessionId}/${block.generation ?? block.ts}`;
   return `↳ ag feed answer ${key} --text "…"`;
-}
-
-export function parseRemoteFeed(stdout: string, machine: string): OpenBlock[] {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(stdout);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(parsed)) return [];
-  const blocks: OpenBlock[] = [];
-  for (const item of parsed) {
-    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
-    const block = item as Partial<OpenBlock>;
-    if (!block.blockId || !block.sessionId || !block.mailboxId || !block.questions?.length) continue;
-    if (!isValidMailboxId(block.mailboxId)) continue;
-    blocks.push({ ...block, host: machine } as OpenBlock);
-  }
-  return blocks;
-}
-
-export function mergeFeedBlocks(...groups: OpenBlock[][]): OpenBlock[] {
-  const byIdentity = new Map<string, OpenBlock>();
-  for (const block of groups.flat()) {
-    const key = `${normalizeHost(block.host)}:${block.blockId}`;
-    if (!byIdentity.has(key)) byIdentity.set(key, block);
-  }
-  return [...byIdentity.values()].sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 }
 
 type FeedControlAction = 'pause' | 'kill';
@@ -210,38 +153,6 @@ export async function controlFeedSession(
 
   process.kill(signal.pid, 'SIGTERM');
   return `killed pid ${signal.pid}`;
-}
-
-function hostToken(host: string): string {
-  return normalizeHost(host.split('@').pop() || host);
-}
-
-export function shouldIncludeLocalFeed(hosts: string[] | undefined, self: string): boolean {
-  return !hosts?.length || hosts.some((host) => hostToken(host) === self);
-}
-
-export function remoteFeedHostsToDial(hosts: string[] | undefined, self: string): string[] | undefined {
-  if (!hosts?.length) return undefined;
-  return hosts.filter((host) => hostToken(host) !== self);
-}
-
-export function prepareLocalFeedBlocks(
-  blocks: OpenBlock[],
-  opts: { includeLocal: boolean; all?: boolean; dispatch?: boolean; sessions?: ActiveSession[] },
-): { visible: OpenBlock[]; dispatch: OpenBlock[]; filter: ReturnType<typeof filterBlocksForFeed> } {
-  const live = new Map((opts.sessions ?? []).filter((s) => s.sessionId).map((s) => [s.sessionId as string, s]));
-  const localBlocks = blocks.filter((b) => {
-    const session = live.get(b.sessionId);
-    return !session || !resolvedByLaterEvidence(b, session);
-  });
-  const filter = filterBlocksForFeed(localBlocks, {
-    apply: opts.includeLocal && (!opts.all || opts.dispatch === true),
-  });
-  return {
-    visible: opts.all ? localBlocks : filter.surfaced,
-    dispatch: filter.surfaced,
-    filter,
-  };
 }
 
 function renderBlock(b: OpenBlock, localHost: string, indent = ''): void {
@@ -347,60 +258,14 @@ function renderOutcomeGroup(group: OutcomeGroup, localHost: string): void {
     renderBlock(b, localHost, '  ');
   }
 }
-
-export function sessionHintsFromActive(
-  sessions: Array<{
-    sessionId?: string;
-    agentId?: string;
-    cwd?: string;
-    ticket?: { id?: string };
-    pr?: { url?: string; number?: number };
-    worktree?: { slug?: string };
-    host?: string;
-  }>,
-): SessionOutcomeHint[] {
-  return sessions.map((s) => ({
-    sessionId: s.sessionId,
-    agentId: s.agentId,
-    mailboxId: s.agentId ?? s.sessionId,
-    ticketId: s.ticket?.id,
-    prNumber: s.pr?.number,
-    prUrl: s.pr?.url,
-    worktreeSlug: s.worktree?.slug,
-    project: s.cwd ? projectKeyFromCwd(s.cwd) : undefined,
-    host: s.host,
-  }));
-}
-
-export function isSqliteBusyError(err: unknown): boolean {
-  if (err == null) return false;
-  const msg = err instanceof Error ? err.message : String(err);
-  const code = typeof err === 'object' && err !== null && 'code' in err
-    ? String((err as { code?: unknown }).code ?? '')
-    : '';
-  return /SQLITE_BUSY|database is locked/i.test(msg) || /SQLITE_BUSY/i.test(code);
-}
-
-export async function loadSessionMetasForFeedEnrichment<T>(
-  load: () => Promise<T[]>,
-): Promise<{ metas: T[]; skippedLock: boolean }> {
-  try {
-    return { metas: await load(), skippedLock: false };
-  } catch (err) {
-    if (isSqliteBusyError(err)) {
-      return { metas: [], skippedLock: true };
-    }
-    throw err;
-  }
-}
-
-function renderAnswerResult(result: FeedAnswerResult): string {
+export function renderAnswerResult(result: FeedAnswerResult): string {
   switch (result.status) {
     case 'failed':
       return `Not delivered: ${result.reason ?? 'unknown failure'} — answering again is safe.`;
     case 'unknown':
       return `Delivery unconfirmed: ${result.reason ?? 'no rail reported a receipt.'} Run \`agents feed answer ${result.attentionKey} --check\` rather than resending.`;
     case 'already_answered':
+      if (result.reason) return `Already answered — ${result.reason}`;
       return `Already answered — ${result.receipt?.status ?? 'claimed'}${result.receipt ? ` as ${result.receipt.msgId}` : ''} at ${result.receipt?.at ?? result.attempt}.`;
     default:
       return `Delivered ${result.receipt?.msgId} (${result.receipt?.status}).`;
@@ -570,92 +435,12 @@ export function registerFeedCommand(program: Command): void {
       }
     });
 
-  feed.action(async (opts: {
-      json?: boolean;
-      filter?: string;
-      project?: string;
-      flat?: boolean;
-      all?: boolean;
-      local?: boolean;
-      device?: string[];
-      dispatch?: boolean;
-      pause?: string;
-      kill?: string;
-    }) => {
-      const self = machineId();
-      const filter = resolveFeedFilter(opts.filter);
-      const includeLocal = shouldIncludeLocalFeed(opts.device, self);
-      const setupWarnings: string[] = [];
-      if (includeLocal) {
-        const hookInstall = ensureFeedPublishHook();
-        const activityInstall = ensureActivityLogHook();
-        if (hookInstall.error) setupWarnings.push(hookInstall.error);
-        if (activityInstall.error) setupWarnings.push(activityInstall.error);
-        if (!hookInstall.error || !activityInstall.error) {
-          const [{ iterHooksCapableVersions, parseHookManifest, registerHooksToSettings }, { getVersionHomePath }] = await Promise.all([
-            import('../lib/hooks/install.js'),
-            import('../lib/installations/versions.js'),
-          ]);
-          const manifest = parseHookManifest({ warn: false });
-          for (const { agent, version } of iterHooksCapableVersions({ agent: 'claude' })) {
-            const result = registerHooksToSettings(agent, getVersionHomePath(agent, version), manifest);
-            if (result.errors.length > 0) {
-              setupWarnings.push(`${agent}@${version}: ${result.errors.join('; ')}`);
-            }
-          }
-        }
-      }
-
-      const renderTrailingActivity = async (): Promise<void> => {
-        if (filter === 'all') {
-          console.log();
-          renderUpdatesView(await gatherStatusPosts({
-            limit: UPDATES_VIEW_LIMIT, hosts: opts.device, local: opts.local, includeLocal, self, project: opts.project,
-          }), opts.project);
-          return;
-        }
-        if (includeLocal) renderActivityLane(opts.project);
-      };
-
-      if (filter === 'updates') {
-        for (const warning of setupWarnings) {
-          console.error(chalk.yellow(`Feed hook setup warning: ${warning}`));
-        }
-        const updates = await gatherStatusPosts({
-          limit: opts.json ? UPDATES_JSON_LIMIT : UPDATES_VIEW_LIMIT,
-          hosts: opts.device,
-          local: opts.local,
-          includeLocal,
-          self,
-        });
-        if (opts.json) {
-          console.log(JSON.stringify(updates, null, 2));
-          return;
-        }
-        renderUpdatesView(updates, opts.project);
-        return;
-      }
-
-      let sessions: Awaited<ReturnType<typeof getActiveSessions>> = [];
-      if (includeLocal) {
-        sessions = await getActiveSessions();
-      }
-      let sessionMetas: Awaited<ReturnType<typeof discoverSessions>> = [];
-      if (includeLocal && sessions.length > 0) {
-        const loaded = await loadSessionMetasForFeedEnrichment(
-          () => discoverSessions({ all: true, limit: 5000 }),
-        );
-        if (loaded.skippedLock) {
-          console.error(chalk.yellow(
-            'Feed: session index is locked; skipping local outcome enrichment',
-          ));
-        }
-        sessionMetas = loaded.metas;
-        backfillActiveRowsFromMeta(sessions, new Map(sessionMetas.map((meta) => [meta.id, meta])));
-      }
-      const localSignals = buildSessionSignals(sessions, sessionMetas);
-
-      if (opts.pause || opts.kill) {
+  feed.action(async (opts: FeedOptions & { pause?: string; kill?: string }) => {
+      if ((opts.pause || opts.kill) && resolveFeedFilter(opts.filter) !== 'updates') {
+        const includeLocal = shouldIncludeLocalFeed(opts.device, machineId());
+        const warnings: FeedList['warnings'] = [];
+        const { localSignals } = await localFeedSignals(includeLocal, warnings);
+        for (const warning of warnings) console.error(chalk.yellow(warning.message));
         if (!includeLocal) {
           throw new Error('Feed controls run on the local machine. Re-run against the target host with --local.');
         }
@@ -665,61 +450,22 @@ export function registerFeedCommand(program: Command): void {
         return;
       }
 
-      if (opts.dispatch && includeLocal) {
-        const activeBoxIds = new Set(sessions.map(mailboxIdForActiveSession).filter((id): id is string => !!id));
-        const gcResult = gcMailbox(activeBoxIds);
-        if (gcResult.blocksRemoved > 0 || gcResult.messagesDroppedDead > 0) {
-          console.log(
-            chalk.yellow(`gc: ${gcResult.messagesDroppedDead} dead messages, ${gcResult.blocksRemoved} stale blocks removed`),
-          );
-        }
+      const result = await readFeed(opts);
+      for (const warning of result.warnings) {
+        if (warning.kind !== 'peer') console.error(chalk.yellow(warning.message));
+        else process.stderr.write(chalk.gray(warning.message));
       }
-
-      let localBlocks = includeLocal
-        ? [...listBlocks(), ...synthesizeControlCards(localSignals, listAskStats())]
-        : [];
-
-      if (sessions.length > 0) {
-        localBlocks = enrichBlocksFromSessions(localBlocks, sessionHintsFromActive(sessions));
+      if (result.view === 'updates') {
+        if (opts.json) console.log(JSON.stringify(result.updates, null, 2));
+        else renderUpdatesView(result.updates, opts.project);
+        return;
       }
-
-      const preparedLocal = prepareLocalFeedBlocks(localBlocks, {
-        includeLocal,
-        all: opts.all,
-        dispatch: opts.dispatch,
-        sessions,
-      });
-      const visibleLocalBlocks = preparedLocal.visible;
-      const dispatchBlocks = preparedLocal.dispatch;
-
-      let blocks = visibleLocalBlocks;
-      const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
-      if (!forceLocal) {
-        const remoteHosts = remoteFeedHostsToDial(opts.device, self);
-        if (!opts.device?.length || (remoteHosts && remoteHosts.length > 0)) {
-          const remote = await gatherRemoteAgentsJson({
-            args: ['feed', '--json'],
-            noFanoutEnv: FEED_NO_FANOUT_ENV,
-            hosts: remoteHosts,
-            parse: parseRemoteFeed,
-          });
-          blocks = mergeFeedBlocks(visibleLocalBlocks, remote.items);
-        }
-      }
-
-      blocks = rankFeedBlocks(blocks, localSignals).filter((b) => blockMatchesProject(b, opts.project));
-      const dispatchBlocksProject = opts.project
-        ? dispatchBlocks.filter((b) => blockMatchesProject(b, opts.project))
-        : dispatchBlocks;
-      const digest = suppressionDigest(preparedLocal.filter);
-      if (digest && !opts.json) {
-        console.log(chalk.dim(digest));
-      }
-
+      if (result.gc) console.log(chalk.yellow(result.gc));
+      if (result.view === 'text' && result.digest) console.log(chalk.dim(result.digest));
       if (opts.dispatch) {
         const policy = loadPolicy();
         const now = new Date();
-        for (const b of dispatchBlocksProject) {
+        for (const b of result.dispatch) {
           try {
             const result = applyPolicyToBlock(b, policy, now);
             if (result.action !== 'none') {
@@ -740,22 +486,21 @@ export function registerFeedCommand(program: Command): void {
         }
       }
 
-      for (const warning of setupWarnings) {
-        console.error(chalk.yellow(`Feed hook setup warning: ${warning}`));
-      }
-
-      if (opts.json) {
-        const stamped = stampBlockOutcomes(blocks).map((b) => ({
-          ...b,
-          ask: classifyBlock(b),
-        }));
-        console.log(JSON.stringify(stamped, null, 2));
+      if (result.view === 'json') {
+        console.log(JSON.stringify(result.rows, null, 2));
         return;
       }
-
+      const { self, digest, groups, flat, updates, activity } = result;
+      const blocks = flat ?? groups.flatMap(group => group.blocks);
+      const renderTrailingActivity = () => {
+        if (updates) {
+          console.log();
+          renderUpdatesView(updates, opts.project);
+        } else renderActivityLane(activity, opts.project);
+      };
       if (blocks.length === 0) {
         console.log(chalk.gray(digest ? 'No open blocks after stall suppression.' : 'No open blocks.'));
-        await renderTrailingActivity();
+        renderTrailingActivity();
         return;
       }
 
@@ -773,14 +518,8 @@ export function registerFeedCommand(program: Command): void {
         for (const b of blocks) renderBlock(b, self);
         return;
       }
-
-      const groups = groupBlocksByOutcome(blocks).sort((a, b) => {
-        const ar = Math.max(...a.blocks.map((block) => block.delayRank?.score ?? 0));
-        const br = Math.max(...b.blocks.map((block) => block.delayRank?.score ?? 0));
-        return br - ar;
-      });
       for (const g of groups) renderOutcomeGroup(g, self);
-      await renderTrailingActivity();
+      renderTrailingActivity();
     });
 }
 
@@ -837,68 +576,12 @@ function reportBroadcast(outcomes: SinkOutcome[]): void {
   }
 }
 
-type FeedFilter = 'needs' | 'updates' | 'all';
-
-export function resolveFeedFilter(raw: string | undefined): FeedFilter {
-  const v = (raw ?? '').trim().toLowerCase();
-  if (v === 'updates' || v === 'update') return 'updates';
-  if (v === 'all') return 'all';
-  return 'needs';
-}
-
-function blockMatchesProject(block: OpenBlock, project?: string): boolean {
-  if (!project) return true;
-  return (block.project ?? '').toLowerCase() === project.toLowerCase();
-}
-
-function eventMatchesProject(ev: EnrichedActivityEvent, project?: string): boolean {
-  if (!project) return true;
-  return ((ev.project ?? projectKeyFromCwd(ev.cwd) ?? '')).toLowerCase() === project.toLowerCase();
-}
-
 function renderActivityEntry(ev: ActivityEvent): void {
   if (ev.event === 'status.posted') {
     console.log(formatProgressUpdate(ev));
   } else {
     console.log(formatActivityLine(ev, { showHost: true }));
   }
-}
-
-const UPDATES_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-const UPDATES_VIEW_LIMIT = 30;
-const UPDATES_JSON_LIMIT = 100;
-
-function readStatusPosts(limit: number): ActivityEvent[] {
-  return readRecentActivity({
-    sinceMs: Date.now() - UPDATES_WINDOW_MS,
-    limit,
-    events: ['status.posted'],
-  });
-}
-
-async function gatherStatusPosts(opts: {
-  limit: number;
-  hosts?: string[];
-  local?: boolean;
-  includeLocal: boolean;
-  self: string;
-  project?: string;
-}): Promise<EnrichedActivityEvent[]> {
-  const local: EnrichedActivityEvent[] = opts.includeLocal
-    ? readStatusPosts(opts.limit).filter((ev) => eventMatchesProject(ev, opts.project))
-    : [];
-  const forceLocal = opts.local === true || process.env[FEED_NO_FANOUT_ENV] === '1';
-  if (forceLocal) return local.slice(0, opts.limit);
-  const remoteHosts = opts.hosts?.length ? remoteFeedHostsToDial(opts.hosts, opts.self) : undefined;
-  if (opts.hosts?.length && (!remoteHosts || remoteHosts.length === 0)) return local.slice(0, opts.limit);
-  const remote = await gatherRemoteAgentsJson({
-    args: ['feed', '--filter', 'updates', '--json'],
-    noFanoutEnv: FEED_NO_FANOUT_ENV,
-    hosts: remoteHosts,
-    parse: parseActivityPayload,
-  });
-  const merged = mergeActivityEvents(local, remote.items).filter((ev) => eventMatchesProject(ev, opts.project));
-  return merged.slice(0, opts.limit);
 }
 
 function renderUpdatesView(updates: ActivityEvent[], project?: string): void {
@@ -922,14 +605,9 @@ function renderUpdatesView(updates: ActivityEvent[], project?: string): void {
   }
 }
 
-function renderActivityLane(project?: string, limit = 6): void {
-  const events = readRecentActivity({
-    sinceMs: Date.now() - 24 * 60 * 60 * 1000,
-    limit: limit * (project ? 4 : 1),
-    tier: 'milestone',
-  }).filter((ev) => eventMatchesProject(ev, project));
+function renderActivityLane(events: ActivityEvent[], project?: string): void {
   if (events.length === 0) return;
   console.log(chalk.bold(project ? `\n  recent activity · ${project}` : '\n  recent activity'));
-  for (const ev of events.slice(0, limit)) renderActivityEntry(ev);
+  for (const ev of events) renderActivityEntry(ev);
   console.log(chalk.gray('  → agents feed --project ' + (project ?? '<project>') + '  for the full stream'));
 }

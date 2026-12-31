@@ -245,13 +245,6 @@ describe('severity rubric', () => {
     expect(ns[0].remediation).toBe('agents sync opencode@1.16.0 --yes');
   });
 
-  it('a stale version is a WARNING', () => {
-    const findings = buildLocalFindings(localInput({
-      syncRows: [{ agent: 'claude', version: '2.1.0', status: 'stale', isDefault: true }],
-    }));
-    expect(findings.find((f) => f.kind === 'stale')?.severity).toBe('warning');
-  });
-
   it('repo-behind and orphan are WARNINGS', () => {
     const findings = buildLocalFindings(localInput({
       repoBehind: [{ alias: 'user', dir: '/u', ahead: 0, behind: 6, branch: 'origin/main', fetchedAt: 0 }],
@@ -340,14 +333,6 @@ describe('de-noise — one root cause is one line', () => {
     }));
     expect(findings.some((f) => f.kind === 'content-drift')).toBe(true);
     expect(findings.some((f) => f.kind === 'stale')).toBe(false);
-  });
-
-  it('a stale version with no itemized drift still reports `stale`', () => {
-    const findings = buildLocalFindings(localInput({
-      reports: [report('codex', '0.146.0')],
-      syncRows: [{ agent: 'codex', version: '0.146.0', status: 'stale', isDefault: true }],
-    }));
-    expect(findings.find((f) => f.kind === 'stale')?.message).toBe('sources changed since last sync');
   });
 });
 

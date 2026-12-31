@@ -3,8 +3,7 @@ import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as path from 'path';
 import * as yaml from 'yaml';
-import { META_HEADER, getUserAgentsDir, readMeta, updateMeta, withMetaLock } from './state.js';
-import { atomicWriteFileSync } from './fs-atomic.js';
+import { META_HEADER, getUserAgentsDir, legacyMetaPending, readMeta, updateMeta, withMetaLock, writeIfChanged } from './state.js';
 import { machineId } from './machine-id.js';
 import { assertValidDeviceName, assertRegistrableDeviceName } from './devices/registry.js';
 import { migrateDeviceConfigStores } from './devices/config-migration.js';
@@ -925,6 +924,12 @@ export function assertValidValue(spec: ConfigKeySpec, value: unknown): void {
 
 let migrationDone = false;
 
+export function deviceConfigMigrationPending(): boolean {
+  if (legacyMetaPending()) return true;
+  migrationDone ||= !migrateDeviceConfigStores(true);
+  return !migrationDone;
+}
+
 function ensureDeviceConfigMigrated(): void {
   if (migrationDone || process.env.AGENTS_SKIP_MIGRATION === '1') return;
   try {
@@ -938,6 +943,10 @@ function ensureDeviceConfigMigrated(): void {
 
 function deviceDocPath(device: string): string {
   return path.join(getUserAgentsDir(), 'devices', device, 'agents.yaml');
+}
+
+export function deviceDocExists(device: string): boolean {
+  return fs.existsSync(deviceDocPath(device));
 }
 
 function parseDeviceDoc(raw: string, p: string): Record<string, unknown> {
@@ -994,11 +1003,11 @@ function writeDeviceDoc(device: string, doc: Record<string, unknown>): void {
     return;
   }
   fs.mkdirSync(path.dirname(p), { recursive: true });
-  atomicWriteFileSync(p, META_HEADER + yaml.stringify(doc));
+  writeIfChanged(p, META_HEADER + yaml.stringify(doc));
 }
 
-function readFleetConfigDefaults(): Record<string, unknown> {
-  const config = readMeta().fleet?.defaults?.config;
+function readFleetConfigDefaults(migrate = true): Record<string, unknown> {
+  const config = readMeta({ migrate }).fleet?.defaults?.config;
   return config && typeof config === 'object' && !Array.isArray(config) ? config : {};
 }
 
@@ -1025,13 +1034,16 @@ function assertLocalTarget(spec: ConfigKeySpec, device: string): void {
 }
 
 export function getConfigValue(name: string, opts?: ConfigTarget): ConfigEntry {
-  const spec = configKeySpec(name);
+  return readEntry(configKeySpec(name), opts, true);
+}
+
+function readEntry(spec: ConfigKeySpec, opts: ConfigTarget | undefined, migrate: boolean): ConfigEntry {
   if (spec.scope === 'user') {
     const value = readMeta({ migrate: false }).config?.[spec.yamlKey];
     if (value === undefined) return { spec, value, source: 'default' };
     return { spec, value: spec.normalize ? spec.normalize(value) : value, source: 'user' };
   }
-  ensureDeviceConfigMigrated();
+  if (migrate) ensureDeviceConfigMigrated();
   if (opts?.fleet) {
     const value = readFleetConfigDefaults()[spec.yamlKey];
     return { spec, value, source: value !== undefined ? 'fleet' : 'default' };
@@ -1040,7 +1052,7 @@ export function getConfigValue(name: string, opts?: ConfigTarget): ConfigEntry {
   assertLocalTarget(spec, device);
   const docConfig = readDeviceDocConfig(device);
   if (spec.yamlKey in docConfig) return { spec, value: docConfig[spec.yamlKey], source: 'device' };
-  const fleetConfig = readFleetConfigDefaults();
+  const fleetConfig = readFleetConfigDefaults(migrate);
   if (spec.yamlKey in fleetConfig) return { spec, value: fleetConfig[spec.yamlKey], source: 'fleet' };
   return { spec, value: undefined, source: 'default' };
 }
@@ -1066,12 +1078,19 @@ export async function getConfigValueAsync(name: string, opts?: ConfigTarget): Pr
   return { spec, value: undefined, source: 'default' };
 }
 
-export function listConfig(opts?: ConfigTarget): ConfigEntry[] {
+function visibleKeys(opts?: ConfigTarget) {
   const isPeer = !opts?.fleet && targetDevice(opts) !== machineId();
-  const visible = isPeer
+  return isPeer
     ? CONFIG_KEYS.filter((spec) => spec.scope !== 'device' || spec.visibility !== 'machine')
     : CONFIG_KEYS;
-  return visible.map((spec) => getConfigValue(spec.name, opts));
+}
+
+export function listConfig(opts?: ConfigTarget): ConfigEntry[] {
+  return visibleKeys(opts).map((spec) => getConfigValue(spec.name, opts));
+}
+
+export function deviceConfigEntries(device: string, migrate = true): ConfigEntry[] {
+  return visibleKeys({ device }).filter(spec => spec.scope === 'device').map(spec => readEntry(spec, { device }, migrate));
 }
 
 
@@ -1080,9 +1099,10 @@ function fleetForDefaultsWrite(fleet: FleetManifest | undefined): FleetManifest 
   return { ...fleet, devices: fleet && fleet.devices !== undefined ? fleet.devices : {} };
 }
 
-function setInFleetDefaults(spec: ConfigKeySpec, value: unknown): void {
+function setInFleetDefaults(spec: ConfigKeySpec, change: (current: unknown) => unknown): void {
   updateMeta((m) => {
     const fleet = fleetForDefaultsWrite(m.fleet);
+    const value = change(fleet.defaults?.config?.[spec.yamlKey]);
     const defaults = { ...fleet.defaults, config: { ...fleet.defaults?.config, [spec.yamlKey]: value } };
     return { ...m, fleet: { ...fleet, defaults } };
   });
@@ -1112,10 +1132,11 @@ function unsetInFleetDefaults(spec: ConfigKeySpec): void {
   });
 }
 
-function setInDeviceDoc(device: string, spec: ConfigKeySpec, value: unknown): void {
+function setInDeviceDoc(device: string, spec: ConfigKeySpec, change: (current: unknown) => unknown): void {
   withMetaLock(() => {
     const doc = readDeviceDoc(device) ?? {};
-    doc.config = { ...(doc.config as Record<string, unknown> | undefined), [spec.yamlKey]: value };
+    const config = (doc.config as Record<string, unknown> | undefined) ?? {};
+    doc.config = { ...config, [spec.yamlKey]: change(config[spec.yamlKey]) };
     writeDeviceDoc(device, doc);
   });
 }
@@ -1138,20 +1159,41 @@ export function setConfigValue(name: string, value: unknown, opts?: ConfigTarget
   const spec = configKeySpec(name);
   assertValidValue(spec, value);
   if (spec.normalize) value = spec.normalize(value);
+  updateConfigValue(spec, () => value, opts);
+}
+
+export function appendConfigValue(name: string, text: string, opts?: ConfigTarget): string[] {
+  ensureDeviceConfigMigrated();
+  const spec = configKeySpec(name);
+  if (spec.type !== 'string-list') throw new Error(`Config key '${name}' is not a list.`);
+  let result: string[] = [];
+  updateConfigValue(spec, current => {
+    if (spec.scope === 'device' && !opts?.fleet && current === undefined) {
+      current = readFleetConfigDefaults()[spec.yamlKey];
+    }
+    if (spec.scope === 'user' && current !== undefined && spec.normalize) current = spec.normalize(current);
+    result = [...((current as string[] | undefined) ?? []), text];
+    assertValidValue(spec, result);
+    return spec.normalize ? spec.normalize(result) : result;
+  }, opts);
+  return result;
+}
+
+function updateConfigValue(spec: ConfigKeySpec, change: (current: unknown) => unknown, opts?: ConfigTarget): void {
   if (spec.scope === 'user') {
     if (opts?.fleet) {
       throw new Error(`Config key '${spec.name}' is user-scope (already fleet-wide) — --fleet does not apply.`);
     }
-    updateMeta((m) => ({ ...m, config: { ...m.config, [spec.yamlKey]: value } }));
+    updateMeta((m) => ({ ...m, config: { ...m.config, [spec.yamlKey]: change(m.config?.[spec.yamlKey]) } }));
     return;
   }
   if (opts?.fleet) {
-    setInFleetDefaults(spec, value);
+    setInFleetDefaults(spec, change);
     return;
   }
   const device = targetDevice(opts);
   assertLocalTarget(spec, device);
-  setInDeviceDoc(device, spec, value);
+  setInDeviceDoc(device, spec, change);
 }
 
 export function unsetConfigValue(name: string, opts?: ConfigTarget): void {

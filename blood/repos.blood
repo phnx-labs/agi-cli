@@ -1,0 +1,245 @@
+namespace repos
+
+priv fn extras() -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<(str, str)> = []
+    let meta = store.read_machine_meta()?
+    let entries = js.member(meta, "extraRepos")
+    if !entries.is_null() && !entries.is_object() { fail store.Fatal { message: "extraRepos" } }
+    for e in js.entries(entries) {
+        if js.is_bool(e.1, "enabled", false) { continue }
+        if !js.is_bool(e.1, "enabled", true) || e.0.contains("/") { fail store.Fatal { message: e.0.clone() } }
+        let dir = js.get_text(e.1, "path") ?? "${store.home()}/.agents-${e.0}"
+        if js.get(e.1, "path") is .Some(_) && proc.resolve(dir) != Option.Some(dir.clone()) { fail store.Fatal { message: dir } }
+        out.push((e.0.clone(), dir))
+    }
+    out
+}
+
+priv fn kinds() -> Vec<(str, str, str)> {
+    [
+        ("skills", "skill", "skill"), ("commands", "command", "command"),
+        ("plugins", "plugin", "plugin"), ("hooks", "hook", "hook"), ("mcp", "mcp", "MCP"),
+        ("subagents", "subagent", "subagent"), ("rules", "rule", "rule"),
+        ("profiles", "profile", "profile"), ("permissions", "permission", "permission"),
+        ("clis", "clis", "CLI"), ("", "config", "config file"), ("", "other", "other file"),
+    ]
+}
+
+priv fn delta(changes: Vec<(str, str)>) -> std.json.Value {
+    let units: Map<str, str> = Map.new()
+    let keys: Vec<(str, str)> = []
+    let order = kinds()
+    for change in changes {
+        let path = change.1.split("/")
+        let top = path[0]
+        let kind = if top == "agents.yaml" || top == "hooks.yaml" { "config" } else { "other" }
+        let unit = change.1.clone()
+        for spec in order {
+            if spec.0 != "" && (top == spec.0 || (top == "prompts" && spec.1 == "command")) {
+                kind = spec.1.clone()
+                if path.len() > 1 { unit = "$top/${path[1]}" }
+                break
+            }
+        }
+        let action = change.0.clone()
+        if units.lookup(unit) is .Some(old) {
+            if old != action { action = "changed" }
+        } else { keys.push((unit.clone(), kind)) }
+        let _ = units.insert(unit, action)
+    }
+    let counts: Map<str, u64> = Map.new()
+    for key in keys {
+        let name = "${units.lookup(key.0) ?? ""} ${key.1}"
+        let n = counts.lookup(name) ?? 0
+        let _ = counts.insert(name, n + 1)
+    }
+    let rows: Vec<std.json.Value> = []
+    for action in ["new", "changed", "removed"] {
+        for spec in order {
+            let .Some(n) = counts.lookup("$action ${spec.1}") else { continue }
+            let row = js.Object.new()
+            row.set("action", js.text(action))
+            row.set("kind", js.text(spec.1))
+            row.set("count", js.number(n.to_f64()))
+            rows.push(row.finish())
+        }
+    }
+    let out = js.Object.new()
+    out.set("counts", js.list(rows))
+    out.set("total", js.number(keys.len().to_f64()))
+    out.finish()
+}
+
+priv fn divergence(dir: str, range: str, commits: u64) -> std.json.Value needs { std.sys.Process } fails { store.Fatal } {
+    let Option.Some(diff) = proc.capture("git", ["-C", dir.clone(), "diff", "--name-status", range.clone()], 5) else { fail store.Fatal { message: range.clone() } }
+    let changes: Vec<(str, str)> = []
+    for line in diff.split("\n") {
+        if line == "" { continue }
+        let cols = line.split("\t")
+        let action = if line.starts_with("A") { "new" } else if line.starts_with("D") { "removed" } else { "changed" }
+        changes.push((action, cols[cols.len() - 1].clone()))
+    }
+    let out = js.Object.new()
+    out.set("delta", delta(changes))
+    out.set("commits", js.number(commits.to_f64()))
+    out.finish()
+}
+
+priv fn details(r: std.json.Value, p: term.Paint, cols: u64) -> str {
+    let out = ""
+    let width = std.num.max(35, cols) - 15
+    for key in ["pull", "push", "local"] {
+        let .Some(item) = js.get(r, key) else { continue }
+        let d = if key == "local" { item.clone() } else { js.member(item, "delta") }
+        let label = if key == "local" { p.gray("local    ") } else if key == "pull" { p.yellow("↓ pull   ") } else { p.magenta("↑ push   ") }
+        let line = ""
+        for row in js.items(js.member(d, "counts")) {
+            let n = js.get_number(row, "count") ?? 0.0
+            let action = js.get_text(row, "action") ?? ""
+            let kind = js.get_text(row, "kind") ?? ""
+            let text = ""
+            for spec in kinds() {
+                if spec.1 == kind { text = "${js.number_text(n)} $action ${spec.2}${if n == 1.0 { "" } else { "s" }}" }
+            }
+            let phrase = if action == "new" { p.green(text) } else if action == "removed" { p.red(text) } else { p.yellow(text) }
+            if line != "" && term.width("$line, $phrase") > width {
+                out.push("      $label$line\n")
+                label = if key == "local" { p.gray("         ") } else { "         " }
+                line = ""
+            }
+            if line != "" { line.push(", ") }
+            line.push(phrase)
+        }
+        if line == "" {
+            let n = js.get_number(item, "commits") ?? 0.0
+            line = p.yellow("${js.number_text(n)} commit${if n > 1.0 { "s" } else { "" }}")
+        }
+        out.push("      $label$line\n")
+    }
+    if js.is_bool(r, "clean", true) { out.push("      ${p.gray("local    ")}${p.green("clean")}\n") }
+    out[0..out.len() - 1].clone()
+}
+
+priv fn status_row(dir: str, row: js.Object) -> std.json.Value needs { std.sys.Process } fails { store.Fatal } {
+    let bad = store.Fatal { message: dir.clone() }
+    let Option.Some(status) = proc.capture("git", ["--no-optional-locks", "-C", dir.clone(), "status", "--porcelain=v2", "--branch", "-u", "-z"], 3) else { fail bad }
+    let branch = ""
+    let commit = ""
+    let tracking = false
+    let counted = false
+    let ahead: u64 = 0
+    let behind: u64 = 0
+    let changes: Vec<(str, str)> = []
+    for line in status.split("\x00") {
+        if line.starts_with("# branch.oid ") && line.len() >= 53 { commit = line[13..21].clone() }
+        else if line.starts_with("# branch.head ") { branch = line[14..line.len()].clone() }
+        else if line.starts_with("# branch.upstream ") { tracking = true }
+        else if line.starts_with("# branch.ab +") {
+            let pair = line[13..line.len()].clone().split(" -")
+            if pair.len() != 2 { fail bad }
+            ahead = std.num.parse_u64(pair[0]) ?? fail bad
+            behind = std.num.parse_u64(pair[1]) ?? fail bad
+            counted = true
+        }
+        else if line.starts_with("? ") { changes.push(("new", line[2..line.len()].clone())) }
+        else if line.starts_with("1 ") {
+            let fields = line.split(" ")
+            if fields.len() < 9 { fail bad }
+            let code = fields[1]
+            let file = std.text.join(fields[8..fields.len()].to_vec(), " ")
+            if js.one_of(code, ["A.", ".A"]) { changes.push(("new", file)) }
+            else if js.one_of(code, ["D.", ".D"]) { changes.push(("removed", file)) }
+            else if js.one_of(code, ["M.", ".M", "MM", "AM"]) { changes.push(("changed", file)) }
+            else { fail bad }
+        }
+        else if line == "" { continue }
+        else { fail bad }
+    }
+    if branch == "" || branch == "(detached)" || tracking != counted || commit == "" { fail bad }
+    let Option.Some(remotes) = proc.capture("git", ["-C", dir.clone(), "remote", "-v"], 3) else { fail bad }
+    let url = ""
+    for line in remotes.split("\n") {
+        if line.starts_with("origin\t") && line.ends_with(" (fetch)") { url = line[7..line.len() - 8].clone() }
+    }
+    for c in url.chars() {
+        if c <= 32 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000 || c == 0xfeff { fail bad }
+    }
+    let result = js.Object.spread(row.finish())
+    result.set("branch", js.text(branch))
+    result.set("tracking", js.bool(tracking))
+    if behind > 0 { result.set("pull", divergence(dir, "HEAD...@{upstream}", behind)?) }
+    if ahead > 0 { result.set("push", divergence(dir, "@{upstream}...HEAD", ahead)?) }
+    result.set("clean", js.bool(changes.len() == 0))
+    if changes.len() > 0 { result.set("local", delta(changes)) }
+    result.set("url", js.text(url))
+    result.set("commit", js.text(commit))
+    result.finish()
+}
+
+pub fn list(json: bool) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Tty }
+    fails { store.Fatal, std.sys.IoError }
+{
+    let cols: u64 = 0
+    if !json {
+        if std.sys.Stdio.is_tty(1) {
+            let out = std.os.from_raw(1)
+            if (try std.sys.Tty.winsize(out)) is .Ok(size) { cols = size.cols.to_u64() }
+            let _ = std.os.into_raw(move out)
+        }
+        if cols == 0 { cols = std.num.parse_u64(std.sys.Env.var("COLUMNS") ?? "0") ?? return false }
+        if cols >= 120 { return false }
+    }
+    let user = "${store.home()}/.agents"
+    let targets: Vec<(str, str)> = [("system", "$user/.system"), ("user", user.clone())]
+    for pair in extras()? { targets.push(pair.clone()) }
+    let p = term.Paint.detect()
+    let rows: Vec<std.json.Value> = []
+    let cards: Vec<str> = []
+    for pair in targets {
+        let alias = pair.0
+        let dir = pair.1
+        let row = js.Object.new()
+        row.set("alias", js.text(alias))
+        if !installs.exists("$dir/.git") {
+            let missing = !installs.exists(dir)
+            let label = if missing { "missing" } else { "local (no git remote)" }
+            row.set("raw", js.text("$label $dir"))
+            rows.push(row.finish())
+            let mark = if missing { p.red(label) } else { p.gray(label) }
+            cards.push("  ${p.cyan(alias)}  $mark ${p.gray(dir)}")
+            continue
+        }
+        let r = status_row(dir, row)?
+        rows.push(r.clone())
+        if json { continue }
+        let parts: Vec<str> = [js.get_text(r, "branch") ?? "", js.get_text(r, "commit") ?? ""]
+        let url = js.get_text(r, "url") ?? ""
+        if url != "" {
+            let slug = url.clone()
+            for prefix in ["github.com:", "github.com/"] {
+                if url.contains(prefix) {
+                    slug = url.split(prefix)[1].clone()
+                    if slug.ends_with(".git") { slug = slug[0..slug.len() - 4].clone() }
+                    if slug.split("/").len() != 2 { return false }
+                }
+            }
+            parts.push(slug)
+        }
+        let gray = p.gray(" · ").split(" · ")[0].clone()
+        let card = "  ${p.green("●")} ${p.cyan(alias)}  ${p.gray(std.text.join(parts, "${p.gray(" · ")}$gray"))}\n"
+        if !js.is_bool(r, "tracking", true) { card.push("      ${p.gray("no upstream")}\n") }
+        card.push(details(r, p, if cols == 0 { 80 } else { cols }))
+        cards.push(card)
+    }
+    if json { std.sys.Stdio.write_out("${js.stringify_pretty(js.list(rows))}\n")? }
+    else {
+        let out = "\n${std.text.join(cards, "\n\n")}\n"
+        if !installs.exists("$user/.git") && installs.exists(user) {
+            let hint = "  user repo has no git remote — scaffold one with: agents repos add --init"
+            out.push("${std.text.join(p.gray(" ").split(" "), "")}\n${p.gray(hint)}")
+            out.push("\n")
+        }
+        std.sys.Stdio.write_out("$out\n")?
+    }
+    true
+}

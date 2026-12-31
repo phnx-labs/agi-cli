@@ -1,0 +1,17 @@
+namespace agents
+
+test "config get reads user config independently of device config" {
+    provide { std.sys.Host } {
+        assert run("config get interactive.host")?.0 == "interactive.host = \"alder\"\n"
+        assert run("config get lead.model --json")?.0 == "{\n  \"key\": \"lead.model\",\n  \"value\": null\n}\n"
+        assert run("config get daemon.enabled")?.2 == UNPORTED
+        assert run("config get interactive.host --device")?.2 == UNPORTED
+    }
+}
+
+test "config list keys are camel cased and versions are checked as TypeScript checks them" {
+    assert config.camel("menubar.menu.tabOrder") == "menubarMenuTabOrder"
+    assert config.camel("lead.voice.bundle") == "leadVoiceBundle"
+    assert config.version_ok("*", true) && !config.version_ok("*", false)
+    assert config.version_ok("2.1.100", false) && !config.version_ok("1..2", false) && !config.version_ok("a b", false)
+}

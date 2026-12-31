@@ -611,6 +611,36 @@ describe('installMcpServers handled-agent tracking', () => {
     );
 
     const moduleUrl = pathToFileURL(path.resolve('dist/lib/mcp.js')).href;
+    const versionHome = path.join(home, '.agents', '.history', 'versions', 'amp', version, 'home');
+    const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import { installMcpServers } from ${JSON.stringify(moduleUrl)};
+      const result = installMcpServers('amp', ${JSON.stringify(version)}, ${JSON.stringify(versionHome)});
+      console.log(JSON.stringify(result));
+    `], {
+      env: { ...process.env, HOME: home },
+      encoding: 'utf-8',
+    });
+
+    expect(child.status, child.stderr).toBe(0);
+    const result = JSON.parse(child.stdout.trim());
+    expect(result.success).toBe(false);
+    expect(result.applied).not.toContain('user-server');
+    expect(result.errors.join('\n')).toContain('amp');
+    expect(result.errors.join('\n')).toContain('cannot write MCP config');
+  });
+
+  it.skipIf(IS_WINDOWS)('writes copilot MCP into the ~/.copilot/mcp-config.json the Copilot CLI loads', () => {
+    const home = makeTempHome();
+    const version = '1.0.129';
+    const userMcpDir = path.join(home, '.agents', 'mcp');
+    fs.mkdirSync(userMcpDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(userMcpDir, 'user-server.yaml'),
+      ['name: user-server', 'transport: stdio', 'command: node', 'args: ["user.js"]', ''].join('\n'),
+      'utf-8'
+    );
+
+    const moduleUrl = pathToFileURL(path.resolve('dist/lib/mcp.js')).href;
     const versionHome = path.join(home, '.agents', '.history', 'versions', 'copilot', version, 'home');
     const child = spawnSync(process.execPath, ['--input-type=module', '-e', `
       import { installMcpServers } from ${JSON.stringify(moduleUrl)};
@@ -622,11 +652,9 @@ describe('installMcpServers handled-agent tracking', () => {
     });
 
     expect(child.status, child.stderr).toBe(0);
-    const result = JSON.parse(child.stdout.trim());
-    expect(result.success).toBe(false);
-    expect(result.applied).not.toContain('user-server');
-    expect(result.errors.join('\n')).toContain('copilot');
-    expect(result.errors.join('\n')).toContain('cannot write MCP config');
+    expect(JSON.parse(child.stdout.trim()).applied).toContain('user-server');
+    const config = JSON.parse(fs.readFileSync(path.join(versionHome, '.copilot', 'mcp-config.json'), 'utf-8'));
+    expect(config.mcpServers?.['user-server']).toEqual({ command: 'node', args: ['user.js'], env: {} });
   });
 
   it.skipIf(IS_WINDOWS)('writes antigravity MCP into the shared ~/.gemini/config it actually reads', () => {

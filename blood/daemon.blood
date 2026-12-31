@@ -1,7 +1,7 @@
 namespace daemon
 
 @derive(std.Show)
-pub enum Error { Unavailable, Refused { message: str } }
+pub enum Error { Declined, TimedOut, Unavailable, Refused { message: str } }
 
 priv const DEADLINE: u64 = 20000000000
 
@@ -14,26 +14,29 @@ pub fn call(method: str, params: std.json.Value) -> std.json.Value
     request.set("id", js.number(1.0))
     request.set("method", js.text(method))
     request.set("params", params)
-    let line = try { exchange("${request.finish().encode()}\n")? } catch {
-        std.sys.IoError { .. } => fail Error.Unavailable,
+    let response = try { exchange("${request.finish().encode()}\n")? } catch {
+        std.sys.IoError { kind, .. } => if kind is .TimedOut { fail Error.TimedOut } else { fail Error.Unavailable },
     }
+    let Option.Some(line) = response else { fail Error.Declined }
     let reply = std.json.Value.parse(line) catch {
         std.json.Bad { .. } => fail .Refused { message: "$method: the daemon answered a line that is not JSON" },
     }
     if (js.get_text(reply, "jsonrpc") ?? "") != "2.0" { fail Error.Unavailable }
+    if (js.get_number(reply, "id") ?? 0.0) != 1.0 { fail Error.Unavailable }
     if js.get_present(reply, "error") is .Some(error) {
+        if (js.get_text(error, "code") ?? "") == "METHOD_NOT_FOUND" && js.get(reply, "result") is .None { fail Error.Declined }
         fail .Refused { message: "$method: ${js.get_text(error, "message") ?? "failed"}" }
     }
     js.canonical(js.get(reply, "result") ?? std.json.Value.Null)
 }
 
-priv fn exchange(request: str) -> str
+priv fn exchange(request: str) -> Option<str>
     needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { std.sys.IoError }
 {
     let path = store.agents_path(".cache/helpers/feed/feed-stream.sock")
     let give_up = std.sys.Clock.now() + DEADLINE
-    let fd = std.sys.Unix.connect(path)?
+    let fd = std.sys.Unix.connect(path) ?? return .None
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd, request)?
     let poller = std.sys.Poll.open()?
@@ -50,8 +53,8 @@ priv fn exchange(request: str) -> str
         if n == 0 { fail std.sys.io(.UnexpectedEof, path) }
         let seen = got.view_of()
         for i in from..got.len() {
-            if seen[i] == '\n' { return std.text.from_utf8_slice(seen[0..i]) ?? "" }
+            if seen[i] == '\n' { return .Some(std.text.from_utf8_slice(seen[0..i]) ?? "") }
         }
     }
-    ""
+    .Some("")
 }

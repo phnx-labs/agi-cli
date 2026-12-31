@@ -20,6 +20,14 @@ export class SentenceSplitter {
   private buf = '';
 
   push(delta: string): string[] {
+    return this.pushRaw(delta).map((s) => s.trim()).filter(Boolean);
+  }
+
+  flush(): string[] {
+    return this.flushRaw().map((s) => s.trim()).filter(Boolean);
+  }
+
+  pushRaw(delta: string): string[] {
     this.buf += delta;
     const out: string[] = [];
     let from = 0;
@@ -28,17 +36,121 @@ export class SentenceSplitter {
       const end = m.index + m[0].length;
       const candidate = this.buf.slice(from, end).trim();
       if (!m[0].startsWith('\n') && (ABBREVIATION.test(candidate) || LIST_MARKER.test(candidate))) continue;
-      if (candidate) out.push(candidate);
+      out.push(this.buf.slice(from, end));
       from = end;
     }
     this.buf = this.buf.slice(from);
     return out;
   }
 
-  flush(): string[] {
-    const rest = this.buf.trim();
+  flushRaw(): string[] {
+    const rest = this.buf;
     this.buf = '';
     return rest ? [rest] : [];
+  }
+}
+
+export const EMPTY_REPLY = 'Okay.';
+const QUOTE_CLOSE: Record<string, string> = { '“': '”', '"': '"', '`': '`' };
+const LEAD_IN_END = /^(?:\s*:|\s*[—–]|\s+-)\s*/;
+
+function phraseRegex(phrase: string): RegExp {
+  const words = phrase.trim().split(/\s+/).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/['‘’ʼ]/g, "['‘’ʼ]"));
+  return new RegExp(`(?<![\\p{L}\\p{N}'’])${words.join('\\s+')}(?![\\p{L}\\p{N}'’])`, 'iu');
+}
+
+export function maskQuotes(text: string, open: string | null = null): { masked: string; open: string | null } {
+  let masked = '';
+  let prev = '';
+  for (const ch of text) {
+    if (ch === '\n') {
+      open = null;
+      masked += ch;
+    } else if (open === null) {
+      if (QUOTE_CLOSE[ch] && !(ch === '"' && /\d/.test(prev))) open = QUOTE_CLOSE[ch];
+      masked += ch;
+    } else if (ch === open) {
+      open = null;
+      masked += ch;
+    } else masked += ch.length === 1 ? '_' : '__';
+    prev = ch;
+  }
+  return { masked, open };
+}
+
+function firstHit(text: string, phrases: readonly string[], open: string | null): { index: number; end: number } | undefined {
+  const { masked } = maskQuotes(text, open);
+  let best: { index: number; end: number } | undefined;
+  for (const p of phrases) {
+    if (!p.trim()) continue;
+    const m = phraseRegex(p).exec(masked);
+    if (m && (!best || m.index < best.index)) best = { index: m.index, end: m.index + m[0].length };
+  }
+  return best;
+}
+
+export function cleanSentence(segment: string, phrases: readonly string[], open: string | null = null): string | null {
+  let text = segment;
+  for (let hit = firstHit(text, phrases, open); hit; hit = firstHit(text, phrases, open)) {
+    const lead = /^\s*/.exec(text)![0];
+    const after = hit.index === lead.length ? LEAD_IN_END.exec(text.slice(hit.end)) : null;
+    const rest = after ? text.slice(hit.end + after[0].length) : '';
+    if (!after || !/[\p{L}\p{N}]/u.test(rest)) return null;
+    text = `${lead}${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+  }
+  return text;
+}
+
+class SentenceCleaner {
+  private open: string | null = null;
+
+  constructor(private readonly phrases: readonly string[]) {}
+
+  clean(segment: string): string | null {
+    const out = cleanSentence(segment, this.phrases, this.open);
+    this.open = maskQuotes(segment, this.open).open;
+    return out;
+  }
+}
+
+export function stripBanned(text: string, phrases: readonly string[]): string {
+  const splitter = new SentenceSplitter();
+  const cleaner = new SentenceCleaner(phrases);
+  const segments = [...splitter.pushRaw(text), ...splitter.flushRaw()];
+  const cleaned = segments.map((s) => cleaner.clean(s));
+  if (cleaned.every((c, i) => c === segments[i])) return text;
+  const kept = cleaned.filter((c): c is string => c !== null).join('').replace(/(^|\n)[ \t]+/g, '$1').replace(/\n{3,}/g, '\n\n').trim();
+  return kept || EMPTY_REPLY;
+}
+
+export class BannedPhraseFilter {
+  private readonly splitter = new SentenceSplitter();
+  private cleaner: SentenceCleaner;
+  private kept = false;
+  private dropped = false;
+
+  constructor(private readonly phrases: readonly string[], private readonly out: (e: LeadEvent) => void) {
+    this.cleaner = new SentenceCleaner(phrases);
+  }
+
+  readonly emit = (e: LeadEvent): void => {
+    if (e.type === 'text') { this.send(this.splitter.pushRaw(e.delta)); return; }
+    this.flush();
+    if (e.type === 'done' && this.dropped && !this.kept) this.out({ type: 'text', delta: EMPTY_REPLY });
+    if (e.type !== 'status') { this.kept = false; this.dropped = false; this.cleaner = new SentenceCleaner(this.phrases); }
+    this.out(e);
+  };
+
+  flush(): void {
+    this.send(this.splitter.flushRaw());
+  }
+
+  private send(segments: string[]): void {
+    const cleaned = segments.map((s) => this.cleaner.clean(s));
+    if (cleaned.some((c) => c === null)) this.dropped = true;
+    const delta = cleaned.filter((c): c is string => c !== null).join('');
+    if (/[\p{L}\p{N}]/u.test(delta)) this.kept = true;
+    if (delta) this.out({ type: 'text', delta });
   }
 }
 

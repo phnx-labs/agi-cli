@@ -6,11 +6,49 @@ priv fn dispatch(args: Vec<str>) -> u8
     needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Process }
     fails { store.Fatal, daemon.Error, std.sys.IoError }
 {
+    if term.needs_node() { return UNPORTED }
+    if args.len() > 0 && args[0] == "ps" { return ps.list(args)? }
+    if args.len() > 0 && args[0] == "feed" { return feed.list(args)? }
     let line = std.text.join(args, " ")
     if line == "--version" || line == "-V" {
         let Option.Some(version) = handover.version() else { return UNPORTED }
         std.sys.Stdio.write_out("$version\n")?
         return 0
+    }
+    if args.len() >= 3 && args[0] == "config" && (args[1] == "set" || args[1] == "unset") {
+        return config.write(args)?
+    }
+    if args.len() >= 3 && args[0] == "config" && args[1] == "get" {
+        let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
+        return if config.get(args[2], flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "config" && args[1] == "list" {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if config.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "repos" && args[1] == "list" {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if repos.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "inspect" {
+        let target: Vec<str> = []
+        let flags: Vec<str> = []
+        for a in args[1..args.len()] { if a.starts_with("-") { flags.push(a.clone()) } else { target.push(a.clone()) } }
+        let Option.Some(known) = parse(flags, 0, ["--brief", "--json", "--commands", "--skills", "--rules", "--subagents", "--memory"]) else { return UNPORTED }
+        let kinds: Vec<str> = []
+        for k in ["commands", "skills", "rules", "subagents", "memory"] { if known.contains("--$k") { kinds.push(k.clone()) } }
+        if kinds.len() == 1 && target.len() == 1 && args[1] == target[0] {
+            return if inspect.list(target[0], kinds[0], known.contains("--json"))? { 0 } else { UNPORTED }
+        }
+        if target.len() != 1 || kinds.len() > 0 || !known.contains("--brief") { return UNPORTED }
+        return if inspect.brief(target[0], known.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "plugins" && (args[1] == "list" || args[1] == "ls") {
+        let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }
+        return if plugins.list(flags.contains("--json"))? { 0 } else { UNPORTED }
+    }
+    if args.len() >= 2 && args[0] == "mcp" && (args[1] == "list" || args[1] == "ls") {
+        return if mcp.list(args[2..args.len()].to_vec())? { 0 } else { UNPORTED }
     }
     if args.len() >= 2 && args[0] == "projects" && args[1] == "list" {
         let Option.Some(flags) = parse(args, 2, ["--json", "--with-agents"]) else { return UNPORTED }
@@ -23,7 +61,19 @@ priv fn dispatch(args: Vec<str>) -> u8
             devices.list(devices.Options {})?
             return 0
         }
+        if args[1] == "config" && args.len() >= 4 && (args.len() > 4 || !args.contains("--json")) {
+            return config.device_write(args)?
+        }
+        if args[1] == "config" && args.len() >= 3 && !args[2].starts_with("-") {
+            let Option.Some(flags) = parse(args, 3, ["--json"]) else { return UNPORTED }
+            if !flags.contains("--json") && std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) { return UNPORTED }
+            return devices.details("config", args[2], flags.contains("--json"))?
+        }
         if args[1] == "list" || args[1] == "ls" {
+            if args.contains("--ignored") {
+                let Option.Some(flags) = parse(args, 2, ["--ignored", "--json"]) else { return UNPORTED }
+                return devices.details("ignored", "", flags.contains("--json"))?
+            }
             let Option.Some(flags) = parse(args, 2, ["--json", "--no-stats", "--full", "--refresh", "--live", "--all"]) else { return UNPORTED }
             for flag in ["--refresh", "--live", "--all"] {
                 if flags.contains(flag) { return UNPORTED }
@@ -70,19 +120,23 @@ pub fn main() -> u8 {
         let args = std.os.args()
         let pending: Option<record.Pending> = .None
         let ready = args.len() > 0 && args[0].starts_with("-")
-        if !ready && installs.exists(store.agents_path(".system/.git")) {
+        if !ready && store.canonical(store.home()) && installs.exists(store.agents_path(".system/.git")) {
             if label(args) is .Some(l) {
                 pending = record.begin(l, args, handover.version() ?? "")
                 ready = pending is .Some(_)
+            } else {
+                ready = true
             }
         }
         let code = try { if ready { dispatch(args)? } else { UNPORTED } } catch {
             store.Fatal { .. } => UNPORTED,
+            daemon.Error.TimedOut => return handover.typescript(args, true),
+            daemon.Error.Declined => UNPORTED,
             daemon.Error.Unavailable => UNPORTED,
             daemon.Error.Refused { .. } => UNPORTED,
             std.sys.IoError { .. } => 1,
         }
-        if code == UNPORTED { return handover.typescript(args) }
+        if code == UNPORTED { return handover.typescript(args, false) }
         if pending is .Some(p) { record.finish(p, code) }
         code
     }

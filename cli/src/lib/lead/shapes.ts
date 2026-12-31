@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { isAgentId } from '../types.js';
 import type { ProjectDef } from '../projects.js';
 import type { ConfirmAction } from './confirm.js';
+import { ALLOW_PREFIX, DEFAULT_BANNED_PHRASES, FORGET_PREFIX, normalizeNote, bannedPhrases, isOwnerRule, phraseAfter, samePhrase } from './store.js';
 
 export const MAX_TASK_CHARS = 4_000;
 export const MAX_NOTE_CHARS = 500;
@@ -298,11 +299,43 @@ export function editorContextLines(ctx: EditorContext): string[] {
 }
 
 export function appendNote(memory: string, note: string): string {
-  const clean = note.replace(/\s+/g, ' ').trim();
+  const clean = normalizeNote(note);
   if (!clean) throw new LeadToolError('The note is empty.');
   if (clean.length > MAX_NOTE_CHARS) throw new LeadToolError(`A note is at most ${MAX_NOTE_CHARS} characters.`);
   const lines = memory.split('\n').filter((l) => l.trim().length > 0);
-  lines.push(`- ${clean}`);
-  return `${lines.slice(-MAX_MEMORY_LINES).join('\n')}\n`;
+  const allowed = phraseAfter(ALLOW_PREFIX, clean);
+  if (allowed !== undefined) {
+    if (DEFAULT_BANNED_PHRASES.some((p) => samePhrase(p, allowed))) throw new LeadToolError(`"${allowed}" is a built-in banned phrase and cannot be allowed.`);
+    const kept = lines.filter((l) => { const p = phraseAfter('Banned phrase:', l); return p === undefined || !samePhrase(p, allowed); });
+    if (kept.length === lines.length) throw new LeadToolError(`No saved banned phrase matches "${allowed}".`);
+    return `${kept.join('\n')}\n`;
+  }
+  if (clean.toLowerCase().startsWith(FORGET_PREFIX.toLowerCase())) {
+    const what = clean.slice(FORGET_PREFIX.length).trim();
+    if (!what) throw new LeadToolError('Name the rule to forget after "Forget rule:".');
+    const rules = lines.filter(isOwnerRule);
+    const body = (l: string) => normalizeNote(l).replace(/^[^:]+:\s*/, '');
+    const exact = rules.filter((l) => samePhrase(body(l), what) || samePhrase(normalizeNote(l), what));
+    const word = new RegExp(`(?<![\\p{L}\\p{N}])${what.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+')}(?![\\p{L}\\p{N}])`, 'iu');
+    const matches = exact.length ? exact : rules.filter((l) => word.test(normalizeNote(l)));
+    if (matches.length !== 1) {
+      throw new LeadToolError(matches.length === 0
+        ? `No saved rule matches "${what}".`
+        : `"${what}" matches ${matches.length} saved rules (${matches.map((m) => m.replace(/^\s*-\s*/, '')).join('; ')}); name one exactly.`);
+    }
+    return `${lines.filter((l) => l !== matches[0]).join('\n')}\n`;
+  }
+  const banned = phraseAfter('Banned phrase:', clean);
+  const duplicate = banned !== undefined
+    ? bannedPhrases(lines.join('\n')).some((p) => samePhrase(p, banned))
+    : lines.some((l) => samePhrase(l.replace(/^\s*-\s*/, ''), clean));
+  if (duplicate) return memory;
+  const all = [...lines, `- ${clean}`];
+  const rules = all.filter(isOwnerRule);
+  if (rules.length > MAX_MEMORY_LINES) throw new LeadToolError(`Memory already holds ${MAX_MEMORY_LINES} owner rules; nothing was saved.`);
+  const notes = all.filter((l) => !isOwnerRule(l));
+  const keep = MAX_MEMORY_LINES - rules.length;
+  if (!isOwnerRule(clean) && keep === 0) throw new LeadToolError(`Memory is full of owner rules (${MAX_MEMORY_LINES}); the note was not saved.`);
+  return `${[...rules, ...notes.slice(Math.max(0, notes.length - keep))].join('\n')}\n`;
 }
 

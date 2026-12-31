@@ -1,4 +1,7 @@
 
+import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { pickerColumnsFor } from '../../lib/session/presentation.js';
 import { mergeLocalFirst } from '../../lib/session/selection.js';
@@ -40,6 +43,25 @@ describe('groupSessionsByMachine', () => {
     expect(layout.machines.map((m) => m.machine)).toEqual(['yosemite-s0', 'zion']);
     expect(layout.machines[0].isLocal).toBe(true);
     expect(layout.machines[1].isLocal).toBe(false);
+  });
+
+  it('breaks count ties in US English order whatever the process locale', () => {
+    const tsxImport = pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
+    const roster = new URL('../../lib/session/roster.ts', import.meta.url).href;
+    const script = `
+      const { groupActiveSessions, groupSessionsByMachine } = await import(${JSON.stringify(roster)});
+      const rows = ['Z', 'ä'].map(name => ({ context: 'terminal', kind: 'claude', status: 'running', machine: name, cwd: '/' + name }));
+      console.log(JSON.stringify([
+        ['Z', 'ä'].sort((a, b) => a.localeCompare(b)),
+        groupSessionsByMachine(rows, 'local').machines.map(m => m.machine),
+        groupActiveSessions(rows).workspaces.map(w => w.key),
+      ]));`;
+    const result = spawnSync('node', ['--import', tsxImport, '--input-type=module', '-e', script], {
+      encoding: 'utf8',
+      env: { ...process.env, LC_ALL: 'sv_SE.UTF-8' },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual([['Z', 'ä'], ['ä', 'Z'], ['/ä', '/Z']]);
   });
 
   it('sorts non-local machines by session count desc, then name', () => {

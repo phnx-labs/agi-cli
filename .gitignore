@@ -64,3 +64,5 @@ scripts/scrub-history.sh
 
 /website/
 .e2e-pack-*
+
+/cli/.blood-ts-*/

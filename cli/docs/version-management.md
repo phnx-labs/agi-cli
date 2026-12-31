@@ -177,10 +177,11 @@ The engine's domain is installed versions only.
 
 Ordering is by `compareVersions` (numeric per `.`-segment), so date-style schemes
 like OpenClaw's `yyyy.m.d` sort correctly. A trailing `-N` rebuild suffix
-(`2026.2.19-2`) breaks same-day ties — a higher `-N` is newer. This is
+(`2026.2.19-2`) breaks same-day ties: a higher `-N` is newer. This is
 deliberately **not** full semver: OpenClaw's `-N` means *newer*, the opposite of a
-semver pre-release, so a semver comparator would invert it. Suffix-free versions
-are unaffected.
+semver pre-release, so a semver comparator would invert it. A suffix that starts
+with a letter (`1.24.3-pre.1`, `0.181.0-alpha.9`) is a pre-release and sorts below
+its own release, as in semver. Suffix-free versions are unaffected.
 
 ### `@default` in read/list commands
 

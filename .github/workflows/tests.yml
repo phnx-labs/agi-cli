@@ -66,6 +66,14 @@ jobs:
             --plan-file "$RUNNER_TEMP/impact-plan.json" \
             --reuse-proof impact-proof.json \
             --github-output "$GITHUB_OUTPUT"
+      - name: Restore the Blood toolchain
+        if: steps.plan.outputs.blood == 'true' && steps.reuse.outputs.reused != 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.cache/agents-cli/blood
+            ~/.cache/blood/v1/pkgs
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/scripts/toolchain.sh', 'blood/package.lock') }}
       - name: Selected proof
         if: steps.reuse.outputs.reused != 'true'
         env:
@@ -120,6 +128,21 @@ jobs:
           set -euo pipefail
           bun install --frozen-lockfile --cwd cli
           bun install --frozen-lockfile --cwd packages/session-tracker
+      - name: Restore the Blood toolchain
+        id: blood
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          lookup-only: true
+          path: |
+            ~/.cache/agents-cli/blood
+            ~/.cache/blood/v1/pkgs
+          key: blood-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('blood/scripts/toolchain.sh', 'blood/package.lock') }}
+      - name: Download the Blood toolchain to populate the cache
+        if: steps.blood.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          compiler="$(blood/scripts/toolchain.sh)"
+          cd blood && "$compiler" pkg fetch
 
   windows:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'

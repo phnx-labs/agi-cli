@@ -1,0 +1,201 @@
+namespace resources
+
+pub struct Item { name: str, source: str, path: str, description: str }
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+priv fn doc_names() -> Vec<str> { ["readme", "agents", "claude", "gemini"] }
+
+priv fn rule_files() -> Vec<str> { ["memory.md", "agents.md", "claude.md", "gemini.md", "readme.md"] }
+
+pub fn layered(kind: str, meta: std.json.Value) -> Vec<Item> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    if plugins.truthy(js.member(js.member(meta, "profiles"), "active")) { fail bad("an active resource profile") }
+    let roots: Vec<(str, str)> = []
+    if plugins.project_dir()? is .Some(project) { roots.push(("$project/$kind", "project")) }
+    roots.push((store.agents_path(kind), "user"))
+    roots.push((store.agents_path(".system/$kind"), "system"))
+    for e in plugins.extra_dirs(meta)? { roots.push(("${e.1}/$kind", e.0.clone())) }
+    let seen: Vec<str> = []
+    let out: Vec<Item> = []
+    for root in roots {
+        if !installs.exists(root.0) { continue }
+        let Result.Ok(entries) = try std.sys.Fs.list(root.0) else { continue }
+        for entry in entries {
+            if entry.name.starts_with(".") { continue }
+            let name = strip_kind_suffix(entry.name)
+            if !(entry.kind is .Dir) && kind != "rules" && doc_names().contains(name.lower()) { continue }
+            if seen.contains(name) { continue }
+            seen.push(name.clone())
+            let path = "${root.0}/${entry.name}"
+            out.push(Item { name: name, source: root.1.clone(), path: path.clone(), description: describe(path)? })
+        }
+    }
+    out
+}
+
+pub fn memory() -> Vec<Item> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let roots: Vec<(str, str)> = []
+    if plugins.project_dir()? is .Some(project) { roots.push(("$project/memory", "project")) }
+    roots.push((store.agents_path("memory"), "user"))
+    roots.push((store.agents_path(".system/memory"), "system"))
+    let seen: Vec<str> = []
+    let out: Vec<Item> = []
+    for root in roots {
+        if !installs.exists(root.0) { continue }
+        let Result.Ok(entries) = try std.sys.Fs.list(root.0) else { continue }
+        for entry in entries {
+            if !entry.name.ends_with(".md") || rule_files().contains(entry.name.lower()) { continue }
+            let name = entry.name[0..entry.name.len() - 3].clone()
+            if seen.contains(name) { continue }
+            seen.push(name.clone())
+            if !ascii(name) { fail bad("a memory name outside ASCII, which TypeScript sorts by locale") }
+            let path = "${root.0}/${entry.name}"
+            if proc.stat(path) is .Some(s) { if s.kind is .Dir { continue } } else { continue }
+            let Option.Some(text) = store.read_optional(path)? else { continue }
+            out.push(Item { name: name, source: root.1.clone(), path: path, description: summarize(text)? })
+        }
+    }
+    out.sort_by { (a: Item, b: Item) -> std.Ordering => js.compare_names(a.name, b.name) }
+    out
+}
+
+pub fn repo_dir(dir: str, kind: str, source: str) -> Vec<Item> needs { std.sys.Fs } fails { store.Fatal } {
+    let Result.Ok(entries) = try std.sys.Fs.list(dir) else { return [] }
+    let out: Vec<Item> = []
+    for entry in entries {
+        if entry.name.starts_with(".") || entry.name == "__pycache__" || entry.name == "node_modules" { continue }
+        let name = entry.name.clone()
+        for ext in [".md", ".yaml", ".yml", ".toml", ".json"] {
+            if name.ends_with(ext) { name = name[0..name.len() - ext.len()].clone(); break }
+        }
+        if !(entry.kind is .Dir) && kind != "memory" && kind != "rules" && doc_names().contains(name.lower()) { continue }
+        if !ascii(name) { fail bad("a name outside ASCII, which TypeScript sorts by locale") }
+        for o in out { if o.name == name { fail bad("two entries named $name, which TypeScript keeps in directory order") } }
+        let path = "$dir/${entry.name}"
+        out.push(Item { name: name, source: source.clone(), path: path.clone(), description: describe(path)? })
+    }
+    out.sort_by { (a: Item, b: Item) -> std.Ordering => js.compare_names(a.name, b.name) }
+    out
+}
+
+priv fn summarize(text: str) -> str fails { store.Fatal } {
+    for raw in text.split("\n") {
+        let line = js_trim(raw)
+        if line.len() == 0 || line.starts_with("#") { continue }
+        if line.len() <= 80 { return line }
+        if !ascii(line) { fail bad("a long memory line outside ASCII, which TypeScript cuts by UTF-16 unit") }
+        return "${line[0..77]}..."
+    }
+    "(empty)"
+}
+
+priv fn strip_kind_suffix(name: str) -> str {
+    for ext in [".md", ".yaml", ".yml"] {
+        if name.ends_with(ext) { return name[0..name.len() - ext.len()].clone() }
+    }
+    name.clone()
+}
+
+pub fn describe(path: str) -> str needs { std.sys.Fs } fails { store.Fatal } {
+    let Option.Some(s) = proc.stat(path) else { return "" }
+    let file = path.clone()
+    if s.kind is .Dir {
+        for marker in ["SKILL.md", "AGENT.md", "rule.md", "README.md"] {
+            if installs.exists("$path/$marker") { file = "$path/$marker"; break }
+        }
+    }
+    if frontmatter(file)? is .Some(fm) {
+        if js.member(fm, "description").as_str() is .Some(d) {
+            let t = js_trim(d)
+            if t.len() > 0 { return t }
+        }
+    }
+    prose(file)?
+}
+
+priv fn frontmatter(path: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { store.Fatal } {
+    let file = path.clone()
+    let Option.Some(s) = proc.stat(path) else { return .None }
+    if s.kind is .Dir {
+        for marker in ["SKILL.md", "AGENT.md"] {
+            if installs.exists("$path/$marker") { file = "$path/$marker"; break }
+        }
+    }
+    if !file.ends_with(".md") { return .None }
+    let Option.Some(f) = proc.stat(file) else { return .None }
+    if f.kind is .Dir { return .None }
+    let Result.Ok(bytes) = try std.sys.Fs.read(file) else { return .None }
+    let head = std.text.from_utf8_lossy(bytes[0..std.num.min(bytes.len(), 4096)])
+    if !head.starts_with("---") { return .None }
+    let Result.Ok(end) = try head[3..head.len()].find("\n---") else { return .None }
+    let body = js_trim(head[3..end + 3])
+    let Result.Ok(parsed) = try store.parse_yaml(body) else { fail bad("frontmatter Blood's YAML reader rejects") }
+    if parsed.is_object() || parsed.is_array() { .Some(parsed) } else { .None }
+}
+
+priv fn prose(path: str) -> str needs { std.sys.Fs } fails { store.Fatal } {
+    let Option.Some(s) = proc.stat(path) else { return "" }
+    if s.kind is .Dir || s.len > 65536 { return "" }
+    let Option.Some(text) = store.read_optional(path)? else { return "" }
+    let body = text.clone()
+    if body.starts_with("---") {
+        if (try body[3..body.len()].find("\n---")) is .Ok(end) { body = body[end + 7..body.len()].clone() }
+    }
+    for raw in body.split("\n") {
+        let line = js_trim(raw)
+        if line.len() == 0 { continue }
+        if line.starts_with("#") {
+            let i: u64 = 0
+            while i < line.len() && line.byte(i) == '#' { i += 1 }
+            return js_trim_start(line[i..line.len()])
+        }
+        return line
+    }
+    ""
+}
+
+pub fn ascii(s: str) -> bool {
+    for i in 0..s.len() { if s.byte(i) >= 0x80u8 { return false } }
+    true
+}
+
+pub fn space_at(s: str, i: u64) -> u64 {
+    let b = s.byte(i)
+    if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 0x0bu8 || b == 0x0cu8 { return 1 }
+    if matches(s, i, [0xc2u8, 0xa0u8]) { return 2 }
+    for seq in [[0xe1u8, 0x9au8, 0x80u8], [0xe2u8, 0x80u8, 0xa8u8], [0xe2u8, 0x80u8, 0xa9u8], [0xe2u8, 0x80u8, 0xafu8],
+            [0xe2u8, 0x81u8, 0x9fu8], [0xe3u8, 0x80u8, 0x80u8], [0xefu8, 0xbbu8, 0xbfu8]] {
+        if matches(s, i, seq) { return seq.len() }
+    }
+    if i + 2 < s.len() && b == 0xe2u8 && s.byte(i + 1) == 0x80u8 && s.byte(i + 2) >= 0x80u8 && s.byte(i + 2) <= 0x8au8 { return 3 }
+    0
+}
+
+priv fn matches(s: str, i: u64, seq: [u8]) -> bool {
+    if i + seq.len() > s.len() { return false }
+    for k in 0..seq.len() { if s.byte(i + k) != seq[k] { return false } }
+    true
+}
+
+priv fn js_trim_start(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() {
+        let n = space_at(s, i)
+        if n == 0 { break }
+        i += n
+    }
+    s[i..s.len()].clone()
+}
+
+pub fn js_trim(s: str) -> str {
+    let start = js_trim_start(s)
+    let end = start.len()
+    while end > 0 {
+        let at: u64 = end - 1
+        while at > 0 && start.byte(at) >= 0x80u8 && start.byte(at) < 0xc0u8 { at -= 1 }
+        let n = space_at(start, at)
+        if n == 0 || at + n != end { break }
+        end = at
+    }
+    start[0..end].clone()
+}

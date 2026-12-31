@@ -5,6 +5,18 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
+if (process.argv[2] === '--feed') {
+  const { compareFeed } = await import('./feed.test.mjs');
+  await compareFeed(process.argv[3], process.argv[4], process.argv[5]);
+  process.exit(0);
+}
+
+if (process.argv[2] === '--ps') {
+  const { comparePs } = await import('./ps.test.mjs');
+  await comparePs(process.argv[3], process.argv[4], process.argv[5]);
+  process.exit(0);
+}
+
 const CASES = [
   ['--version'], ['-V'],
   ['projects', 'list'], ['projects', 'list', '--json'],
@@ -12,6 +24,12 @@ const CASES = [
   ['devices', 'list', '--json'], ['devices', 'list'], ['devices', 'list', '--full'], ['fleet', 'ls', '-f'], ['devices'],
   ['projects', 'list', '--bogus'], ['projects', 'list', 'extra', 'more'],
   ['devices', 'list', '--bogus'], ['devices', 'list', 'extra', '--json'],
+  ['config', 'list'], ['config', 'list', '--json'], ['config', 'get', 'interactive.host'],
+  ['config', 'get', 'lead.model', '--json'], ['config', 'get', 'updates.auto'], ['config', 'get', 'unknown'],
+  ['repos', 'list'], ['repos', 'list', '--json'], ['repos', 'list', '--bogus'],
+  ['plugins', 'list'], ['plugins', 'list', '--json'], ['plugins', 'ls'], ['plugins', 'list', '--bogus'],
+  ['mcp', 'list'], ['mcp', 'list', '--json'], ['mcp', 'list', 'claude', '--json'], ['mcp', 'ls', '-a', 'codex'],
+  ['inspect', 'claude', '--brief'], ['inspect', 'claude', '--brief', '--json'], ['inspect', 'codex@latest', '--brief', '--json'], ['inspect', 'claude', '--rules', '--json'], ['inspect', 'claude', '--memory', '--json'],
   ['view', '--json'],
 ];
 const NO_DEVICES = fs.mkdtempSync(path.join(os.tmpdir(), 'contract-no-devices-'));
@@ -19,7 +37,11 @@ const ENVS = [{}, { FORCE_COLOR: '1', COLUMNS: '80' }, { AGENTS_DEVICES_DIR: NO_
 const TRIES = 6;
 
 const [ts, blood, statsFile] = process.argv.slice(2);
-if (!ts || !blood) { console.error('usage: contract.mjs <typescript command> <blood binary> [fleet.list result]'); process.exit(2); }
+const fixture = ts === '--fleet-fixture';
+if (!ts || !blood || (fixture && !statsFile)) {
+  console.error('usage: contract.mjs <typescript command> <blood binary> [fleet.list result] | --fleet-fixture <command> <fleet.list result>');
+  process.exit(2);
+}
 
 const run = (command, args, env) => new Promise((resolve) => {
   const [file, ...head] = command.split(' ');
@@ -28,9 +50,9 @@ const run = (command, args, env) => new Promise((resolve) => {
   });
 });
 
-let standIn;
+let standIn, result;
 if (statsFile) {
-  const result = JSON.parse(fs.readFileSync(statsFile, 'utf8'));
+  result = JSON.parse(fs.readFileSync(statsFile, 'utf8'));
   const socket = path.join(process.env.HOME, '.agents/.cache/helpers/feed/feed-stream.sock');
   if (fs.existsSync(socket)) { console.error(`${socket} exists: this HOME has a daemon`); process.exit(2); }
   fs.mkdirSync(path.dirname(socket), { recursive: true });
@@ -42,7 +64,28 @@ if (statsFile) {
 }
 
 let failed = 0;
-for (const env of ENVS) for (const args of CASES) {
+if (fixture) {
+  const expected = JSON.parse(fs.readFileSync(new URL('./testdata/fleet-output.json', import.meta.url)));
+  const { alder, birch, cedar } = result.stats;
+  const registry = path.join(NO_DEVICES, 'registry.json');
+  const profiles = new URL('./testdata/home/.agents/.history/devices/registry.json', import.meta.url);
+  const profile = JSON.parse(fs.readFileSync(profiles, 'utf8')).cedar;
+  fs.writeFileSync(registry, JSON.stringify({ cedar: profile }));
+  result.servedFromCache = false;
+  for (const [name, stats, width, color, args] of [
+    ['wide', { alder, birch, cedar }, '160', '0', ['devices', 'list', '--full']],
+    ['narrow', { alder, birch }, '60', '1', ['devices']],
+    ['single', { cedar, birch: { ...birch, reachable: false } }, '100', '0', ['devices', 'list']],
+    ['offline', { cedar: { ...cedar, reachable: false } }, '80', '1', ['devices', 'list']],
+  ]) {
+    result.stats = stats;
+    const actual = await run(blood, args, { AGENTS_DEVICES_DIR: NO_DEVICES, COLUMNS: width, FORCE_COLOR: color });
+    if (actual !== JSON.stringify([expected[name], '', 0])) {
+      console.error(`fleet fixture ${name} differs from TypeScript: ${actual}`);
+      failed++;
+    }
+  }
+} else for (const env of ENVS) for (const args of CASES) {
   const label = `${Object.entries(env).map(([k, v]) => `${k}=${v} `).join('')}agents ${args.join(' ')}`;
   let verdict = 'UNSTABLE';
   let tries = 0;

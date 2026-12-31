@@ -120,14 +120,14 @@ function readLegacyIgnoredFile(p: string): { names: string[]; updatedAt?: string
   }
 }
 
-export function migrateDeviceConfigStores(): void {
+export function migrateDeviceConfigStores(dryRun = false): boolean {
   const devicesRoot = path.join(getUserAgentsDir(), 'devices');
   const autoLaunchPath = getDevicesAutoLaunchPath();
   const self = machineId();
 
   const fleet = readMeta().fleet;
   const centralDevices: Record<string, FleetDeviceOverride> =
-    fleet && fleet.devices !== 'all' ? fleet.devices : {};
+    fleet && fleet.devices !== 'all' ? fleet.devices ?? {} : {};
   const centralHasConfig = Object.values(centralDevices).some(
     (ov) => ov?.config && Object.keys(ov.config).length > 0,
   );
@@ -182,7 +182,8 @@ export function migrateDeviceConfigStores(): void {
   const hasDestinationWork = plans.length > 0 || newDocs.length > 0 || docAgents !== undefined || docIsolated !== undefined;
 
   const autoLaunchPending = fs.existsSync(autoLaunchPath);
-  if (!centralHasConfig && !hasDestinationWork && !autoLaunchPending && !legacyIgnoredPending && !centralFleetState && !centralHostsPending && !accountsPending) return;
+  if (!centralHasConfig && !hasDestinationWork && !autoLaunchPending && !legacyIgnoredPending && !centralFleetState && !centralHostsPending && !accountsPending) return false;
+  if (dryRun) return true;
 
   if (hasDestinationWork) {
 
@@ -282,8 +283,8 @@ export function migrateDeviceConfigStores(): void {
       }
       const fleetEmpty =
         !fleet ||
-        ((fleet.devices === undefined ||
-          (fleet.devices !== 'all' && Object.keys(fleet.devices).length === 0)) &&
+        (fleet.devices !== 'all' &&
+          Object.keys(fleet.devices ?? {}).length === 0 &&
           !fleet.defaults &&
           !fleet.secrets);
       if (fleetEmpty) {
@@ -350,6 +351,7 @@ export function migrateDeviceConfigStores(): void {
       return { ...m, accounts, deviceAccounts } as Meta;
     });
   }
+  return true;
 }
 
 function sameDocContent(a: Record<string, unknown>, b: Record<string, unknown>): boolean {

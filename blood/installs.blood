@@ -6,7 +6,7 @@ pub fn dir(id: str, label: str) -> str needs { std.sys.Env } { store.agents_path
 
 pub fn home(id: str, label: str) -> str needs { std.sys.Env } { "${dir(id, label)}/home" }
 
-pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { proc.stat(path) is .Some(_) }
 
 pub fn list(path: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
     let out: Vec<(str, bool)> = []
@@ -45,7 +45,7 @@ pub fn release(id: str, label: str) -> str needs { std.sys.Fs, std.sys.Env } fai
     js.get_text(record(id, label)?, "releaseVersion") ?? label
 }
 
-pub fn versions(h: harness.Harness, meta: std.json.Value) -> Vec<str>
+pub fn versions(h: harness.Harness, meta: std.json.Value, probe: bool) -> Vec<str>
     needs { std.sys.Fs, std.sys.Env, std.sys.Process }
     fails { store.Fatal }
 {
@@ -57,7 +57,7 @@ pub fn versions(h: harness.Harness, meta: std.json.Value) -> Vec<str>
     if !h.shares_binary() || out.len() == 0 { return out }
     if linked(h) is .Some(label) { if out.contains(label) { return [label] } }
     if default_of(meta, "agents", h.id) is .Some(label) { if out.contains(label) { return [label] } }
-    if out.len() > 1 { if live(h) is .Some(label) { if out.contains(label) { return [label] } } }
+    if probe && out.len() > 1 { if live(h) is .Some(label) { if out.contains(label) { return [label] } } }
     [out[out.len() - 1].clone()]
 }
 
@@ -84,7 +84,7 @@ pub fn default_of(meta: std.json.Value, key: str, id: str) -> Option<str> { js.g
 
 pub fn isolated(id: str, label: str) -> bool needs { std.sys.Fs, std.sys.Env } { exists("${dir(id, label)}/.isolated") }
 
-priv fn installed(h: harness.Harness, label: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub fn installed(h: harness.Harness, label: str) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let root = dir(h.id, label)
     for name in [h.package.clone(), h.legacy_package.clone()] {
         if h.package.len() == 0 || name.len() == 0 { continue }
@@ -147,7 +147,7 @@ pub fn managed(h: harness.Harness, meta: std.json.Value) -> Option<str> needs { 
     if all.len() > 0 { .Some(all[0].clone()) } else { .None }
 }
 
-priv fn valid_label(label: str) -> bool {
+pub fn valid_label(label: str) -> bool {
     if label.len() == 0 || label.len() > 64 || label.contains("..") { return false }
     let bytes: [u8] = label
     for b in bytes {
@@ -168,15 +168,52 @@ priv fn leading_number(s: str) -> i64 {
     if end == 0 { 0 } else { std.num.parse_i64(s[0..end].clone()) ?? 0 }
 }
 
+priv fn prerelease_at(label: str) -> u64 {
+    let i: u64 = 0
+    while i + 1 < label.len() {
+        let next = label.byte(i + 1)
+        if label.byte(i) == '-' && std.text.is_ascii_alnum(next) && !std.text.is_ascii_digit(next) { return i }
+        i += 1
+    }
+    label.len()
+}
+
+priv fn all_digits(s: str) -> bool {
+    let bytes: [u8] = s
+    for b in bytes { if !std.text.is_ascii_digit(b) { return false } }
+    s.len() > 0
+}
+
+priv fn compare_prerelease(a: str, b: str) -> std.Ordering {
+    if a.len() == 0 || b.len() == 0 { return b.len().cmp(a.len()) }
+    let x = a.split(".")
+    let y = b.split(".")
+    for i in 0..std.num.min(x.len(), y.len()) {
+        if x[i] == y[i] { continue }
+        let numeric = all_digits(x[i])
+        if numeric != all_digits(y[i]) { return if numeric { .Less } else { .Greater } }
+        if numeric { return leading_number(x[i]).cmp(leading_number(y[i])) }
+        return x[i].cmp(y[i])
+    }
+    x.len().cmp(y.len())
+}
+
 pub fn compare(a: str, b: str) -> std.Ordering {
-    let x = numbers(a)
-    let y = numbers(b)
+    let cut_a = prerelease_at(a)
+    let cut_b = prerelease_at(b)
+    let core_a = a[0..cut_a].clone()
+    let core_b = b[0..cut_b].clone()
+    let x = numbers(core_a)
+    let y = numbers(core_b)
     for i in 0..std.num.max(x.len(), y.len()) {
         let p = if i < x.len() { x[i] } else { 0 }
         let q = if i < y.len() { y[i] } else { 0 }
         if p != q { return p.cmp(q) }
     }
-    build_number(a).cmp(build_number(b))
+    let p = build_number(core_a)
+    let q = build_number(core_b)
+    if p != q { return p.cmp(q) }
+    compare_prerelease(a[cut_a..a.len()].clone(), b[cut_b..b.len()].clone())
 }
 
 priv fn build_number(label: str) -> i64 {

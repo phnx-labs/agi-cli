@@ -780,10 +780,10 @@ export function isAgentHardDeprecated(agent: AgentId): boolean {
 }
 
 
-export function colorAgent(agentId: string): (s: string) => string {
+export function colorAgent(agentId: string, paint = chalk): (s: string) => string {
   const agent = AGENTS[agentId as AgentId];
-  if (!agent) return chalk.white;
-  return chalk[agent.color];
+  if (!agent) return paint.white;
+  return paint[agent.color];
 }
 
 export function agentLabel(agentId: string): string {
@@ -1057,7 +1057,7 @@ function resolveAccountCredentialPath(agent: AgentId, base: string, ...segments:
   return null;
 }
 
-const CREDENTIAL_FILE_SEGMENTS: Partial<Record<AgentId, string[][]>> = {
+export const CREDENTIAL_FILE_SEGMENTS: Partial<Record<AgentId, string[][]>> = {
   claude: [['.claude', '.claude.json'], ['.claude.json']],
   codex: [['.codex', 'auth.json']],
   grok: [['.grok', 'auth.json']],

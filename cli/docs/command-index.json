@@ -5621,7 +5621,7 @@
         },
         {
           "flags": "--timeout <duration>",
-          "description": "Kill the agent after this duration (e.g., 30m, 1h, 2h30m)",
+          "description": "Stop the agent and the processes under it after this duration and exit 124 (e.g., 90s, 30m, 2h30m)",
           "long": "--timeout",
           "required": true,
           "optional": false,

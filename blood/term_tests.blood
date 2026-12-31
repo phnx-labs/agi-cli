@@ -1,0 +1,40 @@
+namespace term
+
+test "forced color reads a decimal prefix and lets Node resolve invalid levels" {
+    for value in ["false", "00", " +00x", "-0"] { assert forced(value) == Option.Some(false) }
+    for value in ["", "true", "01", " 2x"] { assert forced(value) == Option.Some(true) }
+    for value in ["-1", "none"] { assert forced(value) is .None }
+}
+
+test "width and clipping strip only complete TypeScript SGR and OSC 8 sequences" {
+    provide { std.sys.Host } {
+        let cases = std.json.Value.parse(std.sys.Fs.read_text("testdata/width.json")?)?
+        for item in js.items(cases) {
+            let input = js.get_text(item, "input") ?? ""
+            assert width(input).to_f64() == (js.get_number(item, "width") ?? -1.0)
+            assert truncate(input, 4) == (js.get_text(item, "short") ?? "")
+            assert truncate(input, 100) == (js.get_text(item, "long") ?? "")
+        }
+    }
+}
+
+test "paint closes and reopens its style around every line break and inner close as chalk does" {
+    let p = Paint { on: true }
+    assert p.gray("a\nb") == "\x1b[90ma\x1b[39m\n\x1b[90mb\x1b[39m"
+    assert p.gray("a\r\nb") == "\x1b[90ma\x1b[39m\r\n\x1b[90mb\x1b[39m"
+    assert p.bold("Config\n") == "\x1b[1mConfig\x1b[22m\n\x1b[1m\x1b[22m"
+    assert p.gray("\n\nx") == "\x1b[90m\x1b[39m\n\x1b[90m\x1b[39m\n\x1b[90mx\x1b[39m"
+    assert p.cyan("x\x1b[39my") == "\x1b[36mx\x1b[39m\x1b[36my\x1b[39m"
+    assert p.gray("\r\n") == "\x1b[90m\x1b[39m\r\n\x1b[90m\x1b[39m"
+    assert p.dim("p\x1b[22m\nq") == "\x1b[2mp\x1b[22m\x1b[2m\x1b[22m\n\x1b[2mq\x1b[22m"
+    assert p.gray("") == ""
+    assert Paint { on: false }.gray("a\nb") == "a\nb"
+}
+
+test "COLUMNS reads as Number.parseInt does before the 60 to 200 clamp" {
+    for pair in [("70abc", 70u64), (" 80", 80u64), ("80.5", 80u64), ("1e2", 1u64), ("+90", 90u64), ("\u{a0}\t\n007", 7u64),
+            ("99999999999999999999", 1000000u64)] {
+        assert parse_int(pair.0) == Option.Some(pair.1)
+    }
+    for raw in ["", "abc", "-80", "-0", "0", "00", "+", " "] { assert parse_int(raw) is .None }
+}

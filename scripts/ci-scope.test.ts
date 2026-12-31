@@ -164,9 +164,10 @@ describe('ownership globs and companions', () => {
     });
     expect(plan.tests.map((t) => t.file)).toEqual([
       'cli/src/lib/__tests__/doctor-diff.test.ts',
+      'cli/src/lib/session/import-closure.test.ts',
       'cli/tests/cli-command-sync-spec.test.ts',
     ]);
-    expect(plan.tests.every((t) => t.reason === 'static-import')).toBe(true);
+    expect(plan.tests.map((t) => t.reason)).toEqual(['static-import', 'owner:lib-layering', 'static-import']);
     expect(plan.tests.some((t) => t.file.endsWith('versions.test.ts'))).toBe(false);
     expect(plan.tests.some((t) => t.file.endsWith('daemon.test.ts'))).toBe(false);
     expect(plan.tests.some((t) => t.file.endsWith('sessions.test.ts'))).toBe(false);
@@ -286,12 +287,33 @@ describe('selectImpact policy', () => {
     expect(plan.budget_sec).toBeGreaterThan(IMPACT_BUDGET_SEC);
   });
 
-  test('a Blood change runs the Blood check and no CLI install', () => {
+  test('a Blood change runs the Blood check with the CLI sources installed but not built, since parity runs them from source', () => {
     const plan = selectImpact({ files: ['blood/view.blood'], repoRoot: REPO });
     expect(plan.unmapped).toEqual([]);
     expect(plan.checks).toEqual(['blood']);
     expect(commandsForPlan(plan, REPO)).toEqual([{ cwd: REPO, cmd: ['bash', 'blood/scripts/check.sh'] }]);
-    expect(installCommandsForPlan(plan, REPO)).toEqual([]);
+    expect(installCommandsForPlan(plan, REPO))
+      .toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'] }]);
+  });
+
+  test.each([
+    'cli/src/lib/devices/pool.ts',
+    'cli/src/lib/project-root.ts',
+    'cli/src/commands/webhook.ts',
+  ])('a change to %s runs the Bun-only parity check, not the Blood compiler', (file) => {
+    const plan = selectImpact({ files: [file], repoRoot: REPO, related: false });
+    expect(plan.checks).toContain('blood-parity');
+    expect(plan.checks).not.toContain('blood');
+    expect(commandsForPlan(plan, REPO)).toContainEqual({ cwd: REPO, cmd: ['bash', 'blood/scripts/parity.sh'] });
+    expect(installCommandsForPlan(plan, REPO)).toEqual([{ cwd: join(REPO, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] }]);
+  });
+
+  test('a change to both runs parity once, inside the Blood check', () => {
+    const plan = selectImpact({ files: ['blood/view.blood', 'cli/src/lib/projects.ts'], repoRoot: REPO, related: false });
+    expect(plan.checks).toEqual(expect.arrayContaining(['blood', 'blood-parity']));
+    const commands = commandsForPlan(plan, REPO).map((c) => c.cmd.join(' '));
+    expect(commands).toContain('bash blood/scripts/check.sh');
+    expect(commands).not.toContain('bash blood/scripts/parity.sh');
   });
 
   test('a group with no budget keeps the default, so the ceiling only rises where declared', () => {
@@ -542,6 +564,27 @@ describe('rename-aware changed files (PHNX-3200)', () => {
     }
   });
 
+  test('a pure git mv of Blood source, within or out of blood/, still runs the Blood check', () => {
+    const { repo, base, head } = initRenameHistory(
+      (r) => {
+        writeFixture(r, 'blood/a.blood', 'module a\n');
+        writeFixture(r, 'blood/b.blood', 'module b, moved out\n');
+      },
+      (r) => {
+        mkdirSync(join(r, 'cli/testdata'), { recursive: true });
+        renameSync(join(r, 'blood/a.blood'), join(r, 'blood/renamed.blood'));
+        renameSync(join(r, 'blood/b.blood'), join(r, 'cli/testdata/b.blood'));
+      },
+    );
+    try {
+      const changed = changedFilesBetween(base, head, repo);
+      expect(changed.sort()).toEqual(['blood/a.blood', 'blood/b.blood', 'blood/renamed.blood', 'cli/testdata/b.blood']);
+      expect(selectImpact({ files: ['blood/a.blood', 'blood/renamed.blood'], repoRoot: REPO }).checks).toEqual(['blood']);
+    } finally {
+      rmSync(dirname(repo), { recursive: true, force: true });
+    }
+  });
+
   test('a rename that also flips the executable bit selects the new path (R100 by content, mode changed)', () => {
     const { repo, base, head } = initRenameHistory(
       (r) => writeFixture(r, 'cli/scripts/tool.sh', '#!/usr/bin/env bash\necho hi\n'),
@@ -740,17 +783,18 @@ describe('commandsForPlan', () => {
         files: [...(state ? ['cli/src/lib/state.ts'] : []), ...tests],
         repoRoot: root, manifest: MANIFEST, related: false,
       });
-      const small = select([...files.slice(0, 119), files[0]]);
+      const layering = 'cli/src/lib/session/import-closure.test.ts';
+      const small = select([...files.slice(0, 118), files[0]]);
       expect(small.tests).toHaveLength(119);
       expect(small.budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
-      const broad = select(files);
+      const broad = select(files.slice(0, 119));
       expect(broad.budget_sec).toBe(420);
-      expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files].sort());
-      expect(broad.checks).toEqual(['typecheck']);
+      expect(broad.tests.map(({ file }) => file).sort()).toEqual([...files.slice(0, 119), layering].sort());
+      expect(broad.checks).toEqual(['blood-parity', 'typecheck']);
       expect(broad.suite).toBe('selected');
       expect(select(files, false).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
       writeFixture(root, 'scripts/extra.test.ts', '');
-      expect(select([...files.slice(0, 119), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
+      expect(select([...files.slice(0, 118), 'scripts/extra.test.ts']).budget_sec ?? IMPACT_BUDGET_SEC).toBe(85);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -885,6 +929,7 @@ test('the executable writes GitHub outputs from NUL-delimited git paths', () => 
       unmapped: 'false',
       reused: 'false',
       suite: 'selected',
+      blood: 'false',
       tree: '',
       policy_digest: loadOwnershipManifest() && (selectImpact({
         files: ['packages/session-tracker/src/index.ts', 'cli/docs/README.md'],

@@ -9,7 +9,7 @@ import chalk from 'chalk';
 import * as TOML from 'smol-toml';
 import { checkbox, select, confirm } from '@inquirer/prompts';
 import type { AgentId, DiscoveredPlugin, VersionResources } from '../types.js';
-import { getVersionsDir, getShimsDir, ensureAgentsDir, readMeta, writeMeta, getCommandsDir, getSkillsDir, getHooksDir, getResolvedRulesDir, getUserRulesDir, getPermissionsDir, getSubagentsDir, getVersionResources, recordVersionResources, ensureVersionResourcePatterns, updateMeta, getMcpDir, getProjectAgentsDir, getPromptcutsPath, getUserPromptcutsPath, getEnabledExtraRepos, getAgentsDir, getOptionalUserAgentsDir, getUserAgentsDir, getTrashVersionsDir, getActiveRulesPreset, getHomeDir } from '../state.js';
+import { getVersionsDir, getShimsDir, ensureAgentsDir, readMeta, getCommandsDir, getSkillsDir, getHooksDir, getResolvedRulesDir, getUserRulesDir, getPermissionsDir, getSubagentsDir, getVersionResources, recordVersionResources, ensureVersionResourcePatterns, updateMeta, getMcpDir, getProjectAgentsDir, getPromptcutsPath, getUserPromptcutsPath, getEnabledExtraRepos, getAgentsDir, getOptionalUserAgentsDir, getUserAgentsDir, getTrashVersionsDir, getActiveRulesPreset, getHomeDir } from '../state.js';
 import { defaultPatterns, expandPatterns } from '../resource-patterns.js';
 import { resolveResource, listResources, isDirectoryDoc } from '../resources.js';
 import { activeRulesPreset, filterNamesForActiveResourceProfile } from '../resource-profiles.js';
@@ -1082,31 +1082,22 @@ export function setGlobalDefault(agent: AgentId, version: string | undefined): v
   if (version !== undefined) {
     assertIsolationBoundary(agent, 'set a global default');
   }
-  const meta = readMeta();
-  if (!meta.agents) {
-    meta.agents = {};
-  }
-  if (version === undefined) {
-    delete meta.agents[agent];
-  } else {
-    meta.agents[agent] = version;
-    emit('version.switch', { agent, version });
-  }
-  writeMeta(meta);
+  updateMeta(meta => {
+    meta.agents ??= {};
+    if (version === undefined) delete meta.agents[agent];
+    else meta.agents[agent] = version;
+    return meta;
+  });
+  if (version !== undefined) emit('version.switch', { agent, version });
 }
 
-
 export function setIsolatedDefault(agent: AgentId, version: string | undefined): void {
-  const meta = readMeta();
-  if (!meta.isolatedAgents) {
-    meta.isolatedAgents = {};
-  }
-  if (version === undefined) {
-    delete meta.isolatedAgents[agent];
-  } else {
-    meta.isolatedAgents[agent] = version;
-  }
-  writeMeta(meta);
+  updateMeta(meta => {
+    meta.isolatedAgents ??= {};
+    if (version === undefined) delete meta.isolatedAgents[agent];
+    else meta.isolatedAgents[agent] = version;
+    return meta;
+  });
 }
 
 

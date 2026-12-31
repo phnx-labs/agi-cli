@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { spawnSync } from 'child_process';
+import { execFileSync, spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -95,6 +95,45 @@ describe('agents sync --status', () => {
     expect(status).toBe(1);
     expect(stdout).toBe('');
     expect(stderr).toContain("'agents sync status' was removed; use 'agents sync --status'.");
+  });
+});
+
+function git(dir: string, ...args: string[]): void {
+  execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...args], { stdio: 'ignore' });
+}
+
+function systemRepoHome(): { home: string; system: string } {
+  const home = guardedHome();
+  const system = path.join(home, '.agents', '.system');
+  const remote = path.join(home, 'system.git');
+  fs.rmSync(path.join(system, '.git'), { recursive: true });
+  git(home, 'init', '-q', '--bare', '-b', 'main', remote);
+  git(system, 'init', '-q', '-b', 'main');
+  git(system, 'commit', '-q', '--allow-empty', '-m', 'c0');
+  git(system, 'remote', 'add', 'origin', remote);
+  git(system, 'push', '-q', '-u', 'origin', 'main');
+  return { home, system };
+}
+
+describe('agents sync --status reads the .system repo against its upstream', () => {
+  it('counts the commits on each side once the checkout and its upstream diverged', () => {
+    const { home, system } = systemRepoHome();
+    git(system, 'commit', '-q', '--allow-empty', '-m', 'theirs');
+    git(system, 'push', '-q', 'origin', 'main');
+    git(system, 'reset', '-q', '--hard', 'HEAD~1');
+    git(system, 'commit', '-q', '--allow-empty', '-m', 'mine1');
+    git(system, 'commit', '-q', '--allow-empty', '-m', 'mine2');
+
+    const r = run(['sync', '--status', '--json'], home);
+    expect(JSON.parse(r.stdout).system).toMatchObject({ behind: 1, ahead: 2, branch: 'origin/main', unknown: false });
+  });
+
+  it('names the checked-out state and calls freshness unknown on a detached head', () => {
+    const { home, system } = systemRepoHome();
+    git(system, 'checkout', '-q', '--detach', 'HEAD');
+
+    const r = run(['sync', '--status', '--json'], home);
+    expect(JSON.parse(r.stdout).system).toMatchObject({ behind: 0, ahead: 0, branch: 'HEAD', unknown: true });
   });
 });
 

@@ -230,9 +230,12 @@ export function parseRenameAwareRawDiff(z: string): string[] {
     const code = status[0];
     if (code === 'R' || code === 'C') {
       const score = Number.parseInt(status.slice(1), 10);
+      const from = tokens[i + 1];
       const to = tokens[i + 2];
       i += 3;
-      if (to && (score < 100 || oldMode !== newMode)) out.push(to);
+      const movesBloodSource = [from, to].some((path) => path?.startsWith('blood/'));
+      if (movesBloodSource) out.push(from, to);
+      else if (to && (score < 100 || oldMode !== newMode)) out.push(to);
     } else {
       const path = tokens[i + 1];
       i += 2;
@@ -770,6 +773,9 @@ export function commandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[
       case 'blood':
         out.push({ cwd: repoRoot, cmd: ['bash', 'blood/scripts/check.sh'] });
         break;
+      case 'blood-parity':
+        if (!plan.checks.includes('blood')) out.push({ cwd: repoRoot, cmd: ['bash', 'blood/scripts/parity.sh'] });
+        break;
       case 'impact-tests':
         out.push({ cwd: repoRoot, cmd: ['bun', 'test', 'scripts/ci-scope.test.ts'] });
         break;
@@ -785,10 +791,13 @@ export function commandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[
 
 export function installCommandsForPlan(plan: ImpactPlan, repoRoot: string): RunCommand[] {
   const out: RunCommand[] = [];
-  const needsCli = plan.suite === 'cli-full'
+  const needsBuiltCli = plan.suite === 'cli-full'
     || plan.tests.some((t) => t.file.startsWith('cli/'))
     || plan.checks.some((c) => ['typecheck', 'command-index', 'docs', 'binary-smoke', 'sessions-bench'].includes(c));
-  if (needsCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
+  if (needsBuiltCli) out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile'] });
+  else if (plan.checks.some((c) => c === 'blood' || c === 'blood-parity')) {
+    out.push({ cwd: join(repoRoot, 'cli'), cmd: ['bun', 'install', '--frozen-lockfile', '--ignore-scripts'] });
+  }
   if (plan.checks.includes('session-tracker')) {
     out.push({
       cwd: join(repoRoot, 'packages/session-tracker'),
@@ -966,6 +975,7 @@ function main(): void {
     unmapped: String(plan.unmapped.length > 0),
     reused: String(reused),
     suite: plan.suite,
+    blood: String(plan.checks.includes('blood')),
     tree: plan.candidate_tree_sha,
     policy_digest: plan.policy_digest,
   };

@@ -141,16 +141,11 @@ export function getDaemonServicesConfigPath(): string {
 
 export function readDaemonServicesConfig(): DaemonServicesConfig {
   const cfg = defaultServicesConfig();
-  try {
-    const raw = fs.readFileSync(getDaemonServicesConfigPath(), 'utf-8');
-    const parsed = yaml.parse(raw) as Record<string, unknown>;
-    if (parsed && typeof parsed === 'object' && parsed.services && typeof parsed.services === 'object') {
-      for (const id of DAEMON_SERVICE_IDS) {
-        const value = (parsed.services as Record<string, unknown>)[id];
-        if (typeof value === 'boolean') cfg.services[id] = value;
-      }
-    }
-  } catch {
+  const read = readServicesDoc();
+  if (!('doc' in read)) return cfg;
+  const services = (read.doc.services ?? {}) as Record<string, boolean>;
+  for (const id of DAEMON_SERVICE_IDS) {
+    if (typeof services[id] === 'boolean') cfg.services[id] = services[id];
   }
   return cfg;
 }
@@ -174,8 +169,15 @@ function readServicesConfigText(): string | undefined {
   }
 }
 
-function readServicesDoc(): { doc: Record<string, unknown> } | { broken: string } {
-  const raw = readServicesConfigText();
+type ServicesDocRead = { doc: Record<string, unknown> } | { broken: string; unreadable?: true };
+
+function readServicesDoc(): ServicesDocRead {
+  let raw: string | undefined;
+  try {
+    raw = readServicesConfigText();
+  } catch (err) {
+    return { broken: `cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`, unreadable: true };
+  }
   if (raw === undefined) return { doc: {} };
   let parsed: unknown;
   try {
@@ -198,6 +200,7 @@ function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string
   fs.mkdirSync(getDaemonConfigDir(), { recursive: true });
   const read = readServicesDoc();
   if ('doc' in read) return { doc: read.doc };
+  if (read.unreadable) throw new Error(`${getDaemonServicesConfigPath()} ${read.broken}; fix its permissions, then retry`);
   const movedTo = `${getDaemonServicesConfigPath()}.broken-${Date.now()}`;
   fs.renameSync(getDaemonServicesConfigPath(), movedTo);
   return { doc: {}, movedTo };
@@ -205,7 +208,9 @@ function writableServicesDoc(): { doc: Record<string, unknown>; movedTo?: string
 
 export function daemonServicesConfigProblem(): string | undefined {
   const read = readServicesDoc();
-  return 'broken' in read ? `${getDaemonServicesConfigPath()} ${read.broken}` : undefined;
+  if (!('broken' in read)) return undefined;
+  const repair = read.unreadable ? 'fix its permissions' : 'edit it to keep its settings, or start a new file with: agents config unset daemon.logLevel (the old one is kept beside it as services.yaml.broken-<time>)';
+  return `${getDaemonServicesConfigPath()} ${read.broken}; ${repair}`;
 }
 
 export function readStoredDaemonLogLevel(): string | undefined {
@@ -215,12 +220,10 @@ export function readStoredDaemonLogLevel(): string | undefined {
 }
 
 export function readDaemonLogLevel(): LogLevel {
-  const raw = readServicesConfigText();
-  if (raw === undefined) return 'INFO';
-  const parsed = yaml.parse(raw) as Record<string, unknown> | null;
-  if (!parsed || parsed.logLevel === undefined) return 'INFO';
-  const level = parseLogLevel(parsed.logLevel);
-  if (!level) throw new Error(`${getDaemonServicesConfigPath()}: logLevel '${String(parsed.logLevel)}' is not one of ${LOG_LEVELS.join(', ').toLowerCase()}`);
+  const read = readServicesDoc();
+  if (!('doc' in read) || read.doc.logLevel === undefined) return 'INFO';
+  const level = parseLogLevel(read.doc.logLevel);
+  if (!level) throw new Error(`${getDaemonServicesConfigPath()}: logLevel '${String(read.doc.logLevel)}' is not one of ${LOG_LEVELS.join(', ').toLowerCase()}`);
   return level;
 }
 

@@ -47,6 +47,12 @@ describe('classifyConnectionOutput — exit code + stderr → classified outcome
     }
   });
 
+  it('classifies a run stopped by its own --timeout as an endpoint failure', () => {
+    const r = classifyConnectionOutput(124, '[agents] amp timed out after 60s and was stopped (exit 124)');
+    expect(r.ok).toBe(false);
+    expect(r.reason).toBe('endpoint');
+  });
+
   it('falls back to unknown when a failure matches no known shape', () => {
     const r = classifyConnectionOutput(2, 'something went sideways in an unfamiliar way');
     expect(r.ok).toBe(false);

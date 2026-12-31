@@ -25,6 +25,7 @@ interface RemoteAgentsJsonOptions<T> {
   hosts?: string[];
   parse: (stdout: string, machine: string) => T[] | RemoteAgentsJsonParseResult<T>;
   quiet?: boolean;
+  onWarning?: (message: string) => void;
   timeoutMs?: number;
   maxAgeMs?: number;
   earlyExit?: {
@@ -197,7 +198,7 @@ async function readFanoutFromDaemon(args: string[], noFanoutEnv: string, maxAgeM
   try {
     return await callDaemon<DaemonFanout>('fleet.fanout', { args, noFanoutEnv, ...(maxAgeMs !== undefined ? { maxAgeMs } : {}) });
   } catch (error) {
-    if (error instanceof DaemonRpcError && error.code === 'DAEMON_UNAVAILABLE') return undefined;
+    if (error instanceof DaemonRpcError && (error.code === 'DAEMON_UNAVAILABLE' || error.code === 'METHOD_NOT_FOUND')) return undefined;
     throw error;
   }
 }
@@ -206,6 +207,7 @@ export async function gatherRemoteAgentsJson<T>(
   options: RemoteAgentsJsonOptions<T>,
   deps: GatherRemoteAgentsJsonDeps = {},
 ): Promise<RemoteAgentsJsonResult<T>> {
+  const warn = options.onWarning ?? ((message: string) => process.stderr.write(chalk.gray(message)));
   const capture = deps.capture ?? sshCapture;
   const startedAt = Date.now();
   const warm = !deps.capture && !options.earlyExit && options.timeoutMs === undefined && options.bin === undefined
@@ -232,7 +234,7 @@ export async function gatherRemoteAgentsJson<T>(
       if (!cancelled) {
         skipped.push(target.name);
         if (!options.quiet) {
-          process.stderr.write(chalk.gray(`  ${target.name}: unreachable or no ${options.bin ?? 'agents'} CLI — skipped\n`));
+          warn(`  ${target.name}: unreachable or no ${options.bin ?? 'agents'} CLI — skipped\n`);
         }
       }
       return [] as T[];
@@ -242,7 +244,7 @@ export async function gatherRemoteAgentsJson<T>(
       if (!cancelled) {
         parseFailed.push(target.name);
         if (!options.quiet) {
-          process.stderr.write(chalk.gray(`  ${target.name}: invalid response data — skipped\n`));
+          warn(`  ${target.name}: invalid response data — skipped\n`);
         }
       }
       return [] as T[];

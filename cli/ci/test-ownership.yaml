@@ -5,7 +5,7 @@ areas:
   - prefix: cli/src/
     companion: true
     related: true
-    checks: [typecheck]
+    checks: [typecheck, blood-parity]
   - prefix: cli/scripts/
     companion: true
   - prefix: cli/
@@ -21,6 +21,12 @@ areas:
     checks: [workflow-policy]
 
 groups:
+  - id: lib-layering
+    when:
+      - cli/src/lib/**
+    tests:
+      - cli/src/lib/session/import-closure.test.ts
+
   - id: shared-config-state
     when:
       - cli/src/lib/state.ts
@@ -118,6 +124,7 @@ groups:
     tests:
       - cli/src/commands/ps-resolve.test.ts
       - cli/src/lib/session/remote/peer-sessions.test.ts
+      - cli/src/commands/__tests__/sessions-machine-grouping.test.ts
       - cli/src/commands/ps-lifecycle.test.ts
     checks: [typecheck, sessions-bench]
     budget_sec: 240

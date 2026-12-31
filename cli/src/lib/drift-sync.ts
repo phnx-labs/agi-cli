@@ -8,16 +8,12 @@ import { type VersionHealResult } from './heal.js';
 import { repairAfterSync, renderRepairAfterSync } from './reconcile-and-repair.js';
 import { promptAgentVersionSelection } from './installations/versions.js';
 import { isInteractiveTerminal, isPromptCancelled } from './format.js';
-import {
-  computeSyncStatus,
-  type UnifiedSyncStatus,
-  type AgentVersionStatus, formatDriftRows } from './sync-status.js';
+import { computeSyncStatus, type UnifiedSyncStatus, type AgentVersionStatus } from './sync-status.js';
 
 interface DriftSyncOptions {
   cwd?: string;
   yes?: boolean;
   status?: UnifiedSyncStatus;
-  quiet?: boolean;
 }
 
 interface DriftSyncResult {
@@ -29,34 +25,6 @@ interface DriftSyncResult {
 }
 
 const agentName = (id: AgentId): string => AGENTS[id]?.name ?? id;
-
-function versionLine(v: AgentVersionStatus): string {
-  const bits: string[] = [];
-  if (v.counts.drifted) bits.push(`${v.counts.drifted} drifted`);
-  if (v.counts.missing) bits.push(`${v.counts.missing} missing`);
-  const label = `${agentName(v.agent)}@${v.version}`;
-  return `  ${label.padEnd(28)} ${chalk.yellow(bits.join(' · '))}`;
-}
-
-function renderSummary(status: UnifiedSyncStatus, needing: AgentVersionStatus[]): void {
-  console.log(chalk.bold('\nSync status'));
-  if (status.system.behind > 0) {
-    console.log(
-      `  ${'.system repo'.padEnd(28)} ${chalk.yellow(
-        `${status.system.behind} commit${status.system.behind === 1 ? '' : 's'} behind`,
-      )} ${chalk.gray('— pull recommended')}`,
-    );
-  }
-  for (const v of needing) {
-    console.log(versionLine(v));
-    for (const line of formatDriftRows(v)) console.log(chalk.gray(`      ${line}`));
-  }
-  if (status.totals.orphan > 0) {
-    console.log(
-      chalk.gray(`  (${status.totals.orphan} orphan${status.totals.orphan === 1 ? '' : 's'} — run \`agents doctor --fix\`)`),
-    );
-  }
-}
 
 async function pullSystem(status: UnifiedSyncStatus): Promise<boolean> {
   if (status.system.behind <= 0) return false;
@@ -107,7 +75,7 @@ function groupNeeding(needing: AgentVersionStatus[]): Map<AgentId, string[]> {
 
 export async function promptDriftSync(opts: DriftSyncOptions = {}): Promise<DriftSyncResult> {
   const cwd = opts.cwd ?? process.cwd();
-  const status = opts.status ?? (await computeSyncStatus({ cwd }));
+  const status = opts.status ?? computeSyncStatus({ cwd });
   const needing = status.agents.filter((a) => a.needsSync);
   const systemBehind = status.system.behind;
 
@@ -123,8 +91,6 @@ export async function promptDriftSync(opts: DriftSyncOptions = {}): Promise<Drif
     console.log(chalk.green('Everything is in sync.'));
     return { ...base, nothingToDo: true };
   }
-
-  if (!opts.quiet) renderSummary(status, needing);
 
   if (opts.yes || !isInteractiveTerminal()) {
     if (!opts.yes) {

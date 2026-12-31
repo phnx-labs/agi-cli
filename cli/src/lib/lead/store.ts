@@ -70,6 +70,62 @@ export function readMemory(paths: LeadPaths): string {
   }
 }
 
+const OWNER_RULE_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:'] as const;
+export const ALLOW_PREFIX = 'Allowed phrase:';
+export const FORGET_PREFIX = 'Forget rule:';
+export const DEFAULT_BANNED_PHRASES = ['let me check', "I'll add that", "I'll look into it"];
+
+const ALL_PREFIXES = ['Reply rule:', 'Banned phrase:', 'Tool choice:', 'Allowed phrase:', 'Forget rule:'];
+
+export function normalizeNote(note: string): string {
+  const flat = note.replace(/\s+/g, ' ').trim().replace(/^[\s\-*•·–—"“”'‘’]+/, '');
+  for (const p of ALL_PREFIXES) {
+    const m = new RegExp(`^${p.slice(0, -1).replace(' ', ' ?')} ?:`, 'i').exec(flat);
+    if (m) return `${p} ${flat.slice(m[0].length).trim()}`.trim();
+  }
+  return flat;
+}
+
+function noteText(line: string): string {
+  return normalizeNote(line);
+}
+
+function startsWithPrefix(line: string, prefix: string): boolean {
+  return noteText(line).toLowerCase().startsWith(prefix.toLowerCase());
+}
+
+export function isOwnerRule(line: string): boolean {
+  return OWNER_RULE_PREFIXES.some((p) => startsWithPrefix(line, p));
+}
+
+export function isRuleChange(note: string): boolean {
+  return isOwnerRule(note) || startsWithPrefix(note, ALLOW_PREFIX) || startsWithPrefix(note, FORGET_PREFIX);
+}
+
+export function phraseAfter(prefix: string, line: string): string | undefined {
+  if (!startsWithPrefix(line, prefix)) return undefined;
+  const rest = noteText(line).slice(prefix.length).trim();
+  const quoted = /^["“](.+?)["”]/.exec(rest) ?? /^['‘](.+)['’](?=\s|$|\()/.exec(rest);
+  const phrase = (quoted ? quoted[1] : rest.replace(/\s*\([^)]*\)\s*$/, '')).replace(/[.!?;,]+$/, '');
+  return phrase.trim() || undefined;
+}
+
+export function samePhrase(a: string, b: string): boolean {
+  const norm = (t: string) => t.toLowerCase().replace(/[‘’ʼ`]/g, "'").replace(/\s+/g, ' ').trim();
+  return norm(a) === norm(b);
+}
+
+export function bannedPhrases(memory: string): string[] {
+  const saved = memory.split('\n').flatMap((line) => phraseAfter('Banned phrase:', line) ?? []);
+  return [...DEFAULT_BANNED_PHRASES, ...saved].filter((p, i, all) => all.findIndex((q) => samePhrase(p, q)) === i);
+}
+
+export function keepOwnerRules(previous: string, next: string): string {
+  const rules = previous.split('\n').filter(isOwnerRule);
+  const notes = next.split('\n').filter((l) => l.trim().length > 0 && !isRuleChange(l));
+  return [...rules, ...notes].join('\n');
+}
+
 export function writeMemory(paths: LeadPaths, text: string): void {
   atomicWriteFileSync(paths.memory, text.endsWith('\n') ? text : `${text}\n`);
 }

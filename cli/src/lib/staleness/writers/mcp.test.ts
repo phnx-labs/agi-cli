@@ -51,11 +51,11 @@ afterEach(() => {
 
 describe('mcp writer surfaces a refusal instead of swallowing it', () => {
   it.skipIf(IS_WINDOWS)('forwards the reason a harness could not be written', () => {
-    const result = write(homeWithOneServer(), 'copilot');
+    const result = write(homeWithOneServer(), 'amp');
     expect(result.synced).toEqual([]);
     expect(result.errors, 'the refusal must reach the caller').toBeTruthy();
     expect(result.errors!.join('\n')).toContain('cannot write MCP config');
-    expect(result.errors!.join('\n')).toContain('copilot');
+    expect(result.errors!.join('\n')).toContain('amp');
   });
 
   it.skipIf(IS_WINDOWS)('reports no errors for a harness it can write', () => {

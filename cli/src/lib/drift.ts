@@ -1,12 +1,10 @@
 import type { AgentId } from './types.js';
-import { ALL_AGENT_IDS } from './agents.js';
-import { getGlobalDefault, listInstalledVersions } from './installations/versions.js';
-import { loadManifest, isStale } from './staleness/index.js';
-import { diffVersionResources, type VersionResourceReport, type SourceLayerBehind } from './doctor-diff.js';
+import type { VersionResourceReport, SourceLayerBehind } from './doctor-diff.js';
+import { versionSyncStates, type VersionSyncState } from './sync-status.js';
 import { diffVersionCommands, iterCommandsCapableVersions } from './commands.js';
 import { diffVersionSkills, iterSkillsCapableVersions } from './plugins/skills.js';
 import { iterHooksCapableVersions, listUnmanagedHooksInVersionHome, checkVersionHookWiring } from './hooks/install.js';
-import { commitsBehindUpstream } from './git.js';
+import { upstreamDistance } from './git.js';
 import { getUserAgentsDir, getSystemAgentsDir, getEnabledExtraRepos } from './state.js';
 
 export interface SyncStatusRow {
@@ -45,46 +43,36 @@ function divergenceLines(report: VersionResourceReport): string[] {
   return lines;
 }
 
-export function checkSyncStatus(cwd: string): SyncStatusRow[] {
+export function checkSyncStatus(states: VersionSyncState[]): SyncStatusRow[] {
   const rows: SyncStatusRow[] = [];
-  for (const agent of ALL_AGENT_IDS) {
-    const def = getGlobalDefault(agent);
-    for (const version of listInstalledVersions(agent)) {
-      const manifest = loadManifest(agent, version);
-      const status: SyncStatusRow['status'] = !manifest
-        ? 'never-synced'
-        : isStale(manifest, agent, version, cwd) ? 'stale' : 'fresh';
-      const row: SyncStatusRow = { agent, version, status, isDefault: version === def };
-      const divergence: string[] = [];
-      if (status === 'stale') {
-        const report = diffVersionResources(agent, version, { cwd, excludeProject: true });
-        divergence.push(...divergenceLines(report));
-      }
-      const wiring = checkVersionHookWiring(agent, version);
-      if (wiring.runtimeBroken.length > 0) {
-        row.brokenHookRuntime = wiring.runtimeBroken.length;
-        const names = wiring.runtimeBroken.map((issue) => issue.name);
-        const shown = names.slice(0, 3).join(', ');
-        divergence.push(`hooks       ${names.length} generated wrapper${names.length === 1 ? '' : 's'} broken (${shown}${names.length > 3 ? ', …' : ''})`);
-      }
-      if (wiring.supported) {
-        const expected = wiring.expected ?? 0;
-        if (wiring.settingsMissing && expected > 0) {
-          row.unwiredHooks = expected;
-          divergence.push(`hooks       settings.json missing — ${expected} declared hook(s) never fire`);
-        } else if (wiring.settingsUnparseable) {
-          row.unwiredHooks = Math.max(1, expected);
-          divergence.push(`hooks       settings.json unparseable — wiring cannot be verified`);
-        } else if (wiring.unwired.length > 0) {
-          row.unwiredHooks = wiring.unwired.length;
-          const names = wiring.unwired.map((u) => u.name);
-          const shown = names.slice(0, 3).join(', ');
-          divergence.push(`hooks       ${wiring.unwired.length} unwired (${shown}${names.length > 3 ? ', …' : ''})`);
-        }
-      }
-      if (divergence.length) row.divergence = divergence;
-      rows.push(row);
+  for (const { agent, version, isDefault, everSynced, needsSync, report } of states) {
+    const status: SyncStatusRow['status'] = !everSynced ? 'never-synced' : needsSync ? 'stale' : 'fresh';
+    const row: SyncStatusRow = { agent, version, status, isDefault };
+    const divergence: string[] = status === 'stale' ? divergenceLines(report) : [];
+    const wiring = checkVersionHookWiring(agent, version);
+    if (wiring.runtimeBroken.length > 0) {
+      row.brokenHookRuntime = wiring.runtimeBroken.length;
+      const names = wiring.runtimeBroken.map((issue) => issue.name);
+      const shown = names.slice(0, 3).join(', ');
+      divergence.push(`hooks       ${names.length} generated wrapper${names.length === 1 ? '' : 's'} broken (${shown}${names.length > 3 ? ', …' : ''})`);
     }
+    if (wiring.supported) {
+      const expected = wiring.expected ?? 0;
+      if (wiring.settingsMissing && expected > 0) {
+        row.unwiredHooks = expected;
+        divergence.push(`hooks       settings.json missing — ${expected} declared hook(s) never fire`);
+      } else if (wiring.settingsUnparseable) {
+        row.unwiredHooks = Math.max(1, expected);
+        divergence.push(`hooks       settings.json unparseable — wiring cannot be verified`);
+      } else if (wiring.unwired.length > 0) {
+        row.unwiredHooks = wiring.unwired.length;
+        const names = wiring.unwired.map((u) => u.name);
+        const shown = names.slice(0, 3).join(', ');
+        divergence.push(`hooks       ${wiring.unwired.length} unwired (${shown}${names.length > 3 ? ', …' : ''})`);
+      }
+    }
+    if (divergence.length) row.divergence = divergence;
+    rows.push(row);
   }
   return rows;
 }
@@ -121,7 +109,7 @@ export function countOrphans(): OrphanRow[] {
 export function computeSourceBehind(): SourceLayerBehind[] {
   const out: SourceLayerBehind[] = [];
   const probe = (layer: SourceLayerBehind['layer'], dir: string, label: string, alias: string): void => {
-    const r = commitsBehindUpstream(dir);
+    const r = upstreamDistance(dir);
     if (r && r.behind > 0) out.push({ layer, label, alias, behind: r.behind, branch: r.branch });
   };
   probe('user', getUserAgentsDir(), '~/.agents', 'user');
@@ -143,7 +131,7 @@ interface DriftSummary {
 }
 
 export function computeDrift(cwd: string): DriftSummary {
-  const syncRows = checkSyncStatus(cwd);
+  const syncRows = checkSyncStatus(versionSyncStates({ cwd }));
   const orphanRows = countOrphans();
   const staleCount = syncRows.filter((r) => r.status === 'stale').length;
   const neverSyncedCount = syncRows.filter((r) => r.status === 'never-synced').length;

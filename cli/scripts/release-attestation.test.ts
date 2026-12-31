@@ -541,6 +541,22 @@ describeUnix('release-attestation.sh', () => {
       expect(d.out).toMatch(/session-tracker/);
     });
 
+    it('accepts a Blood source change as a release input but never inherits a suite result across it', () => {
+      const { root, tree: baseTree, commit: baseCommit } = initRepo();
+      const store = tmp('rel-attest-derive-blood-');
+      const base = baseAttestation(root, baseTree, store);
+      const rel = releaseCommit(root, () => {
+        fs.mkdirSync(path.join(root, 'blood'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'blood/main.blood'), 'namespace agents\n');
+      });
+      const inputs = sh(['validate-release-inputs', '--base', baseCommit, '--commit', rel.commit, '--repo-root', root], root);
+      expect(inputs.status, inputs.out).toBe(0);
+      const tgz = packTgz(store, 'phnx-labs-agents-cli-1.0.1.tgz', 'x');
+      const d = sh(['derive', '--base', base, '--tarball', tgz.path, '--repo-root', root, '--commit', rel.commit], root);
+      expect(d.status).not.toBe(0);
+      expect(d.out).toContain("Blood input changes 'blood/main.blood'");
+    });
+
     it('refuses a base that is not a passing tarball proof', () => {
       const { root, tree: baseTree } = initRepo();
       const store = tmp('rel-attest-derive-badbase-');

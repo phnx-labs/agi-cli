@@ -169,6 +169,11 @@ confirm token holding one fixed-shape `agents` argv, re-checked and run only by 
 cross-repo contract with AGI EXT and the FastWispr bubble: change them only with both.
 Lead sessions carry `lead: true` and are hidden from `ps`, `ps watch` and `feed watch`
 unless `--include-lead` (`src/lib/lead/visibility.ts`); `sessions` still indexes them.
+The owner's reply rules live in `memory.md` as `Reply rule:` / `Banned phrase:` / `Tool choice:` notes
+(`src/lib/lead/store.ts`), saved by the host only during an owner-started turn; the host strips banned
+phrases before a reply is shown, spoken or recorded (`BannedPhraseFilter` in `src/lib/lead/speak.ts`).
+`agents lead vocab` (`src/lib/lead/vocab.ts`) lists names only (projects, devices, ticket ids, skills,
+MCP servers) because it goes to a transcription vendor.
 Reference: [`docs/lead.md`](docs/lead.md).
 
 The fleet fan-out has its own budget: both `watchFleetFeed` and
@@ -1061,10 +1066,10 @@ takes ~57 rows down to ~16, and the rules are unit-pinned in
 - **Duplicate version-home hooks are one line per (agent, severity).**
   `agents sync <agent>@all --yes` reconciles every copy at once, and a
   machine with five installed claudes otherwise emits two dozen identical rows.
-- **No vaguer restatement.** A version that just listed its drifted/missing
-  resources gets no `sources changed since last sync` row on top, and a
-  never-synced version reports one warning (`agents sync <agent>@<version>
-  --yes`) instead of one row per absent resource.
+- **No vaguer restatement.** A version is stale only when its home differs
+  from its sources, so its drifted/missing resources are the rows; there is no
+  separate `stale` row. A never-synced version reports one warning
+  (`agents sync <agent>@<version> --yes`) instead of one row per absent resource.
 
 **Every check the old overview printed is a finding now.** `renderOverviewText`
 was the ONLY text renderer for several independent checks, so deleting it dropped
@@ -1800,7 +1805,7 @@ re-probes to confirm it took. Run it once per fleet worker
 src/
   index.ts             # CLI entry (commander.js)
   commands/            # User-facing subcommands (one file — or a `<cmd>-*.ts` family, e.g. the `sessions*.ts` family — per `agents <cmd>`)
-                       #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/active.ts gatherActiveSessions)
+                       #   ps.ts + ps-roster.ts: `agents ps`, the live roster (renderActiveSessions over lib/session/roster.ts readPsRoster, which the daemon's ps.list shares)
                        #   and the stop/focus/detach/watch verbs (PHNX-4227); ps-topic.ts: `ps topic` (PHNX-4676)
   lib/
     state.ts           # Path constants; agents.yaml read/write (serializeCentral preserves comments)
@@ -2234,15 +2239,17 @@ runs the suite for CLI-affecting `main` trees and publishes each proof on
 `main-attestations`. Because that workflow intentionally ignores unrelated
 monorepo-only commits, the branch publisher searches the full ancestry (there is no
 arbitrary commit-count cutoff) and selects the newest attested ancestor
-whose `cli/**` executable inputs, `packages/session-tracker/**`, and
+whose `cli/**` executable inputs, `blood/**`, `packages/session-tracker/**`, and
 `scripts/ci-scope.ts` policy still match the release
 commit's parent. It keeps the release branch on fresh `origin/main`, then asks
 `release-attestation-produce.sh --inherit-suite-from` to re-bind that proof. The
 publisher first rejects every change from the selected attested commit through the
 release head that falls outside `cli/**`, `apps/cli/**` (the CLI's path
 before it moved to `cli/`, kept so older attested ancestors still compare),
-`packages/session-tracker/**`, or `scripts/ci-scope.ts`; this includes `.github/**`
-and the publishing workflow itself. The derive command then fails closed if any CLI
+`blood/**`, `packages/session-tracker/**`, or `scripts/ci-scope.ts`; this includes `.github/**`
+and the publishing workflow itself. `release.sh` runs the same check before it pushes a
+new release branch, dry run included, because a pushed branch is fixed to its commit and a
+refused one blocks later releases. The derive command then fails closed if any CLI
 source, dependency, packaged session-tracker, policy, or other non-release metadata
 differs. When there is no byte-identical proof—for
 example, session-tracker or impact policy changed without triggering `attest-main`—
@@ -2291,7 +2298,7 @@ base and release touches only `package.json`, `.changelog/**`, `CHANGELOG.md`,
 `README.md`, which carry no executable code (`prepack` ships the README as the package
 README); the same rule applies to the release commit itself.
 `release-ci.sh` separately rejects every path
-outside the CLI release-input allowlist (`cli/**`, the packaged session-tracker,
+outside the CLI release-input allowlist (`cli/**`, `blood/**`, the packaged session-tracker,
 `scripts/ci-scope.ts`, and those two root documents) between the selected attested
 commit and the release head, so an untested workflow or unrelated repository change
 cannot ride a stale pass. The selector also requires the impact policy to remain

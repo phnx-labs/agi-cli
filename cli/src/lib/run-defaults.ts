@@ -33,7 +33,7 @@ type RunDefaultsInput = {
   effort?: unknown;
 };
 
-const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'];
+export const RUN_EFFORTS: readonly RunEffort[] = ['low', 'medium', 'high', 'xhigh', 'max', 'auto'];
 
 function isAgentId(value: string): value is AgentId {
   return value in AGENTS;
@@ -109,10 +109,8 @@ export function parseRunDefaultSelector(input: string): ParsedRunDefaultSelector
   };
 }
 
-function sortedDefaults(defaults: Record<string, RunDefaults>): Record<string, RunDefaults> {
-  return Object.fromEntries(
-    Object.entries(defaults).sort(([a], [b]) => a.localeCompare(b)),
-  );
+export function sortedSelectors<T>(map: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b, 'en')));
 }
 
 export function resolveRunDefaultsFromConfig(
@@ -227,7 +225,7 @@ export function setRunDefault(selectorInput: string, defaultsInput: RunDefaultsI
       ...(currentDefaults[parsed.selector] ?? {}),
       ...defaults,
     };
-    run.defaults = sortedDefaults(currentDefaults);
+    run.defaults = sortedSelectors(currentDefaults);
     return { ...meta, run };
   });
 
@@ -239,17 +237,21 @@ export function setRunDefault(selectorInput: string, defaultsInput: RunDefaultsI
   };
 }
 
-export function unsetRunDefault(selectorInput: string): boolean {
+export function unsetRunDefault(selectorInput: string, property: keyof RunDefaults): boolean {
   const parsed = parseRunDefaultSelector(selectorInput);
   let removed = false;
 
   updateMeta((meta) => {
     const run = { ...(meta.run ?? {}) } as RunConfig;
     const currentDefaults = { ...(run.defaults ?? {}) };
-    removed = Object.prototype.hasOwnProperty.call(currentDefaults, parsed.selector);
-    delete currentDefaults[parsed.selector];
+    const entry = { ...(currentDefaults[parsed.selector] ?? {}) };
+    removed = Object.prototype.hasOwnProperty.call(entry, property);
+    if (!removed) return meta;
+    delete entry[property];
+    if (Object.keys(entry).length > 0) currentDefaults[parsed.selector] = entry;
+    else delete currentDefaults[parsed.selector];
     if (Object.keys(currentDefaults).length > 0) {
-      run.defaults = sortedDefaults(currentDefaults);
+      run.defaults = sortedSelectors(currentDefaults);
     } else {
       delete run.defaults;
     }
@@ -257,16 +259,4 @@ export function unsetRunDefault(selectorInput: string): boolean {
   });
 
   return removed;
-}
-
-export function setRunDefaultModel(selectorInput: string, model: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { model });
-}
-
-export function setRunDefaultMode(selectorInput: string, mode: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { mode });
-}
-
-export function setRunDefaultEffort(selectorInput: string, effort: string): RunDefaultEntry {
-  return setRunDefault(selectorInput, { effort });
 }

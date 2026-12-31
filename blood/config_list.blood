@@ -1,0 +1,457 @@
+namespace config
+
+priv struct Row { key: str, value: std.json.Value, hint: str }
+
+priv const CENTRAL: str = " (central agents.yaml; syncs fleet-wide)"
+
+priv fn bad(why: str) -> store.Fatal { store.Fatal { message: "not ported: $why" } }
+
+priv fn agent_ids() -> Vec<str> {
+    ["claude", "codex", "cursor", "opencode", "openclaw", "copilot", "amp", "goose", "antigravity", "grok", "kimi", "droid", "hermes", "muse", "warp"]
+}
+
+priv fn service_ids() -> Vec<str> {
+    ["self-heal", "self-update", "account-state", "account-auth", "device-probe", "state-dir-check", "daemon-heartbeat", "tmux-reap",
+        "session-state", "feed-stream", "session-index", "session-summarizer", "attention-notify", "page-comments", "session-title",
+        "auth-sync", "usage-sync", "harness-update"]
+}
+
+priv fn menubar_keys() -> Vec<str> {
+    let out: Vec<str> = ["menubar.enabled", "menubar.autoUpdate"]
+    for k in ["defaultProject", "todoProject", "workingRowsShown", "showPreviews", "projectPriorityFilter", "hideCompletedMilestones",
+        "bannerWhenNeedsYou", "includeOtherDeviceRequests", "groupBy", "thenBy", "projectScope", "projectSort", "ticketSort",
+        "showPullRequests", "sessionUpdates", "showBrowserSessions", "showComputerSessions", "deviceSort", "headlessAgent",
+        "headlessFallbackAgent", "headlessPlacement", "pinnedProjects", "tabOrder", "hiddenTabs", "groupTicketsByMilestone", "ticketGroup",
+        "prGroupOpen", "prGroupMerged", "homeGoals", "homeSections", "sessionFilter", "artifactApps", "githubHidden", "githubDrafts",
+        "githubBots", "notifyUrgent", "notifyHigh", "notifyNormal", "notifyLow"] {
+        out.push("menubar.menu.$k")
+    }
+    out.push("menubar.statusbar.goalCountdown")
+    out
+}
+
+pub fn camel(key: str) -> str {
+    let out = ""
+    let up = false
+    let bytes: [u8] = key
+    for b in bytes {
+        if b == '.' { up = true; continue }
+        if up && b >= 'a' && b <= 'z' { out.push_byte(b - 32) } else if b < 128 { out.push_byte(b) }
+        up = false
+    }
+    out
+}
+
+pub fn version_ok(v: str, star: bool) -> bool {
+    if v == "latest" || (star && v == "*") { return true }
+    if v.len() == 0 || v.len() > 64 || v.contains("..") { return false }
+    let bytes: [u8] = v
+    for b in bytes {
+        if !(std.text.is_ascii_alnum(b) || b == '.' || b == '_' || b == '+' || b == '-') { return false }
+    }
+    true
+}
+
+priv fn key_ok(k: str) -> bool {
+    let bytes: [u8] = k
+    for b in bytes { if b < 33 || b > 126 { return false } }
+    k.len() > 0
+}
+
+priv fn plain(v: std.json.Value) -> bool {
+    match v {
+        .Str { value } => {
+            let bytes: [u8] = value
+            for b in bytes { if b < 32 { return false } }
+            true
+        },
+        .List { items } => {
+            for i in 0..items.len() { if !plain(items.get(i)) { return false } }
+            true
+        },
+        .Object { keys, values } => {
+            for i in 0..keys.len() {
+                if !plain(js.text(keys.get(i))) || !plain(values.get(i)) { return false }
+            }
+            true
+        },
+        .Null | .Bool { .. } | .Number { .. } => true,
+    }
+}
+
+priv fn non_empty(v: Option<std.json.Value>) -> bool {
+    let Option.Some(x) = v else { return false }
+    match x {
+        .Null => false,
+        .Object { keys, .. } => keys.len() > 0,
+        .List { items } => items.len() > 0,
+        .Bool { .. } | .Number { .. } | .Str { .. } => true,
+    }
+}
+
+pub fn migration_pending(meta: std.json.Value) -> bool needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let dir = std.sys.Env.var("AGENTS_DEVICES_DIR") ?? store.agents_path(".history/devices")
+    if installs.exists("$dir/auto-launch.json") || installs.exists("$dir/ignored.json") { return true }
+    let fleet = js.member(meta, "fleet")
+    for e in js.entries(js.member(fleet, "devices")) { if js.get(e.1, "config") is .Some(_) { return true } }
+    if non_empty(js.get(fleet, "discovery")) || non_empty(js.get(fleet, "ignored")) || non_empty(js.get(meta, "hosts")) { return true }
+    for e in js.entries(js.member(js.member(meta, "accounts"), "native")) {
+        if js.get_text(e.1, "scope") is .Some(s) { if s == "device" { return true } }
+    }
+    for entry in std.sys.Fs.list(store.agents_path("devices")) ?? [] {
+        if !(entry.kind is .Dir) { continue }
+        let path = store.agents_path("devices/${entry.name}/agents.yaml")
+        let .Some(text) = store.read_optional(path)? else { continue }
+        let doc = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => { return true } }
+        if doc.is_null() { continue }
+        if !doc.is_object() { return true }
+        for key in ["defaultBrowserProfile", "agents", "isolatedAgents"] { if js.get(doc, key) is .Some(_) { return true } }
+        if js.get(doc, "config") is .Some(c) {
+            if !c.is_object() || js.entries(c).len() == 0 { return true }
+        }
+    }
+    false
+}
+
+priv fn coerce(raw: std.json.Value) -> Vec<(str, std.json.Value)> {
+    let out: Vec<(str, std.json.Value)> = []
+    if !raw.is_object() { return out }
+    if js.get(raw, "currency") is .Some(v) { if v is .Str { .. } { out.push(("currency", v)) } }
+    for key in ["per_run", "per_day", "per_project"] {
+        if js.get(raw, key) is .Some(v) { if (v.as_f64() ?? -1.0) >= 0.0 { out.push((key.clone(), v)) } }
+    }
+    if js.get_text(raw, "on_exceed") is .Some(s) { if s == "block" || s == "warn" { out.push(("on_exceed", js.text(s))) } }
+    if js.get(raw, "require_confirm_over") is .Some(v) { if (v.as_f64() ?? -1.0) >= 0.0 { out.push(("require_confirm_over", v)) } }
+    let agents = js.Object.new()
+    let any = false
+    for e in js.entries(js.member(raw, "per_agent")) {
+        if (e.1.as_f64() ?? -1.0) >= 0.0 { agents.set(e.0, e.1); any = true }
+    }
+    if any { out.push(("per_agent", agents.finish())) }
+    out
+}
+
+priv fn merge(mut base: Vec<(str, std.json.Value)>, over: Vec<(str, std.json.Value)>) {
+    for o in over {
+        let found = false
+        for i in 0..base.len() {
+            if base[i].0 != o.0 { continue }
+            found = true
+            if o.0 == "per_agent" {
+                let merged = js.Object.spread(base[i].1)
+                for e in js.entries(o.1) { merged.set(e.0, e.1) }
+                base[i] = (o.0.clone(), merged.finish())
+            } else { base[i] = (o.0.clone(), o.1.clone()) }
+        }
+        if !found { base.push((o.0.clone(), o.1.clone())) }
+    }
+}
+
+priv fn project_budgets() -> Vec<Vec<(str, std.json.Value)>> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let Option.Some(start) = proc.resolve(".") else { fail bad("no working directory") }
+    let user = store.agents_path("agents.yaml")
+    let found: Vec<Vec<(str, std.json.Value)>> = []
+    let dir = start
+    while dir != "/" {
+        let manifest = "$dir/agents.yaml"
+        if manifest != user && installs.exists(manifest) {
+            let text = store.read_optional(manifest)? ?? ""
+            let parsed = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("project agents.yaml does not parse") }
+            if parsed.is_object() { if js.get(parsed, "budget") is .Some(b) { found.push(coerce(b)) } }
+        }
+        let cut: u64 = 0
+        for i in 0..dir.len() { if dir.byte(i) == '/' { cut = i } }
+        dir = if cut == 0 { "/" } else { dir[0..cut].clone() }
+    }
+    let out: Vec<Vec<(str, std.json.Value)>> = []
+    let i = found.len()
+    while i > 0 { i -= 1; out.push(found[i].clone()) }
+    out
+}
+
+priv struct Spend { day: str, agent: str, project: str, cost: f64 }
+
+priv fn ledger() -> Vec<Spend> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let out: Vec<Spend> = []
+    let .Some(text) = store.read_optional(store.agents_path(".history/spend/ledger.jsonl"))? else { return out }
+    for raw in text.split("\n") {
+        let line = raw.trim().clone()
+        if line.len() == 0 { continue }
+        if line.byte(0) >= 128 || line.byte(line.len() - 1) >= 128 { fail bad("ledger line edged with non-ASCII") }
+        let Option.Some(entry) = js.parse(line) else { continue }
+        let Option.Some(cost) = js.get(entry, "costUsd") else { continue }
+        if !(cost is .Number { .. }) { continue }
+        out.push(Spend {
+            day: js.get_text(entry, "day") ?? "\u{0}", agent: js.get_text(entry, "agent") ?? "\u{0}",
+            project: js.get_text(entry, "project") ?? "\u{0}", cost: cost.as_f64() ?? 0.0,
+        })
+    }
+    out
+}
+
+priv fn zone_name_ok(name: str) -> bool {
+    if name.len() == 0 || name.starts_with("/") || name.contains("..") || name.starts_with("right/") || name.starts_with("posix/") { return false }
+    if name == "posixrules" || name == "localtime" || name == "Factory" { return false }
+    let bytes: [u8] = name
+    for b in bytes { if !(std.text.is_ascii_alnum(b) || b == '/' || b == '_' || b == '+' || b == '-') { return false } }
+    true
+}
+
+priv fn tzif(path: str) -> bool needs { std.sys.Fs } {
+    let Option.Some(s) = proc.stat(path) else { return false }
+    if !(s.kind is .File) { return false }
+    let data = std.sys.Fs.read(path) ?? []
+    data.len() > 44 && data[0] == 'T' && data[1] == 'Z' && data[2] == 'i' && data[3] == 'f'
+}
+
+pub fn today() -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    if std.sys.Env.var("TZ") is .Some(name) {
+        if !zone_name_ok(name) || !tzif("/usr/share/zoneinfo/$name") { return .None }
+    } else {
+        let target = proc.resolve("/etc/localtime") ?? ""
+        if target.contains("/right/") || target.contains("/posix/") || !tzif("/etc/localtime") { return .None }
+    }
+    let at = try { std.time.local(std.sys.Clock.wall())? } catch { std.sys.IoError { .. } => { return .None } }
+    .Some(std.time.format_civil(at, "%Y-%m-%d"))
+}
+
+priv fn sum(entries: Vec<Spend>, day: str, agent: Option<str>, project: Option<str>) -> f64 {
+    let total = 0.0
+    for e in entries {
+        if project is .Some(p) { if e.project != p { continue } } else if e.day != day { continue }
+        if agent is .Some(a) { if e.agent != a { continue } }
+        total = total + e.cost
+    }
+    total
+}
+
+priv fn budget_rows(meta: std.json.Value, mut rows: Vec<Row>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { store.Fatal } {
+    let cfg = coerce(js.member(meta, "budget"))
+    for p in project_budgets()? { merge(mut cfg, p) }
+    if !(cfg.any { e => e.0 == "on_exceed" }) { cfg.push(("on_exceed", js.text("block"))) }
+    let entries = ledger()?
+    let day = if entries.len() == 0 { "" } else { today() ?? { fail bad("no exact local time zone") } }
+    let Option.Some(cwd) = proc.resolve(".") else { fail bad("no working directory") }
+    let day_spend = sum(entries, day, .None, .None)
+    let project_spend = sum(entries, day, .None, .Some(cwd))
+    let per_agent = js.Object.new()
+    for e in cfg {
+        if e.0 == "per_agent" {
+            for a in js.entries(e.1) {
+                if a.0 == "__proto__" { fail bad("per_agent names __proto__") }
+                let spent = sum(entries, day, .Some(a.0.clone()), .None)
+                rows.push(Row { key: "budget.per_agent.${a.0}", value: a.1.clone(), hint: "Spent today: ${js.number_text(spent)} USD" })
+                per_agent.set(a.0, js.number(spent))
+            }
+            continue
+        }
+        let hint = if e.0 == "per_day" { "Spent today: ${js.number_text(day_spend)} USD" }
+            else if e.0 == "per_project" { "Project spend: ${js.number_text(project_spend)} USD" } else { "Spend cap configuration" }
+        rows.push(Row { key: "budget.${e.0}", value: e.1.clone(), hint: hint })
+    }
+    let spend = js.Object.new()
+    spend.set("day", js.number(day_spend))
+    spend.set("project", js.number(project_spend))
+    spend.set("per_agent_day", per_agent.finish())
+    rows.push(Row { key: "budget.spend", value: spend.finish(), hint: "Current spend in USD (read-only)" })
+}
+
+priv fn selector(raw: str) -> Option<(str, str)> fails { store.Fatal } {
+    let parts = raw.split(":")
+    if parts.len() < 2 || parts[0].len() == 0 || parts[1].len() == 0 { return .None }
+    if !agent_ids().contains(parts[0]) || !version_ok(parts[1], true) { fail bad("run selector $raw") }
+    .Some((parts[0].clone(), parts[1].clone()))
+}
+
+priv fn run_rows(meta: std.json.Value, mut rows: Vec<Row>) fails { store.Fatal } {
+    for e in js.entries(js.member(js.member(meta, "run"), "defaults")) {
+        let Option.Some(sel) = selector(e.0)? else { continue }
+        if !e.1.is_object() { fail bad("run defaults are not a map") }
+        for prop in ["model", "mode", "effort"] {
+            if js.get(e.1, prop) is .Some(v) {
+                rows.push(Row { key: "run.${sel.0}@${sel.1}.$prop", value: v, hint: "run.defaults.${sel.0}:${sel.1}.$prop" })
+            }
+        }
+    }
+    for e in js.entries(js.member(js.member(meta, "model"), "tiers")) {
+        let Option.Some(sel) = selector(e.0)? else { continue }
+        if !e.1.is_object() { fail bad("model tiers are not a map") }
+        for tier in ["cheap", "default", "best", "ultra"] {
+            if js.get(e.1, tier) is .Some(v) {
+                rows.push(Row { key: "run.${sel.0}@${sel.1}.tier.$tier", value: v, hint: "model.tiers.${sel.0}:${sel.1}.$tier" })
+            }
+        }
+    }
+}
+
+priv fn device_value(doc: std.json.Value, fleet: std.json.Value, key: str) -> Option<std.json.Value> {
+    if js.get(doc, key) is .Some(v) { return .Some(v) }
+    js.get(fleet, key)
+}
+
+priv fn tab_order(v: std.json.Value) -> std.json.Value fails { store.Fatal } {
+    if !v.is_array() { return v.clone() }
+    let tabs: Vec<str> = ["home", "goals", "secrets", "linear", "github", "sessions", "inbox", "accounts"]
+    let kept: Vec<str> = []
+    for item in js.items(v) {
+        let Option.Some(id) = item.as_str() else { fail bad("tabOrder holds a non-string") }
+        if (tabs.contains(id) || id == "projects") && !kept.contains(id) { kept.push(id) }
+    }
+    for t in tabs { if !kept.contains(t) { kept.push(t.clone()) } }
+    let out: Vec<std.json.Value> = []
+    for k in kept { out.push(js.text(k)) }
+    js.list(out)
+}
+
+priv fn daemon_rows(mut rows: Vec<Row>) needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+    let path = store.agents_path("daemon/services.yaml")
+    let .Some(text) = store.read_optional(path)? else { return }
+    let doc = try { store.parse_yaml(text)? } catch { yaml.Error { .. } => fail bad("services.yaml does not parse") }
+    if doc.is_null() { return }
+    if !doc.is_object() { fail bad("services.yaml is not a map") }
+    if js.get(doc, "logLevel") is .Some(level) {
+        let Option.Some(s) = level.as_str() else { fail bad("logLevel is not a string") }
+        let lower = ""
+        let bytes: [u8] = s
+        for b in bytes {
+            if b >= 128 { fail bad("logLevel is not ASCII") }
+            lower.push_byte(std.text.ascii_lower(b))
+        }
+        rows.push(Row { key: "daemon.logLevel", value: js.text(lower), hint: "$path logLevel (this machine)" })
+    }
+    let services = js.member(doc, "services")
+    if services.is_null() { return }
+    if !services.is_object() { fail bad("services is not a map") }
+    for e in js.entries(services) { if !(e.1 is .Bool { .. }) { fail bad("service ${e.0} is not a boolean") } }
+    for id in service_ids() {
+        if js.is_bool(services, id, false) {
+            rows.push(Row { key: "daemon.services.$id", value: js.bool(false), hint: "$path services.$id (this machine)" })
+        }
+    }
+}
+
+priv fn user(config: std.json.Value, key: str, yaml_key: str, hint: str, mut rows: Vec<Row>) {
+    if js.get(config, yaml_key) is .Some(v) { rows.push(Row { key: key.clone(), value: v, hint: hint.clone() }) }
+}
+
+priv fn central_rows(meta: std.json.Value, doc: std.json.Value, self_doc: std.json.Value, fleet: std.json.Value, mut rows: Vec<Row>)
+    needs { std.sys.Fs, std.sys.Env } fails { store.Fatal }
+{
+    let config = js.member(meta, "config")
+    user(config, "interactive.host", "interactiveHost", "config.interactiveHost", mut rows)
+    user(config, "auto.pool", "autoPool", "config.autoPool", mut rows)
+    let project = js.get(meta, "projectRoot")
+    if js.get_text(self_doc, "projectRoot") is .Some(r) { project = .Some(js.text(r)) }
+    if project is .Some(v) { rows.push(Row { key: "project.root", value: v, hint: "devices.<self>.projectRoot" }) }
+    if device_value(doc, fleet, "defaultBrowserProfile") is .Some(v) {
+        rows.push(Row { key: "browser.profile", value: v, hint: "devices/<self>/agents.yaml config.defaultBrowserProfile" })
+    }
+    if device_value(doc, fleet, "browserViewer") is .Some(v) {
+        rows.push(Row { key: "browser.viewer", value: v, hint: "devices/<self>/agents.yaml config.browserViewer" })
+    }
+    user(config, "browser.device", "defaultBrowserDevice", "config.defaultBrowserDevice$CENTRAL", mut rows)
+    for key in ["summarizer.enabled", "summarizer.baseUrl", "summarizer.model", "lead.model", "lead.account", "lead.voice.bundle", "updates.auto"] {
+        let yaml_key = camel(key)
+        user(config, key, yaml_key, "config.$yaml_key$CENTRAL", mut rows)
+    }
+    for id in agent_ids() {
+        user(config, "updates.$id.auto", "updatesAgentAuto.$id", "config.updatesAgentAuto.$id$CENTRAL", mut rows)
+    }
+    daemon_rows(mut rows)?
+    for key in menubar_keys() {
+        if key == "menubar.enabled" {
+            if device_value(doc, fleet, "menubarEnabled") is .Some(v) {
+                rows.push(Row { key: key.clone(), value: v, hint: "devices/<self>/agents.yaml config.menubarEnabled" })
+            }
+            continue
+        }
+        let yaml_key = camel(key)
+        let Option.Some(v) = js.get(config, yaml_key) else { continue }
+        let value = if key == "menubar.menu.tabOrder" { tab_order(v)? } else { v }
+        rows.push(Row { key: key.clone(), value: value, hint: "config.$yaml_key$CENTRAL" })
+    }
+    let versions = js.member(meta, "versions")
+    if !versions.is_null() && !versions.is_object() { fail bad("versions is not a map") }
+    for agent in js.entries(versions) {
+        if !agent.1.is_null() && !agent.1.is_object() { fail bad("versions.${agent.0} is not a map") }
+        for slot in js.entries(agent.1) {
+            let Option.Some(preset) = js.get(slot.1, "rulesPreset") else { continue }
+            if !plugins.truthy(preset) { continue }
+            if !agent_ids().contains(agent.0) || !version_ok(slot.0, false) { fail bad("rules preset version ${slot.0}") }
+            rows.push(Row { key: "rules.${agent.0}@${slot.0}.preset", value: preset, hint: "versions.${agent.0}.${slot.0}.rulesPreset" })
+        }
+    }
+}
+
+priv fn device_rows(doc: std.json.Value, fleet: std.json.Value, mut rows: Vec<Row>) needs { std.sys.Env } {
+    let me = store.machine_id()
+    for spec in [
+        ("maxAgents", "devices.$me.max-agents", "agents.max-concurrent"), ("daemonEnabled", "daemon.enabled", ""),
+        ("tmuxEnabled", "devices.$me.tmux", "tmux.enabled"),
+        ("browserRemoteControl", "devices.$me.browser.remote-control", "browser.remote-control"),
+        ("browserTaskIdleMinutes", "devices.$me.browser.task-idle-minutes", "browser.task-idle-minutes"),
+        ("notes", "devices.$me.notes", "notes"), ("formFactor", "devices.$me.formFactor", "formFactor"),
+    ] {
+        let Option.Some(v) = device_value(doc, fleet, spec.0) else { continue }
+        let hint = if spec.2.len() == 0 { "devices/<self>/agents.yaml config (daemon.enabled)" }
+            else { "devices/$me/agents.yaml config (${spec.2}; fleet default: fleet.defaults.config)" }
+        rows.push(Row { key: spec.1.clone(), value: v, hint: hint })
+    }
+}
+
+priv fn format(p: term.Paint, v: std.json.Value) -> str {
+    if v is .Bool { value } { return if value { p.green("true") } else { p.red("false") } }
+    p.cyan(v.encode())
+}
+
+pub fn list(json: bool) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } fails { store.Fatal, std.sys.IoError } {
+    if !store.prepared() || std.sys.Env.var("AGENTS_DAEMON_CONFIG_DIR") is .Some(_) { return false }
+    let meta = store.read_machine_meta()?
+    if (std.sys.Env.var("AGENTS_SKIP_MIGRATION") ?? "") != "1" && migration_pending(meta)? { return false }
+    let versions = js.parse((store.read_optional(store.agents_path(".history/version-resources.json"))? ?? "")) ?? std.json.Value.Null
+    let merged = js.Object.spread(meta)
+    if plugins.truthy(versions) { merged.set("versions", versions) }
+    let meta = merged.finish()
+    let me = store.machine_id()
+    let self_doc = js.parse("{}") ?? std.json.Value.Null
+    let config = store.device_config(me)?
+    let path = store.agents_path("devices/$me/agents.yaml")
+    if store.read_optional(path)? is .Some(text) { self_doc = store.parse_yaml(text) ?? std.json.Value.Null }
+    let fleet = store.fleet_defaults(meta)
+    let rows: Vec<Row> = []
+    budget_rows(meta, mut rows)?
+    run_rows(meta, mut rows)?
+    central_rows(meta, config, self_doc, fleet, mut rows)?
+    device_rows(config, fleet, mut rows)
+    for r in rows {
+        if !key_ok(r.key) || !plain(r.value) { return false }
+    }
+    let order: Vec<(u64, str)> = []
+    for i in 0..rows.len() { order.push((i, rows[i].key.clone())) }
+    order.sort_by { (a: (u64, str), b: (u64, str)) -> std.Ordering =>
+        let c = js.compare_names(a.1, b.1)
+        if c is .Equal { a.0.cmp(b.0) } else { c }
+    }
+    if json {
+        let items: Vec<std.json.Value> = []
+        for o in order {
+            let r = rows[o.0].clone()
+            let row = js.Object.new()
+            row.set("key", js.text(r.key))
+            row.set("value", r.value)
+            row.set("hint", js.text(r.hint))
+            items.push(row.finish())
+        }
+        std.sys.Stdio.write_out("${js.stringify_pretty(js.list(items))}\n")?
+        return true
+    }
+    let p = term.Paint.detect()
+    let out = "${p.bold("Config\n")}\n"
+    let pad = std.text.repeat(" ", 42)
+    for o in order {
+        let r = rows[o.0].clone()
+        out.push("  ${p.cyan(term.pad_end(r.key, 42))} ${format(p, r.value)}\n  $pad ${p.gray(r.hint)}\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    true
+}

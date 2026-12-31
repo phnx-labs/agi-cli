@@ -8,6 +8,7 @@ import type { CloudProviderId, CloudTaskStatus, DispatchOptions } from '../lib/c
 import { MAX_IMAGES_PER_DISPATCH } from '../lib/cloud/types.js';
 import { resolveCloudPrompt, executeCloudDispatch } from '../lib/cloud/dispatch.js';
 import { emit } from '../lib/feed/events.js';
+import { parseTimeout } from '../lib/duration.js';
 import { registerCloudTranscriptsCommand } from './cloud-transcripts.js';
 
 export function statusColor(status: string): (s: string) => string {
@@ -48,7 +49,7 @@ Examples:
   agents cloud run "bump tailwind to v4 and fix the breaks" --provider rush --repo acme/example --no-follow
 
   # Codex Cloud against a saved environment
-  agents cloud run "add pytest fixtures for the new billing module" --provider codex --env env_a1b2c3 --agent codex --timeout 30m
+  agents cloud run "add pytest fixtures for the new billing module" --provider codex --env env_a1b2c3 --agent codex
 
   # Cursor Cloud Agents against a GitHub repository
   agents cloud run "fix the flaky parser test" --agent cursor --repo acme/example
@@ -94,7 +95,7 @@ Examples:
     )
     .option('--branch <name>', 'Target git branch')
     .option('-p, --prompt <text>', 'Inline prompt (alternative to positional argument)')
-    .option('--timeout <duration>', 'Kill after duration (e.g., 30m, 2h)')
+    .option('--timeout <duration>', 'With --provider host: stop the run after this duration (e.g., 90s, 30m, 2h)')
     .option('--model <model>', 'Model override')
     .option('--env <id>', 'Codex Cloud environment ID')
     .option('--computer <name>', 'Factory/Droid computer target')
@@ -135,7 +136,7 @@ Examples:
   agents cloud run "add auth tests" --provider codex --env env_abc123
 
   # One of your own machines (agents devices), over SSH
-  agents cloud run "run the nightly benchmark" --device gpu-box --agent claude
+  agents cloud run "run the nightly benchmark" --device gpu-box --agent claude --timeout 2h
   agents cloud run "rebuild the index" --device gpu --any --remote-cwd ~/proj
 
   # Default provider (set in ~/.agents/agents.yaml)
@@ -155,6 +156,16 @@ Examples:
       const explicitProvider = (options.provider as string | undefined) ?? (options.device ? 'host' : undefined);
 
       const provider = resolveProvider(explicitProvider, options.agent as string | undefined);
+      if (options.timeout !== undefined) {
+        try {
+          parseTimeout(options.timeout as string);
+        } catch (err) {
+          die((err as Error).message, 1, { json });
+        }
+        if (provider.id !== 'host') {
+          die(`--timeout is applied only on your own machines (--provider host or --device); ${provider.id} would run the task with no time limit.`, 1, { json });
+        }
+      }
 
       const repoValues = Array.isArray(options.repo)
         ? (options.repo as string[])
