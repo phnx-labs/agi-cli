@@ -183,6 +183,7 @@ export function runProjectWrite(argv: string[], chalk: ChalkInstance, out: Print
   const program = new Command().exitOverride().configureOutput({ writeOut: () => {}, writeErr: () => {} });
   projectEditCommand(program).action((name: string, opts: ProjectEditOptions) => {
     if (opts.json || !projectEditChanges(opts) || opts.addDir.length > 0 && !opts.slug) return;
+    if (opts.addDir.some((d) => !fs.existsSync(path.resolve(expandLocalHome(d))))) return;
     result = editProject(name, opts, chalk, out, err);
   });
   projectRemoveCommand(program).action((name: string, opts: { json?: boolean }) => {

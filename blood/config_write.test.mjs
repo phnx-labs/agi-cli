@@ -8,7 +8,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
-const base = fs.mkdtempSync('/tmp/cw-');
+const base = fs.realpathSync(fs.mkdtempSync('/tmp/cw-'));
 const home = path.join(base, 'native');
 const reference = path.join(base, 'reference');
 const bin = path.join(home, 'dist/bin/agents');
@@ -297,6 +297,8 @@ function seedProjects(dir) {
   const root = dir + '/.agents/projects/';
   fs.mkdirSync(root, { recursive: true });
   fs.mkdirSync(dir + '/src/infra', { recursive: true });
+  fs.mkdirSync(dir + '/work/x', { recursive: true });
+  fs.mkdirSync(dir + '/work/infra2', { recursive: true });
   fs.writeFileSync(root + 'rush.yaml', 'name: rush\nroot: ~/src/rush\nrepo: org/rush\ndescription: "Main app — café"\n' +
     'repos:\n  - slug: org/rush-infra\n    path: ~/src/rush-infra\n  - slug: org/docs\n    subpath: docs\ngoals:\n  - objective: ship\n', { mode: 0o640 });
   fs.writeFileSync(root + 'atlas.yaml', 'name: atlas\nlinear:\n  projectId: abc\n', { mode: 0o600 });
@@ -314,12 +316,14 @@ function projectCases() {
   const valid = [p('edit', 'rush', '--repo', 'org/rush2'), p('edit', 'rush', '--description', 'One line — naïve'),
     p('edit', 'rush', '--goal', 'ship:weekly', 'docs'), p('edit', 'rush', '--root', '~/src/rush', '--path', '/apps/web'),
     p('edit', 'notes', '--root=src/rel'), p('edit', 'rush', '--rm-dir', '~/src/rush-infra'),
-    p('edit', 'rush', '--add-dir', 'src/infra', '--slug', 'org/infra'), p('remove', 'notes'), p('rm', 'atlas', '--json')];
+    p('edit', 'rush', '--add-dir', 'src/infra', '--slug', 'org/infra'), p('edit', 'rush', '--add-dir', '../infra2', '--slug', 'org/i'),
+    p('remove', 'notes'), p('rm', 'atlas', '--json')];
   const invalid = [p('edit', 'atlas', '--path', 'x'), p('edit', 'nosuch', '--repo', 'a/b'), p('edit', 'rush', '--rm-dir', '~/nothere'),
     p('edit', 'rush', '--add-dir', '~/src/infra', '--slug', 'org/infra'), p('edit', 'rush', '--slug', 'org/x'),
-    p('edit', 'rush', '--add-dir', '~/missing', '--slug', 'a/b'), p('remove', 'nosuch'), p('remove', 'nosuch', '--json'),
+    p('remove', 'nosuch'), p('remove', 'nosuch', '--json'),
     p('remove', 'Bad Name'), p('rm', 'Bad Name', '--json')];
   const declined = [p('edit', 'rush'), p('edit', 'rush', '--json'), p('edit', 'rush', '--add-dir', 'src/infra'),
+    p('edit', 'rush', '--add-dir', '~/missing', '--slug', 'a/b'),
     p('edit', 'rush', '--repo', 'a', '--bogus'), p('edit', 'rush', 'extra', '--repo', 'a'), p('edit', 'rush', '--repo'),
     p('remove', '--help'), p('edit', '-h')];
   return { valid, invalid, declined };
@@ -334,7 +338,7 @@ function prepareProjects() {
 async function compareProjects() {
   prepareProjects();
   const { valid, invalid, declined } = projectCases();
-  const quick = ['edit rush --add-dir src/infra --slug org/infra', 'rm atlas --json', 'edit atlas --path x'];
+  const quick = ['edit rush --add-dir ../infra2 --slug org/i', 'rm atlas --json', 'edit atlas --path x'];
   const forms = projectMatrix ? [...valid, ...invalid] : quick.map(text => [...valid, ...invalid].find(f => f.slice(1).join(' ') === text));
   assert.ok(forms.every(Boolean));
   for (const form of projectMatrix ? declined : declined.slice(0, 1)) await decline(form);
@@ -343,7 +347,8 @@ async function compareProjects() {
     const error = invalid.includes(form);
     const env = { FORCE_COLOR: error && !built ? '0' : String(n++ % 2) };
     const same = (result, dir) => result.map(part => typeof part === 'string' ? part.replaceAll(dir, '<home>') : part);
-    const [expected, actual] = await Promise.all([run(ts, reference, form, env), native(form, env)]);
+    const below = form.includes('../infra2') ? '/work/x' : '';
+    const [expected, actual] = await Promise.all([run(ts, reference, form, env, reference + below), run([bin], home, form, env, home + below)]);
     assert.equal(expected[0], error ? 1 : 0, form.join(' ') + ' ' + expected[2]);
     assert.deepEqual(same(actual, home), same(expected, reference), form.join(' '));
     assert.deepEqual(projectState(home), projectState(reference), form.join(' '));
