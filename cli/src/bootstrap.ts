@@ -828,6 +828,10 @@ const firstRun =
   process.stdin.isTTY &&
   process.stdout.isTTY;
 
+if (!IS_DEV_BUILD && !isReadOnlyUpdatePreview && entryLinkIsStale(process.argv[1], path.dirname(__dirname))) {
+  await refreshAliasShims(path.dirname(__dirname));
+}
+
 if (firstRun) {
   try {
     const { runSetup } = await import('./commands/setup.js');
@@ -913,10 +917,6 @@ if (
 if (passedArgs.length === 0) {
   program.outputHelp();
   process.exit(0);
-}
-
-if (!IS_DEV_BUILD && !isReadOnlyUpdatePreview && entryLinkIsStale(process.argv[1], path.dirname(__dirname))) {
-  await refreshAliasShims(path.dirname(__dirname));
 }
 
 try {
