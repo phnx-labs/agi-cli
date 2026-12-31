@@ -125,7 +125,7 @@ describe('Lead auto mode', () => {
     expect((await settled(held.token)).state).toBe('done');
     expect(ran.slice(before)).toEqual([['feed', 'answer', k(ROW_ID, '18'), '--choice', '1', '--json']]);
     expect(await toolAnswer(ctx(), DB_KEY, { choice: '1' })).toContain('leaves it to the owner: it touches publishing');
-    expect(readHistory(paths).at(-1)?.ask).toBe(`auto ${held.token}: ${held.label}`);
+    expect(readHistory(paths).at(-1)).toMatchObject({ ask: '', trigger: 'auto', token: held.token, text: `Done: ${held.label}.` });
     await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toMatchObject({ reason: 'already-ran', message: expect.stringMatching(/^Too late to undo: Answer “Fix the flaky login test”: it already ran at /) });
   });
 
@@ -151,6 +151,7 @@ describe('Lead auto mode', () => {
     const events: Array<{ type: string; text?: string }> = [];
     expect(await runConfirm(held.token, (e) => events.push(e), undefined, { cancel: true })).toBe(true);
     expect(events.find((e) => e.type === 'done')?.text).toBe('Undone: Answer “Fix the flaky login test”. Nothing was sent; the draft stays on the card.');
+    expect(readHistory(paths).at(-1)).toMatchObject({ ask: '', trigger: 'undo', token: held.token, tools: [] });
     expect(auto(held.token)?.state).toBe('cancelled');
     await expect(runConfirm(held.token, () => {}, undefined, { cancel: true })).rejects.toMatchObject({ reason: 'already-undone' });
     expect(readLeadDraft(GREETING_KEY)).toMatchObject({ text: 'no, keep it', hold: 'undone' });

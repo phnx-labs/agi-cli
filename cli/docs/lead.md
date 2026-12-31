@@ -26,7 +26,7 @@ agents lead vocab [--project <name>] [--json]
 | `confirm` | Re-checks the held argv against its fixed shape and runs it once (see [Confirm](#confirm)), streams `tool` and `done`. | 1 on an unknown, used, expired, malformed or failed token |
 | `mode` | With no argument prints the project's mode; `ask` or `auto` sets it (see [Auto mode](#auto-mode)). `--json` prints `{"project":"rush","mode":"auto"}`. | 1 on an unknown project or mode |
 | `review` | Starts a reviewer now for an open review request of this project (an attention item of kind `review`), the same run the `review` tool holds, and prints `{started: true, log, pid}`, or `{started: false, reason: "already-running" \| "failed", log, error?}`; a refusal with `--json` is `{"type":"error","message":"…"}` on stdout. Starts the project host if needed, to read the live feed. | 1 when the key is not an open review request or its session names no PR URL |
-| `history` | Prints finished turns, oldest first. `--json` is a JSON array. A turn the Lead ran on its own to draft replies for new asks has `trigger: "asks"` and an empty `ask`. | 0 |
+| `history` | Prints finished turns, oldest first. `--json` is a JSON array. A turn the owner did not type has a `trigger` and an empty `ask` (see [History and status shapes](#history-and-status-shapes)). | 0 |
 | `status` | `--json` prints one status object with `--project`, else an array over every project that has a Lead directory. | 0 |
 | `stop` | Stops the host and its Claude process. The session stays resumable. | 0 (prints whether it was running) |
 | `vocab` | Prints the names a speech-to-text model should know (see [Vocabulary](#vocabulary)). `--json` is a JSON array of strings. | 0, also when a source could not be read |
@@ -101,9 +101,20 @@ last clip has played.
 
 ### History and status shapes
 
-A history turn is `{turn, at, ask, voice?, text, summary, refs, tools, session, timing}`:
+A history turn is `{turn, at, ask, trigger?, token?, voice?, text, summary, refs, tools, session, timing}`:
 `at` is ISO 8601, `voice` is seconds when spoken, `tools` is `[{label, cmd, state, secs}]`.
-A confirm run appends a turn whose `ask` names the token.
+`ask` is only ever the owner's own words. A turn the owner did not type has an empty `ask` and a `trigger`:
+
+| `trigger` | Turn |
+|---|---|
+| `asks` | the Lead drafted replies for new asks on its own |
+| `confirm` | the owner confirmed a held action (`agents lead confirm <token>`, also with `--text`) |
+| `auto` | auto mode ran a held action itself |
+| `skip` | the owner dropped a held action (`--skip`) |
+| `undo` | the owner undid an auto action (`--cancel`) |
+
+A `confirm`, `auto`, `skip` or `undo` turn also carries `token`, the confirm token it settled; its `text` says what
+happened ("Done: Answer “…”."). Older history whose `ask` was `<kind> <token>: <label>` reads back the same way.
 
 A status object is `{project, state, session, engine, model, host, brief, memory, tools,
 pid, busy, queued, turns, contextPct, lastTurnAt, mode, auto}`. `mode` is `ask` or `auto`; `auto` is the

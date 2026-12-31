@@ -376,7 +376,9 @@ export async function runConfirm(
   appendHistory(paths, {
     turn,
     at: new Date(startedAt).toISOString(),
-    ask: `${choice.skip ? 'skip' : choice.cancel ? 'undo' : choice.auto ? 'auto' : 'confirm'} ${record.token}: ${record.label}`,
+    ask: '',
+    trigger: choice.skip ? 'skip' : choice.cancel ? 'undo' : choice.auto ? 'auto' : 'confirm',
+    token: record.token,
     text: outcome.text,
     summary,
     refs,

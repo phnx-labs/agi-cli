@@ -245,6 +245,7 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(await runConfirm((confirm as { token: string }).token, (e) => confirmEvents.push(e), recordLaunch(ran))).toBe(true);
     expect(ran).toEqual([['send', '--channel', 'session', '--to', ROW_ID, '--text', '[Lead] please rebase on main']]);
     expect(done(confirmEvents).text).toBe('Done: Send to “Fix the flaky login test”.');
+    expect(readHistory(paths).at(-1)).toMatchObject({ ask: '', trigger: 'confirm', token: (confirm as { token: string }).token, text: 'Done: Send to “Fix the flaky login test”.' });
     expect(confirmEvents[0]).toMatchObject({ type: 'tool', label: 'agents send', state: 'run' });
   });
 
@@ -280,6 +281,7 @@ describe('Lead host over a fake stream-json harness', () => {
     expect(await runConfirm(held.token, (e) => confirmEvents.push(e), recordLaunch(ran), { skip: true })).toBe(true);
     expect(ran).toEqual([]);
     expect(done(confirmEvents).text).toBe('Skipped: Answer “Other project work”. Nothing was sent.');
+    expect(readHistory(paths).at(-1)).toMatchObject({ ask: '', trigger: 'skip', token: held.token, tools: [] });
     expect(readLeadDraft(`box-a/${OTHER_ID}/9`)).toBeUndefined();
     await expect(runConfirm(held.token, () => {})).rejects.toBeInstanceOf(ConfirmError);
   });

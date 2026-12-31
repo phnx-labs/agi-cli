@@ -10,7 +10,7 @@ import { leadAccount, leadModel } from '../lib/lead/harness.js';
 import { LeadSpeaker } from '../lib/lead/speak.js';
 import { statusFromFiles, type LeadStatus } from '../lib/lead/host.js';
 import { ensureLeadDir, leadPaths, listLeadProjects } from '../lib/lead/paths.js';
-import { readHistory } from '../lib/lead/store.js';
+import { readHistory, type LeadHistoryTrigger } from '../lib/lead/store.js';
 import { readVocab, vocabSources } from '../lib/lead/vocab.js';
 import type { LeadEvent } from '../lib/lead/events.js';
 import {
@@ -150,6 +150,14 @@ async function jsonOrStderrError(err: unknown, json: boolean | undefined, reason
   else process.stderr.write(`error: ${message}\n`);
   process.exitCode = 1;
 }
+
+const TRIGGER_NOTE: Record<LeadHistoryTrigger, string> = {
+  asks: '(on its own, for new asks)',
+  confirm: '(you confirmed a held action)',
+  auto: '(auto mode ran a held action)',
+  skip: '(you skipped a held action)',
+  undo: '(you undid an auto action)',
+};
 
 function printJsonLine(obj: unknown): void {
   process.stdout.write(`${JSON.stringify(obj)}\n`);
@@ -348,7 +356,7 @@ export function registerLeadCommand(program: Command): void {
         return;
       }
       for (const t of turns) {
-        console.log(`${chalk.gray(t.at)}  ${t.trigger === 'asks' ? chalk.gray('(on its own, for new asks)') : `${chalk.cyan('>')} ${t.ask}`}`);
+        console.log(`${chalk.gray(t.at)}  ${t.trigger ? chalk.gray(TRIGGER_NOTE[t.trigger]) : `${chalk.cyan('>')} ${t.ask}`}`);
         console.log(`  ${t.text.split('\n').join('\n  ')}\n`);
       }
     });
