@@ -12,5 +12,22 @@
 [["cat","/srv/app/.env","/srv/app/.envrc","/a/Secrets/b","/srv/user.yaml.bak","/x/credentialsfile"],["cat","[REDACTED]","/srv/app/.envrc","[REDACTED]","[REDACTED]","/x/credentialsfile"]],
 [["use","Bearer abc","bearer","xoxb-1","xoxz-1","eyJhbGc.x","eyJ.","AKIAXYZ","sk_live_1","aizaB"],["use","[REDACTED]","bearer","[REDACTED]","xoxz-1","[REDACTED]","eyJ.","[REDACTED]","[REDACTED]","[REDACTED]"]],
 [["config","set","auth.mode","on","--Auth","k"],["config","set","auth.mode","on","--Auth","[REDACTED]"]],
-[["ls","/srv/café/x","/srv/données/secrets","é/.env","naïve","ü-xoxb-1","/ü/user.yaml"],["ls","/srv/café/x","[REDACTED]","[REDACTED]","naïve","[REDACTED]","[REDACTED]"]]
+[["ls","/srv/café/x","/srv/données/secrets","é/.env","naïve","ü-xoxb-1","/ü/user.yaml"],["ls","/srv/café/x","[REDACTED]","[REDACTED]","naïve","[REDACTED]","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer abc"],["run","[REDACTED]"]],
+[["run","Bearer　abc"],["run","[REDACTED]"]],
+[["run","Bearer﻿abc"],["run","[REDACTED]"]],
+[["run","Bearer\u000babc"],["run","[REDACTED]"]],
+[["run","Bearer\fabc"],["run","[REDACTED]"]],
+[["run","bearer​abc"],["run","bearer​abc"]],
+[["run","Bearerabc"],["run","Bearerabc"]],
+[["run","--prompt","Bearer　abc"],["run","--prompt","[REDACTED]"]],
+[["run","--prompt=Bearer﻿abc"],["run","--prompt=[REDACTED]"]]
 ]

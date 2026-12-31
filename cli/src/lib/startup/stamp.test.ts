@@ -67,6 +67,7 @@ describe('the startup stamp tells the Blood binary that startup work is done (PH
     expect(written?.version).toBe(VERSION);
     expect(written?.at as number).toBeGreaterThanOrEqual(before);
     expect(written?.at as number).toBeLessThanOrEqual(Date.now());
+    expect(written?.healed).toBe(false);
     expect(fs.statSync(path.join(dir, '.agents', '.cache', 'startup-stamp.json')).mode & 0o777).toBe(0o600);
   });
 

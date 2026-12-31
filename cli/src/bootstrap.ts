@@ -147,7 +147,7 @@ program.hook('postAction', (_thisCommand, actionCommand) => {
         });
       }).catch(() => {  });
     }
-    if (startupClear) writeStartupStamp(VERSION, startupAt);
+    if (startupClear) writeStartupStamp(VERSION, startupAt, startupHealed);
   } catch {
   }
 });
@@ -446,15 +446,15 @@ async function maybeBootstrapShimIntegration(
   isDocumentationRequest: boolean,
   verboseStartup: boolean,
   quietStart: boolean,
-): Promise<void> {
+): Promise<boolean> {
   if (quietStart || (!verboseStartup && (!process.stdin.isTTY || !process.stdout.isTTY))) {
-    return;
+    return false;
   }
   if (isDocumentationRequest) {
-    return;
+    return false;
   }
   if (requestedCommand === 'sync' || requestedCommand === 'refresh-rules') {
-    return;
+    return false;
   }
 
   const { runInteractiveShimHeal } = await import('./lib/shim-heal.js');
@@ -466,6 +466,7 @@ async function maybeBootstrapShimIntegration(
   if (noticeLines) {
     for (const line of noticeLines) console.log(chalk.gray(line));
   }
+  return true;
 }
 
 
@@ -800,6 +801,7 @@ const isReadOnlyUpdatePreview =
    (passedArgs[0] === 'config' && passedArgs.includes('menubar.autoUpdate')));
 
 const startupAt = Date.now();
+let startupHealed = false;
 let startupClear = !isDocumentationRequest && !isReadOnlyUpdatePreview &&
   !process.env.AGENTS_CLI_DISABLE_AUTO_UPDATE && process.env.AGENTS_SKIP_MIGRATION !== '1';
 
@@ -914,7 +916,7 @@ if (passedArgs.length === 0) {
 
 try {
   if (!isReadOnlyUpdatePreview) {
-    await maybeBootstrapShimIntegration(requestedCommand, isDocumentationRequest, verboseStartup, quietStart);
+    startupHealed = await maybeBootstrapShimIntegration(requestedCommand, isDocumentationRequest, verboseStartup, quietStart);
   }
   bootMark('bootstrap:pre-parse');
   await program.parseAsync();

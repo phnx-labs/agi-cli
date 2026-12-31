@@ -103,12 +103,15 @@ test "a failed command records its start only, and switched-off logs record noth
             let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
             finish(p, 1)
             assert std.sys.Fs.read_text(events)?.lines().len() == 1
+            assert !installs.exists("$events.lock")
             assert !installs.exists("$root/.agents/.cache/perf/spool.jsonl")
         }
         provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "true"), ("AGENTS_DISABLE_PERF", "1")])?) } {
             let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
             finish(p, 0)
-            assert !installs.exists("$root/.agents/.history/events/.last-prune.lock")
+            let day = local_day(wall_ms(), offset_seconds(wall_ms()))
+            assert !installs.exists("$root/.agents/.history/events/$day/events.jsonl")
+            assert !installs.exists("$root/.agents/.history/events/$day/events.jsonl.lock")
         }
     }
 }
@@ -139,6 +142,42 @@ test "anything Blood cannot record as TypeScript does goes to TypeScript" {
         prepare(root, stamp_text(wall_ms() - 61 * 60000, LOCAL))?
         provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "1"), ("AGENTS_DISABLE_PERF", "1")])?) } {
             assert begin("view", ["view", "--json"], "9.8.7") is .None
+        }
+    }
+}
+
+test "on a terminal Blood runs only after a stamp whose shim self-heal ran" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        let scripted = stamp_text(wall_ms(), LOCAL)
+        prepare(root, scripted)?
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "1"), ("AGENTS_DISABLE_PERF", "1")])?), std.sys.Stdio.Capture } {
+            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+            std.sys.Stdio.Capture.set_tty(true)
+            assert begin("view", ["view", "--json"], "9.8.7") is .None
+            std.sys.write_text("$root/.agents/.cache/startup-stamp.json", "${scripted[0..scripted.len() - 1]},\"healed\":true}")?
+            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+        }
+    }
+}
+
+test "a held events lock delays the lines until it goes stale instead of dropping them" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), LOCAL))?
+        let events = "$root/events.jsonl"
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_EVENTS_PATH", events.clone()), ("AGENTS_DISABLE_PERF", "1")])?) } {
+            std.sys.write_text("$root/.last-prune", "")?
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            std.sys.write_text(events, "")?
+            std.sys.Fs.create_dir("$events.lock")?
+            finish(p, 0)
+            assert std.sys.Fs.read_text(events)?.lines().len() == 2
+            assert !installs.exists("$events.lock")
         }
     }
 }

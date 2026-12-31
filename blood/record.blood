@@ -10,7 +10,7 @@ priv const PRUNE_EVERY_MS: i64 = 86400000
 priv const PRUNE_MARGIN_MS: i64 = 600000
 priv const ROTATE_BYTES: u64 = 10420224
 priv const STALE_LOCK_MS: i64 = 5000
-priv const LOCK_TRIES: u64 = 20
+priv const LOCK_WAIT_MS: i64 = 30000
 
 pub struct Session { id: str, agent: Option<str>, harness: Option<str> }
 
@@ -62,6 +62,7 @@ pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
     let Option.Some(stamp) = js.parse(text) else { return .None }
     let now = wall_ms()
     if !fresh(stamp, version, now) { return .None }
+    if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) && !js.is_bool(stamp, "healed", true) { return .None }
     let events: Option<str> = .None
     if !switched_off("AGENTS_DISABLE_EVENT_LOG") {
         let Option.Some(path) = event_log(now) else { return .None }
@@ -312,7 +313,7 @@ priv fn token_like(s: str) -> bool {
             if has_at(l, i, p) { return true }
         }
         if has_at(l, i, "xox") && i + 4 < l.len() && is_one_of(l.byte(i + 3), "bpars") && l.byte(i + 4) == '-' { return true }
-        if has_at(l, i, "bearer") && i + 6 < l.len() && is_space(l.byte(i + 6)) { return true }
+        if has_at(l, i, "bearer") && i + 6 < l.len() && space_at(l, i + 6) { return true }
         if has_at(l, i, "eyj") {
             let j = i + 3
             while j < l.len() && (std.text.is_ascii_alnum(l.byte(j)) || l.byte(j) == '_' || l.byte(j) == '-') { j += 1 }
@@ -327,7 +328,20 @@ priv fn is_one_of(b: u8, set: str) -> bool {
     false
 }
 
-priv fn is_space(b: u8) -> bool { b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == 11 || b == 12 }
+priv fn space_at(s: str, i: u64) -> bool {
+    let c = code_point(s, i)
+    c == 32 || (c >= 9 && c <= 13) || c == 160 || c == 5760 || (c >= 8192 && c <= 8202) || c == 8232 || c == 8233
+        || c == 8239 || c == 8287 || c == 12288 || c == 65279
+}
+
+priv fn code_point(s: str, i: u64) -> u32 {
+    let b = s.byte(i).to_u32()
+    let n: u64 = if b >= 240 { 3 } else if b >= 224 { 2 } else if b >= 192 { 1 } else { 0 }
+    if i + n >= s.len() { return b }
+    let c = if n == 3 { b % 8 } else if n == 2 { b % 16 } else if n == 1 { b % 32 } else { b }
+    for j in 1..n + 1 { c = c * 64 + s.byte(i + j).to_u32() % 64 }
+    c
+}
 
 priv fn is_word(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' }
 
@@ -449,7 +463,9 @@ priv fn chmod(path: str, mode: u32) needs { std.sys.Fs } {
 }
 
 priv fn take(lock: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
-    for _ in 0..LOCK_TRIES {
+    let deadline = wall_ms() + LOCK_WAIT_MS
+    let attempt: i64 = 0
+    while true {
         if (try std.sys.Fs.create_dir(lock)).is_ok() { return true }
         if proc.stat(lock) is .Some(st) {
             if wall_ms() - st.modified.ns / 1000000 > STALE_LOCK_MS {
@@ -457,7 +473,10 @@ priv fn take(lock: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
                 continue
             }
         }
-        std.sys.Clock.sleep(std.time.millis(25))
+        let now = wall_ms()
+        if now >= deadline { return false }
+        attempt += 1
+        std.sys.Clock.sleep(std.time.millis(std.num.min(std.num.min(50 * attempt, 250), deadline - now)))
     }
     false
 }

@@ -35,16 +35,21 @@ the `command.end` timing sample with TypeScript's fields and key order, honourin
 file modes, and `redactArgs` (checked against TypeScript's own output in `testdata/redact.json`). Both lines are
 written after the command returns, so a command that goes to TypeScript writes nothing here. A command that fails
 writes its start only, as a TypeScript action that throws does. The event lines take the same `<file>.lock`
-directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and give up after about half a second
-rather than slow the command; a write that fails never fails the command.
+directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and wait for it up to 30 s with the same
+50 to 250 ms backoff as `withFileLock`, so a busy log delays the lines rather than losing them; a write that fails
+never fails the command.
 
 Blood hands the command over, before printing, when TypeScript would do more than append: legacy event logs still
 to move, a prune due within ten minutes, an events file within 64 KiB of the 10 MiB rotation, two harness session
 variables at once (finding the nearer one walks the process tree), or a working directory longer than the 500
 characters an event value may hold.
 
-The interactive shim self-heal TypeScript runs on a terminal is not part of the stamp, so Blood skips it for up to an
-hour after a stamp written from a script.
+TypeScript runs the interactive shim self-heal only when stdin and stdout are terminals, and the stamp records whether
+it ran (`healed`). On a terminal Blood needs a stamp with `healed: true`, so the first terminal command after a
+scripted one goes to TypeScript, heals and stamps again; a script runs in Blood under either stamp.
+
+The system repo sync TypeScript starts in the background at most every five minutes runs only when TypeScript does,
+so while Blood serves every command it runs about once an hour, when the stamp expires.
 
 ## Rules for moving a command
 
