@@ -420,6 +420,37 @@ export async function verifyInstalledVersion(packageRoot: string, expectedVersio
   }
 }
 
+export function entryLinkIsStale(
+  entry: string | undefined,
+  packageRoot: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  home: string = os.homedir(),
+): boolean {
+  if (platform === 'win32' || env.CI || !entry) return false;
+  try {
+    if (!fs.lstatSync(entry).isSymbolicLink()) return false;
+    const repaired = [
+      path.resolve(packageRoot, '..', '..', '..', '..', 'bin'),
+      path.resolve(packageRoot, '..', '..', '..', '..', '..', 'bin'),
+      path.join(home, '.local', 'bin'),
+    ].map((dir) => realpathSyncOrSelf(dir));
+    if (!repaired.includes(realpathSyncOrSelf(path.dirname(entry)))) return false;
+    return fs.realpathSync(entry) === fs.realpathSync(path.join(packageRoot, 'dist', 'index.js'))
+      && fs.existsSync(path.join(packageRoot, 'dist', 'bin', 'agents'));
+  } catch {
+    return false;
+  }
+}
+
+function realpathSyncOrSelf(p: string): string {
+  try {
+    return fs.realpathSync(p);
+  } catch {
+    return p;
+  }
+}
+
 export async function refreshAliasShims(packageRoot: string, signal?: AbortSignal): Promise<void> {
   try {
     await execFileAsync(process.execPath, [path.join(packageRoot, 'scripts', 'postinstall.js')], {
