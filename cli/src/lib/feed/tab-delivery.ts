@@ -71,6 +71,15 @@ export type TabDeliveryResult =
   | { delivered: true; id: string }
   | { delivered: false; id: string; reason: string; touched: boolean };
 
+const unconfirmed = new Map<string, { id: string; text: string; transcript: string; from: number }>();
+
+function landedLate(sessionId: string, text: string, transcript: string): string | undefined {
+  const prior = unconfirmed.get(sessionId);
+  unconfirmed.delete(sessionId);
+  if (!prior || prior.text !== text || prior.transcript !== transcript || Array.from(text.trim()).length <= 1) return undefined;
+  return received(appendedSince(transcript, prior.from), text) ? prior.id : undefined;
+}
+
 export async function deliverToTab(input: {
   sessionId: string;
   text: string;
@@ -82,6 +91,11 @@ export async function deliverToTab(input: {
   if (!input.transcript) {
     emit('tab.delivery', { phase: 'refused', toSession: input.sessionId, reason: 'no_transcript' });
     return { delivered: false, id: '', touched: false, reason: 'This session has no transcript to confirm a delivery, so nothing was sent.' };
+  }
+  const late = landedLate(input.sessionId, input.text, input.transcript);
+  if (late) {
+    emit('tab.delivery', { phase: 'received_late', toSession: input.sessionId, deliveryId: late, chars: input.text.length });
+    return { delivered: true, id: late };
   }
   const at = new Date();
   const delivery: TabDelivery = {
@@ -108,6 +122,7 @@ export async function deliverToTab(input: {
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
     const touched = sizeOf(input.transcript) > from;
+    unconfirmed.set(input.sessionId, { id: delivery.id, text: input.text, transcript: input.transcript, from });
     emit('tab.delivery', { phase: 'no_receipt', ...line, ms: Date.now() - at.getTime(), touched });
     return {
       delivered: false,
