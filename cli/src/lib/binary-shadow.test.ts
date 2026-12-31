@@ -118,14 +118,14 @@ describe('detectAgentsBinaryShadows', () => {
           '.local': installUnder(home, '.local', viaLauncher),
           '.npm-global': installUnder(home, '.npm-global', viaLauncher),
         };
-        const [current, entry] = installs[currentPrefix];
+        const [current] = installs[currentPrefix];
         const wrapperDir = path.join(home, 'usr-local-bin');
         fs.mkdirSync(wrapperDir);
         const wrapper = path.join(wrapperDir, 'agents');
         fs.copyFileSync(path.join(fixtures, fixture), wrapper);
         fs.chmodSync(wrapper, 0o755);
         process.env.PATH = withSystemPath(path.dirname(current));
-        return detectAgentsBinaryShadows(viaLauncher ? entry : current, [wrapperDir])
+        return detectAgentsBinaryShadows(current, [wrapperDir])
           .map((s) => path.relative(home, s.path));
       } finally {
         fs.rmSync(home, { recursive: true, force: true });
@@ -145,6 +145,7 @@ describe('detectAgentsBinaryShadows', () => {
 
     it('reports the nvm wrapper when this process runs a different install', () => {
       expect(shadowsWith('nvm-wrapper.sh', '.npm-global')).toEqual([path.join('usr-local-bin', 'agents')]);
+      expect(shadowsWith('nvm-wrapper.sh', '.npm-global', true)).toEqual([path.join('usr-local-bin', 'agents')]);
     });
 
     it.each(['echo-names-entry.sh', 'override-entry.sh', 'guarded-other-install.sh', 'entry-as-argument.sh', 'or-exec-entry.sh', 'earlier-launch.sh'])(
