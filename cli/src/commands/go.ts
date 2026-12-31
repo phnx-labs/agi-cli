@@ -263,8 +263,6 @@ export async function refuseFallback(s: ActiveSession, remote: string | undefine
 
 export const EDITOR_TAB_SELECTOR_MIN = 8;
 
-// `own` is the tab this command runs in (AGI EXT sets AGENT_TERMINAL_ID): AGI EXT files that tab under the
-// session it opened it to recover, so "focus the tab that shows it" would focus itself and recover nothing.
 function isFocusableEditorTab(t: ActiveSession, nowMs: number, own: string | undefined): boolean {
   const windowLive = t.windowHeartbeatMs !== undefined && nowMs - t.windowHeartbeatMs < HOST_HEARTBEAT_STALE_MS;
   return !!(editorVariantForHost(t.host) && t.terminalId && t.terminalId !== own && t.workspaceDir && t.pidAlive && windowLive);
