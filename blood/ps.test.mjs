@@ -47,10 +47,10 @@ export async function comparePs(ts, blood, mode) {
     await service.start({ log: console.error });
     if (mode === '--timeout') {
       const start = performance.now();
-      const child = spawnSync(bin, ['ps', '--json'], { cwd: home, env, timeout: 15_000, encoding: 'utf8' });
+      const child = spawnSync(bin, ['ps', '--json'], { cwd: home, env, timeout: 20_000, encoding: 'utf8' });
       const elapsed = performance.now() - start;
       assert.equal(child.status, 0);
-      assert.ok(elapsed >= 1_000 && elapsed < 15_000, `${elapsed} ms`);
+      assert.ok(elapsed >= 5_000 && elapsed < 20_000, `${elapsed} ms`);
       assert.equal(child.stderr, '');
       assert.ok(Array.isArray(JSON.parse(child.stdout)));
       console.log('Blood through TypeScript after ps.list timeout', Math.round(elapsed), 'ms');

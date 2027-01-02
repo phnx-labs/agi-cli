@@ -167,7 +167,7 @@ pub fn list(args: Vec<str>) -> u8
     opts.set("statuses", js.list(statuses))
     opts.set("bookmarksOnly", js.bool(args.contains("--bookmarks")))
     opts.set("includeLead", js.bool(args.contains("--include-lead")))
-    let data = daemon.call("ps.list", opts.finish(), daemon.READ)?
+    let data = daemon.call("ps.list", opts.finish(), daemon.GATHER)?
     if field(data, "projection") != "list-v1" { return 3 }
     let key = if json { "sessions" } else { "machines" }
     if !(js.member(data, key) is .List { .. }) || !(js.member(data, "warnings") is .List { .. }) { return 3 }

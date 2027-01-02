@@ -349,7 +349,7 @@ pub fn list(args: Vec<str>) -> u8
     opts.set("filter", js.text(filter))
     if !local && filter == "all" && !json { opts.set("acceptPeerUpdates", js.bool(false)) }
     if project != "" { opts.set("project", js.text(project)) }
-    let data = daemon.call("feed.list", opts.finish(), daemon.READ)?
+    let data = daemon.call("feed.list", opts.finish(), daemon.GATHER)?
     if js.is_bool(data, "peerUpdates", true) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
     let view = field(data, "view")
     if view != (if filter == "updates" { "updates" } else if json { "json" } else { "text" }) { return 3 }

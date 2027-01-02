@@ -27,6 +27,7 @@ pub struct Pending {
     session: Option<str>,
     session_id: Option<str>,
     agent: Option<str>,
+    resolve: bool,
 }
 
 pub fn stamp_path() -> str needs { std.sys.Env } { store.agents_path(".cache/startup-stamp.json") }
@@ -66,6 +67,7 @@ pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
     let pending = Pending {
         label: label.clone(), args: redact_args(args[0..std.num.min(args.len(), 20)].to_vec()), cwd: "", started: now,
         events: .None, spool: .None, origin: [], tz_name: "", caller: "", session: .None, session_id: .None, agent: .None,
+        resolve: false,
     }
     let log = !switched_off("AGENTS_DISABLE_EVENT_LOG")
     let perf = !switched_off("AGENTS_DISABLE_PERF")
@@ -86,12 +88,13 @@ pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
             pending.events = .Some(target.path)
             pending.origin = target.origin
             pending.tz_name = target.tz_name
+            pending.resolve = target.resolve
         }
     }
     .Some(pending)
 }
 
-priv struct Target { path: str, origin: Vec<(str, str)>, tz_name: str }
+priv struct Target { path: str, origin: Vec<(str, str)>, tz_name: str, resolve: bool }
 
 priv fn event_target(stamp: std.json.Value, current: Option<Session>, cwd: str, now: i64) -> Option<Target>
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
@@ -101,13 +104,20 @@ priv fn event_target(stamp: std.json.Value, current: Option<Session>, cwd: str, 
     let Option.Some(tz_name) = js.get_text(stamp, "tzName") else { return .None }
     let Option.Some(path) = event_log(now) else { return .None }
     let Option.Some(origin) = provenance(stamp, current) else { return .None }
-    .Some(Target { path: path, origin: origin, tz_name: tz_name })
+    .Some(Target { path: path, origin: origin.0, tz_name: tz_name, resolve: origin.1 })
 }
 
-pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Os } {
+pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, Os } {
     let ended = wall_ms()
     let duration = ended - p.started
     if p.events is .Some(path) {
+        let origin: Vec<(str, str)> = []
+        let actor = if p.resolve { resolve_actor(ssh_client()) } else { ("", "") }
+        for f in p.origin {
+            if p.resolve && f.0 == "actor" { origin.push(("actor", actor.0.clone())) }
+            else if p.resolve && f.0 == "kind" { origin.push(("kind", actor.1.clone())) }
+            else { origin.push(f.clone()) }
+        }
         let start = js.Object.new()
         start.set("module", js.text(module_of(p.label)))
         start.set("command", js.text(p.label))
@@ -115,13 +125,13 @@ pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
         for a in p.args { words.push(js.text(a)) }
         start.set("args", js.list(words))
         start.set("cwd", js.text(sanitize(p.cwd)))
-        let lines = event_line(p, start, "command.start", p.started)
+        let lines = event_line(p, origin, start, "command.start", p.started)
         if code == 0 {
             let end = js.Object.new()
             end.set("module", js.text(module_of(p.label)))
             end.set("command", js.text(p.label))
             end.set("durationMs", js.number(duration.to_f64()))
-            lines.push(event_line(p, end, "command.end", ended))
+            lines.push(event_line(p, origin, end, "command.end", ended))
         }
         let _ = try append_event(path, lines)
     }
@@ -146,9 +156,9 @@ pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clo
 
 priv fn module_of(label: str) -> str { label.split(" ")[0].clone() }
 
-priv fn event_line(p: Pending, payload: js.Object, event: str, at: i64) -> str needs { std.sys.Env, std.sys.Clock, Os } {
+priv fn event_line(p: Pending, origin: Vec<(str, str)>, payload: js.Object, event: str, at: i64) -> str needs { std.sys.Env, std.sys.Clock, Os } {
     let o = js.Object.new()
-    for f in p.origin { o.set(f.0, js.text(f.1)) }
+    for f in origin { o.set(f.0, js.text(f.1)) }
     for i in 0..payload.keys.len() { o.set(payload.keys[i], payload.values[i]) }
     o.set("ts", js.text(js.iso(at)))
     o.set("tz", js.text(zone_text(offset_seconds(at))))
@@ -249,7 +259,7 @@ priv fn js_int(s: str) -> bool {
     s.len() > at && std.text.is_ascii_digit(s.byte(at))
 }
 
-priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Vec<(str, str)>> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<(Vec<(str, str)>, bool)> needs { std.sys.Env } {
     let out: Vec<(str, str)> = []
     let Option.Some(user) = js.get_text(stamp, "osUser") else { return .None }
     out.push(("osUser", user))
@@ -257,11 +267,13 @@ priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Ve
     let ip: Option<str> = if ssh is .Some(inner) { inner } else { .None }
     out.push(("transport", if ip is .Some(_) { "ssh" } else { "local" }))
     if ip is .Some(addr) { out.push(("sshClientIp", addr.clone())) }
+    let resolve = false
     if set("AGENTS_ACTOR") is .Some(id) {
         out.push(("actor", id))
         out.push(("kind", if (std.sys.Env.var("AGENTS_ACTOR_KIND") ?? "") == "agent" { "agent" } else { "human" }))
     } else {
-        let actor = stamped_actor(stamp, ssh) ?? resolve_actor(ssh)
+        let actor = stamped_actor(stamp, ssh) ?? ("", "")
+        resolve = actor.0 == ""
         out.push(("actor", actor.0))
         out.push(("kind", actor.1))
     }
@@ -274,7 +286,7 @@ priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Ve
                  ("originTerminalId", "AGENTS_ORIGIN_TERMINAL_ID"), ("originDevice", "AGENTS_ORIGIN_DEVICE")] {
         if set(pair.1) is .Some(v) { out.push((pair.0.clone(), v)) }
     }
-    .Some(out)
+    .Some((out, resolve))
 }
 
 priv fn stamped_actor(stamp: std.json.Value, ssh: Option<Option<str>>) -> Option<(str, str)> {
