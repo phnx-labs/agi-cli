@@ -33,8 +33,6 @@ assert.deepEqual(lines.map((l) => [l.type ?? l.event, l.command ?? l.data?.comma
 const spool = fs.readFileSync(path.join(home, '.agents/.cache/perf/spool.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
 assert.deepEqual(spool.map((s) => [s.kind, s.label]), [['command.end', 'projects list'], ['command.end', 'mcp list']]);
 
-// The stamp was resolved for a local caller. An SSH caller from any address still runs here, and its lines carry the
-// transport, client address and actor TypeScript resolves for that caller (tailscale whois, then the actors map).
 const fakebin = path.join(home, 'fakebin');
 fs.mkdirSync(fakebin);
 fs.writeFileSync(path.join(fakebin, 'tailscale'), '#!/bin/sh\n[ "$1" = whois ] && [ "$3" = 1.2.3.4 ] || exit 1\necho \'{"UserProfile":{"LoginName":"Peer@Example.test","DisplayName":"Peer"}}\'\n', { mode: 0o755 });

@@ -81,7 +81,6 @@ export async function comparePs(ts, blood, mode) {
       assert.deepEqual(await run(bin, [], { [key]: '1' }), ['', '', 3]);
     }
     assert.deepEqual(await run(bin, [], { AGENTS_SESSIONS_LOCAL: '0' }), ['', '', 3]);
-    // A peer answering a fleet sweep scans afresh: the seeded snapshot must not be what either CLI prints.
     for (const args of [['--local', '--json'], ['--json']]) {
       seed(rows);
       const expected = await run(ts, args, { AGENTS_SESSIONS_LOCAL: '1' });
