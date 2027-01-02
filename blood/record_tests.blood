@@ -160,13 +160,13 @@ test "an SSH caller the stamp was not resolved for gets its own actor, as TypeSc
         std.sys.write_text("$root/.last-prune", "")?
         let extra: Vec<(str, str)> = [("PATH", root.clone()), ("AGENTS_EVENTS_PATH", events.clone()), ("AGENTS_DISABLE_PERF", "1")]
         extra.push(("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.9 22"))
-        provide { std.sys.Env.Fixed(env(root, extra.clone())?) } {
+        provide { std.sys.Env.Fixed(env(root, extra)?) } {
             let Option.Some(p) = begin("ps", ["ps", "--json"], "9.8.7") else { assert false; return }
             finish(p, 0)
         }
         let _ = extra.pop()?
         extra.push(("SSH_CONNECTION", "10.9.9.9 50000 10.0.0.9 22"))
-        provide { std.sys.Env.Fixed(env(root, extra.clone())?) } {
+        provide { std.sys.Env.Fixed(env(root, extra)?) } {
             let Option.Some(p) = begin("ps", ["ps", "--json"], "9.8.7") else { assert false; return }
             finish(p, 0)
         }
