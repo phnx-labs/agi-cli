@@ -121,7 +121,7 @@ priv fn submit(mut params: js.Object, key: str, set: bool) -> u8
     params.set("home", js.text(home))
     let request = params.finish()
     if request.encode().len() > 900 { return 3 }
-    let reply = try { daemon.call("config.write", request)? } catch {
+    let reply = try { daemon.call("config.write", request, daemon.WRITE)? } catch {
         daemon.Error.Declined => { return 3 },
         daemon.Error.Unavailable => { return unknown()? },
         daemon.Error.TimedOut => { return unknown()? },

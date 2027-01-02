@@ -37,8 +37,12 @@ provenance it copies is already cached by then.
 The stamp also carries what Blood cannot get cheaply for the event lines: the OS user name (`getpwuid`), the IANA
 zone name (ICU) for the `TZ` it was written under, and the actor, which TypeScript resolves with `tailscale whois`
 or `tailscale status` (up to 2 s each). The actor is stored only when this process resolved it, with the SSH client
-it was resolved for; `AGENTS_ACTOR` still wins in Blood as it does in TypeScript. A different `TZ` or SSH client hands
-the command over, and the next stamp covers it.
+it was resolved for; `AGENTS_ACTOR` still wins in Blood as it does in TypeScript. A caller the stored actor was not
+resolved for (another SSH client, or local after SSH) still runs here: Blood resolves the actor itself the way
+`computeActor` does, with `tailscale whois` for an SSH client or `tailscale status` for a local caller (2 s limit
+each, about 30 ms on a Mac) and the first `actors:` entry in `agents.yaml` whose login, key or email matches. With no
+login it records `UNRESOLVED@<machine>`, as TypeScript does. Only a stale stamp, or an unhealed one on a terminal, hands
+the command over.
 
 **The records.** For a command it runs, `record.blood` appends the `command.start` and `command.end` event lines and
 the `command.end` timing sample with TypeScript's fields and key order, honouring `AGENTS_DISABLE_EVENT_LOG`,
@@ -50,10 +54,11 @@ directory lock as `proper-lockfile`, treat a lock older than 5 s as stale, and w
 50 to 250 ms backoff as `withFileLock`, so a busy log delays the lines rather than losing them; a write that fails
 never fails the command.
 
-Blood hands the command over, before printing, when TypeScript would do more than append: legacy event logs still
-to move, a prune due within ten minutes, an events file within 64 KiB of the 10 MiB rotation, two harness session
-variables at once (finding the nearer one walks the process tree), or a working directory longer than the 500
-characters an event value may hold.
+Blood still runs the command, but skips both event lines, when TypeScript would do more than append or Blood cannot
+write the line TypeScript would: legacy event logs still to move, a prune due within ten minutes, an events file within
+64 KiB of the 10 MiB rotation, a `TZ` other than the stamp's, or a working directory longer than the 500 characters
+an event value may hold. The next TypeScript command prunes, rotates or moves the logs. Two harness session variables
+at once (finding the nearer one walks the process tree) skip the timing sample too.
 
 TypeScript runs the interactive shim self-heal only when stdin and stdout are terminals, and the stamp records whether
 it ran (`healed`). On a terminal Blood needs a stamp with `healed: true`, so the first terminal command after a
@@ -169,7 +174,8 @@ Blood, because the previous one rewrote an edited definition with the writer's u
   `ps` asks for the optional `list-v1` projection of `ps.list`. The daemon shares the TypeScript
   grouping, cell definitions and JSON field selection. Blood fits cells at the caller’s width, lays out
   rows and headers, prints warnings and handles the waiting exit status. An older daemon omits the
-  projection marker, so Blood hands over. Local tmux panes and text needing Ghostty tabs also hand
+  projection marker, so Blood hands over. A peer answering a fleet sweep (`AGENTS_SESSIONS_LOCAL=1`) runs here
+  as a local read with a 1 ms age, so the daemon scans afresh instead of serving its snapshot, as the sweep requires. Local tmux panes and text needing Ghostty tabs also hand
   over before printing. Terminal discovery belongs to the caller because the service PATH and macOS
   Automation grants can differ. The picker, callers with terminal hyperlinks and a different
   HOME still hand over. The projection uses plain labels even if the daemon has a terminal.
@@ -197,6 +203,9 @@ Blood, because the previous one rewrote an edited definition with the writer's u
   Older daemons reject the extra parameter before gathering. Combined JSON contains only blocks.
   Local reads can show both lanes. Caller-only environment overrides, an incompatible daemon,
   explicit devices, dispatch, controls and subcommands hand over before output.
+- A read the daemon answers from memory (`ps.list`, `feed.list`, `devices.list`) waits 1 s, so a stalled daemon
+  costs about a second before TypeScript answers without it. `fleet.list` waits 9 s because the daemon may probe stale
+  peers inline for up to 8 s and TypeScript would probe them all again. `config.write` keeps TypeScript's 20 s.
 - When a socket read times out, the handover passes `AGENTS_DAEMON_TIMEOUT_PID` through
   `env` to Node. Exec preserves the PID. The TypeScript RPC client treats that daemon as unavailable
   for the current process so roster, feed and device reads avoid spending another deadline on the socket.
@@ -325,7 +334,7 @@ drops unread output about 0.5 seconds after every writer has closed.
 
 Append `--timeout` to either full command to run the slow regression locally. It launches Blood
 with the real TypeScript entry point and blocks only the disposable service’s event loop until
-the command exits. The 32-second limit allows one 20-second RPC deadline and CLI startup.
+the command exits. It expects TypeScript's answer after the 1-second read deadline and within 15 seconds.
 
 The required `Tests / test` check runs `scripts/parity.sh` on every pull request that changes `cli/src/`. It runs the
 TypeScript CLI from source against a copy of `testdata/home` and fails when `--version`, `projects list`,

@@ -235,7 +235,7 @@ priv fn read_health(all: Vec<Device>) -> std.json.Value
     for d in all { if is_probeable(d) { names.push(js.text(d.name)) } }
     let params = js.Object.new()
     params.set("devices", js.list(names))
-    daemon.call("fleet.list", params.finish())?
+    daemon.call("fleet.list", params.finish(), daemon.PROBE)?
 }
 
 priv fn summary(d: Device, me: str, interactive: Option<str>, paint: term.Paint) -> str {
@@ -445,7 +445,7 @@ pub fn details(view: str, name: str, json: bool) -> u8
         params.set("name", js.text(name))
         params.set("self", js.text(store.machine_id()))
     }
-    let result = daemon.call("devices.list", params.finish())?
+    let result = daemon.call("devices.list", params.finish(), daemon.READ)?
     let rows = js.member(result, view)
     if !(rows is .List { .. }) { return 3 }
     let p = term.Paint.detect()

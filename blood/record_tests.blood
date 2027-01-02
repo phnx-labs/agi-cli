@@ -116,34 +116,80 @@ test "a failed command records its start only, and switched-off logs record noth
     }
 }
 
-test "anything Blood cannot record as TypeScript does goes to TypeScript" {
+test "only a stale stamp goes to TypeScript; what Blood cannot log as TypeScript does skips the event lines" {
     provide { std.sys.Host, Os } {
         let t = std.test.TempDir.with_prefix("record-")?
         defer std.test.TempDir.close_quiet(move t)
         let root = t.path()
-        prepare(root, stamp_text(wall_ms(), "null"))?
-        provide { std.sys.Env.Fixed(env(root, [])?) } {
-            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        prepare(root, stamp_text(wall_ms(), LOCAL))?
+        provide { std.sys.Env.Fixed(env(root, [("TZ", "Asia/Tokyo")])?) } {
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            assert p.events is .None && p.spool is .Some(_)
         }
-        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone"), ("TZ", "Asia/Tokyo")])?) } {
-            assert begin("view", ["view", "--json"], "9.8.7") is .None
+        provide { std.sys.Env.Fixed(env(root, [("CODEX_THREAD_ID", "a"), ("CLAUDE_CODE_SESSION_ID", "b")])?) } {
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            assert p.events is .None && p.spool is .None
         }
-        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone"), ("CODEX_THREAD_ID", "a"), ("CLAUDE_CODE_SESSION_ID", "b")])?) } {
-            assert begin("view", ["view", "--json"], "9.8.7") is .None
-        }
-        provide { std.sys.Env.Fixed(env(root, [("AGENTS_ACTOR", "someone")])?) } {
-            assert begin("view", ["view", "--json"], "9.8.7") is .Some(_)
+        provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_PERF", "1")])?) } {
+            let Option.Some(p) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            assert p.events is .Some(_)
             std.sys.write_text("$root/.agents/events.jsonl", "")?
-            assert begin("view", ["view", "--json"], "9.8.7") is .None
+            let Option.Some(legacy) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            assert legacy.events is .None
             std.sys.Fs.remove("$root/.agents/events.jsonl")?
             std.sys.Fs.remove("$root/.agents/.history/events/.last-prune")?
-            assert begin("view", ["view", "--json"], "9.8.7") is .None
+            let Option.Some(prune) = begin("view", ["view", "--json"], "9.8.7") else { assert false; return }
+            assert prune.events is .None
+            finish(prune, 0)
+            assert std.sys.Fs.list("$root/.agents/.history/events")?.len() == 0
         }
         prepare(root, stamp_text(wall_ms() - 61 * 60000, LOCAL))?
         provide { std.sys.Env.Fixed(env(root, [("AGENTS_DISABLE_EVENT_LOG", "1"), ("AGENTS_DISABLE_PERF", "1")])?) } {
             assert begin("view", ["view", "--json"], "9.8.7") is .None
         }
     }
+}
+
+test "an SSH caller the stamp was not resolved for gets its own actor, as TypeScript resolves it" {
+    provide { std.sys.Host, Os } {
+        let t = std.test.TempDir.with_prefix("record-")?
+        defer std.test.TempDir.close_quiet(move t)
+        let root = t.path()
+        prepare(root, stamp_text(wall_ms(), "{\"ssh\":\"10.0.0.1\",\"id\":\"tester@example.test\",\"kind\":\"human\"}"))?
+        let events = "$root/events.jsonl"
+        std.sys.write_text("$root/.last-prune", "")?
+        let extra: Vec<(str, str)> = [("PATH", root.clone()), ("AGENTS_EVENTS_PATH", events.clone()), ("AGENTS_DISABLE_PERF", "1")]
+        extra.push(("SSH_CONNECTION", "10.0.0.1 50000 10.0.0.9 22"))
+        provide { std.sys.Env.Fixed(env(root, extra.clone())?) } {
+            let Option.Some(p) = begin("ps", ["ps", "--json"], "9.8.7") else { assert false; return }
+            finish(p, 0)
+        }
+        let _ = extra.pop()?
+        extra.push(("SSH_CONNECTION", "10.9.9.9 50000 10.0.0.9 22"))
+        provide { std.sys.Env.Fixed(env(root, extra.clone())?) } {
+            let Option.Some(p) = begin("ps", ["ps", "--json"], "9.8.7") else { assert false; return }
+            finish(p, 0)
+        }
+        let _ = extra.pop()?
+        provide { std.sys.Env.Fixed(env(root, extra)?) } {
+            let Option.Some(p) = begin("ps", ["ps", "--json"], "9.8.7") else { assert false; return }
+            finish(p, 0)
+        }
+        let lines = std.sys.Fs.read_text(events)?.lines()
+        assert lines.len() == 6
+        assert lines[0].starts_with("{\"osUser\":\"tester\",\"transport\":\"ssh\",\"sshClientIp\":\"10.0.0.1\",\"actor\":\"tester@example.test\",\"kind\":\"human\",\"machineId\":\"alder\",")
+        assert lines[2].starts_with("{\"osUser\":\"tester\",\"transport\":\"ssh\",\"sshClientIp\":\"10.9.9.9\",\"actor\":\"UNRESOLVED@alder\",\"kind\":\"human\",\"machineId\":\"alder\",")
+        assert lines[4].starts_with("{\"osUser\":\"tester\",\"transport\":\"local\",\"actor\":\"") && !lines[4].contains("tester@example.test")
+    }
+}
+
+test "an actor's kind comes from the first actors entry whose login, key or email matches" {
+    let actors = js.parse("{\"bot\":{\"login\":\"Bot@Example.test\",\"kind\":\"agent\"},\"ann@example.test\":{},\"x\":{\"email\":\"ed@example.test\",\"kind\":\"agent\"}}") ?? std.json.Value.Null
+    assert actor_kind("bot@example.TEST", actors) == "agent"
+    assert actor_kind("ann@example.test", actors) == "human"
+    assert actor_kind("ed@example.test", actors) == "agent"
+    assert actor_kind("nobody@example.test", actors) == "human"
+    assert actor_kind("bot@example.test", std.json.Value.Null) == "human"
 }
 
 test "on a terminal Blood runs only after a stamp whose shim self-heal ran" {
