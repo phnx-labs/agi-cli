@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.24.12
+
+- **Fleet roster and feed reads over SSH run in the native binary, and a stuck daemon costs 5 seconds instead of 20 (PHNX-4818).** `agents ps` and `agents feed` used to restart through Node whenever the caller differed from the last one recorded, such as another machine reading this one over SSH, so each fleet peer's `ps --local --json` and `feed --json` paid a Node start. They now run natively and still log who ran them. A peer answering a fleet sweep (`AGENTS_SESSIONS_LOCAL=1`) runs natively too, with a fresh session scan. If the background daemon does not answer a roster or feed read within 5 seconds (1 second for device settings, 9 seconds for `devices list` stats), the command answers without it, where it used to wait 20 seconds. A command that would previously have gone to Node only so the event log could be pruned, rotated or moved, or because its `TZ` differs from the last recorded one, its working directory is over 500 characters, or two agent harness session variables are set at once, now runs natively and leaves no audit line in the event log. The next command that runs in Node does the log upkeep. Source: `blood/record.blood`, `blood/daemon.blood`, `blood/ps.blood`.
+
 ## 1.24.11
 
 - **The daemon no longer types the same message twice when an editor types it late.** A tab delivery waits 15 seconds for the session's transcript to show the words, but the editor can still type it up to a minute later, so page comment notices arrived two or three times. A retry now re-offers the same delivery, and words that landed late count as delivered. A daemon restart between attempts can still repeat one.
