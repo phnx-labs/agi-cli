@@ -47,10 +47,10 @@ export async function comparePs(ts, blood, mode) {
     await service.start({ log: console.error });
     if (mode === '--timeout') {
       const start = performance.now();
-      const child = spawnSync(bin, ['ps', '--json'], { cwd: home, env, timeout: 32_000, encoding: 'utf8' });
+      const child = spawnSync(bin, ['ps', '--json'], { cwd: home, env, timeout: 15_000, encoding: 'utf8' });
       const elapsed = performance.now() - start;
       assert.equal(child.status, 0);
-      assert.ok(elapsed >= 20_000 && elapsed < 32_000);
+      assert.ok(elapsed >= 1_000 && elapsed < 15_000, `${elapsed} ms`);
       assert.equal(child.stderr, '');
       assert.ok(Array.isArray(JSON.parse(child.stdout)));
       console.log('Blood through TypeScript after ps.list timeout', Math.round(elapsed), 'ms');
@@ -77,8 +77,20 @@ export async function comparePs(ts, blood, mode) {
         console.log('same', COLUMNS, FORCE_COLOR, 'ps', ...args, 'exit', got[2]);
       }
     }
-    for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SESSIONS_LOCAL', 'AGENTS_SESSIONS_FORCE_REFRESH']) {
+    for (const key of ['AGENTS_SESSIONS_DB', 'AGENTS_PROJECTS_DIR', 'AGENTS_SYNC_MACHINE_ID', 'AGENTS_SESSIONS_FORCE_REFRESH']) {
       assert.deepEqual(await run(bin, [], { [key]: '1' }), ['', '', 3]);
+    }
+    assert.deepEqual(await run(bin, [], { AGENTS_SESSIONS_LOCAL: '0' }), ['', '', 3]);
+    // A peer answering a fleet sweep scans afresh: the seeded snapshot must not be what either CLI prints.
+    for (const args of [['--local', '--json'], ['--json']]) {
+      seed(rows);
+      const expected = await run(ts, args, { AGENTS_SESSIONS_LOCAL: '1' });
+      seed(rows);
+      const got = await run(bin, args, { AGENTS_SESSIONS_LOCAL: '1' });
+      assert.equal(got[2], 0, got[1]);
+      assert.deepEqual(got, expected);
+      assert.ok(!got[0].includes('00000002'), 'a sweep answer came from the snapshot');
+      console.log('same AGENTS_SESSIONS_LOCAL=1 ps', ...args, 'fresh scan');
     }
     const names = ['Z', 'ä', 'a', 'A', '2', '10'];
     const ties = names.flatMap((name, i) => [

@@ -56,41 +56,54 @@ pub fn fresh(stamp: std.json.Value, version: str, now: i64) -> bool {
 }
 
 pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Process }
 {
     let Option.Some(text) = (try store.read_optional(stamp_path())).ok() ?? .None else { return .None }
     let Option.Some(stamp) = js.parse(text) else { return .None }
     let now = wall_ms()
     if !fresh(stamp, version, now) { return .None }
     if std.sys.Stdio.is_tty(0) && std.sys.Stdio.is_tty(1) && !js.is_bool(stamp, "healed", true) { return .None }
-    let events: Option<str> = .None
-    if !switched_off("AGENTS_DISABLE_EVENT_LOG") {
-        let Option.Some(path) = event_log(now) else { return .None }
-        events = .Some(path)
-    }
-    let spool: Option<str> = if switched_off("AGENTS_DISABLE_PERF") { .None } else { .Some(spool_path()) }
     let pending = Pending {
         label: label.clone(), args: redact_args(args[0..std.num.min(args.len(), 20)].to_vec()), cwd: "", started: now,
-        events: events, spool: spool, origin: [], tz_name: "", caller: "", session: .None, session_id: .None, agent: .None,
+        events: .None, spool: .None, origin: [], tz_name: "", caller: "", session: .None, session_id: .None, agent: .None,
     }
-    if pending.events is .None && pending.spool is .None { return .Some(pending) }
-    let Option.Some(cwd) = (try std.sys.Fs.resolve(".")).ok() else { return .None }
-    if term.js_len(cwd) > 500 { return .None }
-    let Option.Some(current) = agent_session() else { return .None }
-    let Option.Some(origin) = provenance(stamp, current) else { return .None }
-    if (js.get_text(stamp, "tz") ?? "\u{0}") != (std.sys.Env.var("TZ") ?? "\u{0}") { return .None }
-    let Option.Some(tz_name) = js.get_text(stamp, "tzName") else { return .None }
+    let log = !switched_off("AGENTS_DISABLE_EVENT_LOG")
+    let perf = !switched_off("AGENTS_DISABLE_PERF")
+    if !log && !perf { return .Some(pending) }
+    let Option.Some(cwd) = (try std.sys.Fs.resolve(".")).ok() else { return .Some(pending) }
+    let Option.Some(current) = agent_session() else { return .Some(pending) }
     let caller = caller_of(current)
-    pending.cwd = cwd
-    pending.origin = origin
-    pending.tz_name = tz_name
+    pending.cwd = cwd.clone()
     pending.caller = caller.0
     pending.session = caller.1
     if current is .Some(s) {
         pending.session_id = .Some(s.id.clone())
         pending.agent = s.agent.clone()
     }
+    if perf { pending.spool = .Some(spool_path()) }
+    if log {
+        if event_target(stamp, current, cwd, now) is .Some(target) {
+            pending.events = .Some(target.path)
+            pending.origin = target.origin
+            pending.tz_name = target.tz_name
+        }
+    }
     .Some(pending)
+}
+
+priv struct Target { path: str, origin: Vec<(str, str)>, tz_name: str }
+
+// Where TypeScript would do more than append a line (a prune, a rotation, legacy logs to move), or Blood cannot
+// write the line TypeScript would, the command still runs here and only its event lines are skipped.
+priv fn event_target(stamp: std.json.Value, current: Option<Session>, cwd: str, now: i64) -> Option<Target>
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
+{
+    if term.js_len(cwd) > 500 { return .None }
+    if (js.get_text(stamp, "tz") ?? "\u{0}") != (std.sys.Env.var("TZ") ?? "\u{0}") { return .None }
+    let Option.Some(tz_name) = js.get_text(stamp, "tzName") else { return .None }
+    let Option.Some(path) = event_log(now) else { return .None }
+    let Option.Some(origin) = provenance(stamp, current) else { return .None }
+    .Some(Target { path: path, origin: origin, tz_name: tz_name })
 }
 
 pub fn finish(p: Pending, code: u8) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, Os } {
@@ -238,7 +251,7 @@ priv fn js_int(s: str) -> bool {
     s.len() > at && std.text.is_ascii_digit(s.byte(at))
 }
 
-priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Vec<(str, str)>> needs { std.sys.Env } {
+priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Vec<(str, str)>> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let out: Vec<(str, str)> = []
     let Option.Some(user) = js.get_text(stamp, "osUser") else { return .None }
     out.push(("osUser", user))
@@ -250,13 +263,9 @@ priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Ve
         out.push(("actor", id))
         out.push(("kind", if (std.sys.Env.var("AGENTS_ACTOR_KIND") ?? "") == "agent" { "agent" } else { "human" }))
     } else {
-        let Option.Some(actor) = js.get_present(stamp, "actor") else { return .None }
-        let want: Option<str> = if ssh is .Some(inner) { Option.Some(inner ?? "") } else { Option.None }
-        if js.get_text(actor, "ssh") != want { return .None }
-        let Option.Some(id) = js.get_text(actor, "id") else { return .None }
-        let Option.Some(kind) = js.get_text(actor, "kind") else { return .None }
-        out.push(("actor", id))
-        out.push(("kind", kind))
+        let actor = stamped_actor(stamp, ssh) ?? resolve_actor(ssh)
+        out.push(("actor", actor.0))
+        out.push(("kind", actor.1))
     }
     out.push(("machineId", store.machine_id()))
     if current is .Some(s) {
@@ -268,6 +277,61 @@ priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Ve
         if set(pair.1) is .Some(v) { out.push((pair.0.clone(), v)) }
     }
     .Some(out)
+}
+
+// The stamp's actor was resolved for one SSH client (or none); it stands for this process only when that matches.
+priv fn stamped_actor(stamp: std.json.Value, ssh: Option<Option<str>>) -> Option<(str, str)> {
+    let Option.Some(actor) = js.get_present(stamp, "actor") else { return .None }
+    let want: Option<str> = if ssh is .Some(inner) { Option.Some((inner ?? "").clone()) } else { Option.None }
+    if js.get_text(actor, "ssh") != want { return .None }
+    let Option.Some(id) = js.get_text(actor, "id") else { return .None }
+    let Option.Some(kind) = js.get_text(actor, "kind") else { return .None }
+    .Some((id, kind))
+}
+
+// computeActor in cli/src/lib/actor.ts: `tailscale whois` for an SSH client, `tailscale status` for a local caller,
+// then the `actors:` entry whose login, key or email matches the login.
+pub fn resolve_actor(ssh: Option<Option<str>>) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let login: Option<str> = .None
+    if ssh is .Some(inner) {
+        if inner is .Some(ip) { login = tailscale_whois(ip) }
+    } else {
+        login = tailscale_self()
+    }
+    let Option.Some(name) = login else { return ("UNRESOLVED@${store.machine_id()}", "human") }
+    if name.len() == 0 { return ("UNRESOLVED@${store.machine_id()}", "human") }
+    (name.clone(), actor_kind(name, js.member(store.read_meta(), "actors")))
+}
+
+pub fn actor_kind(login: str, actors: std.json.Value) -> str {
+    let needle = ascii_lower(login)
+    for entry in js.entries(actors) {
+        let candidates: Vec<str> = []
+        if js.get_text(entry.1, "login") is .Some(l) { candidates.push(l) }
+        candidates.push(entry.0.clone())
+        if js.get_text(entry.1, "email") is .Some(e) { candidates.push(e) }
+        if (candidates.any { c => c.len() > 0 && ascii_lower(c) == needle }) {
+            return js.get_text(entry.1, "kind") ?? "human"
+        }
+    }
+    "human"
+}
+
+priv fn tailscale_whois(ip: str) -> Option<str> needs { std.sys.Process } {
+    let Option.Some(out) = proc.capture("tailscale", ["whois", "--json", ip.clone()], 2) else { return .None }
+    let Option.Some(data) = js.parse(out) else { return .None }
+    let Option.Some(profile) = js.get_present(data, "UserProfile") else { return .None }
+    js.get_text(profile, "LoginName")
+}
+
+priv fn tailscale_self() -> Option<str> needs { std.sys.Process } {
+    let Option.Some(out) = proc.capture("tailscale", ["status", "--json"], 2) else { return .None }
+    let Option.Some(data) = js.parse(out) else { return .None }
+    let Option.Some(me) = js.get_present(data, "Self") else { return .None }
+    let Option.Some(uid) = js.get_number(me, "UserID") else { return .None }
+    let Option.Some(user) = js.get_present(js.member(data, "User"), js.number_text(uid)) else { return .None }
+    let Option.Some(login) = js.get_text(user, "LoginName") else { return .None }
+    if login.len() == 0 { .None } else { .Some(login) }
 }
 
 priv fn caller_of(current: Option<Session>) -> (str, Option<str>) needs { std.sys.Env, std.sys.Stdio } {

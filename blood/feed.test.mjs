@@ -82,10 +82,10 @@ export async function compareFeed(ts, blood, mode) {
       fs.symlinkSync(ts.split(' ').at(-1), entry);
       publishBlock({ ...sample, ts: new Date().toISOString(), questions: [{ text: 'Should I continue?' }] });
       const start = performance.now();
-      const child = spawnSync(bin, ['feed', '--local', '--json'], { cwd: home, env, timeout: 32000, encoding: 'utf8' });
+      const child = spawnSync(bin, ['feed', '--local', '--json'], { cwd: home, env, timeout: 15000, encoding: 'utf8' });
       const elapsed = performance.now() - start;
       assert.equal(child.status, 0, child.stderr);
-      assert.ok(elapsed >= 20000 && elapsed < 32000);
+      assert.ok(elapsed >= 1000 && elapsed < 15000, `${elapsed} ms`);
       assert.deepEqual(JSON.parse(child.stdout), []);
       const result = await callDaemon('feed.list', { local: true, json: true, home, tz: null });
       assert.deepEqual(result.rows, []);

@@ -3,9 +3,15 @@ namespace daemon
 @derive(std.Show)
 pub enum Error { Declined, TimedOut, Unavailable, Refused { message: str } }
 
-priv const DEADLINE: u64 = 20000000000
+// A read the daemon answers from memory gets READ; after it TypeScript answers the command without the daemon
+// (AGENTS_DAEMON_TIMEOUT_PID), so a stalled daemon costs about a second. fleet.list may probe stale peers inline for
+// up to 8 s (RELAYED_PROBE_TIMEOUT_MS in cli/src/lib/devices/health.ts), and TypeScript would probe them all again,
+// so it waits that long. A write keeps TypeScript's own 20 s (DAEMON_RPC_TIMEOUT_MS) so it is not abandoned half-way.
+pub const READ: u64 = 1000000000
+pub const PROBE: u64 = 9000000000
+pub const WRITE: u64 = 20000000000
 
-pub fn call(method: str, params: std.json.Value) -> std.json.Value
+pub fn call(method: str, params: std.json.Value, deadline: u64) -> std.json.Value
     needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { Error }
 {
@@ -14,7 +20,7 @@ pub fn call(method: str, params: std.json.Value) -> std.json.Value
     request.set("id", js.number(1.0))
     request.set("method", js.text(method))
     request.set("params", params)
-    let response = try { exchange("${request.finish().encode()}\n")? } catch {
+    let response = try { exchange("${request.finish().encode()}\n", deadline)? } catch {
         std.sys.IoError { kind, .. } => if kind is .TimedOut { fail Error.TimedOut } else { fail Error.Unavailable },
     }
     let Option.Some(line) = response else { fail Error.Declined }
@@ -30,12 +36,12 @@ pub fn call(method: str, params: std.json.Value) -> std.json.Value
     js.canonical(js.get(reply, "result") ?? std.json.Value.Null)
 }
 
-priv fn exchange(request: str) -> Option<str>
+priv fn exchange(request: str, deadline: u64) -> Option<str>
     needs { std.sys.Env, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { std.sys.IoError }
 {
     let path = store.agents_path(".cache/helpers/feed/feed-stream.sock")
-    let give_up = std.sys.Clock.now() + DEADLINE
+    let give_up = std.sys.Clock.now() + deadline
     let fd = std.sys.Unix.connect(path) ?? return .None
     defer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd, request)?

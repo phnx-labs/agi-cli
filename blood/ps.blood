@@ -108,8 +108,15 @@ pub fn list(args: Vec<str>) -> u8
     needs { std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Clock }
     fails { daemon.Error, std.sys.IoError }
 {
-    for key in ["AGENTS_SESSIONS_DB", "AGENTS_PROJECTS_DIR", "AGENTS_SYNC_MACHINE_ID", "AGENTS_SESSIONS_LOCAL", "AGENTS_SESSIONS_FORCE_REFRESH"] {
+    for key in ["AGENTS_SESSIONS_DB", "AGENTS_PROJECTS_DIR", "AGENTS_SYNC_MACHINE_ID", "AGENTS_SESSIONS_FORCE_REFRESH"] {
         if std.sys.Env.var(key) is .Some(_) { return 3 }
+    }
+    // A peer answering a fleet sweep sets AGENTS_SESSIONS_LOCAL=1 and must answer from a fresh scan, not the
+    // snapshot (SES spec, cli/docs/specifications.md). The daemon refuses an age of 0 and scans afresh for 1 ms.
+    let sweep = false
+    if std.sys.Env.var("AGENTS_SESSIONS_LOCAL") is .Some(v) {
+        if v != "1" { return 3 }
+        sweep = true
     }
     let statuses: Vec<std.json.Value> = []
     let waiting = false
@@ -140,7 +147,8 @@ pub fn list(args: Vec<str>) -> u8
         } else if !js.one_of(flag, ["--local", "--json", "--bookmarks", "--include-lead", "--no-interactive"]) { return 3 }
     }
     let json = args.contains("--json")
-    let local = args.contains("--local")
+    let local = sweep || args.contains("--local")
+    if sweep { opts.set("maxAgeMs", js.number(1.0)) }
     if !json && std.sys.Stdio.is_tty(1) {
         if std.sys.Stdio.is_tty(0) && statuses.len() == 0 && !args.contains("--no-interactive") { return 3 }
         for key in ["TERM_PROGRAM", "WT_SESSION", "KITTY_WINDOW_ID", "WEZTERM_PANE"] {
@@ -161,7 +169,7 @@ pub fn list(args: Vec<str>) -> u8
     opts.set("statuses", js.list(statuses))
     opts.set("bookmarksOnly", js.bool(args.contains("--bookmarks")))
     opts.set("includeLead", js.bool(args.contains("--include-lead")))
-    let data = daemon.call("ps.list", opts.finish())?
+    let data = daemon.call("ps.list", opts.finish(), daemon.READ)?
     if field(data, "projection") != "list-v1" { return 3 }
     let key = if json { "sessions" } else { "machines" }
     if !(js.member(data, key) is .List { .. }) || !(js.member(data, "warnings") is .List { .. }) { return 3 }
