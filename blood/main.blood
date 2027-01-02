@@ -40,8 +40,8 @@ priv fn dispatch(args: Vec<str>) -> u8
         if kinds.len() == 1 && target.len() == 1 && args[1] == target[0] {
             return if inspect.list(target[0], kinds[0], known.contains("--json"))? { 0 } else { UNPORTED }
         }
-        if target.len() != 1 || kinds.len() > 0 || !known.contains("--brief") { return UNPORTED }
-        return if inspect.brief(target[0], known.contains("--json"))? { 0 } else { UNPORTED }
+        if target.len() != 1 || kinds.len() > 0 { return UNPORTED }
+        return if inspect.view(target[0], summary.Form { brief: known.contains("--brief"), json: known.contains("--json") })? { 0 } else { UNPORTED }
     }
     if args.len() >= 2 && args[0] == "plugins" && (args[1] == "list" || args[1] == "ls") {
         let Option.Some(flags) = parse(args, 2, ["--json"]) else { return UNPORTED }

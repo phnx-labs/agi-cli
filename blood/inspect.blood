@@ -27,10 +27,8 @@ pub fn list(target: str, kind: str, json: bool) -> bool
     let head: Vec<(str, str)> = []
     let items: Vec<resources.Item> = []
     let header = ""
-    let at = (try target.find("@")).ok()
-    let key = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
     if !resources.ascii(target) { return false }
-    if (harness.all().any { x => x.id == std.text.lower(key) }) {
+    if is_harness(target) {
         if kind != "rules" && kind != "subagents" && kind != "memory" { return false }
         let Option.Some(t) = resolve(target)? else { return false }
         let (h, label, _home, meta) = t
@@ -39,11 +37,7 @@ pub fn list(target: str, kind: str, json: bool) -> bool
         header = "${h.id}@$label"
     } else {
         let Option.Some(r) = repo(target)? else { return false }
-        let dir = "${r.1}/$kind"
-        if kind == "rules" && installs.exists("$dir/subrules") { dir = "$dir/subrules" }
-        for i in resources.repo_dir(dir, kind, r.0)? {
-            if kind != "memory" || (i.path.ends_with(".md") && !memory_index().contains(i.name.lower())) { items.push(i.clone()) }
-        }
+        items = repo_items(r.1, r.0, kind)?
         head = [("repo", r.0.clone()), ("root", r.1.clone())]
         header = r.0.clone()
     }
@@ -75,6 +69,31 @@ pub fn list(target: str, kind: str, json: bool) -> bool
     out.push(table(kind, items, p)?)
     std.sys.Stdio.write_out(out)?
     true
+}
+
+priv fn is_harness(target: str) -> bool {
+    let at = (try target.find("@")).ok()
+    let key = if at is .Some(i) { target[0..i].clone() } else { target.clone() }
+    harness.all().any { x => x.id == std.text.lower(key) }
+}
+
+pub fn view(target: str, form: summary.Form) -> bool
+    needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Tty, std.sys.Clock, std.sys.Process }
+    fails { store.Fatal, std.sys.IoError }
+{
+    if !resources.ascii(target) { return false }
+    if is_harness(target) { return form.brief && brief(target, form.json)? }
+    summary.repo(target, form)?
+}
+
+pub fn repo_items(root: str, label: str, kind: str) -> Vec<resources.Item> needs { std.sys.Fs } fails { store.Fatal } {
+    let dir = "$root/$kind"
+    if kind == "rules" && installs.exists("$dir/subrules") { dir = "$dir/subrules" }
+    let items: Vec<resources.Item> = []
+    for i in resources.repo_dir(dir, kind, label)? {
+        if kind != "memory" || (i.path.ends_with(".md") && !memory_index().contains(i.name.lower())) { items.push(i.clone()) }
+    }
+    items
 }
 
 priv fn memory_index() -> Vec<str> { ["memory", "agents", "claude", "gemini", "readme"] }
@@ -120,7 +139,7 @@ priv fn table(kind: str, items: Vec<resources.Item>, p: term.Paint) -> str needs
     out
 }
 
-priv fn repo(target: str) -> Option<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
+pub fn repo(target: str) -> Option<(str, str)> needs { std.sys.Fs, std.sys.Env } fails { store.Fatal } {
     let root = "${store.home()}/.agents"
     if target == "user" { return .Some(("user", root)) }
     if target == "system" { return .Some(("system", "$root/.system")) }
@@ -156,7 +175,10 @@ priv fn marked(dir: str) -> bool needs { std.sys.Fs } {
 
 priv fn size_label(path: str) -> str needs { std.sys.Fs } {
     let Option.Some(s) = proc.stat(path) else { return "" }
-    let n = if s.kind is .Dir { tree_size(path) } else { s.len }
+    bytes_text(if s.kind is .Dir { tree(path).0 } else { s.len })
+}
+
+pub fn bytes_text(n: u64) -> str {
     if n < 1024 { return "$n B" }
     let units = ["KB", "MB", "GB", "TB"]
     let d: u64 = 1024
@@ -169,12 +191,15 @@ priv fn size_label(path: str) -> str needs { std.sys.Fs } {
     "${(n + d / 2) / d} ${units[u]}"
 }
 
-priv fn tree_size(path: str) -> u64 needs { std.sys.Fs } {
-    let Result.Ok(s) = try std.sys.Fs.lstat(path) else { return 0 }
-    if s.kind is .File { return s.len }
-    if !(s.kind is .Dir) { return 0 }
-    let total: u64 = 0
-    for e in std.sys.Fs.list(path) ?? [] { total += tree_size("$path/${e.name}") }
+pub fn tree(path: str) -> (u64, u64) needs { std.sys.Fs } {
+    let Result.Ok(s) = try std.sys.Fs.lstat(path) else { return (0, 0) }
+    if s.kind is .File { return (s.len, 1) }
+    if !(s.kind is .Dir) { return (0, 0) }
+    let total: (u64, u64) = (0, 0)
+    for e in std.sys.Fs.list(path) ?? [] {
+        let sub = tree("$path/${e.name}")
+        total = (total.0 + sub.0, total.1 + sub.1)
+    }
     total
 }
 
