@@ -93,8 +93,6 @@ pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
 
 priv struct Target { path: str, origin: Vec<(str, str)>, tz_name: str }
 
-// Where TypeScript would do more than append a line (a prune, a rotation, legacy logs to move), or Blood cannot
-// write the line TypeScript would, the command still runs here and only its event lines are skipped.
 priv fn event_target(stamp: std.json.Value, current: Option<Session>, cwd: str, now: i64) -> Option<Target>
     needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
 {
@@ -279,7 +277,6 @@ priv fn provenance(stamp: std.json.Value, current: Option<Session>) -> Option<Ve
     .Some(out)
 }
 
-// The stamp's actor was resolved for one SSH client (or none); it stands for this process only when that matches.
 priv fn stamped_actor(stamp: std.json.Value, ssh: Option<Option<str>>) -> Option<(str, str)> {
     let Option.Some(actor) = js.get_present(stamp, "actor") else { return .None }
     let want: Option<str> = if ssh is .Some(inner) { Option.Some((inner ?? "").clone()) } else { Option.None }
@@ -289,8 +286,6 @@ priv fn stamped_actor(stamp: std.json.Value, ssh: Option<Option<str>>) -> Option
     .Some((id, kind))
 }
 
-// computeActor in cli/src/lib/actor.ts: `tailscale whois` for an SSH client, `tailscale status` for a local caller,
-// then the `actors:` entry whose login, key or email matches the login.
 pub fn resolve_actor(ssh: Option<Option<str>>) -> (str, str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let login: Option<str> = .None
     if ssh is .Some(inner) {

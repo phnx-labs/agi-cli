@@ -3,10 +3,6 @@ namespace daemon
 @derive(std.Show)
 pub enum Error { Declined, TimedOut, Unavailable, Refused { message: str } }
 
-// A read the daemon answers from memory gets READ; after it TypeScript answers the command without the daemon
-// (AGENTS_DAEMON_TIMEOUT_PID), so a stalled daemon costs about a second. fleet.list may probe stale peers inline for
-// up to 8 s (RELAYED_PROBE_TIMEOUT_MS in cli/src/lib/devices/health.ts), and TypeScript would probe them all again,
-// so it waits that long. A write keeps TypeScript's own 20 s (DAEMON_RPC_TIMEOUT_MS) so it is not abandoned half-way.
 pub const READ: u64 = 1000000000
 pub const PROBE: u64 = 9000000000
 pub const WRITE: u64 = 20000000000

@@ -111,8 +111,6 @@ pub fn list(args: Vec<str>) -> u8
     for key in ["AGENTS_SESSIONS_DB", "AGENTS_PROJECTS_DIR", "AGENTS_SYNC_MACHINE_ID", "AGENTS_SESSIONS_FORCE_REFRESH"] {
         if std.sys.Env.var(key) is .Some(_) { return 3 }
     }
-    // A peer answering a fleet sweep sets AGENTS_SESSIONS_LOCAL=1 and must answer from a fresh scan, not the
-    // snapshot (SES spec, cli/docs/specifications.md). The daemon refuses an age of 0 and scans afresh for 1 ms.
     let sweep = false
     if std.sys.Env.var("AGENTS_SESSIONS_LOCAL") is .Some(v) {
         if v != "1" { return 3 }
