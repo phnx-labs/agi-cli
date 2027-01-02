@@ -4,6 +4,7 @@ namespace daemon
 pub enum Error { Declined, TimedOut, Unavailable, Refused { message: str } }
 
 pub const READ: u64 = 1000000000
+pub const GATHER: u64 = 5000000000
 pub const PROBE: u64 = 9000000000
 pub const WRITE: u64 = 20000000000
 

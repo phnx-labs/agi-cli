@@ -35,12 +35,24 @@ assert.deepEqual(spool.map((s) => [s.kind, s.label]), [['command.end', 'projects
 
 const fakebin = path.join(home, 'fakebin');
 fs.mkdirSync(fakebin);
-fs.writeFileSync(path.join(fakebin, 'tailscale'), '#!/bin/sh\n[ "$1" = whois ] && [ "$3" = 1.2.3.4 ] || exit 1\necho \'{"UserProfile":{"LoginName":"Peer@Example.test","DisplayName":"Peer"}}\'\n', { mode: 0o755 });
+fs.writeFileSync(path.join(fakebin, 'tailscale'), [
+  '#!/bin/sh',
+  '[ "$1" = status ] && echo \'{"Self":{"UserID":7},"User":{"7":{"LoginName":"me@example.test"}}}\' && exit 0',
+  '[ "$1" = whois ] && [ "$3" = 1.2.3.4 ] || exit 1',
+  'echo \'{"UserProfile":{"LoginName":"Peer@Example.test","DisplayName":"Peer"}}\'', '',
+].join('\n'), { mode: 0o755 });
 fs.writeFileSync(path.join(home, '.agents/agents.yaml'), 'actors:\n  peer:\n    login: peer@example.test\n    kind: agent\n');
-for (const ip of ['1.2.3.4', '5.6.7.8']) {
-  const ssh = { ...env, PATH: `${fakebin}:${env.PATH}`, SSH_CONNECTION: `${ip} 50000 10.0.0.9 22`, SSH_CLIENT: `${ip} 50000 22` };
+const stampFile = path.join(home, '.agents/.cache/startup-stamp.json');
+for (const ip of ['1.2.3.4', '5.6.7.8', '']) {
+  if (!ip) {
+    const stamped = JSON.parse(fs.readFileSync(stampFile, 'utf8'));
+    fs.writeFileSync(stampFile, JSON.stringify({ ...stamped, actor: { ...stamped.actor, ssh: '9.9.9.9' } }), { mode: 0o600 });
+    for (const key of ['SSH_CONNECTION', 'SSH_CLIENT']) delete process.env[key];
+  }
+  const ssh = ip ? { ...env, PATH: `${fakebin}:${env.PATH}`, SSH_CONNECTION: `${ip} 50000 10.0.0.9 22`, SSH_CLIENT: `${ip} 50000 22` }
+    : { ...env, PATH: `${fakebin}:${env.PATH}` };
   const served = execFileSync(binary, ['projects', 'list'], { env: ssh, encoding: 'utf8' });
-  assert.ok(!served.startsWith('projects|list'), `an SSH caller from ${ip} went to TypeScript`);
+  assert.ok(!served.startsWith('projects|list'), `the caller from ${ip || 'this machine'} went to TypeScript`);
   Object.assign(process.env, ssh);
   resetEventProvenanceForTest();
   resetActorCache();
@@ -50,9 +62,9 @@ for (const ip of ['1.2.3.4', '5.6.7.8']) {
     assert.deepEqual(Object.fromEntries(Object.keys(want).map((k) => [k, line[k]])), want);
     assert.deepEqual(Object.keys(line).slice(0, Object.keys(want).length), Object.keys(want));
   }
-  assert.equal(want.transport, 'ssh');
-  assert.equal(want.sshClientIp, ip);
-  assert.deepEqual([want.actor, want.kind], ip === '1.2.3.4' ? ['Peer@Example.test', 'agent'] : [`UNRESOLVED@alder`, 'human']);
+  assert.equal(want.transport, ip ? 'ssh' : 'local');
+  assert.equal(want.sshClientIp, ip || undefined);
+  assert.deepEqual([want.actor, want.kind], { '1.2.3.4': ['Peer@Example.test', 'agent'], '5.6.7.8': ['UNRESOLVED@alder', 'human'], '': ['me@example.test', 'human'] }[ip]);
 }
 fs.rmSync(home, { recursive: true, force: true });
 console.log('ok: stamped commands record TypeScript\'s labels, an SSH caller the stamp was not written for records its own actor, and an unserved one records nothing');
