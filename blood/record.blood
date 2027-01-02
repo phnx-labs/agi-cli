@@ -57,7 +57,7 @@ pub fn fresh(stamp: std.json.Value, version: str, now: i64) -> bool {
 }
 
 pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Process }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Stdio }
 {
     let Option.Some(text) = (try store.read_optional(stamp_path())).ok() ?? .None else { return .None }
     let Option.Some(stamp) = js.parse(text) else { return .None }
@@ -97,7 +97,7 @@ pub fn begin(label: str, args: Vec<str>, version: str) -> Option<Pending>
 priv struct Target { path: str, origin: Vec<(str, str)>, tz_name: str, resolve: bool }
 
 priv fn event_target(stamp: std.json.Value, current: Option<Session>, cwd: str, now: i64) -> Option<Target>
-    needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Clock }
 {
     if term.js_len(cwd) > 500 { return .None }
     if (js.get_text(stamp, "tz") ?? "\u{0}") != (std.sys.Env.var("TZ") ?? "\u{0}") { return .None }
